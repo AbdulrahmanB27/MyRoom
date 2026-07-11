@@ -1,0 +1,81 @@
+import { Check, Plus } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
+import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { Button, Input, Tabs } from '@/design/components'
+import { useGoalsService } from '../hooks/useGoals'
+
+const tabs = [
+  { id: 'active', label: 'Active Goals', segment: '' },
+  { id: 'roadmaps', label: 'Roadmaps', segment: 'roadmaps' },
+  { id: 'completed', label: 'Completed', segment: 'completed' },
+  { id: 'archived', label: 'Archived', segment: 'archived' },
+]
+
+export interface GoalsOutletContext {
+  createdAt: number
+}
+
+export function useGoalsOutletContext(): GoalsOutletContext {
+  return useOutletContext<GoalsOutletContext>()
+}
+
+/** Shared frame: quick goal creation + view tabs. */
+export function GoalsLayout() {
+  const base = useModuleBasePath('goals')
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const service = useGoalsService()
+  const [title, setTitle] = useState('')
+  const [flash, setFlash] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>(null)
+  const [createdAt, setCreatedAt] = useState(0)
+
+  const segment = pathname.slice(base.length).split('/').filter(Boolean)[0] ?? ''
+  const activeId = tabs.find((tab) => tab.segment === segment)?.id ?? 'active'
+
+  async function create() {
+    if (!title.trim()) return
+    await service.createGoal({ title })
+    setTitle('')
+    setFlash(true)
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => setFlash(false), 1500)
+    setCreatedAt(Date.now())
+    if (activeId !== 'active') navigate(base)
+  }
+
+  return (
+    <div className="space-y-5">
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void create()
+        }}
+      >
+        <Input
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          placeholder="Name a goal worth keeping on the wall"
+          aria-label="New goal title"
+          autoComplete="off"
+        />
+        <Button type="submit" variant="primary" disabled={!title.trim()} className="shrink-0">
+          {flash ? <Check className="size-4" /> : <Plus className="size-4" />}
+          {flash ? 'Created' : 'New goal'}
+        </Button>
+      </form>
+      <Tabs
+        items={tabs}
+        activeId={activeId}
+        accent="var(--color-goals)"
+        onSelect={(id) => {
+          const tab = tabs.find((candidate) => candidate.id === id)
+          navigate(tab?.segment ? `${base}/${tab.segment}` : base)
+        }}
+      />
+      <Outlet context={{ createdAt } satisfies GoalsOutletContext} />
+    </div>
+  )
+}

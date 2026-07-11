@@ -10,7 +10,7 @@ Use this file to track major work.
 - [x] Build Ideas module as reference implementation (Phase 2 — completed 2026-07-11)
 - [x] Build Habits and Day Tracker module (Phase 3 — completed 2026-07-11)
 - [x] Build Tasks module (Phase 4 — completed 2026-07-12)
-- [ ] Build Goals module (Phase 5)
+- [x] Build Goals module (Phase 5 — completed 2026-07-12)
 - [ ] Build Quotes module (Phase 6)
 - [ ] Integrate hub cross-module features (Phase 7)
 - [ ] Polish room mode and simple mode (Phase 8)
@@ -81,11 +81,21 @@ Per `docs/build-plans/PHASE_4_TASKS_BUILD_PLAN.md`:
 - Shared-layer refactors: normalizeTags → `src/core/utils/tags.ts`, TagInput → design system (Ideas updated)
 - 12 service tests (78 total green); verified in browser: capture with priority/project, triage, Today focus + overdue badge, complete → Completed, project rollup
 
-### Notes for Phase 5 (Goals)
+## Completed: Phase 5 — Goals (2026-07-12)
 
-- Goal + Milestone (separate collection, goalId FK, orderIndex) per DATA_MODEL
-- Widget wants "final goal or next milestone" emphasis (spec: `next-milestone` mode)
-- Roadmap view = ordered milestones per goal; keep V1 light
+Per `docs/build-plans/PHASE_5_GOALS_BUILD_PLAN.md`:
+
+- Schema: Goal (title, vision, active/completed + archived flag, targetDate, priority 1–5, per-goal widgetMode final-goal/next-milestone) and Milestone (goalId, ordered, completed)
+- Service: milestone append/reorder (swap, contiguous orderIndex, gap-closing delete), next-milestone derivation, goal summaries sorted by priority, widget featuring the top-priority active goal per its widgetMode, deleteGoal cascades milestones
+- Views: Active (cards with progress + next), Roadmaps (all roadmaps inline, check off in place), Completed/Archived, Goal poster detail (display-font title + vision + progress + next, milestone manager, full editor)
+- Shared-layer addition: ProgressBar in the design system
+- 10 service tests (88 total green); verified in browser: create → roadmap → toggle → poster; cork-board room overlay with live goal card
+
+### Notes for Phase 6 (Quotes)
+
+- Last module: Library / Themes / Favorites / Random / Archived views per NAVIGATION_MODEL
+- Simplest schema (single Quote entity) — a good place to keep V1 restraint
+- Random view: pick a quote deterministically per day? Spec check first
 
 ## Active Task Template
 
