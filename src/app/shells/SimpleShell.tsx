@@ -1,0 +1,65 @@
+import { Armchair, House, Settings } from 'lucide-react'
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { registry } from '@/core/registry/registry'
+import { useRuntime } from '@/core/runtime/RuntimeProvider'
+import { IconButton } from '@/design/components'
+import { cn } from '@/design/cn'
+
+function navLinkClass({ isActive }: { isActive: boolean }) {
+  return cn(
+    'flex items-center gap-2.5 rounded-control px-3 py-2 text-sm transition-colors duration-150',
+    isActive ? 'bg-surface-2 font-medium text-ink' : 'text-ink-soft hover:bg-surface-2/60 hover:text-ink',
+  )
+}
+
+/**
+ * Simple mode — the fastest working view. Sidebar of modules on desktop,
+ * horizontal rail on mobile, module content in the outlet.
+ */
+export function SimpleShell() {
+  const navigate = useNavigate()
+  const { flags } = useRuntime()
+  const modules = registry.getAll().filter((module) => module.supportsHub)
+
+  return (
+    <div className="flex h-full flex-col md:flex-row">
+      <aside className="flex shrink-0 flex-row items-center gap-1 overflow-x-auto border-b border-line bg-surface px-3 py-2 md:w-56 md:flex-col md:items-stretch md:border-r md:border-b-0 md:px-3 md:py-4">
+        <div className="mr-2 flex items-center justify-between md:mr-0 md:mb-4 md:px-3">
+          <span className="font-display text-lg tracking-wide">MyRoom</span>
+        </div>
+        <nav className="flex flex-row gap-1 md:flex-col">
+          <NavLink to="/simple" end className={navLinkClass}>
+            <House className="size-4" />
+            <span className="whitespace-nowrap">Home</span>
+          </NavLink>
+          {modules.map((module) => (
+            <NavLink key={module.id} to={`/simple/${module.basePath}`} className={navLinkClass}>
+              <module.icon className="size-4" style={{ color: module.accentColor }} />
+              <span className="whitespace-nowrap">{module.name}</span>
+            </NavLink>
+          ))}
+        </nav>
+        <div className="ml-auto flex items-center gap-1 md:mt-auto md:ml-0 md:flex-col md:items-stretch">
+          {flags.room && (
+            <button
+              type="button"
+              onClick={() => navigate('/room')}
+              className="flex items-center gap-2.5 rounded-control px-3 py-2 text-sm text-ink-soft transition-colors duration-150 hover:bg-surface-2/60 hover:text-ink"
+            >
+              <Armchair className="size-4" />
+              <span className="whitespace-nowrap">Room</span>
+            </button>
+          )}
+          <IconButton label="Settings (arrives with the settings surface)" disabled className="md:self-start">
+            <Settings className="size-4" />
+          </IconButton>
+        </div>
+      </aside>
+      <main className="min-w-0 flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-4xl p-5 md:p-8">
+          <Outlet />
+        </div>
+      </main>
+    </div>
+  )
+}

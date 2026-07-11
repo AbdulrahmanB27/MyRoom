@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest'
+import type { BaseEntity, StorageInterface } from '../types'
+
+interface Note extends BaseEntity {
+  title: string
+  body: string
+}
+
+/**
+ * Behavioral contract for every storage adapter. Both adapters run this
+ * exact suite — if it passes, runtime modes can swap adapters without
+ * modules noticing.
+ */
+export function describeStorageConformance(
+  name: string,
+  makeStorage: () => StorageInterface | Promise<StorageInterface>,
+) {
+  describe(`storage conformance: ${name}`, () => {
+    async function fresh() {
+      const storage = await makeStorage()
+      await storage.clear()
+      return storage
+    }
+
+    it('creates entities with generated base fields', async () => {
+      const storage = await fresh()
+      const notes = storage.store<Note>('test.notes')
+      const note = await notes.create({ title: 'First', body: 'hello' })
+      expect(note.id).toBeTruthy()
+      expect(note.userId).toBeTruthy()
+      expect(note.createdAt).toBeTruthy()
+      expect(note.updatedAt).toBe(note.createdAt)
+      expect(note.archived).toBe(false)
+      expect(await notes.getById(note.id)).toEqual(note)
+    })
+
+    it('updates entities while protecting identity fields', async () => {
+      const storage = await fresh()
+      const notes = storage.store<Note>('test.notes')
+      const note = await notes.create({ title: 'First', body: 'hello' })
+      const updated = await notes.update(note.id, { title: 'Renamed' })
+      expect(updated.title).toBe('Renamed')
+      expect(updated.body).toBe('hello')
+      expect(updated.id).toBe(note.id)
+      expect(updated.createdAt).toBe(note.createdAt)
+      expect(updated.updatedAt >= note.updatedAt).toBe(true)
+    })
+
+    it('rejects updates to missing entities', async () => {
+      const storage = await fresh()
+      const notes = storage.store<Note>('test.notes')
+      await expect(notes.update('nope', { title: 'x' })).rejects.toThrow('not found')
+    })
+
+    it('deletes entities', async () => {
+      const storage = await fresh()
+      const notes = storage.store<Note>('test.notes')
+      const note = await notes.create({ title: 'Bye', body: '' })
+      await notes.delete(note.id)
+      expect(await notes.getById(note.id)).toBeUndefined()
+    })
+
+    it('archives and unarchives; list hides archived by default', async () => {
+      const storage = await fresh()
+      const notes = storage.store<Note>('test.notes')
+      const note = await notes.create({ title: 'Keep', body: '' })
+      const archived = await notes.archive(note.id)
+      expect(archived.archived).toBe(true)
+      expect(archived.archivedAt).toBeTruthy()
+      expect(await notes.list()).toHaveLength(0)
+      expect(await notes.list({ includeArchived: true })).toHaveLength(1)
+      const restored = await notes.archive(note.id, false)
+      expect(restored.archived).toBe(false)
+      expect(await notes.list()).toHaveLength(1)
+    })
+
+    it('lists with filter, sort, and limit', async () => {
+      const storage = await fresh()
+      const notes = storage.store<Note>('test.notes')
+      await notes.create({ title: 'b', body: 'x' })
+      await notes.create({ title: 'a', body: 'x' })
+      await notes.create({ title: 'c', body: 'y' })
+      const filtered = await notes.list({ filter: { body: 'x' }, sortBy: 'title', sortDir: 'asc' })
+      expect(filtered.map((n) => n.title)).toEqual(['a', 'b'])
+      const limited = await notes.list({ sortBy: 'title', sortDir: 'asc', limit: 2 })
+      expect(limited.map((n) => n.title)).toEqual(['a', 'b'])
+    })
+
+    it('searches case-insensitively across given fields, skipping archived', async () => {
+      const storage = await fresh()
+      const notes = storage.store<Note>('test.notes')
+      await notes.create({ title: 'Rocket engine', body: 'thrust' })
+      const hidden = await notes.create({ title: 'rocket fuel', body: '' })
+      await notes.archive(hidden.id)
+      await notes.create({ title: 'Garden', body: 'the rocket salad' })
+      expect(await notes.search('ROCKET', ['title'])).toHaveLength(1)
+      expect(await notes.search('rocket', ['title', 'body'])).toHaveLength(2)
+      expect(await notes.search('', ['title'])).toHaveLength(0)
+    })
+
+    it('keeps collections isolated', async () => {
+      const storage = await fresh()
+      const a = storage.store<Note>('test.a')
+      const b = storage.store<Note>('test.b')
+      await a.create({ title: 'only in a', body: '' })
+      expect(await b.list()).toHaveLength(0)
+    })
+
+    it('exports and imports a roundtrip bundle (merge)', async () => {
+      const storage = await fresh()
+      const notes = storage.store<Note>('test.notes')
+      const note = await notes.create({ title: 'Kept', body: '' })
+      const bundle = await storage.exportData(['test.notes'])
+      expect(bundle.format).toBe('myroom-export')
+      expect(bundle.collections['test.notes']).toHaveLength(1)
+
+      await notes.delete(note.id)
+      await storage.importData(bundle)
+      expect(await notes.getById(note.id)).toBeTruthy()
+    })
+
+    it('replace-mode import clears the collection first', async () => {
+      const storage = await fresh()
+      const notes = storage.store<Note>('test.notes')
+      const original = await notes.create({ title: 'Original', body: '' })
+      const bundle = await storage.exportData(['test.notes'])
+      await notes.delete(original.id)
+      const extra = await notes.create({ title: 'Extra', body: '' })
+      await storage.importData(bundle, 'replace')
+      const all = await notes.list()
+      expect(all.map((n) => n.id)).toEqual([original.id])
+      expect(await notes.getById(extra.id)).toBeUndefined()
+    })
+  })
+}

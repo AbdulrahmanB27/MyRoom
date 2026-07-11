@@ -49,16 +49,26 @@ Settled with the owner — don't relitigate, do build on them:
 
 ## Stack
 
-**Not chosen yet — deliberately.** The implementing agent picks the stack at the start of Phase 1 and records it here (replace this section). The recommended default, unless you see a genuinely better fit for the architecture:
+Chosen at Phase 1 start (2026-07-11): **React 19 + Vite 7 + TypeScript (strict)** — the architecture is contract-heavy (manifests, storage interfaces, module contracts) and wants compile-time enforcement.
 
-- React + Vite + **TypeScript** — the architecture is contract-heavy (manifests, storage interfaces, module contracts) and wants compile-time enforcement
-- Tailwind CSS driven by the shared design tokens, zustand for state, IndexedDB behind a thin wrapper (e.g. `idb`)
+- Tailwind CSS 4 — design tokens live as `@theme` CSS variables in [src/styles/index.css](src/styles/index.css)
+- react-router-dom 7 — routes are built from the module registry, never hardcoded
+- zustand — app-level UI state (persistence still flows through the storage interface)
+- idb — thin IndexedDB wrapper, used only inside the local adapter
+- lucide-react — icons
+- Vitest + fake-indexeddb — platform-core tests; ESLint 9 flat config
 
-Whatever you choose: minimal dependencies, fast loads, local-first responsiveness. A new dependency must earn its weight.
+Minimal dependencies, fast loads, local-first responsiveness. A new dependency must earn its weight.
 
 ## Commands
 
-No code exists yet. When Phase 1 scaffolds the project, record the real commands here (dev / build / test / lint) and delete this sentence.
+```powershell
+npm run dev      # Vite dev server (http://localhost:5173)
+npm run build    # typecheck (tsc -b) + production build
+npm test         # Vitest core suite: registry, runtime, storage conformance, settings
+npm run lint     # eslint
+npm run preview  # serve the production build
+```
 
 ## Expected Shape
 

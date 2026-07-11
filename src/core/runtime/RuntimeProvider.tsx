@@ -1,0 +1,28 @@
+import { createContext, useContext, useMemo, type ReactNode } from 'react'
+import { getStorage } from '../storage/createStorage'
+import { resolveRuntime } from './runtime'
+import type { RuntimeContext, ShellKind, StorageInterface } from '../types'
+
+interface RuntimeValue extends RuntimeContext {
+  storage: StorageInterface
+}
+
+const Context = createContext<RuntimeValue | null>(null)
+
+export function RuntimeProvider({ shell, children }: { shell: ShellKind; children: ReactNode }) {
+  const value = useMemo<RuntimeValue>(() => {
+    const runtime = resolveRuntime(shell)
+    return { ...runtime, storage: getStorage(runtime.mode) }
+  }, [shell])
+  return <Context.Provider value={value}>{children}</Context.Provider>
+}
+
+export function useRuntime(): RuntimeValue {
+  const value = useContext(Context)
+  if (!value) throw new Error('useRuntime must be used inside a RuntimeProvider')
+  return value
+}
+
+export function useStorage(): StorageInterface {
+  return useRuntime().storage
+}

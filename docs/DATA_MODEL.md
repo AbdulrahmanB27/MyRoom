@@ -228,12 +228,18 @@ Fields:
 
 - `id`
 - `userId`
-- `sourceModule`
-- `sourceId`
-- `targetModule`
-- `targetId`
-- `linkType`
+- `fromModule`
+- `fromType`
+- `fromId`
+- `toModule`
+- `toType`
+- `toId`
+- `kind`
 - `createdAt`
+
+The `fromType`/`toType` fields name the entity type inside the module,
+since one module can own several entity types (e.g. Tasks owns both
+`Task` and `Project`).
 
 ## Example Relationships
 
