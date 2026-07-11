@@ -26,8 +26,27 @@
   <line x1="1758" y1="140" x2="1758" y2="590" stroke="#6e4c2e" stroke-width="12"/>
   <line x1="1652" y1="360" x2="1864" y2="360" stroke="#6e4c2e" stroke-width="12"/>
   <!-- light shafts -->
-  <polygon points="56,590 268,590 420,1050 120,1050" fill="#ffedb8" opacity="0.20"/>
-  <polygon points="1652,590 1864,590 1800,1050 1500,1050" fill="#ffedb8" opacity="0.20"/>
+  <polygon points="56,590 268,590 420,1050 120,1050" fill="#ffedb8" opacity="0.20">
+    <animate attributeName="opacity" values="0.20;0.27;0.20" dur="9s" repeatCount="indefinite"/>
+  </polygon>
+  <polygon points="1652,590 1864,590 1800,1050 1500,1050" fill="#ffedb8" opacity="0.20">
+    <animate attributeName="opacity" values="0.20;0.26;0.20" dur="11s" repeatCount="indefinite"/>
+  </polygon>
+  <!-- dust motes in the window light -->
+  <g fill="#fff3d0">
+    <circle cx="180" cy="760" r="4" opacity="0.5">
+      <animateTransform attributeName="transform" type="translate" values="0 0; 24 -60; 8 -120" dur="13s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;0.5;0" dur="13s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="240" cy="860" r="3" opacity="0.4">
+      <animateTransform attributeName="transform" type="translate" values="0 0; -18 -70; -4 -140" dur="17s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;0.4;0" dur="17s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="1720" cy="800" r="4" opacity="0.45">
+      <animateTransform attributeName="transform" type="translate" values="0 0; 20 -80; 34 -150" dur="15s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;0.45;0" dur="15s" repeatCount="indefinite"/>
+    </circle>
+  </g>
 
   <!-- bookshelf wall -->
   <rect x="320" y="60" width="1280" height="620" rx="10" fill="#7a5232"/>

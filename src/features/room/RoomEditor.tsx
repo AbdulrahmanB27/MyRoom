@@ -124,19 +124,33 @@ export function RoomEditor({ config, onSave, onCancel }: {
   }
 
   function handleUpload(file: File) {
+    const isVideo = file.type.startsWith('video/')
+    if (isVideo && file.size > 80 * 1024 * 1024) {
+      window.alert('Video wallpapers up to ~80 MB are supported — try a shorter or more compressed loop.')
+      return
+    }
     const reader = new FileReader()
     reader.onload = () => {
       const dataUrl = reader.result as string
-      const image = new Image()
-      image.onload = () => {
+      const apply = (aspect: number, kind: 'image' | 'video') =>
         setDraft((prev) => ({
           ...prev,
           wallpaperId: 'custom',
           customWallpaper: dataUrl,
-          customAspect: image.naturalWidth > 0 ? image.naturalWidth / image.naturalHeight : 16 / 9,
+          customAspect: aspect,
+          customKind: kind,
         }))
+      if (isVideo) {
+        const video = document.createElement('video')
+        video.onloadedmetadata = () =>
+          apply(video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 16 / 9, 'video')
+        video.onerror = () => window.alert('Could not read that video file.')
+        video.src = dataUrl
+      } else {
+        const image = new Image()
+        image.onload = () => apply(image.naturalWidth > 0 ? image.naturalWidth / image.naturalHeight : 16 / 9, 'image')
+        image.src = dataUrl
       }
-      image.src = dataUrl
     }
     reader.readAsDataURL(file)
   }
@@ -146,7 +160,18 @@ export function RoomEditor({ config, onSave, onCancel }: {
   return (
     <div ref={containerRef} className="relative h-full touch-none overflow-hidden bg-room-bg text-room-ink">
       <div style={stageStyle}>
-        <img src={wallpaper.src} alt="" draggable={false} className="absolute inset-0 h-full w-full select-none" />
+        {wallpaper.kind === 'video' ? (
+          <video
+            src={wallpaper.src}
+            autoPlay
+            muted
+            loop
+            playsInline
+            className="absolute inset-0 h-full w-full object-fill select-none"
+          />
+        ) : (
+          <img src={wallpaper.src} alt="" draggable={false} className="absolute inset-0 h-full w-full select-none" />
+        )}
         {/* Interaction surface */}
         <div
           ref={stageRef}
@@ -259,7 +284,7 @@ export function RoomEditor({ config, onSave, onCancel }: {
       <input
         ref={fileInput}
         type="file"
-        accept="image/*"
+        accept="image/*,video/mp4,video/webm"
         className="hidden"
         onChange={(event) => {
           const file = event.target.files?.[0]

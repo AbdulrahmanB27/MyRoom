@@ -33,17 +33,24 @@
   <!-- skylight -->
   <rect x="540" y="40" width="840" height="380" rx="14" fill="#2b2231"/>
   <rect x="566" y="64" width="788" height="332" rx="8" fill="url(#glass)"/>
-  <line x1="960" y1="64" x2="960" y2="396" stroke="#2b2231" stroke-width="18"/>
-  <g stroke="#9db4d6" stroke-opacity="0.30" stroke-width="3" stroke-linecap="round">
-    <line x1="640" y1="90" x2="610" y2="180"/><line x1="720" y1="120" x2="686" y2="230"/>
-    <line x1="800" y1="80" x2="768" y2="190"/><line x1="880" y1="150" x2="846" y2="260"/>
-    <line x1="920" y1="90" x2="890" y2="170"/><line x1="1030" y1="110" x2="998" y2="220"/>
-    <line x1="1110" y1="80" x2="1078" y2="190"/><line x1="1190" y1="140" x2="1156" y2="250"/>
-    <line x1="1270" y1="90" x2="1238" y2="200"/><line x1="1330" y1="160" x2="1300" y2="250"/>
-    <line x1="700" y1="270" x2="672" y2="360"/><line x1="850" y1="300" x2="822" y2="380"/>
-    <line x1="990" y1="280" x2="960" y2="370"/><line x1="1130" y1="300" x2="1100" y2="385"/>
-    <line x1="1250" y1="270" x2="1222" y2="360"/>
+  <clipPath id="skylightClip"><rect x="566" y="64" width="788" height="332" rx="8"/></clipPath>
+  <g clip-path="url(#skylightClip)">
+    <g>
+      <g id="rain" stroke="#9db4d6" stroke-opacity="0.30" stroke-width="3" stroke-linecap="round">
+        <line x1="640" y1="90" x2="610" y2="180"/><line x1="720" y1="120" x2="686" y2="230"/>
+        <line x1="800" y1="80" x2="768" y2="190"/><line x1="880" y1="150" x2="846" y2="260"/>
+        <line x1="920" y1="90" x2="890" y2="170"/><line x1="1030" y1="110" x2="998" y2="220"/>
+        <line x1="1110" y1="80" x2="1078" y2="190"/><line x1="1190" y1="140" x2="1156" y2="250"/>
+        <line x1="1270" y1="90" x2="1238" y2="200"/><line x1="1330" y1="160" x2="1300" y2="250"/>
+        <line x1="700" y1="270" x2="672" y2="360"/><line x1="850" y1="300" x2="822" y2="380"/>
+        <line x1="990" y1="280" x2="960" y2="370"/><line x1="1130" y1="300" x2="1100" y2="385"/>
+        <line x1="1250" y1="270" x2="1222" y2="360"/>
+      </g>
+      <use href="#rain" transform="translate(0,-400)"/>
+      <animateTransform attributeName="transform" type="translate" from="0 0" to="0 400" dur="1.5s" repeatCount="indefinite"/>
+    </g>
   </g>
+  <line x1="960" y1="64" x2="960" y2="396" stroke="#2b2231" stroke-width="18"/>
 
   <!-- floor -->
   <rect x="0" y="860" width="1920" height="220" fill="#191219"/>
@@ -81,7 +88,9 @@
   <rect x="302" y="492" width="26" height="24" rx="3" fill="#cfc0a2"/>
 
   <!-- lamp glow (behind desk objects) -->
-  <ellipse cx="960" cy="620" rx="520" ry="380" fill="url(#lampGlow)"/>
+  <ellipse cx="960" cy="620" rx="520" ry="380" fill="url(#lampGlow)">
+    <animate attributeName="opacity" values="1;0.82;1;0.9;1" dur="7s" repeatCount="indefinite"/>
+  </ellipse>
 
   <!-- desk -->
   <rect x="510" y="698" width="900" height="28" rx="8" fill="#54402c"/>

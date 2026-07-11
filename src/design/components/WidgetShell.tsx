@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from 'react'
+import type { ComponentType, MouseEvent, ReactNode } from 'react'
 import { cn } from '../cn'
 
 export interface WidgetShellProps {
@@ -6,7 +6,7 @@ export interface WidgetShellProps {
   icon: ComponentType<{ className?: string }>
   /** CSS color reference, e.g. 'var(--color-ideas)'. */
   accent: string
-  onOpen?: () => void
+  onOpen?: (event: MouseEvent<HTMLButtonElement>) => void
   children: ReactNode
   className?: string
 }

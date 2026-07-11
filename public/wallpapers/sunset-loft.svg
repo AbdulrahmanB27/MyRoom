@@ -26,8 +26,23 @@
   <!-- window: sky, sun, skyline -->
   <rect x="340" y="40" width="1240" height="860" rx="16" fill="#4a3428"/>
   <rect x="372" y="72" width="1176" height="796" rx="8" fill="url(#sky)"/>
-  <circle cx="960" cy="560" r="200" fill="url(#sunGlow)"/>
+  <circle cx="960" cy="560" r="200" fill="url(#sunGlow)">
+    <animate attributeName="opacity" values="1;0.8;1" dur="8s" repeatCount="indefinite"/>
+  </circle>
   <circle cx="960" cy="560" r="64" fill="#fff0c4"/>
+  <clipPath id="glassClip"><rect x="372" y="72" width="1176" height="796" rx="8"/></clipPath>
+  <g clip-path="url(#glassClip)">
+    <g fill="#ffe9c0" opacity="0.45">
+      <ellipse cx="0" cy="230" rx="150" ry="28"/>
+      <ellipse cx="110" cy="252" rx="95" ry="20"/>
+      <animateTransform attributeName="transform" type="translate" from="-260 0" to="1720 0" dur="90s" repeatCount="indefinite"/>
+    </g>
+    <g fill="#ffe2b0" opacity="0.35">
+      <ellipse cx="0" cy="150" rx="110" ry="22"/>
+      <ellipse cx="80" cy="166" rx="70" ry="16"/>
+      <animateTransform attributeName="transform" type="translate" from="1660 0" to="-300 0" dur="120s" repeatCount="indefinite"/>
+    </g>
+  </g>
   <g fill="#8a4a3c">
     <rect x="372" y="700" width="120" height="168"/><rect x="512" y="640" width="90" height="228"/>
     <rect x="618" y="690" width="130" height="178"/><rect x="768" y="620" width="80" height="248"/>

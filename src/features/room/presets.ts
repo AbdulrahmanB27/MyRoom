@@ -74,10 +74,14 @@ export const defaultRoomConfig: RoomConfig = {
   showHints: true,
 }
 
-export function resolveWallpaper(config: RoomConfig): { src: string; aspect: number } {
+export function resolveWallpaper(config: RoomConfig): { src: string; aspect: number; kind: 'image' | 'video' } {
   if (config.wallpaperId === 'custom' && config.customWallpaper) {
-    return { src: config.customWallpaper, aspect: config.customAspect ?? 16 / 9 }
+    return {
+      src: config.customWallpaper,
+      aspect: config.customAspect ?? 16 / 9,
+      kind: config.customKind ?? 'image',
+    }
   }
   const preset = getPreset(config.wallpaperId) ?? wallpaperPresets[0]
-  return { src: preset.src, aspect: preset.aspect }
+  return { src: preset.src, aspect: preset.aspect, kind: 'image' }
 }

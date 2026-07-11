@@ -46,6 +46,38 @@
   --duration-ambient: 600ms;
 }
 
+/* Room overlays grow out of the hotspot that opened them. */
+@keyframes room-overlay-in {
+  from {
+    opacity: 0;
+    transform: scale(0.12);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes room-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.room-overlay-panel {
+  animation: room-overlay-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.room-overlay-backdrop {
+  animation: room-fade-in 240ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-overlay-panel,
+  .room-overlay-backdrop {
+    animation: none;
+  }
+}
+
 @layer base {
   html {
     height: 100%;

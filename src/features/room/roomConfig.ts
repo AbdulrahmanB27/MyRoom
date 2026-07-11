@@ -21,6 +21,8 @@ export interface RoomConfig {
   customWallpaper?: string
   /** Aspect ratio of the custom wallpaper, measured at upload time. */
   customAspect?: number
+  /** Custom wallpapers can be still images or looping videos. */
+  customKind?: 'image' | 'video'
   hotspots: RoomHotspot[]
   /** Faint outlines on interactive regions even without hover. */
   showHints: boolean

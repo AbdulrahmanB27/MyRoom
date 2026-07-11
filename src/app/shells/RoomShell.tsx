@@ -4,7 +4,7 @@ import { Route, Routes, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { cn } from '@/design/cn'
-import { RoomDashboardOverlay, RoomModuleOverlay } from '@/features/room/RoomOverlay'
+import { overlayOriginFrom, RoomDashboardOverlay, RoomModuleOverlay, type OverlayOrigin } from '@/features/room/RoomOverlay'
 import { RoomEditor } from '@/features/room/RoomEditor'
 import { defaultRoomConfig, resolveWallpaper } from '@/features/room/presets'
 import { createRoomConfigService, DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
@@ -14,14 +14,14 @@ import { useRoomStage } from '@/features/room/useRoomStage'
 function HotspotButton({ hotspot, showHint, onOpen }: {
   hotspot: RoomHotspot
   showHint: boolean
-  onOpen: () => void
+  onOpen: (origin: OverlayOrigin) => void
 }) {
   const target = getRoomTarget(hotspot.target)
   if (!target) return null
   return (
     <button
       type="button"
-      onClick={onOpen}
+      onClick={(event) => onOpen(overlayOriginFrom(event.currentTarget))}
       aria-label={`Open ${target.name}`}
       className="group absolute rounded-xl outline-none focus-visible:opacity-100"
       style={{
@@ -97,22 +97,34 @@ export function RoomShell() {
   return (
     <div ref={containerRef} className="relative h-full overflow-hidden bg-room-bg text-room-ink">
       <div style={stageStyle}>
-        <img
-          src={wallpaper.src}
-          alt=""
-          draggable={false}
-          className="absolute inset-0 h-full w-full select-none"
-        />
+        {wallpaper.kind === 'video' ? (
+          <video
+            src={wallpaper.src}
+            autoPlay
+            muted
+            loop
+            playsInline
+            className="absolute inset-0 h-full w-full object-fill select-none"
+          />
+        ) : (
+          <img
+            src={wallpaper.src}
+            alt=""
+            draggable={false}
+            className="absolute inset-0 h-full w-full select-none"
+          />
+        )}
         {config?.hotspots.map((hotspot) => (
           <HotspotButton
             key={hotspot.id}
             hotspot={hotspot}
             showHint={config.showHints}
-            onOpen={() =>
+            onOpen={(origin) =>
               navigate(
                 hotspot.target === DASHBOARD_TARGET
                   ? '/room/dashboard'
                   : `/room/${registry.get(hotspot.target)?.basePath ?? hotspot.target}`,
+                { state: { origin } },
               )
             }
           />
