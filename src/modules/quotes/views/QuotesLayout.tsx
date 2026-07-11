@@ -1,0 +1,93 @@
+import { Check, Plus } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
+import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { Button, Input, Tabs } from '@/design/components'
+import { useQuotesService } from '../hooks/useQuotes'
+
+const tabs = [
+  { id: 'library', label: 'Library', segment: '' },
+  { id: 'themes', label: 'Themes', segment: 'themes' },
+  { id: 'favorites', label: 'Favorites', segment: 'favorites' },
+  { id: 'random', label: 'Random', segment: 'random' },
+  { id: 'archived', label: 'Archived', segment: 'archived' },
+]
+
+export interface QuotesOutletContext {
+  savedAt: number
+}
+
+export function useQuotesOutletContext(): QuotesOutletContext {
+  return useOutletContext<QuotesOutletContext>()
+}
+
+/** Shared frame: quick quote saving + view tabs. */
+export function QuotesLayout() {
+  const base = useModuleBasePath('quotes')
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const service = useQuotesService()
+  const [text, setText] = useState('')
+  const [author, setAuthor] = useState('')
+  const [flash, setFlash] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>(null)
+  const [savedAt, setSavedAt] = useState(0)
+
+  const segment = pathname.slice(base.length).split('/').filter(Boolean)[0] ?? ''
+  const activeId = tabs.find((tab) => tab.segment === segment)?.id ?? 'library'
+
+  async function save() {
+    if (!text.trim()) return
+    await service.captureQuote({ text, author })
+    setText('')
+    setAuthor('')
+    setFlash(true)
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => setFlash(false), 1500)
+    setSavedAt(Date.now())
+    if (activeId !== 'library') navigate(base)
+  }
+
+  return (
+    <div className="space-y-5">
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void save()
+        }}
+      >
+        <Input
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder="Words worth keeping close"
+          aria-label="Quote text"
+          autoComplete="off"
+          className="min-w-56 flex-[2]"
+        />
+        <Input
+          value={author}
+          onChange={(event) => setAuthor(event.target.value)}
+          placeholder="Author (optional)"
+          aria-label="Quote author"
+          autoComplete="off"
+          className="min-w-32 flex-1"
+        />
+        <Button type="submit" variant="primary" disabled={!text.trim()} className="shrink-0">
+          {flash ? <Check className="size-4" /> : <Plus className="size-4" />}
+          {flash ? 'Saved' : 'Save quote'}
+        </Button>
+      </form>
+      <Tabs
+        items={tabs}
+        activeId={activeId}
+        accent="var(--color-quotes)"
+        onSelect={(id) => {
+          const tab = tabs.find((candidate) => candidate.id === id)
+          navigate(tab?.segment ? `${base}/${tab.segment}` : base)
+        }}
+      />
+      <Outlet context={{ savedAt } satisfies QuotesOutletContext} />
+    </div>
+  )
+}

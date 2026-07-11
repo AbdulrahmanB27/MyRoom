@@ -1,13 +1,13 @@
 import { Quote } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
 import { QUOTES_COLLECTION } from './schema'
-import { QuotesHome } from './views/QuotesHome'
+import { QuotesModule } from './views/QuotesModule'
 import { QuotesWidget } from './widget/QuotesWidget'
 
 export const quotesManifest: ModuleManifest = {
   id: 'quotes',
   name: 'Quotes',
-  version: '0.1.0',
+  version: '0.2.0',
   description: 'Words worth keeping close.',
   icon: Quote,
   accentColor: 'var(--color-quotes)',
@@ -23,7 +23,7 @@ export const quotesManifest: ModuleManifest = {
     { id: 'random', label: 'Random', path: 'random' },
     { id: 'archived', label: 'Archived', path: 'archived' },
   ],
-  View: QuotesHome,
+  View: QuotesModule,
   widget: {
     title: 'Quotes',
     size: 'small',
@@ -31,6 +31,6 @@ export const quotesManifest: ModuleManifest = {
     Component: QuotesWidget,
   },
   settings: {
-    defaults: { surface: 'random' },
+    defaults: { defaultView: 'library' },
   },
 }

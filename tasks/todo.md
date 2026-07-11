@@ -11,7 +11,7 @@ Use this file to track major work.
 - [x] Build Habits and Day Tracker module (Phase 3 — completed 2026-07-11)
 - [x] Build Tasks module (Phase 4 — completed 2026-07-12)
 - [x] Build Goals module (Phase 5 — completed 2026-07-12)
-- [ ] Build Quotes module (Phase 6)
+- [x] Build Quotes module (Phase 6 — completed 2026-07-12)
 - [ ] Integrate hub cross-module features (Phase 7)
 - [ ] Polish room mode and simple mode (Phase 8)
 
@@ -91,11 +91,22 @@ Per `docs/build-plans/PHASE_5_GOALS_BUILD_PLAN.md`:
 - Shared-layer addition: ProgressBar in the design system
 - 10 service tests (88 total green); verified in browser: create → roadmap → toggle → poster; cork-board room overlay with live goal card
 
-### Notes for Phase 6 (Quotes)
+## Completed: Phase 6 — Quotes (2026-07-12)
 
-- Last module: Library / Themes / Favorites / Random / Archived views per NAVIGATION_MODEL
-- Simplest schema (single Quote entity) — a good place to keep V1 restraint
-- Random view: pick a quote deterministically per day? Spec check first
+Per `docs/build-plans/PHASE_6_QUOTES_BUILD_PLAN.md`. **All five V1 modules are now real.**
+
+- Schema: single Quote entity (text, author, source, theme, occasion, tags, favorite)
+- Service: quick save (text + optional author), search across all fields, theme/occasion/tag filters, author sort, theme groups (unthemed last), random surfacing (empty-safe, excludes current so "Another" always changes, optional theme scope, never archived), widget overview with a surfaced quote
+- Views: Library (search + filters), Themes (groups → theme detail incl. Unthemed), Favorites, Random (large serif display + Another + Favorite), Archived (restore/delete), detail editor (source, theme/occasion with suggestions, tags)
+- Widget now shows a rotating surfaced quote with attribution
+- 10 service tests (98 total green); verified in browser: save, theme grouping, Random draw + Another, gallery-wall room overlay
+
+### Notes for Phase 7 (Hub Integration & Cross-Module)
+
+- Cross-module links UI (link service exists in core since Phase 1)
+- Global search across modules (manifests could declare searchable collections/fields)
+- Global quick add in hub shells
+- Room/simple dashboard polish; consider a day-color glow on the room's calendar hotspot
 
 ## Active Task Template
 
