@@ -1,0 +1,505 @@
+# Goals Module Spec
+
+## Status
+Draft reference module spec for V1.
+
+## Purpose
+
+The Goals module exists to make long-term outcomes visible and actionable.
+
+Its job is to let the user:
+
+- define an end goal clearly
+- describe why the goal matters
+- break the goal into milestones or roadmap steps
+- track progress without turning the module into a full project manager
+- surface either the final goal or the next milestone in the UI
+- keep important goals visible inside both the hub and standalone mode
+- connect goals to other modules later, especially tasks, habits, quotes, and ideas
+
+This module should feel motivational at a glance and structured when opened.
+
+## Product Role
+
+The Goals module serves these roles:
+
+1. It is a real standalone product for long-term planning.
+2. It gives the hub a strong motivational layer through the goals poster concept.
+3. It acts as the bridge between intention and execution across the broader system.
+
+The goals system should stay focused on outcomes and milestones. It should not absorb all task logic or become a calendar planner.
+
+## V1 Goals
+
+V1 must include:
+
+- create and edit goals
+- define a title and vision statement
+- optional target date
+- optional priority
+- milestone or roadmap list
+- manual milestone completion
+- active, completed, and archived goal states
+- choose whether widget shows final goal or next milestone
+- export and import
+- widget support in room and simple dashboard modes
+- standalone-local compatibility
+- hub compatibility
+
+V1 does not need to include:
+
+- dependency graphs between milestones
+- automated progress scoring
+- review history timeline
+- collaboration
+- AI-generated roadmaps
+- deep calendar integration
+- complex scoring systems
+
+## User Problems This Module Solves
+
+- I want to keep major goals visible instead of buried.
+- I want a clear statement of what I am aiming toward.
+- I want to break a goal into milestones without turning it into a full project plan.
+- I want my next meaningful step visible.
+- I want the room and dashboard to remind me what matters most.
+- I want to connect habits and tasks to larger outcomes later.
+
+## Design Principles
+
+### 1. Vision first
+The end goal should be easy to define and easy to revisit.
+
+### 2. Milestones second
+Roadmaps should support the goal, not overpower it.
+
+### 3. Motivation plus structure
+The module should feel inspiring without becoming vague.
+
+### 4. Clarity over complexity
+Progress should be understandable at a glance.
+
+### 5. Same behavior across shells
+Core goal actions must stay consistent in:
+
+- standalone mode
+- hub simple mode
+- room mode entry
+
+## Runtime Support
+
+### Supported runtime modes
+- `standalone-local`
+- `hub-local-dev`
+- `hub-connected`
+
+### Runtime expectations
+In all supported modes, the module must preserve the same core workflows:
+
+- create goal
+- edit goal
+- add and reorder milestones
+- complete milestones
+- archive and complete goals
+- switch widget display mode
+- browse active and archived goals
+
+Hub mode may enhance the module with:
+
+- room widget and wall poster object
+- global quick add integration
+- cross-module links later
+- shared dashboard summaries
+- inclusion in weekly review features later
+
+Standalone mode must still feel complete without those additions.
+
+## Manifest Definition
+
+Suggested manifest values:
+
+```ts
+export const goalsManifest = {
+  id: "goals",
+  name: "Goals",
+  version: "1.0.0",
+  description: "Define long-term goals and track milestone roadmaps.",
+  icon: "target",
+  accentColor: "purple",
+  category: "core",
+  supportsStandalone: true,
+  supportsHub: true,
+  routes: {
+    standaloneHome: "/goals/active",
+    hubHome: "/hub/goals/active"
+  },
+  widget: {
+    enabled: true,
+    defaultRoomSlot: "goals-poster",
+    defaultSize: "md"
+  },
+  capabilities: {
+    quickAdd: true,
+    search: true,
+    exportImport: true,
+    crossLinks: true,
+    reports: true
+  }
+}
+```
+
+## Primary Entity
+
+### `Goal`
+
+Use the base entity rules from `docs/DATA_MODEL.md`.
+
+Required fields:
+
+- `id`
+- `userId`
+- `title`
+- `vision`
+- `status`
+- `targetDate`
+- `priority`
+- `displayMode`
+- `createdAt`
+- `updatedAt`
+- `archived`
+
+### Suggested V1 status values
+- `active`
+- `completed`
+- `archived`
+
+### Suggested V1 display modes
+- `final-goal`
+- `next-milestone`
+
+### Field intent
+
+#### `title`
+Short name of the goal.
+
+#### `vision`
+Longer statement describing the outcome and why it matters.
+
+#### `targetDate`
+Optional target date for the goal.
+
+#### `priority`
+Optional importance indicator.
+Suggested scale:
+- `1`
+- `2`
+- `3`
+- `4`
+- `5`
+
+#### `displayMode`
+Controls whether the widget and room object emphasize:
+- the final goal
+- the next milestone
+
+## Supporting Entity
+
+### `Milestone`
+
+Required fields:
+
+- `id`
+- `goalId`
+- `title`
+- `description`
+- `orderIndex`
+- `completed`
+- `completedAt`
+- `createdAt`
+- `updatedAt`
+
+### Milestone behavior
+
+Milestones should be:
+- manually ordered
+- easy to add
+- easy to edit
+- easy to mark complete
+- easy to reorder
+
+V1 should not require milestone dependencies or scheduling logic.
+
+## Core Views
+
+### 1. Active Goals
+Purpose:
+Primary home view showing all active goals.
+
+Should support:
+- list or card view of active goals
+- goal title
+- short vision preview
+- milestone progress summary
+- quick open to detail
+- search and filter
+
+### 2. Goal Detail
+Purpose:
+Full goal editing and roadmap management.
+
+Should include:
+- goal title
+- vision statement
+- target date
+- priority
+- display mode toggle
+- milestones list
+- milestone completion controls
+- archive and complete actions
+
+### 3. Roadmaps
+Purpose:
+A module-level view focused on milestones across goals.
+
+Should support:
+- grouped milestones by goal
+- completion state
+- next milestone emphasis
+- easier roadmap review
+
+### 4. Completed Goals
+Purpose:
+View goals that have been completed.
+
+Should support:
+- review of completed goals
+- milestone completion summary
+- optional completion date display
+
+### 5. Archived Goals
+Purpose:
+Hide inactive goals without deleting them.
+
+Should support:
+- restore later
+- browse history
+
+## Main Workflows
+
+### Quick add goal
+Fast path should capture:
+- title
+- optional short vision
+
+Then save directly into active goals.
+
+### Deep goal creation
+Full form should allow:
+- title
+- vision
+- target date
+- priority
+- initial milestones
+- display mode
+
+### Add milestone
+User adds roadmap steps from within goal detail.
+
+### Complete milestone
+Mark milestone complete manually.
+
+### Complete goal
+Allowed when the user decides the goal is achieved.
+
+### Archive goal
+Used to remove goals from active view without deleting them.
+
+## Search and Filters
+
+V1 search should support:
+- title
+- vision
+- milestone titles
+
+V1 filters should support:
+- status
+- priority
+- has target date
+- display mode
+
+## Widget Behavior
+
+The Goals widget should be one of the strongest motivational elements in the product.
+
+### In room mode
+The module is represented by a goals poster, wall frame, or pinned roadmap board.
+
+The widget should show either:
+- final goal title and short vision
+- next milestone and progress state
+
+The room object should be readable at a glance and feel like a persistent reminder.
+
+### In simple mode dashboard
+The widget should show:
+- active goal title
+- current display text
+- milestone progress summary
+- quick open
+
+### Widget actions
+- open goals module
+- quick add goal
+- toggle displayed emphasis later if desired
+
+## Room Object Behavior
+
+Suggested room object: `goals-poster`
+
+Behavior:
+- hover shows subtle affordance
+- click opens Goals module
+- quick add action optional on hover or adjacent control
+- text on the poster should reflect current display mode
+
+The room object should feel like a real reminder, not just a decorative icon.
+
+## Standalone Behavior
+
+When opened standalone, the Goals module should feel like a focused long-term planning app.
+
+### Standalone home
+`/goals/active`
+
+### Standalone requirements
+- active goals view
+- goal detail editing
+- roadmap management
+- module-level search
+- settings
+- export/import
+
+Standalone mode must not depend on the room, shared dashboard, or cross-module links.
+
+## Hub Behavior
+
+When opened in the hub, the Goals module should integrate with:
+
+- room object and poster widget
+- simple mode dashboard
+- global quick add later
+- shared search later
+- cross-module links later
+
+Hub mode should not change the meaning of goal data. It should only enhance visibility and connectivity.
+
+## Cross-Module Link Opportunities
+
+Not required in V1, but should be planned for.
+
+Likely future links:
+- goal -> task
+- goal -> habit
+- goal -> quote
+- goal -> idea
+
+Examples:
+- a goal linked to habits that support it
+- a goal linked to tasks that advance it
+- a goal linked to a quote that reinforces it
+
+## Suggested Internal Navigation
+
+- Active Goals
+- Roadmaps
+- Completed
+- Archived
+
+## Suggested Folder Structure
+
+```text
+src/modules/goals/
+  manifest/
+    index.ts
+  types/
+    index.ts
+  schema/
+    goal.schema.ts
+    milestone.schema.ts
+  services/
+    goal.service.ts
+  storage/
+    goal.repository.ts
+  hooks/
+    useGoals.ts
+    useGoalSearch.ts
+  components/
+    GoalCard.tsx
+    GoalEditor.tsx
+    MilestoneList.tsx
+    GoalFilters.tsx
+  views/
+    GoalsActiveView.tsx
+    GoalDetailView.tsx
+    GoalsRoadmapsView.tsx
+    GoalsCompletedView.tsx
+    GoalsArchivedView.tsx
+  widgets/
+    GoalsWidget.tsx
+    GoalsRoomObject.tsx
+  settings/
+    goals.settings.ts
+  utils/
+    goalProgress.ts
+  tests/
+    goal.service.test.ts
+```
+
+## V1 Implementation Order
+
+1. Define `Goal` and `Milestone` types and schema.
+2. Build local repository and service layer.
+3. Build Active Goals view.
+4. Build Goal Detail and milestone editing.
+5. Build Completed and Archived views.
+6. Add search and filters.
+7. Add widget and room object.
+8. Verify standalone mode.
+9. Verify hub mode.
+10. Add export/import.
+
+## Verification Checklist
+
+Before calling the module complete, verify:
+
+- goals can be created, edited, archived, and completed
+- milestones can be added, reordered, edited, and completed
+- active and archived views behave correctly
+- widget reflects chosen display mode correctly
+- standalone-local mode works cleanly
+- hub-local-dev mode works cleanly
+- no direct dependency on other modules exists
+- export/import behaves correctly
+- no console errors appear
+- visual language matches shared design system
+
+## Future Enhancements
+
+Possible later additions:
+
+- progress notes
+- review history
+- automated progress percentage
+- goal templates
+- linked habit summaries
+- linked task summaries
+- weekly review integration
+- richer poster visual modes
+
+## Final Guideline
+
+This module should help the user remember what matters and what comes next.
+
+It should stay motivating, structured, and calm.
+
+It must not become a full project manager or calendar planner.

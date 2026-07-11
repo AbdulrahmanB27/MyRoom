@@ -1,0 +1,239 @@
+# Architecture Overview
+
+## Purpose
+
+This project is a modular self-management platform built around a shared foundation and a set of deep, independently usable modules.
+
+The architecture supports:
+
+- standalone module use with local storage
+- a connected hub with shared cloud data
+- consistent UI across room mode, simple mode, and standalone mode
+- future extensibility toward user-created modules
+
+## Product Shape
+
+The system has three shells:
+
+### 1. Room Mode
+A themed spatial dashboard that acts as a visual entry point into modules.
+
+### 2. Simple Mode
+A standard productivity UI focused on speed, clarity, and power use.
+
+### 3. Standalone Module Mode
+A focused shell for running one module independently.
+
+These shells wrap the same underlying modules.
+
+## Core Principle
+
+Same modules, same data shape, same actions, different shells.
+
+The shell changes presentation and navigation. It does not redefine the module.
+
+## Runtime Modes
+
+### `standalone-local`
+- one module only
+- local storage
+- no backend required
+
+### `hub-local-dev`
+- hub shell
+- local or mocked storage
+- useful during development before backend is ready
+
+### `hub-connected`
+- hub shell
+- real backend
+- shared cloud data
+- cross-module features enabled
+
+## Architectural Layers
+
+### Shell Layer
+Responsible for:
+
+- room mode
+- simple mode
+- standalone wrappers
+- top-level navigation
+- shell-specific layout
+
+### Module Layer
+Responsible for:
+
+- module business logic
+- module views
+- module widgets
+- module settings
+- module-specific schemas and services
+
+### Core Platform Layer
+Responsible for:
+
+- runtime detection
+- storage interfaces
+- auth
+- module registry
+- linking system
+- search framework
+- settings framework
+- shared types and utilities
+
+### Design System Layer
+Responsible for:
+
+- design tokens
+- shared UI components
+- layout patterns
+- motion rules
+- icons and visual consistency
+
+### Adapter Layer
+Responsible for:
+
+- local IndexedDB storage adapter
+- cloud API adapter
+- future hybrid sync adapter
+
+## Separation Rules
+
+### Rule 1
+Modules own business logic.
+
+### Rule 2
+The hub owns shell behavior, not module business logic.
+
+### Rule 3
+Modules must not directly depend on each other's internals.
+
+### Rule 4
+Cross-module relationships go through the shared linking system.
+
+### Rule 5
+Storage access always goes through the storage interface.
+
+## Top-Level Directory Model
+
+```text
+/src/app
+/src/core
+/src/design
+/src/modules
+/src/features
+/src/adapters
+/src/state
+/docs
+/tasks
+```
+
+## Key Folders
+
+### `/src/app`
+Shells and shell routing.
+
+Contains:
+
+- hub
+- standalone
+- shell layouts
+- shell routes
+
+### `/src/core`
+Shared platform logic.
+
+Contains:
+
+- auth
+- storage interfaces
+- module registry
+- links
+- search
+- settings
+- runtime handling
+- shared types
+
+### `/src/design`
+Shared design system.
+
+Contains:
+
+- tokens
+- components
+- layout patterns
+- icons
+- motion
+
+### `/src/modules`
+All real product modules.
+
+Each module should be self-contained but follow the same internal structure.
+
+### `/src/features`
+Cross-module product features that are not standalone modules.
+
+Examples:
+
+- dashboard
+- global search
+- quick add
+- export/import
+
+### `/src/adapters`
+Concrete storage implementations.
+
+Examples:
+
+- local
+- cloud
+- hybrid-later
+
+## Module Independence
+
+A module should be buildable, testable, and navigable as its own unit.
+
+A module must define:
+
+- metadata
+- views
+- widget
+- settings
+- schema
+- service layer
+- storage usage through the shared interface
+
+## Shared Linking Model
+
+Modules remain separate, but items can connect.
+
+Examples:
+
+- idea -> goal
+- idea -> task
+- habit -> goal
+- goal -> quote
+
+All such relationships are stored through the shared link system.
+
+## Storage Model
+
+UI code must never talk directly to IndexedDB or backend APIs.
+
+Use this flow:
+
+`view -> hook -> service -> repository -> storage interface -> adapter`
+
+This is what preserves compatibility between standalone and hub-connected modes.
+
+## Future Direction
+
+The architecture should remain compatible with a later module-builder product.
+
+That means:
+
+- modules should register through manifests
+- widgets should declare their capabilities
+- shell integration should remain manifest-driven
+- first-party modules should already follow the same structure a generated module would follow later

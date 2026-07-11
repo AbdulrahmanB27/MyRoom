@@ -1,0 +1,276 @@
+# Data Model and Linking Overview
+
+## Goal
+
+Keep modules independent while still allowing cross-module relationships.
+
+The system uses:
+
+- separate data entities per module
+- shared system data
+- a shared linking system
+
+## Core Principle
+
+Do not force all module data into one giant generic table.
+
+Instead:
+
+- each module owns its own entities
+- shared services manage common concerns
+- cross-module relationships are stored separately through links
+
+## Base Entity Fields
+
+Every primary entity should include:
+
+- `id`
+- `userId`
+- `createdAt`
+- `updatedAt`
+- `archived`
+- `archivedAt` if applicable
+- `deleted` only if soft delete is used
+
+## Module Entities
+
+### Ideas Module
+#### `Idea`
+Fields:
+
+- `id`
+- `userId`
+- `title`
+- `quickNote`
+- `details`
+- `category`
+- `tags`
+- `status`
+- `pinned`
+- `collectionId`
+- `createdAt`
+- `updatedAt`
+- `archived`
+
+### Tasks Module
+#### `Task`
+Fields:
+
+- `id`
+- `userId`
+- `title`
+- `description`
+- `status`
+- `priority`
+- `dueDate`
+- `projectId`
+- `tags`
+- `createdAt`
+- `updatedAt`
+- `completedAt`
+- `archived`
+
+#### `Project`
+Fields:
+
+- `id`
+- `userId`
+- `title`
+- `description`
+- `status`
+- `tags`
+- `createdAt`
+- `updatedAt`
+- `archived`
+
+### Habits and Day Tracker Module
+#### `Habit`
+Fields:
+
+- `id`
+- `userId`
+- `name`
+- `category`
+- `frequency`
+- `active`
+- `color`
+- `createdAt`
+- `updatedAt`
+- `archived`
+
+#### `HabitEntry`
+Fields:
+
+- `id`
+- `userId`
+- `habitId`
+- `date`
+- `value`
+- `createdAt`
+- `updatedAt`
+
+#### `DayLog`
+Fields:
+
+- `id`
+- `userId`
+- `date`
+- `dayColor`
+- `sleepStart`
+- `sleepEnd`
+- `sleepQuality`
+- `note`
+- `createdAt`
+- `updatedAt`
+
+### Goals Module
+#### `Goal`
+Fields:
+
+- `id`
+- `userId`
+- `title`
+- `vision`
+- `status`
+- `targetDate`
+- `priority`
+- `createdAt`
+- `updatedAt`
+- `archived`
+
+#### `Milestone`
+Fields:
+
+- `id`
+- `userId`
+- `goalId`
+- `title`
+- `description`
+- `orderIndex`
+- `completed`
+- `completedAt`
+- `createdAt`
+- `updatedAt`
+
+### Quotes Module
+#### `Quote`
+Fields:
+
+- `id`
+- `userId`
+- `text`
+- `author`
+- `source`
+- `theme`
+- `occasion`
+- `tags`
+- `favorite`
+- `createdAt`
+- `updatedAt`
+- `archived`
+
+## Shared System Data
+
+These entities belong to the platform rather than a module.
+
+### `UserSettings`
+Fields:
+
+- `id`
+- `userId`
+- `theme`
+- `defaultView`
+- `timeFormat`
+- `createdAt`
+- `updatedAt`
+
+### `ModuleSettings`
+Fields:
+
+- `id`
+- `userId`
+- `moduleId`
+- `settings`
+- `createdAt`
+- `updatedAt`
+
+### `LayoutItem`
+Fields:
+
+- `id`
+- `userId`
+- `moduleId`
+- `positionX`
+- `positionY`
+- `size`
+- `visible`
+- `createdAt`
+- `updatedAt`
+
+## Tag Strategy
+
+V1 uses module-specific tags.
+
+Reasons:
+
+- simpler implementation
+- fewer cross-module assumptions
+- easier standalone support
+
+Global tags can be added later if needed.
+
+## Linking System
+
+Cross-module relationships should be stored through a shared link entity.
+
+### `Link`
+Fields:
+
+- `id`
+- `userId`
+- `sourceModule`
+- `sourceId`
+- `targetModule`
+- `targetId`
+- `linkType`
+- `createdAt`
+
+## Example Relationships
+
+Examples:
+
+- idea -> goal
+- idea -> task
+- habit -> goal
+- goal -> quote
+
+## Linking Rules
+
+### Rule 1
+Modules must not directly depend on another module's storage shape.
+
+### Rule 2
+Modules discover cross-module relationships through links.
+
+### Rule 3
+A missing related module must not break the current module.
+
+## Storage Usage Pattern
+
+Required flow:
+
+`view -> hook -> service -> repository -> storage interface -> adapter`
+
+## Adapter Expectations
+
+### Local Adapter
+- for standalone-local mode
+- uses IndexedDB or local browser storage layers
+
+### Cloud Adapter
+- for hub-connected mode
+- uses backend API through shared storage interface
+
+### Hybrid Adapter
+- later phase
+- local cache plus sync behavior

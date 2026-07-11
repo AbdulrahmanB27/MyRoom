@@ -1,0 +1,763 @@
+# TASKS_MODULE_SPEC.md
+
+## Purpose
+
+The Tasks module is the action layer of the system.
+
+Its role is to turn commitments, responsibilities, and project work into a clear, manageable workflow without becoming a full calendar or enterprise project management system.
+
+In V1, this module should support:
+
+- fast task capture
+- inbox processing
+- daily focus
+- project-specific tasks
+- priority scaling
+- clear status management
+- archive and completion flows
+- search and filtering
+
+This module must work in both:
+
+- standalone local mode
+- connected hub mode
+
+It must also be strong enough to function as a useful app on its own.
+
+---
+
+## Product Role
+
+Tasks answers:
+
+- What do I need to do?
+- What matters today?
+- What belongs to which project?
+- What is complete, active, waiting, or archived?
+
+It is not meant to answer:
+
+- What is my full calendar schedule?
+- How should every hour of my day be blocked?
+- How should teams collaborate?
+
+Those belong to future modules or future expansions, not V1.
+
+---
+
+## V1 Scope
+
+### In scope
+
+- task creation
+- task editing
+- inbox capture
+- today view
+- all tasks view
+- project grouping
+- priority scale
+- status changes
+- completion flow
+- archive flow
+- search
+- filters
+- basic notes/description per task
+- project entities inside the Tasks module
+
+### Out of scope for V1
+
+- full calendar scheduling
+- time blocking
+- dependencies between tasks
+- team collaboration
+- advanced recurring task engine
+- kanban boards
+- gantt or timeline views
+- notifications engine
+- automation rules
+
+---
+
+## Runtime Expectations
+
+### Standalone local mode
+
+The Tasks module must:
+
+- store data locally
+- work without auth
+- support export/import
+- provide its own settings
+- provide a full usable task workflow without the hub
+
+### Connected hub mode
+
+The Tasks module may additionally:
+
+- sync tasks across devices
+- support links to Ideas and Goals
+- appear in the room as a widget/object
+- participate in shared search and future reports
+
+The module's core behavior must remain the same in both modes.
+
+---
+
+## Module Manifest Draft
+
+```ts
+export const tasksManifest = {
+  id: "tasks",
+  name: "Tasks",
+  version: "1.0.0",
+  description: "Capture, organize, and complete daily and project-based tasks.",
+  icon: "checklist",
+  accentColor: "blue",
+  category: "core",
+  supportsStandalone: true,
+  supportsHub: true,
+  routes: {
+    standaloneHome: "/tasks/today",
+    hubHome: "/hub/tasks/today"
+  },
+  widget: {
+    enabled: true,
+    defaultRoomSlot: "planner-desk",
+    defaultSize: "md"
+  },
+  capabilities: {
+    quickAdd: true,
+    search: true,
+    exportImport: true,
+    crossLinks: true,
+    reports: false
+  }
+}
+```
+
+---
+
+## Data Model
+
+### Primary Entity: Task
+
+Required fields:
+
+- `id`
+- `userId`
+- `title`
+- `status`
+- `priority`
+- `createdAt`
+- `updatedAt`
+- `archived`
+
+Recommended V1 fields:
+
+- `description`
+- `projectId` (optional)
+- `tags` (array)
+- `dueDate` (optional)
+- `completedAt` (optional)
+- `archivedAt` (optional)
+
+Example shape:
+
+```ts
+export type TaskStatus =
+  | "inbox"
+  | "planned"
+  | "active"
+  | "waiting"
+  | "completed"
+  | "archived"
+
+export type TaskPriority = 1 | 2 | 3 | 4 | 5
+
+export interface Task {
+  id: string
+  userId: string
+  title: string
+  description?: string
+  status: TaskStatus
+  priority: TaskPriority
+  projectId?: string | null
+  tags: string[]
+  dueDate?: string | null
+  completedAt?: string | null
+  archived: boolean
+  archivedAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+```
+
+### Secondary Entity: Project
+
+Projects live inside the Tasks module in V1.
+
+Projects are lightweight containers used to group related tasks.
+
+Required fields:
+
+- `id`
+- `userId`
+- `title`
+- `createdAt`
+- `updatedAt`
+- `archived`
+
+Recommended fields:
+
+- `description`
+- `status`
+- `tags`
+
+Example shape:
+
+```ts
+export type ProjectStatus =
+  | "active"
+  | "paused"
+  | "completed"
+  | "archived"
+
+export interface TaskProject {
+  id: string
+  userId: string
+  title: string
+  description?: string
+  status: ProjectStatus
+  tags: string[]
+  archived: boolean
+  archivedAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+```
+
+---
+
+## Priority System
+
+V1 should use a simple five-level scale.
+
+Suggested labels:
+
+- `1` = critical
+- `2` = high
+- `3` = normal
+- `4` = low
+- `5` = someday
+
+This keeps the system structured without overcomplicating it.
+
+The UI may optionally show both:
+
+- numeric level
+- human-friendly label
+
+---
+
+## Status System
+
+V1 task statuses:
+
+- `inbox`
+- `planned`
+- `active`
+- `waiting`
+- `completed`
+- `archived`
+
+### Meaning
+
+#### Inbox
+Task was captured but not yet processed.
+
+#### Planned
+Task is valid and kept, but not part of current active work.
+
+#### Active
+Task is currently relevant and should be visible in normal working flows.
+
+#### Waiting
+Task cannot move forward yet due to some outside dependency or delay.
+
+#### Completed
+Task is finished.
+
+#### Archived
+Task is kept for record but removed from normal workflow.
+
+---
+
+## Views
+
+The Tasks module should have these V1 views.
+
+### 1. Inbox
+
+Purpose:
+
+- capture tasks quickly
+- process unorganized tasks later
+
+Contents:
+
+- all tasks with status `inbox`
+- quick edit controls
+- promote to planned/active
+- assign priority
+- assign project
+
+This is one of the most important views in the module.
+
+### 2. Today
+
+Purpose:
+
+- show what matters now
+- support daily execution
+
+Contents:
+
+- active tasks due today
+- optionally high-priority active tasks with no due date
+- grouped by priority or custom sort
+
+This should be the most focused operational screen.
+
+### 3. All Tasks
+
+Purpose:
+
+- provide the full searchable task list
+- support filtering and sorting
+
+Contents:
+
+- all non-archived tasks by default
+- filter controls
+- search field
+- sorting
+
+### 4. Projects
+
+Purpose:
+
+- group tasks by project
+- give project-specific visibility
+
+Contents:
+
+- project list
+- project detail view
+- tasks inside each project
+- basic project metadata
+
+### 5. Completed
+
+Purpose:
+
+- allow review of finished work
+- keep historical record visible without polluting active views
+
+### 6. Archived
+
+Purpose:
+
+- allow recovery and long-term storage of inactive tasks
+
+---
+
+## Task Detail View
+
+Opening a task should show:
+
+- title
+- description
+- status
+- priority
+- project
+- tags
+- due date
+- created date
+- updated date
+- completion state
+- archive actions
+- future cross-links section in hub mode
+
+This can be implemented as:
+
+- side panel on desktop
+- full-screen sheet/page on mobile
+
+---
+
+## Project Detail View
+
+A project page should show:
+
+- title
+- description
+- status
+- task count
+- active task count
+- completed task count
+- list of tasks in that project
+
+V1 should keep projects intentionally lightweight.
+
+Projects are for grouping, not for full project management complexity.
+
+---
+
+## Search Behavior
+
+Module-level search must support:
+
+- task title
+- task description
+- tags
+- project title
+
+In hub mode, tasks may also appear in global search.
+
+Search result display should show:
+
+- task title
+- status
+- priority
+- project if present
+- due date if present
+
+---
+
+## Filters
+
+V1 filters should include:
+
+- status
+- priority
+- project
+- due date presence
+- tags
+
+Sorting should include:
+
+- newest first
+- oldest first
+- priority
+- due date
+- recently updated
+
+---
+
+## Quick Add Behavior
+
+Tasks should support very fast capture.
+
+### Minimum quick add fields
+
+- title
+- optional priority
+- optional project
+
+Default behavior:
+
+- new task goes to `inbox` unless explicitly created elsewhere
+
+Quick add should be available in:
+
+- standalone header
+- simple mode global quick add
+- room object quick action if present
+
+---
+
+## Completion Behavior
+
+When a task is marked complete:
+
+- status becomes `completed`
+- `completedAt` is set
+- task moves out of active views
+- task remains searchable and reviewable in Completed view
+
+Completion should be reversible.
+
+If reverted:
+
+- `completedAt` becomes null
+- status returns to previous logical state or `active`
+
+---
+
+## Archive Behavior
+
+Archive is separate from complete.
+
+A task may be archived because it is:
+
+- no longer relevant
+- postponed indefinitely
+- kept only for record
+
+When archived:
+
+- `archived` becomes true
+- `archivedAt` is set
+- task no longer appears in default active lists
+- task remains accessible in Archived view
+
+Archiving should be reversible.
+
+---
+
+## Export and Import
+
+Standalone mode must support export/import.
+
+### Export
+
+Should export:
+
+- tasks
+- projects
+- related module settings if needed
+
+### Import
+
+Must:
+
+- validate schema
+- reject malformed payloads safely
+- avoid silent data corruption
+- handle duplicates predictably
+
+Recommended import options later:
+
+- merge
+- replace
+- skip duplicates
+
+V1 can start simpler if needed.
+
+---
+
+## Widget and Room Object Behavior
+
+### Simple dashboard widget
+
+The Tasks widget should show:
+
+- tasks due today count
+- active high-priority tasks count
+- a short list of top tasks
+- quick add action
+
+### Room object
+
+Suggested room object:
+
+- planner notebook
+- desk planner
+- clipboard
+
+Behavior:
+
+- primary click opens Tasks Today or main Tasks view
+- optional quick action adds a task
+- visual preview shows a few current tasks or counts
+
+This object should feel like a practical execution surface, not just a decorative icon.
+
+---
+
+## Standalone Behavior
+
+When Tasks runs alone, it must still feel complete.
+
+### Standalone shell should include
+
+- module title
+- search
+- quick add
+- module nav
+- settings
+- export/import
+
+### Standalone default route
+
+Recommended:
+
+- `/tasks/today`
+
+Alternative:
+
+- `/tasks/inbox`
+
+Recommendation for V1:
+
+Use `Today` as the default if the module is meant to feel action-oriented.
+
+---
+
+## Hub Behavior
+
+When mounted inside the hub:
+
+- module opens through room or simple mode
+- uses shared runtime and storage adapter
+- may link tasks to goals or ideas through the shared Link system
+- participates in shared search later
+- uses shared account and settings layers when applicable
+
+Hub mode must enhance Tasks, not redefine it.
+
+---
+
+## Cross-Module Links
+
+V1 should be designed to allow later links such as:
+
+- task linked to goal
+- task derived from idea
+- task supports goal milestone
+
+These are hub capabilities, not standalone requirements.
+
+Tasks must still work correctly if cross-links are unavailable.
+
+---
+
+## Settings
+
+Suggested module settings:
+
+- default task sort
+- default home view (`today` or `inbox`)
+- show completed tasks in project view yes/no
+- show low-priority tasks in Today yes/no
+
+Standalone mode may keep these local.
+Hub mode may sync them later.
+
+---
+
+## UX Principles
+
+The Tasks module should feel:
+
+- fast
+- clear
+- low-friction
+- practical
+- not overloaded
+
+It should avoid feeling like:
+
+- a complicated PM tool
+- a calendar clone
+- a bloated dashboard
+
+The module should help the user act, not manage a system for the sake of managing it.
+
+---
+
+## Suggested Folder Structure
+
+```text
+src/modules/tasks/
+  manifest/
+    index.ts
+  types/
+    index.ts
+  schema/
+    task.schema.ts
+    project.schema.ts
+  services/
+    task.service.ts
+    project.service.ts
+  storage/
+    task.repository.ts
+    project.repository.ts
+  hooks/
+    useTasks.ts
+    useTaskSearch.ts
+    useProjects.ts
+  components/
+    TaskCard.tsx
+    TaskEditor.tsx
+    TaskFilters.tsx
+    ProjectCard.tsx
+    TaskPriorityBadge.tsx
+  views/
+    TasksTodayView.tsx
+    TasksInboxView.tsx
+    TasksAllView.tsx
+    TasksProjectsView.tsx
+    TaskDetailView.tsx
+    TasksCompletedView.tsx
+    TasksArchivedView.tsx
+  widgets/
+    TasksWidget.tsx
+    TasksRoomObject.tsx
+  settings/
+    tasks.settings.ts
+  utils/
+    taskSort.ts
+  tests/
+    task.service.test.ts
+```
+
+---
+
+## Implementation Order
+
+Recommended order:
+
+1. define types and schema
+2. build repository and service layer
+3. scaffold module routes and views
+4. implement Inbox and Today
+5. implement task create/edit/detail
+6. implement Projects
+7. implement search and filters
+8. implement completion and archive flows
+9. implement widget and room object
+10. verify standalone and hub mounting
+
+---
+
+## Verification Checklist
+
+Before calling the module complete, verify:
+
+- Tasks opens in standalone local mode
+- Tasks mounts correctly inside hub simple mode
+- Tasks launches correctly from room object
+- quick add creates new inbox task
+- Today view shows correct items
+- priority display is consistent
+- Projects group tasks correctly
+- complete and archive actions behave correctly
+- export/import works in standalone mode
+- no shell-specific code breaks module behavior
+
+---
+
+## Reference Role
+
+The Tasks module is one of the core reference modules.
+
+It should establish good patterns for:
+
+- structured list-based workflows
+- project grouping inside a module
+- status-driven organization
+- action-first UI
+- shared widget behavior
+
+Later modules with operational flows can reuse patterns proven here.

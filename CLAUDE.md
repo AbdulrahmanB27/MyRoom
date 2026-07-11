@@ -1,0 +1,99 @@
+# CLAUDE.md — MyRoom
+
+Read this before making changes. It frames everything else in the repo.
+
+MyRoom is a modular personal operating system: five deep modules (Ideas, Habits & Day Tracker, Tasks, Goals, Quotes) wrapped by three shells — a warm illustrated **room** dashboard, a fast **simple** mode, and a real **standalone** mode where any module works entirely on its own. It is built for the owner's daily life first, with future potential to become a product.
+
+## The North Star
+
+Opening the hub should feel like **stepping into your own study** — warm, tactile, calm, unmistakably yours. A room you actually want to return to every day, where everything that matters is visible at a glance and one click away.
+
+Every design decision is judged against that feeling:
+
+- The room is a dashboard first, a scene second. Ambient warmth, familiar objects, live previews — never a navigation maze, never decoration that slows a common action.
+- Simple mode is the fastest way to work. Scannable, efficient, no ceremony.
+- Standalone mode is real, not fake: a single module must be genuinely useful alone, with local storage and no hub anywhere in sight.
+- One coherent visual language everywhere. "Physical inspiration, digital discipline."
+
+## The Invariants
+
+These are the only binding rules. They are what keeps five modules and three shells from collapsing into a tangle:
+
+1. **Storage goes through the abstraction.** `view → hook → service → repository → storage interface → adapter` (the repository is the module's thin translation layer over shared storage). UI code never touches IndexedDB, fetch, or any backend client directly. This is what keeps standalone-local and hub-connected the same codebase.
+2. **Modules stay independent.** A module never imports another module's internals. Cross-module relationships go through the shared linking system; shared needs go into the shared layers.
+3. **The hub is a shell, not a business layer.** It mounts, routes, and enhances modules — it never absorbs their logic or becomes required for their core function.
+4. **Same modules, same data, same actions, different shells.** A shell changes presentation and navigation, never what a module is.
+5. **Registration is manifest-driven.** The hub learns about modules from the registry, not from hardcoded assumptions — this keeps the door open for future user-added modules.
+
+If implementation pressure conflicts with an invariant, stop and fix the shared layer instead of improvising a shortcut.
+
+## The Docs: Principles Fixed, Details Fluid
+
+The planning docs ([docs/MASTER_INDEX.md](docs/MASTER_INDEX.md) is the map; build plans live in [docs/build-plans/](docs/build-plans/)) are a serious, thoughtful starting point — written before any code existed. Treat them accordingly:
+
+- The **invariants above are fixed**. The docs' architecture principles restate them; on that level, follow the docs.
+- **Everything else is fluid**: module specs, build plans, navigation details, component lists, design suggestions. They are the best guess made in advance. When building reveals a better shape — a cleaner flow, a stronger interaction, a simpler structure — take it. Do not contort good code to match a stale plan.
+- **Keep the docs true.** When you deliberately depart from a doc, update it in the same piece of work. Docs that lie are worse than no docs. Never drift silently.
+
+`docs/AGENT.md` and `docs/AGENT_RULES.md` contain useful checklists and restate the invariants; where they read as rigid process mandates, treat them as advice. This file wins on conflicts.
+
+## Decisions Already Made
+
+Settled with the owner — don't relitigate, do build on them:
+
+- **Local-first only for V1.** IndexedDB is the real store; the mock cloud adapter exists only to preserve the adapter seam. No backend, no auth, no sync in V1.
+- **One web app.** Standalone modules ship as routes (e.g. `/ideas`) that serve the standalone shell — one deployment, no per-module builds. PWA installability is a natural later step.
+- **Room mode is a 2D illustrated scene** (layered SVG/CSS/DOM — hover glow, ambient light, tactile objects). No 3D engine, no camera travel.
+- **Build order:** Foundation → Ideas (the reference module that proves every pattern) → Habits → Tasks → Goals → Quotes. Don't deep-build later modules before Ideas validates the pattern.
+- **Testing scope:** automated unit tests for the platform core — registry, runtime modes, storage interface, adapters, manifest validation. Module UI is verified by running the app and observing behavior, not by test suites.
+
+## Stack
+
+**Not chosen yet — deliberately.** The implementing agent picks the stack at the start of Phase 1 and records it here (replace this section). The recommended default, unless you see a genuinely better fit for the architecture:
+
+- React + Vite + **TypeScript** — the architecture is contract-heavy (manifests, storage interfaces, module contracts) and wants compile-time enforcement
+- Tailwind CSS driven by the shared design tokens, zustand for state, IndexedDB behind a thin wrapper (e.g. `idb`)
+
+Whatever you choose: minimal dependencies, fast loads, local-first responsiveness. A new dependency must earn its weight.
+
+## Commands
+
+No code exists yet. When Phase 1 scaffolds the project, record the real commands here (dev / build / test / lint) and delete this sentence.
+
+## Expected Shape
+
+One codebase, strict internal boundaries (details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)):
+
+```text
+src/app/       shells and shell routing (room, simple, standalone)
+src/core/      runtime modes, module registry, storage interface, links, settings, shared types
+src/design/    tokens, shared components, layout patterns, motion
+src/modules/   ideas/ habits/ tasks/ goals/ quotes/ — each self-contained, same internal structure
+src/features/  cross-module features that aren't modules (dashboard, search, quick add)
+src/adapters/  local (IndexedDB), mock cloud, future real cloud
+```
+
+This describes intent, not a boundary — restructure when the code demands it, and update this section and ARCHITECTURE.md when you do.
+
+## Working Files
+
+- `tasks/todo.md` — plan and track major work here.
+- `tasks/lessons.md` — when a bug, wrong assumption, or architectural mismatch gets fixed, record the problem, root cause, fix, and prevention rule. Skim it before starting work once it has content.
+
+## How to Work
+
+1. **Simplicity first.** The simplest implementation that achieves the feeling wins. No speculative abstractions — the invariants are the only pre-paid generality.
+2. **Minimal change for fixes; bold change for design.** Bug fixes stay surgical. Creative and structural work may be sweeping — keep unrelated code intact.
+3. **No guessing.** Read the actual files, specs, and console output. Don't invent APIs or behavior.
+4. **Verify by observed behavior.** "It compiles" means nothing for a UI product. Run the app, exercise the affected flows in the runtime modes they touch (standalone and hub if the module supports both), and check the console. Use browser automation to look at it when available.
+5. **Reuse before creating.** Check the shared layers before writing a new component, hook, or pattern. If something reusable is missing, add it to the shared layer, not as a local one-off.
+6. **Clean as you go.** No stray debug artifacts, no half-migrated patterns left behind.
+
+## Final Check
+
+Before finishing, ask two questions:
+
+- Would a senior engineer consider this clean, modular, and maintainable?
+- Does the hub still feel like one calm room you'd want to return to — and is each module still real on its own?
+
+If either answer is no, refine before finishing.
