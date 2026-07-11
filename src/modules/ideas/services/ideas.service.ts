@@ -1,3 +1,4 @@
+import { normalizeTags } from '@/core/utils/tags'
 import type { StorageInterface } from '@/core/types'
 import { createIdeasRepository } from '../storage/ideas.repository'
 import { getPromptTemplate } from '../utils/promptTemplates'
@@ -26,20 +27,6 @@ export interface IdeasOverview {
   inboxCount: number
   activeCount: number
   latestTitle?: string
-}
-
-export function normalizeTags(tags: string[]): string[] {
-  const seen = new Set<string>()
-  const result: string[] = []
-  for (const raw of tags) {
-    const tag = raw.trim()
-    if (!tag) continue
-    const key = tag.toLowerCase()
-    if (seen.has(key)) continue
-    seen.add(key)
-    result.push(tag)
-  }
-  return result
 }
 
 function matchesView(idea: Idea, view: IdeasView): boolean {

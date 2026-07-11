@@ -9,7 +9,7 @@ Use this file to track major work.
 - [x] Stub all V1 modules (part of Phase 1)
 - [x] Build Ideas module as reference implementation (Phase 2 — completed 2026-07-11)
 - [x] Build Habits and Day Tracker module (Phase 3 — completed 2026-07-11)
-- [ ] Build Tasks module (Phase 4)
+- [x] Build Tasks module (Phase 4 — completed 2026-07-12)
 - [ ] Build Goals module (Phase 5)
 - [ ] Build Quotes module (Phase 6)
 - [ ] Integrate hub cross-module features (Phase 7)
@@ -71,11 +71,21 @@ Per `docs/build-plans/PHASE_3_HABITS_BUILD_PLAN.md`:
 - Widget: today fraction + day color + sleep-logged marker
 - 11 service tests (66 total green); verified in browser: full daily loop, calendar, trends, room graph-paper overlay; wallpaper build still packages
 
-### Notes for Phase 4 (Tasks)
+## Completed: Phase 4 — Tasks (2026-07-12)
 
-- Same discipline. Tasks spec wants Inbox/Today/Projects/All/Completed/Archived — the Ideas view pattern maps almost one-to-one
-- dueDate uses the shared date-key helpers; "Today" = due today or overdue
-- Consider what Project cards borrow from IdeaCollection patterns
+Per `docs/build-plans/PHASE_4_TASKS_BUILD_PLAN.md`:
+
+- Schema: Task (status inbox/planned/active/completed + archived flag, priority 1–5 with labels, dueDate as local date key, projectId, tags) and Project (active/completed + archived)
+- Service: quick capture (title is enough), status transitions with completedAt, toggleComplete (reopen → active), Today focus rule (active OR priority ≤ 2 OR due/overdue — nothing else), priority sort (P1 → due date → newest), filters (status/priority/project/tag) + search, project summaries with open/done counts, widget overview (due today incl. overdue, open, critical)
+- Views: Inbox (plan/start triage), Today, All (search + filters), Projects (create, cards with counts, detail with open list + completed section + complete/archive project), Completed (reopen), Archived (restore/delete), TaskDetail editor (description, status, priority, due date, project, tags)
+- Shared-layer refactors: normalizeTags → `src/core/utils/tags.ts`, TagInput → design system (Ideas updated)
+- 12 service tests (78 total green); verified in browser: capture with priority/project, triage, Today focus + overdue badge, complete → Completed, project rollup
+
+### Notes for Phase 5 (Goals)
+
+- Goal + Milestone (separate collection, goalId FK, orderIndex) per DATA_MODEL
+- Widget wants "final goal or next milestone" emphasis (spec: `next-milestone` mode)
+- Roadmap view = ordered milestones per goal; keep V1 light
 
 ## Active Task Template
 

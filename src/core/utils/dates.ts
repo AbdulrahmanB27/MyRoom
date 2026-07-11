@@ -29,3 +29,14 @@ export function addDays(key: string, days: number): string {
 export function formatDayLabel(key: string): string {
   return parseDateKey(key).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
 }
+
+/** Short label like "Jul 11" (year added when not the current one). */
+export function formatShortDate(key: string): string {
+  const date = parseDateKey(key)
+  const sameYear = date.getFullYear() === new Date().getFullYear()
+  return date.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  })
+}

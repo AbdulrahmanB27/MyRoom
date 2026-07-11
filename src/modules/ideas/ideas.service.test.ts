@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
-import { createIdeasService, normalizeTags } from './services/ideas.service'
+import { normalizeTags } from '@/core/utils/tags'
+import { createIdeasService } from './services/ideas.service'
 
 function service() {
   return createIdeasService(createMemoryStorage())

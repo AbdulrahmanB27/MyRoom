@@ -1,13 +1,13 @@
 import { ListTodo } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
 import { PROJECTS_COLLECTION, TASKS_COLLECTION } from './schema'
-import { TasksHome } from './views/TasksHome'
+import { TasksModule } from './views/TasksModule'
 import { TasksWidget } from './widget/TasksWidget'
 
 export const tasksManifest: ModuleManifest = {
   id: 'tasks',
   name: 'Tasks',
-  version: '0.1.0',
+  version: '0.2.0',
   description: 'Capture first. Focus next.',
   icon: ListTodo,
   accentColor: 'var(--color-tasks)',
@@ -24,7 +24,7 @@ export const tasksManifest: ModuleManifest = {
     { id: 'completed', label: 'Completed', path: 'completed' },
     { id: 'archived', label: 'Archived', path: 'archived' },
   ],
-  View: TasksHome,
+  View: TasksModule,
   widget: {
     title: 'Tasks',
     size: 'medium',
@@ -32,6 +32,6 @@ export const tasksManifest: ModuleManifest = {
     Component: TasksWidget,
   },
   settings: {
-    defaults: { defaultView: 'inbox' },
+    defaults: { defaultView: 'inbox', defaultSort: 'priority', showArchived: false },
   },
 }
