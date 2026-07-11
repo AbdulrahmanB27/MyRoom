@@ -6,8 +6,17 @@ import type { BaseEntity, CreateInput, ListQuery } from '../types'
  * can never drift in behavior.
  */
 
+// Monotonic creation clock: entities created within the same millisecond
+// would otherwise share createdAt, making "newest first" ordering unstable.
+let lastCreationMs = 0
+function nextCreationTimestamp(): string {
+  const now = Date.now()
+  lastCreationMs = now > lastCreationMs ? now : lastCreationMs + 1
+  return new Date(lastCreationMs).toISOString()
+}
+
 export function newEntity<T extends BaseEntity>(input: CreateInput<T>): T {
-  const now = new Date().toISOString()
+  const now = nextCreationTimestamp()
   return {
     ...input,
     id: crypto.randomUUID(),

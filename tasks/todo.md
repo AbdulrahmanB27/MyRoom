@@ -7,7 +7,7 @@ Use this file to track major work.
 - [x] Lock core planning documents
 - [x] Build shared foundation (Phase 1 — completed 2026-07-11)
 - [x] Stub all V1 modules (part of Phase 1)
-- [ ] Build Ideas module as reference implementation (Phase 2 — next)
+- [x] Build Ideas module as reference implementation (Phase 2 — completed 2026-07-11)
 - [ ] Build Habits and Day Tracker module (Phase 3)
 - [ ] Build Tasks module (Phase 4)
 - [ ] Build Goals module (Phase 5)
@@ -29,11 +29,25 @@ Everything in `docs/build-plans/FOUNDATION_BUILD_PLAN.md` is in place:
 - Settings service (app + module scopes) and links service placeholder
 - Verification: `tsc -b` clean, 39/39 Vitest tests green, eslint clean, production build OK, all three shells checked in the browser with zero console errors
 
-### Notes for Phase 2 (Ideas)
+## Completed: Phase 2 — Ideas Reference Module (2026-07-11)
 
-- Follow `docs/build-plans/PHASE_2_IDEAS_BUILD_PLAN.md` and `docs/modules/IDEAS_MODULE_SPEC.md`
-- The stub already proves the view → hook → service → repository → storage chain; deepen it rather than replacing it
-- Module subviews should become real routes under the module's `basePath` (navItems already declare them)
+Full implementation per `docs/build-plans/PHASE_2_IDEAS_BUILD_PLAN.md`:
+
+- Schema: Idea (+completedAt) and first-class IdeaCollection; archived is the base flag, status stays inbox/active/completed
+- Repository + service with real business rules (capture normalization, lifecycle transitions, view filters, search across title/notes/details/category/tags, collection counts, overview)
+- Module-internal routing via `IdeasModule` (Routes inside the shell mount): Inbox / All / Collections(+detail) / Favorites / Completed / Archived / idea detail
+- Quick capture bar on every list view (Enter to save; navigates to Inbox when captured elsewhere)
+- Detail editor: title, quick note, details, category (datalist), tags, collection, status segmented control, pin, archive/restore, timestamps
+- Prompt-copy helpers: 8 templates built from idea content, preview + one-click copy
+- Widget upgraded: inbox count, active count, latest capture title
+- 16 Ideas service tests; platform fix: monotonic creation timestamps (see lessons.md)
+- Verified in browser (standalone + hub): capture, edit, pin, status, search, filters — zero console errors
+
+### Notes for Phase 3 (Habits)
+
+- Copy the Ideas discipline: schema → repository → service (+tests) → module routes with a layout → views → widget → manifest
+- Reuse `useModuleBasePath`, `useAsyncValue`, `IdeasLayout`-style tab pattern
+- Habits needs date-keyed entries (habit ticks, day logs) — consider what belongs in shared layers (calendar cells are in the design-system component list)
 
 ## Active Task Template
 

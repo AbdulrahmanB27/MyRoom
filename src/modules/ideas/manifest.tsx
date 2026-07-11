@@ -1,13 +1,13 @@
 import { Lightbulb } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
-import { IDEAS_COLLECTION } from './schema'
-import { IdeasHome } from './views/IdeasHome'
+import { IDEA_COLLECTIONS_COLLECTION, IDEAS_COLLECTION } from './schema'
+import { IdeasModule } from './views/IdeasModule'
 import { IdeasWidget } from './widget/IdeasWidget'
 
 export const ideasManifest: ModuleManifest = {
   id: 'ideas',
   name: 'Ideas',
-  version: '0.1.0',
+  version: '0.2.0',
   description: 'Capture sparks before they fade.',
   icon: Lightbulb,
   accentColor: 'var(--color-ideas)',
@@ -15,16 +15,16 @@ export const ideasManifest: ModuleManifest = {
   supportsStandalone: true,
   supportsHub: true,
   basePath: 'ideas',
-  collections: [IDEAS_COLLECTION],
+  collections: [IDEAS_COLLECTION, IDEA_COLLECTIONS_COLLECTION],
   navItems: [
     { id: 'inbox', label: 'Inbox', path: '' },
     { id: 'all', label: 'All Ideas', path: 'all' },
     { id: 'collections', label: 'Collections', path: 'collections' },
     { id: 'favorites', label: 'Favorites', path: 'favorites' },
-    { id: 'archived', label: 'Archived', path: 'archived' },
     { id: 'completed', label: 'Completed', path: 'completed' },
+    { id: 'archived', label: 'Archived', path: 'archived' },
   ],
-  View: IdeasHome,
+  View: IdeasModule,
   widget: {
     title: 'Ideas',
     size: 'medium',
@@ -32,6 +32,11 @@ export const ideasManifest: ModuleManifest = {
     Component: IdeasWidget,
   },
   settings: {
-    defaults: { defaultView: 'inbox' },
+    defaults: {
+      defaultView: 'inbox',
+      defaultSort: 'newest',
+      showArchivedInSearch: false,
+      promptHelpers: true,
+    },
   },
 }

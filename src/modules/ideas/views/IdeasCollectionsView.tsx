@@ -1,0 +1,101 @@
+import { FolderOpen, Plus } from 'lucide-react'
+import { useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { useAsyncValue } from '@/core/hooks/useAsyncValue'
+import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { Button, Card, EmptyState, Input } from '@/design/components'
+import { IdeaList } from '../components/IdeaList'
+import { useIdeasList, useIdeasService } from '../hooks/useIdeas'
+
+function CollectionsIndex() {
+  const service = useIdeasService()
+  const base = useModuleBasePath('ideas')
+  const [name, setName] = useState('')
+  const [version, setVersion] = useState(0)
+
+  const collections = useAsyncValue(() => service.listCollections(), [service, version])
+  const counts = useAsyncValue(() => service.collectionCounts(), [service, version]) ?? {}
+
+  async function create() {
+    if (!name.trim()) return
+    await service.createCollection(name)
+    setName('')
+    setVersion((v) => v + 1)
+  }
+
+  return (
+    <div className="space-y-4">
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void create()
+        }}
+      >
+        <Input
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="New collection name"
+          aria-label="New collection name"
+        />
+        <Button type="submit" disabled={!name.trim()} className="shrink-0">
+          <Plus className="size-4" /> Create
+        </Button>
+      </form>
+      {collections !== undefined && collections.length === 0 ? (
+        <EmptyState
+          icon={FolderOpen}
+          accent="var(--color-ideas)"
+          title="No collections yet"
+          description="Group related ideas into collections when you need broader structure."
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {(collections ?? []).map((collection) => (
+            <Link key={collection.id} to={`${base}/collections/${collection.id}`}>
+              <Card interactive className="flex items-center gap-3 p-4">
+                <FolderOpen className="size-5 shrink-0" style={{ color: 'var(--color-ideas)' }} />
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold">{collection.name}</span>
+                  <span className="block text-xs text-ink-soft">
+                    {counts[collection.id] ?? 0} {(counts[collection.id] ?? 0) === 1 ? 'idea' : 'ideas'}
+                  </span>
+                </span>
+              </Card>
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function CollectionDetail({ collectionId }: { collectionId: string }) {
+  const service = useIdeasService()
+  const base = useModuleBasePath('ideas')
+  const collection = useAsyncValue(() => service.getCollection(collectionId), [service, collectionId])
+  const { ideas, refresh } = useIdeasList({ view: 'all', collectionId })
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-sm font-semibold">{collection?.name ?? '…'}</h3>
+        <Link to={`${base}/collections`} className="text-xs text-ink-soft underline underline-offset-4 hover:text-ink">
+          All collections
+        </Link>
+      </div>
+      <IdeaList
+        ideas={ideas}
+        onChanged={refresh}
+        showStatus
+        emptyTitle="Nothing in this collection"
+        emptyDescription="Assign ideas to this collection from their detail view."
+      />
+    </div>
+  )
+}
+
+export function IdeasCollectionsView() {
+  const { collectionId } = useParams()
+  return collectionId ? <CollectionDetail collectionId={collectionId} /> : <CollectionsIndex />
+}

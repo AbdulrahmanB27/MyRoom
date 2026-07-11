@@ -1,0 +1,50 @@
+import { X } from 'lucide-react'
+import { useState } from 'react'
+import { Input, Tag } from '@/design/components'
+
+export function TagInput({ tags, onChange }: { tags: string[]; onChange: (tags: string[]) => void }) {
+  const [draft, setDraft] = useState('')
+
+  function add() {
+    const tag = draft.trim().replace(/,+$/, '')
+    if (tag && !tags.some((existing) => existing.toLowerCase() === tag.toLowerCase())) {
+      onChange([...tags, tag])
+    }
+    setDraft('')
+  }
+
+  return (
+    <div>
+      {tags.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-1.5">
+          {tags.map((tag) => (
+            <Tag key={tag} className="gap-1.5">
+              {tag}
+              <button
+                type="button"
+                aria-label={`Remove tag ${tag}`}
+                onClick={() => onChange(tags.filter((existing) => existing !== tag))}
+                className="text-ink-soft/70 hover:text-ink"
+              >
+                <X className="size-3" />
+              </button>
+            </Tag>
+          ))}
+        </div>
+      )}
+      <Input
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ',') {
+            event.preventDefault()
+            add()
+          }
+        }}
+        onBlur={add}
+        placeholder="Add a tag and press Enter"
+        aria-label="Add tag"
+      />
+    </div>
+  )
+}
