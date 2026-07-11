@@ -43,6 +43,24 @@ Full implementation per `docs/build-plans/PHASE_2_IDEAS_BUILD_PLAN.md`:
 - 16 Ideas service tests; platform fix: monotonic creation timestamps (see lessons.md)
 - Verified in browser (standalone + hub): capture, edit, pin, status, search, filters — zero console errors
 
+## Completed: Room mode pivot — wallpaper-first (2026-07-11)
+
+Owner clarified the real vision: the room is a **wallpaper** (Wallpaper
+Engine capable), not a CSS-built scene. Implemented:
+
+- Hash routing + relative base + single-file `wallpaper` build mode so the
+  app boots from file:// (see lessons.md); `npm run build:wallpaper` emits
+  a drop-in Wallpaper Engine web-wallpaper project (docs/WALLPAPER_ENGINE.md)
+- Room = wallpaper stage (cover-fit, hotspots in percent of the artwork) +
+  hotspot outlines (hover glow, optional always-on hints) + module overlays
+  (right-side panels over the wallpaper; dashboard overlay with widgets)
+- Room editor: preset picker, custom image upload (stored in IndexedDB),
+  drag-to-draw / move / resize hotspots, per-hotspot target select, reset
+- 3 bundled preset wallpapers (SVG: Midnight Study, Sunset Loft, Cozy
+  Library), each with pre-mapped hotspots
+- Verified: dev + packaged file:// builds, hotspot alignment under crop,
+  editor persistence across reload, module overlays with live data
+
 ### Notes for Phase 3 (Habits)
 
 - Copy the Ideas discipline: schema → repository → service (+tests) → module routes with a layout → views → widget → manifest

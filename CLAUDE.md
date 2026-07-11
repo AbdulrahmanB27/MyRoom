@@ -43,7 +43,7 @@ Settled with the owner — don't relitigate, do build on them:
 
 - **Local-first only for V1.** IndexedDB is the real store; the mock cloud adapter exists only to preserve the adapter seam. No backend, no auth, no sync in V1.
 - **One web app.** Standalone modules ship as routes (e.g. `/ideas`) that serve the standalone shell — one deployment, no per-module builds. PWA installability is a natural later step.
-- **Room mode is a 2D illustrated scene** (layered SVG/CSS/DOM — hover glow, ambient light, tactile objects). No 3D engine, no camera travel.
+- **Room mode is a wallpaper.** The room is a full-bleed illustrated image (bundled preset or user-uploaded) with interactive hotspot regions mapped onto it; hotspots open modules as floating overlays on top of the wallpaper. It targets Wallpaper Engine as a web wallpaper (`npm run build:wallpaper`, see [docs/WALLPAPER_ENGINE.md](docs/WALLPAPER_ENGINE.md)) — which is why the app uses hash routing and a relative base: the build must boot from `file://`. Users map their own rooms in the built-in editor; presets ship with hotspots pre-mapped. No 3D engine, no camera travel.
 - **Build order:** Foundation → Ideas (the reference module that proves every pattern) → Habits → Tasks → Goals → Quotes. Don't deep-build later modules before Ideas validates the pattern.
 - **Testing scope:** automated unit tests for the platform core — registry, runtime modes, storage interface, adapters, manifest validation. Module UI is verified by running the app and observing behavior, not by test suites.
 
@@ -65,6 +65,7 @@ Minimal dependencies, fast loads, local-first responsiveness. A new dependency m
 ```powershell
 npm run dev      # Vite dev server (http://localhost:5173)
 npm run build    # typecheck (tsc -b) + production build
+npm run build:wallpaper  # single-file build + project.json for Wallpaper Engine
 npm test         # Vitest core suite: registry, runtime, storage conformance, settings
 npm run lint     # eslint
 npm run preview  # serve the production build

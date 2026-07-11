@@ -43,6 +43,26 @@ Never use raw wall-clock time as an ordering key for created records;
 route all entity timestamping through the shared `newEntity` helper so
 ordering guarantees hold platform-wide.
 
+## Module scripts don't load from file:// (Wallpaper Engine builds)
+
+### Problem
+The stock Vite build failed to boot from file:// — blank page, CORS
+errors — which is exactly how Wallpaper Engine loads web wallpapers.
+
+### Root Cause
+Vite emits `<script type="module" src=...>`; browsers fetch module
+scripts with CORS, and file:// pages have origin "null", so the fetch is
+blocked. Relative base and hash routing alone don't fix this.
+
+### Correct Solution
+The `wallpaper` build mode (vite-plugin-singlefile) inlines JS/CSS into
+index.html — inline module scripts need no fetch, so file:// works.
+Verified by loading dist/index.html directly in the browser.
+
+### Rule
+Any change to the build pipeline must keep `npm run build:wallpaper`
+bootable straight from file:// — test by opening dist/index.html.
+
 ## Relative links inside splat routes shift with the URL (react-router 7)
 
 ### Problem

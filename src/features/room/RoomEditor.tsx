@@ -1,0 +1,272 @@
+import { Check, ImagePlus, RotateCcw, Trash2, X } from 'lucide-react'
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { Button, Select } from '@/design/components'
+import { getPreset, resolveWallpaper, wallpaperPresets } from './presets'
+import { newHotspotId, type RoomConfig, type RoomHotspot } from './roomConfig'
+import { getRoomTarget, getRoomTargets } from './targets'
+import { useRoomStage } from './useRoomStage'
+
+type Drag =
+  | { kind: 'draw'; startX: number; startY: number; x: number; y: number; w: number; h: number }
+  | { kind: 'move'; id: string; grabX: number; grabY: number }
+  | { kind: 'resize'; id: string }
+
+const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
+
+/**
+ * Edit mode for the room: pick a wallpaper (preset or your own image),
+ * then drag directly on it to draw hotspot regions; drag to move, corner
+ * handle to resize, dropdown to choose what each one opens.
+ */
+export function RoomEditor({ config, onSave, onCancel }: {
+  config: RoomConfig
+  onSave: (config: RoomConfig) => void
+  onCancel: () => void
+}) {
+  const [draft, setDraft] = useState<RoomConfig>({ ...config, hotspots: config.hotspots.map((h) => ({ ...h })) })
+  const [drag, setDrag] = useState<Drag | null>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  const wallpaper = resolveWallpaper(draft)
+  const { containerRef, stageStyle } = useRoomStage(wallpaper.aspect)
+  const targets = getRoomTargets()
+
+  function toPercent(event: ReactPointerEvent): { px: number; py: number } {
+    const rect = stageRef.current!.getBoundingClientRect()
+    return {
+      px: clamp(((event.clientX - rect.left) / rect.width) * 100, 0, 100),
+      py: clamp(((event.clientY - rect.top) / rect.height) * 100, 0, 100),
+    }
+  }
+
+  function updateHotspot(id: string, patch: Partial<RoomHotspot>) {
+    setDraft((prev) => ({
+      ...prev,
+      hotspots: prev.hotspots.map((h) => (h.id === id ? { ...h, ...patch } : h)),
+    }))
+  }
+
+  function handleStageDown(event: ReactPointerEvent) {
+    if (event.target !== event.currentTarget) return
+    stageRef.current?.setPointerCapture(event.pointerId)
+    const { px, py } = toPercent(event)
+    setDrag({ kind: 'draw', startX: px, startY: py, x: px, y: py, w: 0, h: 0 })
+  }
+
+  function handleHotspotDown(event: ReactPointerEvent, hotspot: RoomHotspot) {
+    event.stopPropagation()
+    stageRef.current?.setPointerCapture(event.pointerId)
+    const { px, py } = toPercent(event)
+    setDrag({ kind: 'move', id: hotspot.id, grabX: px - hotspot.x, grabY: py - hotspot.y })
+  }
+
+  function handleResizeDown(event: ReactPointerEvent, hotspot: RoomHotspot) {
+    event.stopPropagation()
+    stageRef.current?.setPointerCapture(event.pointerId)
+    setDrag({ kind: 'resize', id: hotspot.id })
+  }
+
+  function handleMove(event: ReactPointerEvent) {
+    if (!drag) return
+    const { px, py } = toPercent(event)
+    if (drag.kind === 'draw') {
+      setDrag({
+        ...drag,
+        x: Math.min(drag.startX, px),
+        y: Math.min(drag.startY, py),
+        w: Math.abs(px - drag.startX),
+        h: Math.abs(py - drag.startY),
+      })
+    } else if (drag.kind === 'move') {
+      const hotspot = draft.hotspots.find((h) => h.id === drag.id)
+      if (!hotspot) return
+      updateHotspot(drag.id, {
+        x: clamp(px - drag.grabX, 0, 100 - hotspot.w),
+        y: clamp(py - drag.grabY, 0, 100 - hotspot.h),
+      })
+    } else {
+      const hotspot = draft.hotspots.find((h) => h.id === drag.id)
+      if (!hotspot) return
+      updateHotspot(drag.id, {
+        w: clamp(px - hotspot.x, 2, 100 - hotspot.x),
+        h: clamp(py - hotspot.y, 2, 100 - hotspot.y),
+      })
+    }
+  }
+
+  function handleUp() {
+    if (drag?.kind === 'draw' && drag.w > 1.5 && drag.h > 1.5) {
+      setDraft((prev) => ({
+        ...prev,
+        hotspots: [
+          ...prev.hotspots,
+          { id: newHotspotId(), target: targets[0].id, x: drag.x, y: drag.y, w: drag.w, h: drag.h },
+        ],
+      }))
+    }
+    setDrag(null)
+  }
+
+  function selectWallpaper(id: string) {
+    if (id === 'custom') {
+      fileInput.current?.click()
+      return
+    }
+    const preset = getPreset(id)
+    if (preset) {
+      setDraft((prev) => ({
+        ...prev,
+        wallpaperId: preset.id,
+        hotspots: preset.defaultHotspots.map((h) => ({ ...h })),
+      }))
+    }
+  }
+
+  function handleUpload(file: File) {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const dataUrl = reader.result as string
+      const image = new Image()
+      image.onload = () => {
+        setDraft((prev) => ({
+          ...prev,
+          wallpaperId: 'custom',
+          customWallpaper: dataUrl,
+          customAspect: image.naturalWidth > 0 ? image.naturalWidth / image.naturalHeight : 16 / 9,
+        }))
+      }
+      image.src = dataUrl
+    }
+    reader.readAsDataURL(file)
+  }
+
+  const activePreset = getPreset(draft.wallpaperId)
+
+  return (
+    <div ref={containerRef} className="relative h-full touch-none overflow-hidden bg-room-bg text-room-ink">
+      <div style={stageStyle}>
+        <img src={wallpaper.src} alt="" draggable={false} className="absolute inset-0 h-full w-full select-none" />
+        {/* Interaction surface */}
+        <div
+          ref={stageRef}
+          className="absolute inset-0 cursor-crosshair"
+          onPointerDown={handleStageDown}
+          onPointerMove={handleMove}
+          onPointerUp={handleUp}
+        >
+          {draft.hotspots.map((hotspot) => {
+            const target = getRoomTarget(hotspot.target)
+            return (
+              <div
+                key={hotspot.id}
+                className="absolute cursor-move rounded-xl border-2 bg-black/10"
+                style={{
+                  left: `${hotspot.x}%`,
+                  top: `${hotspot.y}%`,
+                  width: `${hotspot.w}%`,
+                  height: `${hotspot.h}%`,
+                  borderColor: target?.accent ?? '#fff',
+                  boxShadow: `0 0 18px color-mix(in srgb, ${target?.accent ?? '#fff'} 40%, transparent)`,
+                }}
+                onPointerDown={(event) => handleHotspotDown(event, hotspot)}
+              >
+                <div
+                  className="absolute -top-9 left-0 flex items-center gap-1"
+                  onPointerDown={(event) => event.stopPropagation()}
+                >
+                  <Select
+                    value={hotspot.target}
+                    onChange={(event) => updateHotspot(hotspot.id, { target: event.target.value })}
+                    className="h-7 border-white/20 bg-black/60 px-1.5 py-0 text-xs text-room-ink"
+                    aria-label="Hotspot opens"
+                  >
+                    {targets.map((candidate) => (
+                      <option key={candidate.id} value={candidate.id}>
+                        {candidate.name}
+                      </option>
+                    ))}
+                  </Select>
+                  <button
+                    type="button"
+                    aria-label="Delete hotspot"
+                    title="Delete hotspot"
+                    onClick={() =>
+                      setDraft((prev) => ({ ...prev, hotspots: prev.hotspots.filter((h) => h.id !== hotspot.id) }))
+                    }
+                    className="flex size-7 items-center justify-center rounded-md bg-black/60 text-room-ink/80 hover:text-room-ink"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+                <span
+                  className="absolute right-0 bottom-0 size-3.5 translate-x-1/2 translate-y-1/2 cursor-nwse-resize rounded-sm border border-black/40"
+                  style={{ backgroundColor: target?.accent ?? '#fff' }}
+                  onPointerDown={(event) => handleResizeDown(event, hotspot)}
+                />
+              </div>
+            )
+          })}
+          {drag?.kind === 'draw' && drag.w > 0.5 && (
+            <div
+              className="pointer-events-none absolute rounded-xl border-2 border-dashed border-white/80 bg-white/10"
+              style={{ left: `${drag.x}%`, top: `${drag.y}%`, width: `${drag.w}%`, height: `${drag.h}%` }}
+            />
+          )}
+        </div>
+      </div>
+
+      {/* Toolbar */}
+      <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-panel border border-white/15 bg-black/60 px-3 py-2 backdrop-blur-sm">
+        <Select
+          value={draft.wallpaperId}
+          onChange={(event) => selectWallpaper(event.target.value)}
+          aria-label="Wallpaper"
+          className="border-white/20 bg-black/40 text-room-ink"
+        >
+          {wallpaperPresets.map((preset) => (
+            <option key={preset.id} value={preset.id}>
+              {preset.name}
+            </option>
+          ))}
+          <option value="custom">{draft.customWallpaper ? 'Custom image' : 'Custom image…'}</option>
+        </Select>
+        <Button size="sm" variant="ghost" className="text-room-ink hover:bg-white/10 hover:text-room-ink" onClick={() => fileInput.current?.click()}>
+          <ImagePlus className="size-4" /> Upload
+        </Button>
+        {activePreset && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-room-ink hover:bg-white/10 hover:text-room-ink"
+            title="Restore this preset's default hotspots"
+            onClick={() =>
+              setDraft((prev) => ({ ...prev, hotspots: activePreset.defaultHotspots.map((h) => ({ ...h })) }))
+            }
+          >
+            <RotateCcw className="size-4" /> Reset spots
+          </Button>
+        )}
+        <span className="px-1 text-xs text-room-ink/60">Drag on the wallpaper to add a hotspot</span>
+        <Button size="sm" variant="ghost" className="text-room-ink hover:bg-white/10 hover:text-room-ink" onClick={onCancel}>
+          <X className="size-4" /> Cancel
+        </Button>
+        <Button size="sm" variant="primary" className="bg-room-glow text-room-bg hover:opacity-90" onClick={() => onSave(draft)}>
+          <Check className="size-4" /> Save room
+        </Button>
+      </div>
+
+      <input
+        ref={fileInput}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          if (file) handleUpload(file)
+          event.target.value = ''
+        }}
+      />
+    </div>
+  )
+}

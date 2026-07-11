@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router-dom'
+import { createHashRouter } from 'react-router-dom'
 import '@/modules'
 import { registry } from '@/core/registry/registry'
 import { RuntimeProvider } from '@/core/runtime/RuntimeProvider'
@@ -18,10 +18,13 @@ import { NotFound } from './views/NotFound'
 export function createAppRouter() {
   const modules = registry.getAll()
 
-  return createBrowserRouter([
+  // Hash-based history so the same build runs on a web server and from
+  // file:// inside Wallpaper Engine.
+  return createHashRouter([
     { path: '/', element: <HubIndexRedirect /> },
     {
-      path: '/room',
+      // Splat: module overlays open at /room/<basePath> on the wallpaper.
+      path: '/room/*',
       element: (
         <RuntimeProvider shell="room">
           <RoomShell />

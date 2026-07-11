@@ -29,6 +29,10 @@ export function createSettingsService(storage: StorageInterface) {
   }
 
   return {
+    /** Generic scoped access for shell-level config (e.g. scope 'room'). */
+    getScoped: read,
+    updateScoped: write,
+
     async getAppSettings(): Promise<AppSettings> {
       return (await read('app', { ...DEFAULT_APP_SETTINGS })) as unknown as AppSettings
     },
