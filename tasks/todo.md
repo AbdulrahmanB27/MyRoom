@@ -8,7 +8,7 @@ Use this file to track major work.
 - [x] Build shared foundation (Phase 1 — completed 2026-07-11)
 - [x] Stub all V1 modules (part of Phase 1)
 - [x] Build Ideas module as reference implementation (Phase 2 — completed 2026-07-11)
-- [ ] Build Habits and Day Tracker module (Phase 3)
+- [x] Build Habits and Day Tracker module (Phase 3 — completed 2026-07-11)
 - [ ] Build Tasks module (Phase 4)
 - [ ] Build Goals module (Phase 5)
 - [ ] Build Quotes module (Phase 6)
@@ -61,11 +61,21 @@ Engine capable), not a CSS-built scene. Implemented:
 - Verified: dev + packaged file:// builds, hotspot alignment under crop,
   editor persistence across reload, module overlays with live data
 
-### Notes for Phase 3 (Habits)
+## Completed: Phase 3 — Habits & Day Tracker (2026-07-11)
 
-- Copy the Ideas discipline: schema → repository → service (+tests) → module routes with a layout → views → widget → manifest
-- Reuse `useModuleBasePath`, `useAsyncValue`, `IdeasLayout`-style tab pattern
-- Habits needs date-keyed entries (habit ticks, day logs) — consider what belongs in shared layers (calendar cells are in the design-system component list)
+Per `docs/build-plans/PHASE_3_HABITS_BUILD_PLAN.md`:
+
+- Schema: Habit / HabitEntry (existence = logged, binary V1) / DayLog (color, sleep, note); local date keys via `src/core/utils/dates.ts` (never toISOString)
+- Service: toggle logging, day overviews, month calendar data (with single-habit focus), trends (today/7d/30d %, perfect streak that survives an unfinished today, green/red day counts, avg sleep with overnight math, per-habit 30d bars)
+- Views: Today (check-off + day color + sleep + note via shared DayEditor), Calendar (month grid, color tint, completion bar, note marker, day click → editable day detail), Habits (create/edit/pause/archive), Trends (stat cards + per-habit bars)
+- Widget: today fraction + day color + sleep-logged marker
+- 11 service tests (66 total green); verified in browser: full daily loop, calendar, trends, room graph-paper overlay; wallpaper build still packages
+
+### Notes for Phase 4 (Tasks)
+
+- Same discipline. Tasks spec wants Inbox/Today/Projects/All/Completed/Archived — the Ideas view pattern maps almost one-to-one
+- dueDate uses the shared date-key helpers; "Today" = due today or overdue
+- Consider what Project cards borrow from IdeaCollection patterns
 
 ## Active Task Template
 

@@ -1,11 +1,44 @@
-import type { StorageInterface } from '@/core/types'
-import { HABITS_COLLECTION, type Habit } from '../schema'
+import type { CreateInput, StorageInterface } from '@/core/types'
+import {
+  DAY_LOGS_COLLECTION,
+  HABIT_ENTRIES_COLLECTION,
+  HABITS_COLLECTION,
+  type DayLog,
+  type Habit,
+  type HabitEntry,
+} from '../schema'
 
-/** Translates Habits needs into shared storage calls. Grows in Phase 3. */
+/** Translates Habits needs into shared storage calls. No business rules. */
 export function createHabitsRepository(storage: StorageInterface) {
   const habits = storage.store<Habit>(HABITS_COLLECTION)
+  const entries = storage.store<HabitEntry>(HABIT_ENTRIES_COLLECTION)
+  const dayLogs = storage.store<DayLog>(DAY_LOGS_COLLECTION)
+
   return {
-    listActive: async () => (await habits.list()).filter((habit) => habit.active),
-    countActive: async () => (await habits.list()).filter((habit) => habit.active).length,
+    listHabits: (includeArchived = false) =>
+      habits.list({ includeArchived, sortBy: 'createdAt', sortDir: 'asc' }),
+    getHabit: (id: string) => habits.getById(id),
+    createHabit: (input: Pick<Habit, 'name' | 'category' | 'frequency' | 'active' | 'color'>) =>
+      habits.create(input),
+    updateHabit: (id: string, patch: Partial<Pick<Habit, 'name' | 'category' | 'active' | 'color'>>) =>
+      habits.update(id, patch),
+    archiveHabit: (id: string, archived = true) => habits.archive(id, archived),
+
+    listEntriesByDate: async (date: string) => entries.list({ filter: { date } }),
+    listEntriesInRange: async (from: string, to: string) =>
+      (await entries.list()).filter((entry) => entry.date >= from && entry.date <= to),
+    findEntry: async (habitId: string, date: string) =>
+      (await entries.list({ filter: { habitId, date } }))[0],
+    createEntry: (habitId: string, date: string) => entries.create({ habitId, date, value: true }),
+    deleteEntry: (id: string) => entries.delete(id),
+
+    getDayLog: async (date: string) => (await dayLogs.list({ filter: { date } }))[0],
+    listDayLogsInRange: async (from: string, to: string) =>
+      (await dayLogs.list()).filter((log) => log.date >= from && log.date <= to),
+    createDayLog: (input: CreateInput<DayLog>) => dayLogs.create(input),
+    updateDayLog: (id: string, patch: Partial<Omit<DayLog, 'id' | 'userId' | 'createdAt' | 'date'>>) =>
+      dayLogs.update(id, patch),
   }
 }
+
+export type HabitsRepository = ReturnType<typeof createHabitsRepository>

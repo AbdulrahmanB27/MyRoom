@@ -1,10 +1,235 @@
+import { addDays, todayKey } from '@/core/utils/dates'
 import type { StorageInterface } from '@/core/types'
 import { createHabitsRepository } from '../storage/habits.repository'
+import { sleepMinutes } from '../utils/time'
+import { HABIT_COLORS, type DayColor, type DayLog, type Habit } from '../schema'
 
-/** Habits business logic. Placeholder surface until Phase 3. */
+export interface DayOverview {
+  date: string
+  habits: { habit: Habit; done: boolean }[]
+  doneCount: number
+  totalCount: number
+  dayLog?: DayLog
+}
+
+export interface CalendarDay {
+  date: string
+  dayColor?: DayColor
+  doneCount: number
+  totalCount: number
+  hasNote: boolean
+  hasSleep: boolean
+  /** Set when the calendar is focused on one habit. */
+  focusedDone?: boolean
+}
+
+export interface TrendsSummary {
+  todayPct: number | undefined
+  last7Pct: number | undefined
+  last30Pct: number | undefined
+  perfectStreak: number
+  greenDays30: number
+  redDays30: number
+  avgSleepMinutes: number | undefined
+  perHabit30: { habit: Habit; pct: number }[]
+}
+
+export interface HabitsWidgetOverview {
+  doneCount: number
+  totalCount: number
+  dayColor?: DayColor
+  sleepLogged: boolean
+}
+
+function pct(done: number, total: number): number | undefined {
+  return total === 0 ? undefined : Math.round((done / total) * 100)
+}
+
+/**
+ * Habits business logic: binary-first logging, day overviews, calendar
+ * months, trend summaries. Input light, output rich.
+ */
 export function createHabitsService(storage: StorageInterface) {
   const repository = createHabitsRepository(storage)
+
+  async function activeHabits(): Promise<Habit[]> {
+    return (await repository.listHabits(false)).filter((habit) => habit.active)
+  }
+
+  async function upsertDayLog(date: string, patch: Partial<Omit<DayLog, 'id' | 'userId' | 'createdAt' | 'date'>>) {
+    const existing = await repository.getDayLog(date)
+    if (existing) return repository.updateDayLog(existing.id, patch)
+    return repository.createDayLog({ date, ...patch })
+  }
+
   return {
-    countActive: repository.countActive,
+    listHabits: repository.listHabits,
+    getHabit: repository.getHabit,
+
+    async createHabit(input: { name: string; category?: string; color?: string }): Promise<Habit> {
+      const name = input.name.trim()
+      if (!name) throw new Error('a habit needs a name')
+      return repository.createHabit({
+        name,
+        category: input.category?.trim() ?? '',
+        frequency: 'daily',
+        active: true,
+        color: input.color ?? HABIT_COLORS[0],
+      })
+    },
+    async updateHabit(id: string, patch: Partial<Pick<Habit, 'name' | 'category' | 'active' | 'color'>>) {
+      if (patch.name !== undefined) {
+        const name = patch.name.trim()
+        if (!name) throw new Error('a habit needs a name')
+        patch = { ...patch, name }
+      }
+      return repository.updateHabit(id, patch)
+    },
+    archiveHabit: (id: string) => repository.archiveHabit(id, true),
+    restoreHabit: (id: string) => repository.archiveHabit(id, false),
+
+    /** Binary toggle: logged ↔ not logged. Returns the new done state. */
+    async toggleHabit(habitId: string, date: string): Promise<boolean> {
+      const existing = await repository.findEntry(habitId, date)
+      if (existing) {
+        await repository.deleteEntry(existing.id)
+        return false
+      }
+      await repository.createEntry(habitId, date)
+      return true
+    },
+
+    async getDayOverview(date: string): Promise<DayOverview> {
+      const [habits, entries, dayLog] = await Promise.all([
+        activeHabits(),
+        repository.listEntriesByDate(date),
+        repository.getDayLog(date),
+      ])
+      const doneIds = new Set(entries.map((entry) => entry.habitId))
+      const rows = habits.map((habit) => ({ habit, done: doneIds.has(habit.id) }))
+      return {
+        date,
+        habits: rows,
+        doneCount: rows.filter((row) => row.done).length,
+        totalCount: rows.length,
+        dayLog,
+      }
+    },
+
+    setDayColor: (date: string, dayColor?: DayColor) => upsertDayLog(date, { dayColor }),
+    setSleep: (date: string, sleep: { sleepStart?: string; sleepEnd?: string; sleepQuality?: number }) =>
+      upsertDayLog(date, sleep),
+    setNote: (date: string, note: string) => upsertDayLog(date, { note }),
+
+    /**
+     * One month of calendar cells. When habitId is given, cells also
+     * carry that habit's own done state (the focused view).
+     */
+    async getMonthData(year: number, month: number, habitId?: string): Promise<CalendarDay[]> {
+      const first = `${year}-${String(month + 1).padStart(2, '0')}-01`
+      const daysInMonth = new Date(year, month + 1, 0).getDate()
+      const last = `${year}-${String(month + 1).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`
+      const [habits, entries, logs] = await Promise.all([
+        activeHabits(),
+        repository.listEntriesInRange(first, last),
+        repository.listDayLogsInRange(first, last),
+      ])
+      const logByDate = new Map(logs.map((log) => [log.date, log]))
+      const entriesByDate = new Map<string, Set<string>>()
+      for (const entry of entries) {
+        if (!entriesByDate.has(entry.date)) entriesByDate.set(entry.date, new Set())
+        entriesByDate.get(entry.date)!.add(entry.habitId)
+      }
+      return Array.from({ length: daysInMonth }, (_, i) => {
+        const date = `${year}-${String(month + 1).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`
+        const done = entriesByDate.get(date) ?? new Set()
+        const log = logByDate.get(date)
+        return {
+          date,
+          dayColor: log?.dayColor,
+          doneCount: done.size,
+          totalCount: habits.length,
+          hasNote: Boolean(log?.note?.trim()),
+          hasSleep: Boolean(log?.sleepStart && log?.sleepEnd),
+          focusedDone: habitId ? done.has(habitId) : undefined,
+        }
+      })
+    },
+
+    async getTrends(): Promise<TrendsSummary> {
+      const today = todayKey()
+      const start30 = addDays(today, -29)
+      const [habits, entries, logs] = await Promise.all([
+        activeHabits(),
+        repository.listEntriesInRange(start30, today),
+        repository.listDayLogsInRange(start30, today),
+      ])
+      const total = habits.length
+      const entriesByDate = new Map<string, Set<string>>()
+      for (const entry of entries) {
+        if (!entriesByDate.has(entry.date)) entriesByDate.set(entry.date, new Set())
+        entriesByDate.get(entry.date)!.add(entry.habitId)
+      }
+      const doneOn = (date: string) => entriesByDate.get(date)?.size ?? 0
+
+      let done7 = 0
+      let done30 = 0
+      for (let i = 0; i < 30; i++) {
+        const date = addDays(today, -i)
+        done30 += doneOn(date)
+        if (i < 7) done7 += doneOn(date)
+      }
+
+      // Consecutive days where every active habit was done. An unfinished
+      // today doesn't break a streak that's alive through yesterday.
+      let perfectStreak = 0
+      if (total > 0) {
+        for (let i = doneOn(today) === total ? 0 : 1; doneOn(addDays(today, -i)) === total; i++) {
+          perfectStreak++
+        }
+      }
+
+      const greenDays30 = logs.filter((log) => log.dayColor === 'green').length
+      const redDays30 = logs.filter((log) => log.dayColor === 'red').length
+
+      const sleepDurations = logs
+        .map((log) => (log.sleepStart && log.sleepEnd ? sleepMinutes(log.sleepStart, log.sleepEnd) : undefined))
+        .filter((minutes): minutes is number => minutes !== undefined && minutes > 0)
+      const avgSleepMinutes =
+        sleepDurations.length > 0
+          ? Math.round(sleepDurations.reduce((sum, m) => sum + m, 0) / sleepDurations.length)
+          : undefined
+
+      const perHabit30 = habits.map((habit) => {
+        let done = 0
+        for (let i = 0; i < 30; i++) {
+          if (entriesByDate.get(addDays(today, -i))?.has(habit.id)) done++
+        }
+        return { habit, pct: Math.round((done / 30) * 100) }
+      })
+
+      return {
+        todayPct: pct(doneOn(today), total),
+        last7Pct: pct(done7, total * 7),
+        last30Pct: pct(done30, total * 30),
+        perfectStreak,
+        greenDays30,
+        redDays30,
+        avgSleepMinutes,
+        perHabit30,
+      }
+    },
+
+    async getWidgetOverview(): Promise<HabitsWidgetOverview> {
+      const overview = await this.getDayOverview(todayKey())
+      return {
+        doneCount: overview.doneCount,
+        totalCount: overview.totalCount,
+        dayColor: overview.dayLog?.dayColor,
+        sleepLogged: Boolean(overview.dayLog?.sleepStart && overview.dayLog?.sleepEnd),
+      }
+    },
   }
 }
+
+export type HabitsService = ReturnType<typeof createHabitsService>

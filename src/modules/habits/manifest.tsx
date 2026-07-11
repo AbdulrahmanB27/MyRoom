@@ -1,13 +1,13 @@
 import { CalendarCheck } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
 import { DAY_LOGS_COLLECTION, HABITS_COLLECTION, HABIT_ENTRIES_COLLECTION } from './schema'
-import { HabitsHome } from './views/HabitsHome'
+import { HabitsModule } from './views/HabitsModule'
 import { HabitsWidget } from './widget/HabitsWidget'
 
 export const habitsManifest: ModuleManifest = {
   id: 'habits',
   name: 'Habits',
-  version: '0.1.0',
+  version: '0.2.0',
   description: 'Track habits and how each day went.',
   icon: CalendarCheck,
   accentColor: 'var(--color-habits)',
@@ -21,9 +21,8 @@ export const habitsManifest: ModuleManifest = {
     { id: 'calendar', label: 'Calendar', path: 'calendar' },
     { id: 'habits', label: 'Habits', path: 'habits' },
     { id: 'trends', label: 'Trends', path: 'trends' },
-    { id: 'notes', label: 'Notes', path: 'notes' },
   ],
-  View: HabitsHome,
+  View: HabitsModule,
   widget: {
     title: 'Habits',
     size: 'medium',
@@ -31,6 +30,6 @@ export const habitsManifest: ModuleManifest = {
     Component: HabitsWidget,
   },
   settings: {
-    defaults: { weekStartsOn: 'monday' },
+    defaults: { weekStartsOn: 'monday', showArchived: false },
   },
 }

@@ -1,0 +1,134 @@
+import { Archive, ArchiveRestore, Check, Pause, Pencil, Play, X } from 'lucide-react'
+import { useState } from 'react'
+import { useAsyncValue } from '@/core/hooks/useAsyncValue'
+import { Button, Card, IconButton, Input, Tag } from '@/design/components'
+import { HabitForm } from '../components/HabitForm'
+import { useHabitsService } from '../hooks/useHabitsService'
+import type { Habit } from '../schema'
+
+function HabitRow({ habit, onChanged }: { habit: Habit; onChanged: () => void }) {
+  const service = useHabitsService()
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState(habit.name)
+  const [category, setCategory] = useState(habit.category)
+
+  async function save() {
+    await service.updateHabit(habit.id, { name, category })
+    setEditing(false)
+    onChanged()
+  }
+
+  return (
+    <Card className="flex items-center gap-3 p-3">
+      <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: habit.color }} />
+      {editing ? (
+        <>
+          <Input value={name} onChange={(event) => setName(event.target.value)} aria-label="Habit name" className="flex-1" />
+          <Input
+            value={category}
+            onChange={(event) => setCategory(event.target.value)}
+            aria-label="Habit category"
+            className="w-36"
+          />
+          <IconButton label="Save changes" onClick={save}>
+            <Check className="size-4" />
+          </IconButton>
+          <IconButton
+            label="Cancel"
+            onClick={() => {
+              setName(habit.name)
+              setCategory(habit.category)
+              setEditing(false)
+            }}
+          >
+            <X className="size-4" />
+          </IconButton>
+        </>
+      ) : (
+        <>
+          <span className="flex-1 text-sm font-medium">
+            {habit.name}
+            {!habit.active && <span className="ml-2 text-xs text-ink-soft/70">(paused)</span>}
+          </span>
+          {habit.category && <Tag>{habit.category}</Tag>}
+          {habit.archived ? (
+            <IconButton
+              label="Restore habit"
+              onClick={async () => {
+                await service.restoreHabit(habit.id)
+                onChanged()
+              }}
+            >
+              <ArchiveRestore className="size-4" />
+            </IconButton>
+          ) : (
+            <>
+              <IconButton label="Edit habit" onClick={() => setEditing(true)}>
+                <Pencil className="size-4" />
+              </IconButton>
+              <IconButton
+                label={habit.active ? 'Pause habit' : 'Resume habit'}
+                onClick={async () => {
+                  await service.updateHabit(habit.id, { active: !habit.active })
+                  onChanged()
+                }}
+              >
+                {habit.active ? <Pause className="size-4" /> : <Play className="size-4" />}
+              </IconButton>
+              <IconButton
+                label="Archive habit"
+                onClick={async () => {
+                  await service.archiveHabit(habit.id)
+                  onChanged()
+                }}
+              >
+                <Archive className="size-4" />
+              </IconButton>
+            </>
+          )}
+        </>
+      )}
+    </Card>
+  )
+}
+
+/** Manage what gets tracked — not daily entry. */
+export function HabitsManageView() {
+  const service = useHabitsService()
+  const [version, setVersion] = useState(0)
+  const refresh = () => setVersion((v) => v + 1)
+  const all = useAsyncValue(() => service.listHabits(true), [service, version])
+  const [showArchived, setShowArchived] = useState(false)
+
+  const current = (all ?? []).filter((habit) => !habit.archived)
+  const archived = (all ?? []).filter((habit) => habit.archived)
+
+  return (
+    <div className="space-y-5">
+      <HabitForm
+        onCreate={async (input) => {
+          await service.createHabit(input)
+          refresh()
+        }}
+      />
+      <div className="space-y-2">
+        {current.length === 0 && all !== undefined && (
+          <p className="py-6 text-center text-sm text-ink-soft">
+            Track only what matters. Add a habit above to start.
+          </p>
+        )}
+        {current.map((habit) => (
+          <HabitRow key={habit.id} habit={habit} onChanged={refresh} />
+        ))}
+      </div>
+      {archived.length > 0 && (
+        <div className="space-y-2">
+          <Button size="sm" variant="ghost" onClick={() => setShowArchived((v) => !v)}>
+            {showArchived ? 'Hide archived' : `Archived (${archived.length})`}
+          </Button>
+          {showArchived && archived.map((habit) => <HabitRow key={habit.id} habit={habit} onChanged={refresh} />)}
+        </div>
+      )}
+    </div>
+  )
+}

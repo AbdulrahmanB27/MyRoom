@@ -1,27 +1,39 @@
 import type { BaseEntity } from '@/core/types'
 
+/** Binary completion is the V1 interaction; richer values come later. */
 export interface Habit extends BaseEntity {
   name: string
   category: string
+  /** 'daily' in V1; kept as data for future frequencies. */
   frequency: string
   active: boolean
-  color?: string
+  /** Hex accent from HABIT_COLORS. */
+  color: string
 }
 
+/** One habit outcome for one local date. Existence means logged. */
 export interface HabitEntry extends BaseEntity {
   habitId: string
+  /** Local 'YYYY-MM-DD'. */
   date: string
-  value: number | boolean
+  value: boolean
 }
 
+export type DayColor = 'green' | 'red'
+
+/** The overall state of one day: color, sleep, note. */
 export interface DayLog extends BaseEntity {
   date: string
-  dayColor?: string
+  dayColor?: DayColor
+  /** 'HH:MM' local clock times; sleep may cross midnight. */
   sleepStart?: string
   sleepEnd?: string
+  /** 1–5. */
   sleepQuality?: number
   note?: string
 }
+
+export const HABIT_COLORS = ['#41845a', '#3d6cb4', '#a8770e', '#7a58b8', '#bb5c52', '#4f8f8b'] as const
 
 export const HABITS_COLLECTION = 'habits.habits'
 export const HABIT_ENTRIES_COLLECTION = 'habits.entries'

@@ -1,0 +1,69 @@
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useAsyncValue } from '@/core/hooks/useAsyncValue'
+import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { IconButton, Select } from '@/design/components'
+import { CalendarGrid } from '../components/CalendarGrid'
+import { useHabitsService } from '../hooks/useHabitsService'
+
+/** The month at a glance, with an optional single-habit focus. */
+export function HabitsCalendarView() {
+  const service = useHabitsService()
+  const navigate = useNavigate()
+  const base = useModuleBasePath('habits')
+
+  const now = new Date()
+  const [year, setYear] = useState(now.getFullYear())
+  const [month, setMonth] = useState(now.getMonth())
+  const [habitId, setHabitId] = useState('')
+
+  const habits = useAsyncValue(() => service.listHabits(), [service]) ?? []
+  const cells = useAsyncValue(
+    () => service.getMonthData(year, month, habitId || undefined),
+    [service, year, month, habitId],
+  )
+
+  function shiftMonth(delta: number) {
+    const next = new Date(year, month + delta, 1)
+    setYear(next.getFullYear())
+    setMonth(next.getMonth())
+  }
+
+  const label = new Date(year, month, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1">
+          <IconButton label="Previous month" onClick={() => shiftMonth(-1)}>
+            <ChevronLeft className="size-4" />
+          </IconButton>
+          <span className="min-w-40 text-center text-sm font-semibold">{label}</span>
+          <IconButton label="Next month" onClick={() => shiftMonth(1)}>
+            <ChevronRight className="size-4" />
+          </IconButton>
+        </div>
+        {habits.length > 0 && (
+          <Select value={habitId} onChange={(event) => setHabitId(event.target.value)} aria-label="Focus on habit">
+            <option value="">All habits</option>
+            {habits.map((habit) => (
+              <option key={habit.id} value={habit.id}>
+                {habit.name}
+              </option>
+            ))}
+          </Select>
+        )}
+      </div>
+      {cells === undefined ? (
+        <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
+      ) : (
+        <CalendarGrid cells={cells} focused={Boolean(habitId)} onSelectDay={(date) => navigate(`${base}/day/${date}`)} />
+      )}
+      <p className="text-xs text-ink-soft/70">
+        Day color fills the cell, the bar shows habit completion, and the corner marker means a note exists. Click any
+        past day to review or edit it.
+      </p>
+    </div>
+  )
+}
