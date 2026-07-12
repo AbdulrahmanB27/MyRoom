@@ -125,12 +125,32 @@ sync stays out of V1 per CLAUDE.md.
   (bidirectional), quick-added quote surfaced on its widget, standalone
   isolation, zero console errors
 
-### Notes for Phase 8 (V1 Polish)
+## Completed: Phase 8a — Settings surface (2026-07-12)
+
+Scope decided with the owner: one hub settings page + scoped standalone;
+app-level = default shell, full backup/restore, clear-data danger zone;
+dark mode deferred past V1; four module prefs wired to real behavior.
+
+- Manifest contract: `settings.fields` (select/toggle declarations) — the
+  settings UI renders entirely from manifests; only honored settings are
+  declared (per-module `settings.ts` files; dead default keys removed)
+- Wired behavior: per-module "Opens on" default view (DefaultViewRoute at
+  each module's index route), Habits week start (calendar grid + headers),
+  Ideas prompt-helpers visibility, Quotes widget surfacing (random per
+  visit vs deterministic quote-of-the-day, tested)
+- App settings: default desktop shell honored by HubIndexRedirect; full
+  backup (export/import ALL collections in one file — the browser ↔
+  wallpaper data bridge); Clear all data behind type-"erase" confirm
+- Surfaces: /simple/settings (sidebar entry), /room/settings (overlay via
+  the gear control), standalone gear → modal with only that module's
+  fields (verified: no app section leaks into standalone)
+- 105 tests green; all three surfaces exercised in the browser with
+  changes proven live (tasks landing view, Sunday calendar) and reverted
+
+### Notes for Phase 8b (V1 Polish)
 
 - Run the full checklist in ROADMAP (visual consistency, mobile UX, error
   handling, empty states, performance)
-- Settings surface is still a placeholder (gear icons disabled) — decide
-  whether it lands in Phase 8 or post-V1
 - Consider: room quick-add affordance, day-color glow on the calendar
   hotspot, `/room/dashboard` search parity
 

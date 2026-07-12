@@ -3,9 +3,11 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { useModuleSettings } from '@/core/settings/useModuleSettings'
 import { IconButton, Select } from '@/design/components'
 import { CalendarGrid } from '../components/CalendarGrid'
 import { useHabitsService } from '../hooks/useHabitsService'
+import { habitsSettingsDefaults, type HabitsSettings } from '../settings'
 
 /** The month at a glance, with an optional single-habit focus. */
 export function HabitsCalendarView() {
@@ -19,6 +21,7 @@ export function HabitsCalendarView() {
   const [habitId, setHabitId] = useState('')
 
   const habits = useAsyncValue(() => service.listHabits(), [service]) ?? []
+  const prefs = useModuleSettings<HabitsSettings>('habits', habitsSettingsDefaults)
   const cells = useAsyncValue(
     () => service.getMonthData(year, month, habitId || undefined),
     [service, year, month, habitId],
@@ -58,7 +61,12 @@ export function HabitsCalendarView() {
       {cells === undefined ? (
         <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
       ) : (
-        <CalendarGrid cells={cells} focused={Boolean(habitId)} onSelectDay={(date) => navigate(`${base}/day/${date}`)} />
+        <CalendarGrid
+          cells={cells}
+          focused={Boolean(habitId)}
+          weekStartsOn={prefs?.weekStartsOn ?? 'monday'}
+          onSelectDay={(date) => navigate(`${base}/day/${date}`)}
+        />
       )}
       <p className="text-xs text-ink-soft/70">
         Day color fills the cell, the bar shows habit completion, and the corner marker means a note exists. Click any

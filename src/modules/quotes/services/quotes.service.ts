@@ -1,3 +1,4 @@
+import { todayKey } from '@/core/utils/dates'
 import { normalizeTags } from '@/core/utils/tags'
 import type { StorageInterface } from '@/core/types'
 import { createQuotesRepository } from '../storage/quotes.repository'
@@ -161,12 +162,21 @@ export function createQuotesService(storage: StorageInterface) {
       return candidates[Math.floor(Math.random() * candidates.length)]
     },
 
-    async getWidgetOverview(): Promise<QuotesWidgetOverview> {
+    /**
+     * 'random' picks fresh every call; 'daily' picks deterministically
+     * from the local date, so the widget holds one quote all day.
+     */
+    async getWidgetOverview(mode: 'random' | 'daily' = 'random'): Promise<QuotesWidgetOverview> {
       const quotes = await repository.listQuotes(false)
-      return {
-        totalCount: quotes.length,
-        surfaced: quotes.length > 0 ? quotes[Math.floor(Math.random() * quotes.length)] : undefined,
+      if (quotes.length === 0) return { totalCount: 0 }
+      let index: number
+      if (mode === 'daily') {
+        const seed = [...todayKey()].reduce((sum, char) => sum * 31 + char.charCodeAt(0), 7)
+        index = Math.abs(seed) % quotes.length
+      } else {
+        index = Math.floor(Math.random() * quotes.length)
       }
+      return { totalCount: quotes.length, surfaced: quotes[index] }
     },
   }
 }

@@ -4,11 +4,13 @@ import { Link, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { LinkedItemsPanel } from '@/core/links/LinkedItemsPanel'
+import { useModuleSettings } from '@/core/settings/useModuleSettings'
 import { formatDate } from '@/core/utils/formatDate'
 import { Button, Input, Panel, Select, TagInput, Textarea } from '@/design/components'
 import { cn } from '@/design/cn'
 import { PromptHelperPanel } from '../components/PromptHelperPanel'
 import { useIdeasService } from '../hooks/useIdeas'
+import { ideasSettingsDefaults } from '../settings'
 import type { IdeaStatus } from '../schema'
 
 const statusOptions: { value: IdeaStatus; label: string }[] = [
@@ -31,6 +33,7 @@ export function IdeaDetailView() {
   const { ideaId = '' } = useParams()
   const base = useModuleBasePath('ideas')
   const service = useIdeasService()
+  const prefs = useModuleSettings('ideas', ideasSettingsDefaults)
 
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
@@ -231,7 +234,7 @@ export function IdeaDetailView() {
         </p>
       </Panel>
 
-      <PromptHelperPanel idea={idea} />
+      {prefs?.promptHelpers !== false && <PromptHelperPanel idea={idea} />}
       <LinkedItemsPanel module="ideas" type="idea" id={idea.id} />
     </div>
   )

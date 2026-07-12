@@ -1,4 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
+import { DefaultViewRoute } from '@/core/settings/DefaultViewRoute'
+import { ideasSettingsDefaults, ideasViewPaths } from '../settings'
 import { IdeaDetailView } from './IdeaDetailView'
 import { IdeasAllView } from './IdeasAllView'
 import { IdeasArchivedView } from './IdeasArchivedView'
@@ -17,7 +19,17 @@ export function IdeasModule() {
   return (
     <Routes>
       <Route element={<IdeasLayout />}>
-        <Route index element={<IdeasInboxView />} />
+        <Route
+          index
+          element={
+            <DefaultViewRoute
+              moduleId="ideas"
+              defaults={ideasSettingsDefaults}
+              pathsByView={ideasViewPaths}
+              home={<IdeasInboxView />}
+            />
+          }
+        />
         <Route path="all" element={<IdeasAllView />} />
         <Route path="collections" element={<IdeasCollectionsView />} />
         <Route path="collections/:collectionId" element={<IdeasCollectionsView />} />

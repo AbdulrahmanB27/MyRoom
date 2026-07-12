@@ -1,6 +1,7 @@
 import { ListTodo } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
 import { createTasksService } from './services/tasks.service'
+import { tasksSettings } from './settings'
 import { PRIORITY_LABELS, PROJECTS_COLLECTION, TASKS_COLLECTION, type Task } from './schema'
 import { TasksModule } from './views/TasksModule'
 import { TasksWidget } from './widget/TasksWidget'
@@ -40,9 +41,7 @@ export const tasksManifest: ModuleManifest = {
     roomSlot: 'planner',
     Component: TasksWidget,
   },
-  settings: {
-    defaults: { defaultView: 'inbox', defaultSort: 'priority', showArchived: false },
-  },
+  settings: tasksSettings,
   capabilities: {
     async search(storage, text) {
       const service = createTasksService(storage)

@@ -1,4 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
+import { DefaultViewRoute } from '@/core/settings/DefaultViewRoute'
+import { habitsSettingsDefaults, habitsViewPaths } from '../settings'
 import { HabitDayDetailView } from './HabitDayDetailView'
 import { HabitsCalendarView } from './HabitsCalendarView'
 import { HabitsLayout } from './HabitsLayout'
@@ -11,7 +13,7 @@ export function HabitsModule() {
   return (
     <Routes>
       <Route element={<HabitsLayout />}>
-        <Route index element={<HabitsTodayView />} />
+        <Route index element={<DefaultViewRoute moduleId="habits" defaults={habitsSettingsDefaults} pathsByView={habitsViewPaths} home={<HabitsTodayView />} />} />
         <Route path="calendar" element={<HabitsCalendarView />} />
         <Route path="habits" element={<HabitsManageView />} />
         <Route path="trends" element={<HabitsTrendsView />} />

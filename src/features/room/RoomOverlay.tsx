@@ -1,8 +1,9 @@
-import { X } from 'lucide-react'
+import { Settings as SettingsIcon, X } from 'lucide-react'
 import { useMemo } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
 import { IconButton, WidgetShell } from '@/design/components'
+import { SettingsView } from '@/features/settings/SettingsView'
 import { getOverlayTheme } from './overlayThemes'
 import { DASHBOARD_TARGET } from './roomConfig'
 import type { ModuleManifest } from '@/core/types'
@@ -69,6 +70,20 @@ function OverlayFrame({ targetId, title, icon, accent, children }: {
         </div>
       </aside>
     </div>
+  )
+}
+
+/** Settings opened over the wallpaper, in the default (untinted) theme. */
+export function RoomSettingsOverlay() {
+  return (
+    <OverlayFrame
+      targetId="settings"
+      title="Settings"
+      icon={<SettingsIcon className="size-5" />}
+      accent="var(--color-ink-soft)"
+    >
+      <SettingsView />
+    </OverlayFrame>
   )
 }
 

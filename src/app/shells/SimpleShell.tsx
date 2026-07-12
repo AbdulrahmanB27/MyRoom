@@ -2,7 +2,6 @@ import { Armchair, House, Settings } from 'lucide-react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
 import { useRuntime } from '@/core/runtime/RuntimeProvider'
-import { IconButton } from '@/design/components'
 import { cn } from '@/design/cn'
 
 function navLinkClass({ isActive }: { isActive: boolean }) {
@@ -50,9 +49,10 @@ export function SimpleShell() {
               <span className="whitespace-nowrap">Room</span>
             </button>
           )}
-          <IconButton label="Settings (arrives with the settings surface)" disabled className="md:self-start">
+          <NavLink to="/simple/settings" className={navLinkClass}>
             <Settings className="size-4" />
-          </IconButton>
+            <span className="whitespace-nowrap">Settings</span>
+          </NavLink>
         </div>
       </aside>
       <main className="min-w-0 flex-1 overflow-y-auto">

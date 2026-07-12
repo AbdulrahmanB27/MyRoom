@@ -7,6 +7,7 @@ import { HubIndexRedirect } from './HubIndexRedirect'
 import { RoomShell } from './shells/RoomShell'
 import { SimpleShell } from './shells/SimpleShell'
 import { StandaloneShell } from './shells/StandaloneShell'
+import { SettingsView } from '@/features/settings/SettingsView'
 import { Dashboard } from './views/Dashboard'
 import { HubModuleView } from './views/HubModuleView'
 import { NotFound } from './views/NotFound'
@@ -46,6 +47,7 @@ export function createAppRouter() {
       ),
       children: [
         { index: true, element: <Dashboard /> },
+        { path: 'settings', element: <SettingsView /> },
         ...modules
           .filter((module) => module.supportsHub)
           .map((module) => ({

@@ -1,6 +1,8 @@
 import { Settings } from 'lucide-react'
+import { useState } from 'react'
 import { ExportImportButtons } from '@/features/transfer/ExportImportButtons'
-import { IconButton } from '@/design/components'
+import { ModuleSettingsSection } from '@/features/settings/ModuleSettingsSection'
+import { IconButton, Modal } from '@/design/components'
 import type { ModuleManifest } from '@/core/types'
 
 /**
@@ -8,6 +10,8 @@ import type { ModuleManifest } from '@/core/types'
  * only. No hub chrome, no hub dependencies.
  */
 export function StandaloneShell({ module }: { module: ModuleManifest }) {
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const hasSettings = (module.settings.fields ?? []).length > 0
   return (
     <div className="flex h-full flex-col">
       <header className="border-b border-line bg-surface">
@@ -21,9 +25,11 @@ export function StandaloneShell({ module }: { module: ModuleManifest }) {
           </div>
           <div className="flex items-center gap-1">
             <ExportImportButtons module={module} />
-            <IconButton label="Settings (arrives with the settings surface)" disabled>
-              <Settings className="size-4" />
-            </IconButton>
+            {hasSettings && (
+              <IconButton label={`${module.name} settings`} onClick={() => setSettingsOpen(true)}>
+                <Settings className="size-4" />
+              </IconButton>
+            )}
           </div>
         </div>
       </header>
@@ -33,6 +39,9 @@ export function StandaloneShell({ module }: { module: ModuleManifest }) {
         </div>
       </main>
       <footer className="px-5 py-3 text-center text-xs text-ink-soft/70">MyRoom · standalone</footer>
+      <Modal open={settingsOpen} onClose={() => setSettingsOpen(false)} title={`${module.name} settings`}>
+        <ModuleSettingsSection manifest={module} showHeader={false} />
+      </Modal>
     </div>
   )
 }

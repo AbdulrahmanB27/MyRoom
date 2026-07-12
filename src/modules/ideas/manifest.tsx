@@ -1,6 +1,7 @@
 import { Lightbulb } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
 import { createIdeasService } from './services/ideas.service'
+import { ideasSettings } from './settings'
 import { IDEA_COLLECTIONS_COLLECTION, IDEAS_COLLECTION } from './schema'
 import { IdeasModule } from './views/IdeasModule'
 import { IdeasWidget } from './widget/IdeasWidget'
@@ -41,14 +42,7 @@ export const ideasManifest: ModuleManifest = {
     roomSlot: 'file-cabinet',
     Component: IdeasWidget,
   },
-  settings: {
-    defaults: {
-      defaultView: 'inbox',
-      defaultSort: 'newest',
-      showArchivedInSearch: false,
-      promptHelpers: true,
-    },
-  },
+  settings: ideasSettings,
   capabilities: {
     async search(storage, text) {
       const service = createIdeasService(storage)

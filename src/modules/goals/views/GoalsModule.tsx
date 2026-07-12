@@ -1,4 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
+import { DefaultViewRoute } from '@/core/settings/DefaultViewRoute'
+import { goalsSettingsDefaults, goalsViewPaths } from '../settings'
 import { GoalDetailView } from './GoalDetailView'
 import { GoalsActiveView } from './GoalsActiveView'
 import { GoalsArchivedView } from './GoalsArchivedView'
@@ -11,7 +13,7 @@ export function GoalsModule() {
   return (
     <Routes>
       <Route element={<GoalsLayout />}>
-        <Route index element={<GoalsActiveView />} />
+        <Route index element={<DefaultViewRoute moduleId="goals" defaults={goalsSettingsDefaults} pathsByView={goalsViewPaths} home={<GoalsActiveView />} />} />
         <Route path="roadmaps" element={<GoalsRoadmapsView />} />
         <Route path="completed" element={<GoalsCompletedView />} />
         <Route path="archived" element={<GoalsArchivedView />} />

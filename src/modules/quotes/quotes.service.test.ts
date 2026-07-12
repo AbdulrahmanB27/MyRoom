@@ -120,4 +120,13 @@ describe('random surfacing', () => {
     expect(overview.totalCount).toBe(1)
     expect(overview.surfaced?.text).toBe('Shown somewhere.')
   })
+
+  it('daily mode surfaces the same quote all day', async () => {
+    const quotes = service()
+    for (let i = 0; i < 8; i++) await quotes.captureQuote({ text: `Quote ${i}` })
+    const first = await quotes.getWidgetOverview('daily')
+    for (let i = 0; i < 5; i++) {
+      expect((await quotes.getWidgetOverview('daily')).surfaced?.id).toBe(first.surfaced?.id)
+    }
+  })
 })

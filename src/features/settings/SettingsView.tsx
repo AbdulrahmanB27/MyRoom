@@ -1,0 +1,147 @@
+import { AlertTriangle, Download, Upload } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { registry } from '@/core/registry/registry'
+import { useStorage } from '@/core/runtime/RuntimeProvider'
+import { createSettingsService } from '@/core/settings/settingsService'
+import { useAsyncValue } from '@/core/hooks/useAsyncValue'
+import { Button, Input, Panel, SectionHeader, Select } from '@/design/components'
+import { ModuleSettingsSection } from './ModuleSettingsSection'
+import type { AppSettings, ExportBundle } from '@/core/types'
+import { DEFAULT_APP_SETTINGS } from '@/core/types'
+
+const CONFIRM_WORD = 'erase'
+
+/** The hub settings surface: app-level settings plus every module's. */
+export function SettingsView() {
+  const storage = useStorage()
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [version, setVersion] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [confirmText, setConfirmText] = useState('')
+  const appSettings = useAsyncValue(
+    () => createSettingsService(storage).getAppSettings(),
+    [storage, version],
+  )
+  const modules = registry.getAll()
+
+  async function updateApp(values: Partial<AppSettings>) {
+    await createSettingsService(storage).updateAppSettings(values)
+    setVersion((v) => v + 1)
+  }
+
+  async function exportEverything() {
+    setBusy(true)
+    try {
+      const bundle = await storage.exportData()
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `myroom-backup-${new Date().toISOString().slice(0, 10)}.json`
+      anchor.click()
+      URL.revokeObjectURL(url)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function importEverything(file: File) {
+    setBusy(true)
+    try {
+      const bundle = JSON.parse(await file.text()) as ExportBundle
+      if (bundle.format !== 'myroom-export') throw new Error('not a MyRoom backup file')
+      await storage.importData(bundle, 'merge')
+      window.location.reload()
+    } catch (error) {
+      window.alert(`Import failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+      setBusy(false)
+    }
+  }
+
+  async function clearEverything() {
+    await storage.clear()
+    window.location.reload()
+  }
+
+  return (
+    <div className="space-y-6">
+      <SectionHeader title="Settings" description="App preferences, module preferences, and your data." />
+
+      <Panel className="space-y-1">
+        <h3 className="mb-1 text-sm font-semibold">App</h3>
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-2.5">
+          <div>
+            <span className="block text-sm">Hub opens in</span>
+            <span className="block text-xs text-ink-soft">On desktop; mobile always opens Simple mode.</span>
+          </div>
+          <Select
+            value={appSettings?.defaultShell ?? DEFAULT_APP_SETTINGS.defaultShell}
+            onChange={(event) => updateApp({ defaultShell: event.target.value as AppSettings['defaultShell'] })}
+            aria-label="Default shell"
+            disabled={appSettings === undefined}
+          >
+            <option value="room">Room</option>
+            <option value="simple">Simple</option>
+          </Select>
+        </div>
+      </Panel>
+
+      <Panel className="space-y-3">
+        <h3 className="text-sm font-semibold">Your data</h3>
+        <p className="text-xs text-ink-soft">
+          Everything lives locally in this browser (or wallpaper). Backups carry all modules, links, and settings in
+          one file — the way to move data between the browser and the wallpaper.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={busy} onClick={exportEverything}>
+            <Download className="size-4" /> Export everything
+          </Button>
+          <Button disabled={busy} onClick={() => fileInput.current?.click()}>
+            <Upload className="size-4" /> Import backup
+          </Button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="application/json"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              if (file) void importEverything(file)
+              event.target.value = ''
+            }}
+          />
+        </div>
+        <div className="mt-2 border-t border-line pt-3">
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-[color:var(--color-quotes)]">
+            <AlertTriangle className="size-3.5" /> Danger zone
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              value={confirmText}
+              onChange={(event) => setConfirmText(event.target.value)}
+              placeholder={`Type "${CONFIRM_WORD}" to enable`}
+              aria-label="Confirm clearing all data"
+              className="max-w-52"
+            />
+            <Button
+              variant="subtle"
+              disabled={confirmText.trim().toLowerCase() !== CONFIRM_WORD || busy}
+              onClick={clearEverything}
+              className="text-[color:var(--color-quotes)]"
+            >
+              Clear all data
+            </Button>
+          </div>
+        </div>
+      </Panel>
+
+      {modules
+        .filter((module) => (module.settings.fields ?? []).length > 0)
+        .map((module) => (
+          <Panel key={module.id}>
+            <ModuleSettingsSection manifest={module} />
+          </Panel>
+        ))}
+    </div>
+  )
+}

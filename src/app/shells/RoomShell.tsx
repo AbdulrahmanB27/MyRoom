@@ -1,10 +1,10 @@
-import { Eye, EyeOff, LayoutList, Pencil } from 'lucide-react'
+import { Eye, EyeOff, LayoutList, Pencil, Settings } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Route, Routes, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { cn } from '@/design/cn'
-import { overlayOriginFrom, RoomDashboardOverlay, RoomModuleOverlay, type OverlayOrigin } from '@/features/room/RoomOverlay'
+import { overlayOriginFrom, RoomDashboardOverlay, RoomModuleOverlay, RoomSettingsOverlay, type OverlayOrigin } from '@/features/room/RoomOverlay'
 import { RoomEditor } from '@/features/room/RoomEditor'
 import { defaultRoomConfig, resolveWallpaper } from '@/features/room/presets'
 import { createRoomConfigService, DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
@@ -153,6 +153,15 @@ export function RoomShell() {
         </button>
         <button
           type="button"
+          title="Settings"
+          aria-label="Open settings"
+          onClick={() => navigate('/room/settings')}
+          className="flex size-9 items-center justify-center rounded-control border border-white/15 bg-black/35 transition-colors duration-150 hover:bg-black/55"
+        >
+          <Settings className="size-4" />
+        </button>
+        <button
+          type="button"
           title="Simple mode"
           aria-label="Open simple mode"
           onClick={() => navigate('/simple')}
@@ -166,6 +175,7 @@ export function RoomShell() {
       <Routes>
         <Route index element={null} />
         <Route path="dashboard" element={<RoomDashboardOverlay />} />
+        <Route path="settings" element={<RoomSettingsOverlay />} />
         {modules.map((module) => (
           <Route key={module.id} path={`${module.basePath}/*`} element={<RoomModuleOverlay module={module} />} />
         ))}

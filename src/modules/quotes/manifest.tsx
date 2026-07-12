@@ -1,6 +1,7 @@
 import { Quote } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
 import { createQuotesService } from './services/quotes.service'
+import { quotesSettings } from './settings'
 import { QUOTES_COLLECTION, type Quote as QuoteEntity } from './schema'
 import { QuotesModule } from './views/QuotesModule'
 import { QuotesWidget } from './widget/QuotesWidget'
@@ -39,9 +40,7 @@ export const quotesManifest: ModuleManifest = {
     roomSlot: 'quote-board',
     Component: QuotesWidget,
   },
-  settings: {
-    defaults: { defaultView: 'library' },
-  },
+  settings: quotesSettings,
   capabilities: {
     async search(storage, text) {
       const quotes = await createQuotesService(storage).listQuotes({ view: 'library', search: text })

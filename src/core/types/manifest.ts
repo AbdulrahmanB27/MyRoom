@@ -50,8 +50,23 @@ export interface WidgetDefinition {
   Component: ComponentType
 }
 
+/** One user-editable setting; the settings surface renders from these. */
+export interface ModuleSettingField {
+  key: string
+  label: string
+  description?: string
+  kind: 'select' | 'toggle'
+  /** Required when kind is 'select'. */
+  options?: { value: string; label: string }[]
+}
+
 export interface ModuleSettingsDefinition {
   defaults: Record<string, unknown>
+  /**
+   * Only declare fields the module actually honors — a settings row
+   * that does nothing is worse than no row.
+   */
+  fields?: ModuleSettingField[]
 }
 
 /**

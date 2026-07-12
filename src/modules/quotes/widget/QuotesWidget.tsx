@@ -1,10 +1,18 @@
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
+import { createSettingsService } from '@/core/settings/settingsService'
 import { createQuotesService } from '../services/quotes.service'
+import { quotesSettingsDefaults, type QuotesSettings } from '../settings'
 
 export function QuotesWidget() {
   const storage = useStorage()
-  const overview = useAsyncValue(() => createQuotesService(storage).getWidgetOverview(), [storage])
+  const overview = useAsyncValue(async () => {
+    const prefs = (await createSettingsService(storage).getModuleSettings(
+      'quotes',
+      quotesSettingsDefaults,
+    )) as QuotesSettings
+    return createQuotesService(storage).getWidgetOverview(prefs.surfaceMode)
+  }, [storage])
   return (
     <span className="block">
       {overview?.surfaced ? (

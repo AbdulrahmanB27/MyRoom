@@ -1,6 +1,7 @@
 import { CalendarCheck } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
 import { createHabitsService } from './services/habits.service'
+import { habitsSettings } from './settings'
 import { DAY_LOGS_COLLECTION, HABITS_COLLECTION, HABIT_ENTRIES_COLLECTION, type Habit } from './schema'
 
 const toItemRef = (habit: Habit) => ({
@@ -38,9 +39,7 @@ export const habitsManifest: ModuleManifest = {
     roomSlot: 'tracker-wall',
     Component: HabitsWidget,
   },
-  settings: {
-    defaults: { weekStartsOn: 'monday', showArchived: false },
-  },
+  settings: habitsSettings,
   capabilities: {
     async search(storage, text) {
       const needle = text.trim().toLowerCase()

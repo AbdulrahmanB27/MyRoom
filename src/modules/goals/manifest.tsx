@@ -1,6 +1,7 @@
 import { Target } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
 import { createGoalsService } from './services/goals.service'
+import { goalsSettings } from './settings'
 import { GOALS_COLLECTION, MILESTONES_COLLECTION, type Goal } from './schema'
 import { GoalsModule } from './views/GoalsModule'
 import { GoalsWidget } from './widget/GoalsWidget'
@@ -38,9 +39,7 @@ export const goalsManifest: ModuleManifest = {
     roomSlot: 'poster',
     Component: GoalsWidget,
   },
-  settings: {
-    defaults: { defaultView: 'active' },
-  },
+  settings: goalsSettings,
   capabilities: {
     async search(storage, text) {
       const service = createGoalsService(storage)
