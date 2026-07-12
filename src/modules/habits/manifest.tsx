@@ -2,7 +2,7 @@ import { CalendarCheck } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
 import { createHabitsService } from './services/habits.service'
 import { habitsSettings } from './settings'
-import { DAY_LOGS_COLLECTION, HABITS_COLLECTION, HABIT_ENTRIES_COLLECTION, type Habit } from './schema'
+import { DAY_COLOR_ACCENT, DAY_LOGS_COLLECTION, HABITS_COLLECTION, HABIT_ENTRIES_COLLECTION, type Habit } from './schema'
 
 const toItemRef = (habit: Habit) => ({
   id: habit.id,
@@ -51,6 +51,10 @@ export const habitsManifest: ModuleManifest = {
     async resolveItem(storage, _type, id) {
       const habit = await createHabitsService(storage).getHabit(id)
       return habit && !habit.archived ? toItemRef(habit) : undefined
+    },
+    async roomGlow(storage) {
+      const { dayColor } = await createHabitsService(storage).getWidgetOverview()
+      return dayColor ? DAY_COLOR_ACCENT[dayColor] : undefined
     },
   },
 }

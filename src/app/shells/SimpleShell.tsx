@@ -1,8 +1,9 @@
 import { Armchair, House, Settings } from 'lucide-react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
 import { useRuntime } from '@/core/runtime/RuntimeProvider'
 import { cn } from '@/design/cn'
+import { ErrorBoundary } from '@/design/components'
 
 function navLinkClass({ isActive }: { isActive: boolean }) {
   return cn(
@@ -17,12 +18,15 @@ function navLinkClass({ isActive }: { isActive: boolean }) {
  */
 export function SimpleShell() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { flags } = useRuntime()
   const modules = registry.getAll().filter((module) => module.supportsHub)
+  // Keyed per section so an error in one module clears when you leave it.
+  const section = location.pathname.split('/')[2] ?? 'home'
 
   return (
     <div className="flex h-full flex-col md:flex-row">
-      <aside className="flex shrink-0 flex-row items-center gap-1 overflow-x-auto border-b border-line bg-surface px-3 py-2 md:w-56 md:flex-col md:items-stretch md:border-r md:border-b-0 md:px-3 md:py-4">
+      <aside className="scrollbar-none flex shrink-0 flex-row items-center gap-1 overflow-x-auto border-b border-line bg-surface px-3 py-2 md:w-56 md:flex-col md:items-stretch md:border-r md:border-b-0 md:px-3 md:py-4">
         <div className="mr-2 flex items-center justify-between md:mr-0 md:mb-4 md:px-3">
           <span className="font-display text-lg tracking-wide">MyRoom</span>
         </div>
@@ -57,7 +61,9 @@ export function SimpleShell() {
       </aside>
       <main className="min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-4xl p-5 md:p-8">
-          <Outlet />
+          <ErrorBoundary key={section} label="This view">
+            <Outlet />
+          </ErrorBoundary>
         </div>
       </main>
     </div>

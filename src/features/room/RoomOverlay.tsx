@@ -1,8 +1,10 @@
-import { Settings as SettingsIcon, X } from 'lucide-react'
-import { useMemo } from 'react'
+import { Plus, Settings as SettingsIcon, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
-import { IconButton, WidgetShell } from '@/design/components'
+import { Button, ErrorBoundary, IconButton, SearchInput, WidgetShell } from '@/design/components'
+import { QuickAddDialog } from '@/features/quickadd/QuickAddDialog'
+import { GlobalSearchResults } from '@/features/search/GlobalSearchResults'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { getOverlayTheme } from './overlayThemes'
 import { DASHBOARD_TARGET } from './roomConfig'
@@ -66,7 +68,7 @@ function OverlayFrame({ targetId, title, icon, accent, children }: {
           </IconButton>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto p-5" style={theme.body}>
-          {children}
+          <ErrorBoundary label={title}>{children}</ErrorBoundary>
         </div>
       </aside>
     </div>
@@ -101,10 +103,17 @@ export function RoomModuleOverlay({ module }: { module: ModuleManifest }) {
   )
 }
 
-/** The widget dashboard as an overlay; widgets open their module overlay. */
+/**
+ * The widget dashboard as an overlay; widgets open their module overlay.
+ * Same powers as the simple-mode home: global search and quick add.
+ */
 export function RoomDashboardOverlay() {
   const navigate = useNavigate()
   const widgets = registry.getWidgets()
+  const [query, setQuery] = useState('')
+  const [quickAddOpen, setQuickAddOpen] = useState(false)
+  // Bumping this remounts the widget grid so counts reflect quick adds.
+  const [widgetsVersion, setWidgetsVersion] = useState(0)
   return (
     <OverlayFrame
       targetId={DASHBOARD_TARGET}
@@ -112,21 +121,40 @@ export function RoomDashboardOverlay() {
       icon={<span className="text-lg leading-none">✦</span>}
       accent="var(--color-ideas)"
     >
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {widgets.map(({ module, widget }) => (
-          <WidgetShell
-            key={module.id}
-            title={widget.title}
-            icon={module.icon}
-            accent={module.accentColor}
-            onOpen={(event) =>
-              navigate(`/room/${module.basePath}`, { state: { origin: overlayOriginFrom(event.currentTarget) } })
-            }
-          >
-            <widget.Component />
-          </WidgetShell>
-        ))}
+      <div className="space-y-4">
+        <div className="flex items-center gap-2">
+          <SearchInput
+            placeholder="Search everything"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            className="flex-1"
+          />
+          <Button onClick={() => setQuickAddOpen(true)} className="shrink-0">
+            <Plus className="size-4" /> Quick add
+          </Button>
+        </div>
+        <GlobalSearchResults query={query} pathPrefix="/room" onNavigate={() => setQuery('')} />
+        <div key={widgetsVersion} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {widgets.map(({ module, widget }) => (
+            <WidgetShell
+              key={module.id}
+              title={widget.title}
+              icon={module.icon}
+              accent={module.accentColor}
+              onOpen={(event) =>
+                navigate(`/room/${module.basePath}`, { state: { origin: overlayOriginFrom(event.currentTarget) } })
+              }
+            >
+              <widget.Component />
+            </WidgetShell>
+          ))}
+        </div>
       </div>
+      <QuickAddDialog
+        open={quickAddOpen}
+        onClose={() => setQuickAddOpen(false)}
+        onAdded={() => setWidgetsVersion((v) => v + 1)}
+      />
     </OverlayFrame>
   )
 }

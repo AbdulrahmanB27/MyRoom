@@ -20,7 +20,7 @@ export function Modal({ open, title, onClose, children }: ModalProps) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-lg rounded-panel border border-line bg-surface p-5 shadow-lift"
+        className="w-full max-w-lg rounded-panel border border-line bg-surface p-5 text-ink shadow-lift"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">

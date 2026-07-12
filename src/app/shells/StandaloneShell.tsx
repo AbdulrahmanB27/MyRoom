@@ -2,7 +2,7 @@ import { Settings } from 'lucide-react'
 import { useState } from 'react'
 import { ExportImportButtons } from '@/features/transfer/ExportImportButtons'
 import { ModuleSettingsSection } from '@/features/settings/ModuleSettingsSection'
-import { IconButton, Modal } from '@/design/components'
+import { ErrorBoundary, IconButton, Modal } from '@/design/components'
 import type { ModuleManifest } from '@/core/types'
 
 /**
@@ -35,7 +35,9 @@ export function StandaloneShell({ module }: { module: ModuleManifest }) {
       </header>
       <main className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-4xl p-5 md:p-8">
-          <module.View />
+          <ErrorBoundary label={module.name}>
+            <module.View />
+          </ErrorBoundary>
         </div>
       </main>
       <footer className="px-5 py-3 text-center text-xs text-ink-soft/70">MyRoom · standalone</footer>

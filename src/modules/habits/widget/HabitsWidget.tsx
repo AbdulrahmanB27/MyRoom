@@ -2,11 +2,7 @@ import { MoonStar } from 'lucide-react'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { createHabitsService } from '../services/habits.service'
-
-const dayColorDot: Record<string, string> = {
-  green: 'var(--color-habits)',
-  red: 'var(--color-quotes)',
-}
+import { DAY_COLOR_ACCENT } from '../schema'
 
 export function HabitsWidget() {
   const storage = useStorage()
@@ -20,7 +16,7 @@ export function HabitsWidget() {
       <span className="mt-2 flex items-center gap-2 text-xs text-ink-soft/80">
         {overview?.dayColor && (
           <span className="flex items-center gap-1">
-            <span className="size-2 rounded-full" style={{ backgroundColor: dayColorDot[overview.dayColor] }} />
+            <span className="size-2 rounded-full" style={{ backgroundColor: DAY_COLOR_ACCENT[overview.dayColor] }} />
             {overview.dayColor} day
           </span>
         )}

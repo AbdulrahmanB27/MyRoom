@@ -134,6 +134,7 @@ A module may additionally support:
 - global search participation
 - shared dashboard summaries
 - room widget placement
+- room reactivity (`roomGlow`: a live color for the module's hotspot, e.g. Habits' day color)
 - unified reports
 - synced settings
 - notifications later

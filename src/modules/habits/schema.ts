@@ -35,6 +35,12 @@ export interface DayLog extends BaseEntity {
 
 export const HABIT_COLORS = ['#41845a', '#3d6cb4', '#a8770e', '#7a58b8', '#bb5c52', '#4f8f8b'] as const
 
+/** The one CSS color each day color renders as, everywhere it appears. */
+export const DAY_COLOR_ACCENT: Record<DayColor, string> = {
+  green: 'var(--color-habits)',
+  red: 'var(--color-quotes)',
+}
+
 export const HABITS_COLLECTION = 'habits.habits'
 export const HABIT_ENTRIES_COLLECTION = 'habits.entries'
 export const DAY_LOGS_COLLECTION = 'habits.day-logs'

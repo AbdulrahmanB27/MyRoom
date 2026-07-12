@@ -30,6 +30,12 @@ export interface ModuleCapabilities {
     placeholder: string
     add: (storage: StorageInterface, text: string) => Promise<void>
   }
+  /**
+   * Room reactivity: a live CSS color for the module's hotspot glow —
+   * e.g. Habits tints its hotspot with today's day color. Undefined
+   * means "nothing to show"; the hotspot falls back to its accent.
+   */
+  roomGlow?: (storage: StorageInterface) => Promise<string | undefined>
 }
 
 export interface ModuleNavItem {

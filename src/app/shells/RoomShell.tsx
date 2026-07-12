@@ -1,23 +1,28 @@
-import { Eye, EyeOff, LayoutList, Pencil, Settings } from 'lucide-react'
+import { Eye, EyeOff, LayoutList, Pencil, Plus, Settings } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Route, Routes, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { cn } from '@/design/cn'
+import { QuickAddDialog } from '@/features/quickadd/QuickAddDialog'
 import { overlayOriginFrom, RoomDashboardOverlay, RoomModuleOverlay, RoomSettingsOverlay, type OverlayOrigin } from '@/features/room/RoomOverlay'
 import { RoomEditor } from '@/features/room/RoomEditor'
 import { defaultRoomConfig, resolveWallpaper } from '@/features/room/presets'
 import { createRoomConfigService, DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
 import { getRoomTarget } from '@/features/room/targets'
+import { useRoomGlows } from '@/features/room/useRoomGlows'
 import { useRoomStage } from '@/features/room/useRoomStage'
 
-function HotspotButton({ hotspot, showHint, onOpen }: {
+function HotspotButton({ hotspot, showHint, glow, onOpen }: {
   hotspot: RoomHotspot
   showHint: boolean
+  /** Live tint from the module (roomGlow capability); keeps the outline softly visible. */
+  glow?: string
   onOpen: (origin: OverlayOrigin) => void
 }) {
   const target = getRoomTarget(hotspot.target)
   if (!target) return null
+  const accent = glow ?? target.accent
   return (
     <button
       type="button"
@@ -36,11 +41,15 @@ function HotspotButton({ hotspot, showHint, onOpen }: {
         className={cn(
           'absolute inset-0 rounded-xl border-2 transition-opacity duration-300',
           'group-hover:opacity-100 group-focus-visible:opacity-100',
-          showHint ? 'opacity-35' : 'opacity-0',
+          glow
+            ? 'room-glow-pulse opacity-50 group-hover:animate-none group-focus-visible:animate-none'
+            : showHint
+              ? 'opacity-35'
+              : 'opacity-0',
         )}
         style={{
-          borderColor: target.accent,
-          boxShadow: `0 0 22px 2px color-mix(in srgb, ${target.accent} 45%, transparent), inset 0 0 18px color-mix(in srgb, ${target.accent} 18%, transparent)`,
+          borderColor: accent,
+          boxShadow: `0 0 22px 2px color-mix(in srgb, ${accent} 45%, transparent), inset 0 0 18px color-mix(in srgb, ${accent} 18%, transparent)`,
         }}
       />
       <span
@@ -68,6 +77,8 @@ export function RoomShell() {
   const configService = useMemo(() => createRoomConfigService(storage, defaultRoomConfig), [storage])
   const [config, setConfig] = useState<RoomConfig | null>(null)
   const [editing, setEditing] = useState(false)
+  const [quickAddOpen, setQuickAddOpen] = useState(false)
+  const glows = useRoomGlows(storage)
 
   useEffect(() => {
     void configService.load().then(setConfig)
@@ -119,6 +130,7 @@ export function RoomShell() {
             key={hotspot.id}
             hotspot={hotspot}
             showHint={config.showHints}
+            glow={glows[hotspot.target]}
             onOpen={(origin) =>
               navigate(
                 hotspot.target === DASHBOARD_TARGET
@@ -133,6 +145,15 @@ export function RoomShell() {
 
       {/* Global controls: quiet until hovered, outside the fiction of the room */}
       <div className="absolute top-3 right-3 z-10 flex gap-1.5 opacity-40 transition-opacity duration-300 hover:opacity-100">
+        <button
+          type="button"
+          title="Quick add"
+          aria-label="Quick add"
+          onClick={() => setQuickAddOpen(true)}
+          className="flex size-9 items-center justify-center rounded-control border border-white/15 bg-black/35 transition-colors duration-150 hover:bg-black/55"
+        >
+          <Plus className="size-4" />
+        </button>
         <button
           type="button"
           title="Edit room — wallpaper and hotspots"
@@ -181,6 +202,8 @@ export function RoomShell() {
         ))}
         <Route path="*" element={null} />
       </Routes>
+
+      <QuickAddDialog open={quickAddOpen} onClose={() => setQuickAddOpen(false)} onAdded={() => {}} />
     </div>
   )
 }

@@ -13,7 +13,7 @@ Use this file to track major work.
 - [x] Build Goals module (Phase 5 — completed 2026-07-12)
 - [x] Build Quotes module (Phase 6 — completed 2026-07-12)
 - [x] Integrate hub cross-module features (Phase 7 — completed 2026-07-12; cloud sync deferred past V1 by design)
-- [ ] Polish room mode and simple mode (Phase 8)
+- [x] Polish room mode and simple mode (Phase 8 — completed 2026-07-12). **V1 is feature-complete.**
 
 ## Completed: Phase 1 — Shared Foundation (2026-07-11)
 
@@ -147,12 +147,32 @@ dark mode deferred past V1; four module prefs wired to real behavior.
 - 105 tests green; all three surfaces exercised in the browser with
   changes proven live (tasks landing view, Sunday calendar) and reverted
 
-### Notes for Phase 8b (V1 Polish)
+## Completed: Phase 8b — V1 Polish (2026-07-12)
 
-- Run the full checklist in ROADMAP (visual consistency, mobile UX, error
-  handling, empty states, performance)
-- Consider: room quick-add affordance, day-color glow on the calendar
-  hotspot, `/room/dashboard` search parity
+The ROADMAP Phase-8 checklist, closed:
+
+- Room reactivity: new optional manifest capability `roomGlow` — a module
+  tints its hotspot with a live color. Habits returns today's day color;
+  the outline stays softly visible with a slow pulse (reduced-motion
+  safe) even when hints are hidden, and refreshes the moment an overlay
+  closes
+- Room quick add: a + control on the wallpaper opens the global Quick
+  Add over the room; the dashboard overlay gained full parity with the
+  simple-mode home (global search, quick add, widget refresh)
+- Error handling: shared `ErrorBoundary` design component mounted around
+  the simple-shell outlet (keyed per section so leaving a broken module
+  clears the error), inside room overlays (the wallpaper always
+  survives), and around the standalone module view — verified with a
+  deliberate throw in all three shells
+- Mobile UX: swept at 375px (home, module views, settings — no
+  overflow); hid the chunky scrollbar on the mobile nav rail
+  (`scrollbar-none` utility); fixed Modal inheriting the room's light
+  ink (quick add over the wallpaper was unreadable)
+- Empty states / export-import / console: spot-checked across shells;
+  zero console errors through every exercised flow
+- Performance: production bundle 139 kB gzip JS + 7 kB CSS; wallpaper
+  single-file build 504 kB (146 kB gzip) verified booting from file://
+- Docs: MODULE_CONTRACT optional capabilities now lists room reactivity
 
 ## Active Task Template
 
