@@ -1,8 +1,17 @@
 import { Target } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
-import { GOALS_COLLECTION, MILESTONES_COLLECTION } from './schema'
+import { createGoalsService } from './services/goals.service'
+import { GOALS_COLLECTION, MILESTONES_COLLECTION, type Goal } from './schema'
 import { GoalsModule } from './views/GoalsModule'
 import { GoalsWidget } from './widget/GoalsWidget'
+
+const toItemRef = (goal: Goal) => ({
+  id: goal.id,
+  type: 'goal',
+  title: goal.title,
+  subtitle: goal.vision || undefined,
+  path: `goal/${goal.id}`,
+})
 
 export const goalsManifest: ModuleManifest = {
   id: 'goals',
@@ -31,5 +40,28 @@ export const goalsManifest: ModuleManifest = {
   },
   settings: {
     defaults: { defaultView: 'active' },
+  },
+  capabilities: {
+    async search(storage, text) {
+      const service = createGoalsService(storage)
+      const needle = text.trim().toLowerCase()
+      const [active, completed] = await Promise.all([
+        service.listGoals('active'),
+        service.listGoals('completed'),
+      ])
+      return [...active, ...completed]
+        .filter((goal) => `${goal.title}\n${goal.vision}`.toLowerCase().includes(needle))
+        .map(toItemRef)
+    },
+    async resolveItem(storage, _type, id) {
+      const goal = await createGoalsService(storage).getGoal(id)
+      return goal && !goal.archived ? toItemRef(goal) : undefined
+    },
+    quickAdd: {
+      placeholder: 'Name a new goal…',
+      async add(storage, text) {
+        await createGoalsService(storage).createGoal({ title: text })
+      },
+    },
   },
 }

@@ -1,8 +1,17 @@
 import { Quote } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
-import { QUOTES_COLLECTION } from './schema'
+import { createQuotesService } from './services/quotes.service'
+import { QUOTES_COLLECTION, type Quote as QuoteEntity } from './schema'
 import { QuotesModule } from './views/QuotesModule'
 import { QuotesWidget } from './widget/QuotesWidget'
+
+const toItemRef = (quote: QuoteEntity) => ({
+  id: quote.id,
+  type: 'quote',
+  title: quote.text.length > 80 ? `${quote.text.slice(0, 77)}…` : quote.text,
+  subtitle: quote.author || undefined,
+  path: `quote/${quote.id}`,
+})
 
 export const quotesManifest: ModuleManifest = {
   id: 'quotes',
@@ -32,5 +41,21 @@ export const quotesManifest: ModuleManifest = {
   },
   settings: {
     defaults: { defaultView: 'library' },
+  },
+  capabilities: {
+    async search(storage, text) {
+      const quotes = await createQuotesService(storage).listQuotes({ view: 'library', search: text })
+      return quotes.map(toItemRef)
+    },
+    async resolveItem(storage, _type, id) {
+      const quote = await createQuotesService(storage).getQuote(id)
+      return quote && !quote.archived ? toItemRef(quote) : undefined
+    },
+    quickAdd: {
+      placeholder: 'Words worth keeping…',
+      async add(storage, text) {
+        await createQuotesService(storage).captureQuote({ text })
+      },
+    },
   },
 }

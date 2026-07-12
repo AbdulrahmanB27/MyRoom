@@ -1,7 +1,36 @@
 import type { ComponentType, CSSProperties } from 'react'
+import type { StorageInterface } from './storage'
 
 /** Icon components (e.g. lucide) accept at least these presentation props. */
 export type IconComponent = ComponentType<{ className?: string; style?: CSSProperties }>
+
+/** One searchable/linkable item a module exposes to the hub. */
+export interface ModuleItemRef {
+  id: string
+  /** Entity type inside the module, e.g. 'idea', 'task', 'project'. */
+  type: string
+  title: string
+  subtitle?: string
+  /** Path relative to the module root, e.g. 'idea/abc123'. */
+  path: string
+}
+
+/**
+ * Optional hub capabilities. Modules implement these with their own
+ * services; the hub discovers them through the registry. Standalone
+ * mode never needs them — they are enhancements, not requirements.
+ */
+export interface ModuleCapabilities {
+  /** Full-text search over the module's items. */
+  search?: (storage: StorageInterface, text: string) => Promise<ModuleItemRef[]>
+  /** Resolve one item (for showing the far end of a cross-module link). */
+  resolveItem?: (storage: StorageInterface, type: string, id: string) => Promise<ModuleItemRef | undefined>
+  /** Global quick add: capture one line of text into the module. */
+  quickAdd?: {
+    placeholder: string
+    add: (storage: StorageInterface, text: string) => Promise<void>
+  }
+}
 
 export interface ModuleNavItem {
   id: string
@@ -50,4 +79,5 @@ export interface ModuleManifest {
   View: ComponentType
   widget: WidgetDefinition
   settings: ModuleSettingsDefinition
+  capabilities?: ModuleCapabilities
 }

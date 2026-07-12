@@ -1,8 +1,17 @@
 import { ListTodo } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
-import { PROJECTS_COLLECTION, TASKS_COLLECTION } from './schema'
+import { createTasksService } from './services/tasks.service'
+import { PRIORITY_LABELS, PROJECTS_COLLECTION, TASKS_COLLECTION, type Task } from './schema'
 import { TasksModule } from './views/TasksModule'
 import { TasksWidget } from './widget/TasksWidget'
+
+const toItemRef = (task: Task) => ({
+  id: task.id,
+  type: 'task',
+  title: task.title,
+  subtitle: task.priority !== 3 ? PRIORITY_LABELS[task.priority] : undefined,
+  path: `task/${task.id}`,
+})
 
 export const tasksManifest: ModuleManifest = {
   id: 'tasks',
@@ -33,5 +42,25 @@ export const tasksManifest: ModuleManifest = {
   },
   settings: {
     defaults: { defaultView: 'inbox', defaultSort: 'priority', showArchived: false },
+  },
+  capabilities: {
+    async search(storage, text) {
+      const service = createTasksService(storage)
+      const [open, completed] = await Promise.all([
+        service.listTasks({ view: 'all', search: text }),
+        service.listTasks({ view: 'completed', search: text }),
+      ])
+      return [...open, ...completed].map(toItemRef)
+    },
+    async resolveItem(storage, _type, id) {
+      const task = await createTasksService(storage).getTask(id)
+      return task && !task.archived ? toItemRef(task) : undefined
+    },
+    quickAdd: {
+      placeholder: 'Capture a task…',
+      async add(storage, text) {
+        await createTasksService(storage).captureTask({ title: text })
+      },
+    },
   },
 }

@@ -1,6 +1,15 @@
 import { CalendarCheck } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
-import { DAY_LOGS_COLLECTION, HABITS_COLLECTION, HABIT_ENTRIES_COLLECTION } from './schema'
+import { createHabitsService } from './services/habits.service'
+import { DAY_LOGS_COLLECTION, HABITS_COLLECTION, HABIT_ENTRIES_COLLECTION, type Habit } from './schema'
+
+const toItemRef = (habit: Habit) => ({
+  id: habit.id,
+  type: 'habit',
+  title: habit.name,
+  subtitle: habit.category || undefined,
+  path: 'habits',
+})
 import { HabitsModule } from './views/HabitsModule'
 import { HabitsWidget } from './widget/HabitsWidget'
 
@@ -31,5 +40,18 @@ export const habitsManifest: ModuleManifest = {
   },
   settings: {
     defaults: { weekStartsOn: 'monday', showArchived: false },
+  },
+  capabilities: {
+    async search(storage, text) {
+      const needle = text.trim().toLowerCase()
+      const habits = await createHabitsService(storage).listHabits(false)
+      return habits
+        .filter((habit) => `${habit.name}\n${habit.category}`.toLowerCase().includes(needle))
+        .map(toItemRef)
+    },
+    async resolveItem(storage, _type, id) {
+      const habit = await createHabitsService(storage).getHabit(id)
+      return habit && !habit.archived ? toItemRef(habit) : undefined
+    },
   },
 }

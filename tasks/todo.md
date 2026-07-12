@@ -12,7 +12,7 @@ Use this file to track major work.
 - [x] Build Tasks module (Phase 4 — completed 2026-07-12)
 - [x] Build Goals module (Phase 5 — completed 2026-07-12)
 - [x] Build Quotes module (Phase 6 — completed 2026-07-12)
-- [ ] Integrate hub cross-module features (Phase 7)
+- [x] Integrate hub cross-module features (Phase 7 — completed 2026-07-12; cloud sync deferred past V1 by design)
 - [ ] Polish room mode and simple mode (Phase 8)
 
 ## Completed: Phase 1 — Shared Foundation (2026-07-11)
@@ -101,12 +101,38 @@ Per `docs/build-plans/PHASE_6_QUOTES_BUILD_PLAN.md`. **All five V1 modules are n
 - Widget now shows a rotating surfaced quote with attribution
 - 10 service tests (98 total green); verified in browser: save, theme grouping, Random draw + Another, gallery-wall room overlay
 
-### Notes for Phase 7 (Hub Integration & Cross-Module)
+## Completed: Phase 7 — Hub Integration & Cross-Module (2026-07-12)
 
-- Cross-module links UI (link service exists in core since Phase 1)
-- Global search across modules (manifests could declare searchable collections/fields)
-- Global quick add in hub shells
-- Room/simple dashboard polish; consider a day-color glow on the room's calendar hotspot
+No prewritten build plan existed; designed from ROADMAP + invariants. Cloud
+sync stays out of V1 per CLAUDE.md.
+
+- Manifests gained optional `capabilities`: `search` (full-text over the
+  module's items), `resolveItem` (display a link's far end), `quickAdd`
+  (one-line capture). All five modules implement them with their own services
+- `core/search/globalSearch.ts` fans queries out to searchable manifests
+  (per-module cap, throwing modules skipped); registry-free and unit-tested
+- Cross-module links: `LinksProvider` (mounted only by hub shells in the
+  router, with a shell-aware path prefix) + `LinkedItemsPanel` (core UI
+  over the provider). Modules import only core — no registry cycle, and
+  the panel renders nothing in standalone (verified). Panel embedded in
+  Ideas/Tasks/Goals/Quotes detail views: list, jump to far end, unlink,
+  add via cross-module search
+- Dashboard: the Phase-1 placeholders became real — live global search
+  with grouped results, and a Quick Add dialog (module chips + capture
+  line; widgets remount so counts update)
+- 6 new tests (linkService, globalSearch) — 104 total green. Verified in
+  browser: search hit → idea detail → link to task → open from task side
+  (bidirectional), quick-added quote surfaced on its widget, standalone
+  isolation, zero console errors
+
+### Notes for Phase 8 (V1 Polish)
+
+- Run the full checklist in ROADMAP (visual consistency, mobile UX, error
+  handling, empty states, performance)
+- Settings surface is still a placeholder (gear icons disabled) — decide
+  whether it lands in Phase 8 or post-V1
+- Consider: room quick-add affordance, day-color glow on the calendar
+  hotspot, `/room/dashboard` search parity
 
 ## Active Task Template
 

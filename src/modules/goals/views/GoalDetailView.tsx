@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { LinkedItemsPanel } from '@/core/links/LinkedItemsPanel'
 import { formatShortDate } from '@/core/utils/dates'
 import { Button, Input, Panel, ProgressBar, SectionHeader, Select, Textarea } from '@/design/components'
 import { MilestoneList } from '../components/MilestoneList'
@@ -214,6 +215,8 @@ export function GoalDetailView() {
           </Button>
         </div>
       </Panel>
+
+      <LinkedItemsPanel module="goals" type="goal" id={goal.id} />
     </div>
   )
 }

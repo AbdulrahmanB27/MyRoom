@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { LinkedItemsPanel } from '@/core/links/LinkedItemsPanel'
 import { formatDate } from '@/core/utils/formatDate'
 import { Button, Input, Panel, Select, TagInput, Textarea } from '@/design/components'
 import { cn } from '@/design/cn'
@@ -217,6 +218,7 @@ export function TaskDetailView() {
           {task.completedAt && ` · Completed ${formatDate(task.completedAt)}`}
         </p>
       </Panel>
+      <LinkedItemsPanel module="tasks" type="task" id={task.id} />
     </div>
   )
 }

@@ -1,8 +1,18 @@
 import { Lightbulb } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
+import { createIdeasService } from './services/ideas.service'
 import { IDEA_COLLECTIONS_COLLECTION, IDEAS_COLLECTION } from './schema'
 import { IdeasModule } from './views/IdeasModule'
 import { IdeasWidget } from './widget/IdeasWidget'
+import type { Idea } from './schema'
+
+const toItemRef = (idea: Idea) => ({
+  id: idea.id,
+  type: 'idea',
+  title: idea.title,
+  subtitle: idea.category || idea.quickNote || undefined,
+  path: `idea/${idea.id}`,
+})
 
 export const ideasManifest: ModuleManifest = {
   id: 'ideas',
@@ -37,6 +47,26 @@ export const ideasManifest: ModuleManifest = {
       defaultSort: 'newest',
       showArchivedInSearch: false,
       promptHelpers: true,
+    },
+  },
+  capabilities: {
+    async search(storage, text) {
+      const service = createIdeasService(storage)
+      const [open, completed] = await Promise.all([
+        service.listIdeas({ view: 'all', search: text }),
+        service.listIdeas({ view: 'completed', search: text }),
+      ])
+      return [...open, ...completed].map(toItemRef)
+    },
+    async resolveItem(storage, _type, id) {
+      const idea = await createIdeasService(storage).getIdea(id)
+      return idea && !idea.archived ? toItemRef(idea) : undefined
+    },
+    quickAdd: {
+      placeholder: 'Capture an idea…',
+      async add(storage, text) {
+        await createIdeasService(storage).captureIdea({ text })
+      },
     },
   },
 }

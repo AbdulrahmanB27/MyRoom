@@ -1,6 +1,7 @@
 import { createHashRouter } from 'react-router-dom'
 import '@/modules'
 import { registry } from '@/core/registry/registry'
+import { LinksProvider } from '@/core/links/LinksProvider'
 import { RuntimeProvider } from '@/core/runtime/RuntimeProvider'
 import { HubIndexRedirect } from './HubIndexRedirect'
 import { RoomShell } from './shells/RoomShell'
@@ -27,7 +28,10 @@ export function createAppRouter() {
       path: '/room/*',
       element: (
         <RuntimeProvider shell="room">
-          <RoomShell />
+          {/* Hub shells provide cross-module linking; standalone never does. */}
+          <LinksProvider manifests={modules} pathPrefix="/room">
+            <RoomShell />
+          </LinksProvider>
         </RuntimeProvider>
       ),
     },
@@ -35,7 +39,9 @@ export function createAppRouter() {
       path: '/simple',
       element: (
         <RuntimeProvider shell="simple">
-          <SimpleShell />
+          <LinksProvider manifests={modules} pathPrefix="/simple">
+            <SimpleShell />
+          </LinksProvider>
         </RuntimeProvider>
       ),
       children: [
