@@ -5,6 +5,7 @@ import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { createSettingsService } from '@/core/settings/settingsService'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { Button, Input, Panel, SectionHeader, Select } from '@/design/components'
+import { AppearanceRow } from './AppearanceRow'
 import { ModuleSettingsSection } from './ModuleSettingsSection'
 import type { AppSettings, ExportBundle } from '@/core/types'
 import { DEFAULT_APP_SETTINGS } from '@/core/types'
@@ -69,6 +70,7 @@ export function SettingsView() {
 
       <Panel className="space-y-1">
         <h3 className="mb-1 text-sm font-semibold">App</h3>
+        <AppearanceRow />
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-2.5">
           <div>
             <span className="block text-sm">Hub opens in</span>

@@ -1,9 +1,12 @@
 import { DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from './roomConfig'
+import type { DayPhase } from '@/core/theme/daylight'
 
 export interface WallpaperPreset {
   id: string
   name: string
   src: string
+  /** The same room at other hours; hotspots line up across all of them. */
+  srcByPhase?: Partial<Record<DayPhase, string>>
   /** Intrinsic aspect ratio (SVG <img> elements don't always report one). */
   aspect: number
   /** Hotspots aligned to this artwork, in percent of the image. */
@@ -24,6 +27,11 @@ export const wallpaperPresets: WallpaperPreset[] = [
     id: 'midnight-study',
     name: 'Midnight Study',
     src: 'wallpapers/midnight-study.svg',
+    srcByPhase: {
+      day: 'wallpapers/midnight-study-day.svg',
+      dusk: 'wallpapers/midnight-study-dusk.svg',
+      night: 'wallpapers/midnight-study.svg',
+    },
     aspect: 1920 / 1080,
     defaultHotspots: spots([
       [DASHBOARD_TARGET, 51.8, 47.6, 14.9, 20.0], // monitor
@@ -38,6 +46,11 @@ export const wallpaperPresets: WallpaperPreset[] = [
     id: 'sunset-loft',
     name: 'Sunset Loft',
     src: 'wallpapers/sunset-loft.svg',
+    srcByPhase: {
+      day: 'wallpapers/sunset-loft-day.svg',
+      dusk: 'wallpapers/sunset-loft.svg',
+      night: 'wallpapers/sunset-loft-night.svg',
+    },
     aspect: 1920 / 1080,
     defaultHotspots: spots([
       [DASHBOARD_TARGET, 45.0, 64.8, 11.5, 8.3], // turntable
@@ -52,6 +65,11 @@ export const wallpaperPresets: WallpaperPreset[] = [
     id: 'cozy-library',
     name: 'Cozy Library',
     src: 'wallpapers/cozy-library.svg',
+    srcByPhase: {
+      day: 'wallpapers/cozy-library.svg',
+      dusk: 'wallpapers/cozy-library-dusk.svg',
+      night: 'wallpapers/cozy-library-night.svg',
+    },
     aspect: 1920 / 1080,
     defaultHotspots: spots([
       [DASHBOARD_TARGET, 76.9, 51.4, 18.8, 15.5], // reading desk + screen
@@ -71,17 +89,43 @@ export function getPreset(id: string): WallpaperPreset | undefined {
 export const defaultRoomConfig: RoomConfig = {
   wallpaperId: wallpaperPresets[0].id,
   hotspots: wallpaperPresets[0].defaultHotspots,
+  followDaylight: true,
   showHints: true,
 }
 
-export function resolveWallpaper(config: RoomConfig): { src: string; aspect: number; kind: 'image' | 'video' } {
+export interface ResolvedWallpaper {
+  src: string
+  aspect: number
+  kind: 'image' | 'video'
+  /** True when the art itself is phase-specific — no ambient tint needed. */
+  phaseArt: boolean
+}
+
+/**
+ * Pick the artwork for right now. Pass `phase` only when the room
+ * follows daylight; without it the base art is used untinted.
+ */
+export function resolveWallpaper(config: RoomConfig, phase?: DayPhase): ResolvedWallpaper {
   if (config.wallpaperId === 'custom' && config.customWallpaper) {
+    const phaseSrc = phase ? config.customByPhase?.[phase] : undefined
     return {
-      src: config.customWallpaper,
+      src: phaseSrc ?? config.customWallpaper,
       aspect: config.customAspect ?? 16 / 9,
       kind: config.customKind ?? 'image',
+      phaseArt: Boolean(phaseSrc),
     }
   }
   const preset = getPreset(config.wallpaperId) ?? wallpaperPresets[0]
-  return { src: preset.src, aspect: preset.aspect, kind: 'image' }
+  const phaseSrc = phase ? preset.srcByPhase?.[phase] : undefined
+  return { src: phaseSrc ?? preset.src, aspect: preset.aspect, kind: 'image', phaseArt: Boolean(phaseSrc) }
+}
+
+/**
+ * Ambient tint approximating the hour for art that has no true phase
+ * variant (typically a single custom image). Day leaves it untouched.
+ */
+export const phaseScrims: Record<DayPhase, string | undefined> = {
+  day: undefined,
+  dusk: 'linear-gradient(180deg, rgb(255 153 80 / 0.12), rgb(122 46 66 / 0.22))',
+  night: 'linear-gradient(180deg, rgb(10 16 38 / 0.34), rgb(5 8 22 / 0.46))',
 }

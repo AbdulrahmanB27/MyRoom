@@ -1,6 +1,7 @@
 import { Settings } from 'lucide-react'
 import { useState } from 'react'
 import { ExportImportButtons } from '@/features/transfer/ExportImportButtons'
+import { AppearanceRow } from '@/features/settings/AppearanceRow'
 import { ModuleSettingsSection } from '@/features/settings/ModuleSettingsSection'
 import { ErrorBoundary, IconButton, Modal } from '@/design/components'
 import type { ModuleManifest } from '@/core/types'
@@ -11,7 +12,7 @@ import type { ModuleManifest } from '@/core/types'
  */
 export function StandaloneShell({ module }: { module: ModuleManifest }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const hasSettings = (module.settings.fields ?? []).length > 0
+  const hasModuleFields = (module.settings.fields ?? []).length > 0
   return (
     <div className="flex h-full flex-col">
       <header className="border-b border-line bg-surface">
@@ -25,11 +26,9 @@ export function StandaloneShell({ module }: { module: ModuleManifest }) {
           </div>
           <div className="flex items-center gap-1">
             <ExportImportButtons module={module} />
-            {hasSettings && (
-              <IconButton label={`${module.name} settings`} onClick={() => setSettingsOpen(true)}>
-                <Settings className="size-4" />
-              </IconButton>
-            )}
+            <IconButton label={`${module.name} settings`} onClick={() => setSettingsOpen(true)}>
+              <Settings className="size-4" />
+            </IconButton>
           </div>
         </div>
       </header>
@@ -42,7 +41,12 @@ export function StandaloneShell({ module }: { module: ModuleManifest }) {
       </main>
       <footer className="px-5 py-3 text-center text-xs text-ink-soft/70">MyRoom · standalone</footer>
       <Modal open={settingsOpen} onClose={() => setSettingsOpen(false)} title={`${module.name} settings`}>
-        <ModuleSettingsSection manifest={module} showHeader={false} />
+        <AppearanceRow />
+        {hasModuleFields && (
+          <div className="border-t border-line pt-1.5">
+            <ModuleSettingsSection manifest={module} showHeader={false} />
+          </div>
+        )}
       </Modal>
     </div>
   )

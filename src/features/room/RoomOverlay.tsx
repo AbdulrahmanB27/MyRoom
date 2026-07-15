@@ -2,6 +2,7 @@ import { Plus, Settings as SettingsIcon, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
+import { useThemeStore } from '@/core/theme/themeStore'
 import { Button, ErrorBoundary, IconButton, SearchInput, WidgetShell } from '@/design/components'
 import { QuickAddDialog } from '@/features/quickadd/QuickAddDialog'
 import { GlobalSearchResults } from '@/features/search/GlobalSearchResults'
@@ -31,7 +32,8 @@ function OverlayFrame({ targetId, title, icon, accent, children }: {
 }) {
   const navigate = useNavigate()
   const location = useLocation()
-  const theme = getOverlayTheme(targetId)
+  const applied = useThemeStore((state) => state.applied)
+  const theme = getOverlayTheme(targetId, applied)
   const close = () => navigate('/room')
 
   // Grow out of the hotspot that was clicked; fall back to a right-edge

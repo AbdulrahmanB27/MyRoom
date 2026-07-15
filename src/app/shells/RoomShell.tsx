@@ -3,11 +3,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { Route, Routes, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
+import { useDayPhase } from '@/core/theme/useDayPhase'
 import { cn } from '@/design/cn'
 import { QuickAddDialog } from '@/features/quickadd/QuickAddDialog'
 import { overlayOriginFrom, RoomDashboardOverlay, RoomModuleOverlay, RoomSettingsOverlay, type OverlayOrigin } from '@/features/room/RoomOverlay'
 import { RoomEditor } from '@/features/room/RoomEditor'
-import { defaultRoomConfig, resolveWallpaper } from '@/features/room/presets'
+import { defaultRoomConfig, phaseScrims, resolveWallpaper } from '@/features/room/presets'
 import { createRoomConfigService, DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
 import { getRoomTarget } from '@/features/room/targets'
 import { useRoomGlows } from '@/features/room/useRoomGlows'
@@ -84,7 +85,10 @@ export function RoomShell() {
     void configService.load().then(setConfig)
   }, [configService])
 
-  const wallpaper = resolveWallpaper(config ?? defaultRoomConfig)
+  const followDaylight = (config ?? defaultRoomConfig).followDaylight
+  const phase = useDayPhase(followDaylight)
+  const wallpaper = resolveWallpaper(config ?? defaultRoomConfig, followDaylight ? phase : undefined)
+  const scrim = followDaylight && !wallpaper.phaseArt ? phaseScrims[phase] : undefined
   const { containerRef, stageStyle } = useRoomStage(wallpaper.aspect)
   const modules = registry.getAll().filter((module) => module.supportsHub)
 
@@ -123,6 +127,13 @@ export function RoomShell() {
             alt=""
             draggable={false}
             className="absolute inset-0 h-full w-full select-none"
+          />
+        )}
+        {scrim && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 transition-opacity duration-1000"
+            style={{ background: scrim }}
           />
         )}
         {config?.hotspots.map((hotspot) => (

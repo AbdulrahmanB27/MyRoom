@@ -1,10 +1,14 @@
-import { Check, ImagePlus, RotateCcw, Trash2, X } from 'lucide-react'
+import { Check, ImagePlus, RotateCcw, SunMoon, Trash2, X } from 'lucide-react'
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { dayPhase, type DayPhase } from '@/core/theme/daylight'
 import { Button, Select } from '@/design/components'
-import { getPreset, resolveWallpaper, wallpaperPresets } from './presets'
+import { cn } from '@/design/cn'
+import { getPreset, phaseScrims, resolveWallpaper, wallpaperPresets } from './presets'
 import { newHotspotId, type RoomConfig, type RoomHotspot } from './roomConfig'
 import { getRoomTarget, getRoomTargets } from './targets'
 import { useRoomStage } from './useRoomStage'
+
+const PHASES: DayPhase[] = ['day', 'dusk', 'night']
 
 type Drag =
   | { kind: 'draw'; startX: number; startY: number; x: number; y: number; w: number; h: number }
@@ -25,10 +29,14 @@ export function RoomEditor({ config, onSave, onCancel }: {
 }) {
   const [draft, setDraft] = useState<RoomConfig>({ ...config, hotspots: config.hotspots.map((h) => ({ ...h })) })
   const [drag, setDrag] = useState<Drag | null>(null)
+  // Which hour the editor previews; phase uploads land in this slot.
+  const [previewPhase, setPreviewPhase] = useState<DayPhase>(() => dayPhase())
   const stageRef = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const uploadTarget = useRef<'base' | DayPhase>('base')
 
-  const wallpaper = resolveWallpaper(draft)
+  const wallpaper = resolveWallpaper(draft, draft.followDaylight ? previewPhase : undefined)
+  const scrim = draft.followDaylight && !wallpaper.phaseArt ? phaseScrims[previewPhase] : undefined
   const { containerRef, stageStyle } = useRoomStage(wallpaper.aspect)
   const targets = getRoomTargets()
 
@@ -110,6 +118,7 @@ export function RoomEditor({ config, onSave, onCancel }: {
 
   function selectWallpaper(id: string) {
     if (id === 'custom') {
+      uploadTarget.current = 'base'
       fileInput.current?.click()
       return
     }
@@ -132,6 +141,12 @@ export function RoomEditor({ config, onSave, onCancel }: {
     const reader = new FileReader()
     reader.onload = () => {
       const dataUrl = reader.result as string
+      const slot = uploadTarget.current
+      if (slot !== 'base') {
+        // A phase variant: same room, different hour — geometry unchanged.
+        setDraft((prev) => ({ ...prev, customByPhase: { ...prev.customByPhase, [slot]: dataUrl } }))
+        return
+      }
       const apply = (aspect: number, kind: 'image' | 'video') =>
         setDraft((prev) => ({
           ...prev,
@@ -172,6 +187,7 @@ export function RoomEditor({ config, onSave, onCancel }: {
         ) : (
           <img src={wallpaper.src} alt="" draggable={false} className="absolute inset-0 h-full w-full select-none" />
         )}
+        {scrim && <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: scrim }} />}
         {/* Interaction surface */}
         <div
           ref={stageRef}
@@ -256,9 +272,77 @@ export function RoomEditor({ config, onSave, onCancel }: {
           ))}
           <option value="custom">{draft.customWallpaper ? 'Custom image' : 'Custom image…'}</option>
         </Select>
-        <Button size="sm" variant="ghost" className="text-room-ink hover:bg-white/10 hover:text-room-ink" onClick={() => fileInput.current?.click()}>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="text-room-ink hover:bg-white/10 hover:text-room-ink"
+          onClick={() => {
+            uploadTarget.current = 'base'
+            fileInput.current?.click()
+          }}
+        >
           <ImagePlus className="size-4" /> Upload
         </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          title="Wallpaper follows the time of day"
+          className={cn(
+            'text-room-ink hover:bg-white/10 hover:text-room-ink',
+            draft.followDaylight && 'bg-white/15',
+          )}
+          onClick={() => setDraft((prev) => ({ ...prev, followDaylight: !prev.followDaylight }))}
+        >
+          <SunMoon className="size-4" /> Time of day
+        </Button>
+        {draft.followDaylight && (
+          <div className="flex items-center gap-1">
+            {PHASES.map((phaseOption) => (
+              <button
+                key={phaseOption}
+                type="button"
+                onClick={() => setPreviewPhase(phaseOption)}
+                className={cn(
+                  'rounded-full px-2.5 py-1 text-xs capitalize transition-colors duration-150',
+                  previewPhase === phaseOption
+                    ? 'bg-room-glow text-room-bg'
+                    : 'text-room-ink/70 hover:bg-white/10 hover:text-room-ink',
+                )}
+              >
+                {phaseOption}
+              </button>
+            ))}
+          </div>
+        )}
+        {draft.followDaylight && draft.wallpaperId === 'custom' && draft.customWallpaper && (
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              title={`Upload art for the ${previewPhase} hours; without it the base image gets an ambient tint`}
+              className="text-room-ink hover:bg-white/10 hover:text-room-ink"
+              onClick={() => {
+                uploadTarget.current = previewPhase
+                fileInput.current?.click()
+              }}
+            >
+              <ImagePlus className="size-4" /> Set {previewPhase} art
+            </Button>
+            {draft.customByPhase?.[previewPhase] && (
+              <button
+                type="button"
+                aria-label={`Remove ${previewPhase} art`}
+                title={`Remove ${previewPhase} art`}
+                onClick={() =>
+                  setDraft((prev) => ({ ...prev, customByPhase: { ...prev.customByPhase, [previewPhase]: undefined } }))
+                }
+                className="flex size-7 items-center justify-center rounded-md text-room-ink/70 hover:bg-white/10 hover:text-room-ink"
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            )}
+          </>
+        )}
         {activePreset && (
           <Button
             size="sm"

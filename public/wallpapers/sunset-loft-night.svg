@@ -1,0 +1,191 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0d1730"/>
+      <stop offset="0.35" stop-color="#152039"/>
+      <stop offset="0.7" stop-color="#1a2743"/>
+      <stop offset="1" stop-color="#243252"/>
+    </linearGradient>
+    <linearGradient id="loftWall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#54402e"/>
+      <stop offset="1" stop-color="#413020"/>
+    </linearGradient>
+    <radialGradient id="sunGlow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#dfe9f8" stop-opacity="0.5"/>
+      <stop offset="0.4" stop-color="#b9cbe8" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#b9cbe8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="loftVignette" cx="0.5" cy="0.5" r="0.75">
+      <stop offset="0.6" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#05070f" stop-opacity="0.5"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#loftWall)"/>
+
+  <!-- window: sky, sun, skyline -->
+  <rect x="340" y="40" width="1240" height="860" rx="16" fill="#2b2018"/>
+  <rect x="372" y="72" width="1176" height="796" rx="8" fill="url(#sky)"/>
+  <circle cx="960" cy="560" r="200" fill="url(#sunGlow)">
+    <animate attributeName="opacity" values="1;0.8;1" dur="8s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="960" cy="560" r="64" fill="#e8effb"/>
+  <clipPath id="glassClip"><rect x="372" y="72" width="1176" height="796" rx="8"/></clipPath>
+  <g clip-path="url(#glassClip)">
+    <g fill="#2c3b58" opacity="0.5">
+      <ellipse cx="0" cy="230" rx="150" ry="28"/>
+      <ellipse cx="110" cy="252" rx="95" ry="20"/>
+      <animateTransform attributeName="transform" type="translate" from="-260 0" to="1720 0" dur="90s" repeatCount="indefinite"/>
+    </g>
+    <g fill="#25324c" opacity="0.45">
+      <ellipse cx="0" cy="150" rx="110" ry="22"/>
+      <ellipse cx="80" cy="166" rx="70" ry="16"/>
+      <animateTransform attributeName="transform" type="translate" from="1660 0" to="-300 0" dur="120s" repeatCount="indefinite"/>
+    </g>
+  </g>
+  <g fill="#1e2a44">
+    <rect x="372" y="700" width="120" height="168"/><rect x="512" y="640" width="90" height="228"/>
+    <rect x="618" y="690" width="130" height="178"/><rect x="768" y="620" width="80" height="248"/>
+    <rect x="864" y="680" width="110" height="188"/><rect x="990" y="636" width="90" height="232"/>
+    <rect x="1096" y="700" width="120" height="168"/><rect x="1232" y="650" width="86" height="218"/>
+    <rect x="1334" y="692" width="120" height="176"/><rect x="1470" y="630" width="78" height="238"/>
+  </g>
+  <g fill="#161f34">
+    <rect x="430" y="760" width="150" height="108"/><rect x="700" y="740" width="160" height="128"/>
+    <rect x="960" y="756" width="180" height="112"/><rect x="1260" y="748" width="170" height="120"/>
+  </g>
+  <g fill="#ffd98a" opacity="0.9">
+    <rect x="540" y="668" width="10" height="12"/><rect x="560" y="700" width="10" height="12"/>
+    <rect x="792" y="650" width="10" height="12"/><rect x="1012" y="668" width="10" height="12"/>
+    <rect x="1258" y="680" width="10" height="12"/><rect x="1492" y="660" width="10" height="12"/>
+  </g>
+  <line x1="960" y1="72" x2="960" y2="868" stroke="#2b2018" stroke-width="22"/>
+  <line x1="666" y1="72" x2="666" y2="868" stroke="#2b2018" stroke-width="14"/>
+  <line x1="1254" y1="72" x2="1254" y2="868" stroke="#2b2018" stroke-width="14"/>
+
+  <!-- curtains -->
+  <path d="M340 40 Q392 460 348 900 L300 900 Q322 460 296 40 Z" fill="#8f7e62" opacity="0.9"/>
+  <path d="M1580 40 Q1528 460 1572 900 L1620 900 Q1598 460 1624 40 Z" fill="#8f7e62" opacity="0.9"/>
+
+  <!-- floor and rug -->
+  <rect x="0" y="900" width="1920" height="180" fill="#4d3826"/>
+  <g stroke="#413020" stroke-width="4">
+    <line x1="0" y1="950" x2="1920" y2="950"/><line x1="0" y1="1010" x2="1920" y2="1010"/>
+    <line x1="380" y1="900" x2="350" y2="1080"/><line x1="900" y1="900" x2="880" y2="1080"/>
+    <line x1="1440" y1="900" x2="1470" y2="1080"/>
+  </g>
+  <rect x="600" y="990" width="720" height="70" rx="12" fill="#703828"/>
+  <rect x="630" y="1004" width="660" height="42" rx="8" fill="#82432e"/>
+
+  <!-- left shelf wall -->
+  <rect x="20" y="120" width="300" height="780" fill="#50402a"/>
+  <g fill="#453521">
+    <rect x="36" y="150" width="268" height="16"/><rect x="36" y="420" width="268" height="16"/>
+    <rect x="36" y="700" width="268" height="16"/>
+  </g>
+  <!-- pinboard (goals) on left shelf -->
+  <rect x="60" y="180" width="240" height="222" rx="10" fill="#3e2c1a"/>
+  <rect x="74" y="194" width="212" height="194" rx="6" fill="#584327"/>
+  <rect x="92" y="214" width="66" height="52" rx="3" fill="#cabb97" transform="rotate(-3 125 240)"/>
+  <rect x="182" y="208" width="58" height="64" rx="3" fill="#b2a483" transform="rotate(2 211 240)"/>
+  <rect x="104" y="292" width="76" height="48" rx="3" fill="#c0b291" transform="rotate(2 142 316)"/>
+  <rect x="200" y="286" width="62" height="58" rx="3" fill="#a0ae88" transform="rotate(-2 231 315)"/>
+  <circle cx="125" cy="218" r="4" fill="#703828"/><circle cx="211" cy="214" r="4" fill="#3e5d45"/>
+  <circle cx="142" cy="296" r="4" fill="#79591d"/><circle cx="231" cy="292" r="4" fill="#3c526e"/>
+  <!-- quote poster (quotes) on left wall lower -->
+  <rect x="82" y="452" width="196" height="238" rx="8" fill="#2b2018"/>
+  <rect x="94" y="464" width="172" height="214" rx="4" fill="#cabb97"/>
+  <text x="118" y="540" font-family="Georgia, serif" font-size="64" fill="#703828">&#8220;</text>
+  <line x1="122" y1="572" x2="238" y2="572" stroke="#635745" stroke-width="6" stroke-linecap="round"/>
+  <line x1="122" y1="596" x2="216" y2="596" stroke="#635745" stroke-width="6" stroke-linecap="round"/>
+  <line x1="122" y1="620" x2="230" y2="620" stroke="#635745" stroke-width="6" stroke-linecap="round"/>
+  <!-- plant left bottom -->
+  <rect x="120" y="770" width="90" height="80" rx="10" fill="#6b3d32"/>
+  <path d="M165 770 C120 700 130 660 160 640 C168 690 170 720 165 770 Z" fill="#3e5d45"/>
+  <path d="M165 770 C205 690 210 660 190 630 C170 680 162 720 165 770 Z" fill="#34543b"/>
+  <path d="M165 770 C150 720 120 700 96 706 C120 740 140 760 165 770 Z" fill="#49684f"/>
+
+  <!-- right shelf wall -->
+  <rect x="1600" y="120" width="300" height="780" fill="#50402a"/>
+  <g fill="#453521">
+    <rect x="1616" y="150" width="268" height="16"/><rect x="1616" y="440" width="268" height="16"/>
+    <rect x="1616" y="720" width="268" height="16"/>
+  </g>
+  <!-- books on right shelves -->
+  <g>
+    <rect x="1630" y="740" width="22" height="120" fill="#703828"/><rect x="1656" y="752" width="20" height="108" fill="#3c526e"/>
+    <rect x="1680" y="746" width="22" height="114" fill="#79591d"/><rect x="1706" y="756" width="18" height="104" fill="#3e5d45"/>
+    <rect x="1728" y="742" width="22" height="118" fill="#5c3c52"/><rect x="1754" y="754" width="20" height="106" fill="#82432e"/>
+    <rect x="1778" y="748" width="22" height="112" fill="#34543b"/><rect x="1804" y="758" width="18" height="102" fill="#3c526e"/>
+    <rect x="1826" y="744" width="22" height="116" fill="#703828"/>
+  </g>
+  <!-- calendar (habits) on right wall -->
+  <rect x="1652" y="192" width="170" height="192" rx="8" fill="#3e2c1a"/>
+  <rect x="1662" y="202" width="150" height="172" rx="5" fill="#c6b995"/>
+  <rect x="1662" y="202" width="150" height="38" rx="5" fill="#703828"/>
+  <g fill="#766b52">
+    <rect x="1674" y="252" width="22" height="16" rx="2"/><rect x="1706" y="252" width="22" height="16" rx="2"/>
+    <rect x="1738" y="252" width="22" height="16" rx="2"/><rect x="1770" y="252" width="22" height="16" rx="2"/>
+    <rect x="1674" y="278" width="22" height="16" rx="2" fill="#3e5d45"/><rect x="1706" y="278" width="22" height="16" rx="2"/>
+    <rect x="1738" y="278" width="22" height="16" rx="2"/><rect x="1770" y="278" width="22" height="16" rx="2" fill="#3e5d45"/>
+    <rect x="1674" y="304" width="22" height="16" rx="2"/><rect x="1706" y="304" width="22" height="16" rx="2" fill="#3e5d45"/>
+    <rect x="1738" y="304" width="22" height="16" rx="2"/><rect x="1770" y="304" width="22" height="16" rx="2"/>
+    <rect x="1674" y="330" width="22" height="16" rx="2"/><rect x="1706" y="330" width="22" height="16" rx="2"/>
+    <rect x="1738" y="330" width="22" height="16" rx="2" fill="#3e5d45"/><rect x="1770" y="330" width="22" height="16" rx="2"/>
+  </g>
+  <!-- plant right -->
+  <rect x="1690" y="560" width="80" height="70" rx="10" fill="#6b3d32"/>
+  <path d="M1730 560 C1690 500 1698 470 1722 452 C1730 496 1732 520 1730 560 Z" fill="#3e5d45"/>
+  <path d="M1730 560 C1764 496 1768 470 1750 446 C1734 490 1728 520 1730 560 Z" fill="#34543b"/>
+
+  <!-- console under window -->
+  <rect x="420" y="778" width="1080" height="26" rx="8" fill="#463122"/>
+  <rect x="436" y="804" width="1048" height="106" fill="#3a291b"/>
+  <rect x="470" y="910" width="26" height="60" fill="#2e2015"/>
+  <rect x="1424" y="910" width="26" height="60" fill="#2e2015"/>
+
+  <!-- speakers -->
+  <rect x="520" y="616" width="130" height="164" rx="10" fill="#251c15"/>
+  <circle cx="585" cy="668" r="34" fill="#16100b"/><circle cx="585" cy="668" r="20" fill="#0f453c" opacity="0.6"/>
+  <circle cx="585" cy="738" r="20" fill="#16100b"/>
+  <rect x="1270" y="616" width="130" height="164" rx="10" fill="#251c15"/>
+  <circle cx="1335" cy="668" r="34" fill="#16100b"/><circle cx="1335" cy="668" r="20" fill="#0f453c" opacity="0.6"/>
+  <circle cx="1335" cy="738" r="20" fill="#16100b"/>
+
+  <!-- turntable (dashboard) -->
+  <rect x="864" y="708" width="220" height="72" rx="10" fill="#1e1a16"/>
+  <circle cx="948" cy="744" r="26" fill="#948873"/><circle cx="948" cy="744" r="8" fill="#635745"/>
+  <line x1="1006" y1="722" x2="1036" y2="750" stroke="#948873" stroke-width="6" stroke-linecap="round"/>
+  <rect x="1040" y="748" width="18" height="10" rx="4" fill="#948873"/>
+
+  <!-- notebook (tasks) on console -->
+  <g transform="rotate(-3 740 826)">
+    <rect x="676" y="806" width="130" height="40" rx="5" fill="#cabb97"/>
+    <rect x="676" y="806" width="12" height="40" rx="4" fill="#3c526e"/>
+    <line x1="700" y1="818" x2="790" y2="818" stroke="#b3a488" stroke-width="4" stroke-linecap="round"/>
+    <line x1="700" y1="832" x2="774" y2="832" stroke="#b3a488" stroke-width="4" stroke-linecap="round"/>
+  </g>
+
+  <!-- sketchbook + idea jar (ideas) on console -->
+  <rect x="1148" y="812" width="132" height="34" rx="5" fill="#c0b291" transform="rotate(2 1214 829)"/>
+  <rect x="1160" y="800" width="108" height="12" rx="4" fill="#aa9c7c" transform="rotate(2 1214 806)"/>
+  <rect x="1296" y="782" width="54" height="64" rx="10" fill="#8fa4b5" opacity="0.85"/>
+  <rect x="1304" y="774" width="38" height="12" rx="4" fill="#635745"/>
+  <rect x="1308" y="800" width="30" height="8" rx="3" fill="#a08a41"/>
+  <rect x="1310" y="816" width="26" height="8" rx="3" fill="#703828" opacity="0.7"/>
+
+  <!-- window sill plants -->
+  <rect x="404" y="868" width="1112" height="14" fill="#2b2018"/>
+  <g>
+    <rect x="470" y="820" width="56" height="48" rx="8" fill="#6b3d32"/>
+    <path d="M498 820 C470 770 476 746 496 732 C504 766 506 792 498 820 Z" fill="#3e5d45"/>
+    <path d="M498 820 C524 772 528 750 514 730 C502 764 496 792 498 820 Z" fill="#34543b"/>
+  </g>
+  <g>
+    <rect x="1390" y="824" width="52" height="44" rx="8" fill="#6b3d32"/>
+    <path d="M1416 824 C1392 780 1396 758 1414 746 C1420 776 1422 800 1416 824 Z" fill="#3e5d45"/>
+    <path d="M1416 824 C1440 782 1442 762 1430 744 C1420 774 1414 800 1416 824 Z" fill="#49684f"/>
+  </g>
+
+  <rect width="1920" height="1080" fill="url(#loftVignette)"/>
+</svg>

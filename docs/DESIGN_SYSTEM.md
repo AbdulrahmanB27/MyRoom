@@ -65,6 +65,13 @@ Use:
 - restrained module accent colors
 - readable surfaces with strong contrast
 
+Two themes share one token set (`@theme` variables in `src/styles/index.css`):
+warm-light (paper by day) and warm-dark (the same study after sundown —
+near-black warm browns, cream ink, accents lifted for contrast). The theme
+controller (`src/core/theme/`) applies light / dark / auto (system) /
+daylight (by the clock) via `<html data-theme>`. Components must style
+through tokens only, so both themes come for free.
+
 ### Suggested Module Accents
 
 - Ideas: amber or gold

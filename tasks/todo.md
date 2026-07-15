@@ -174,6 +174,38 @@ The ROADMAP Phase-8 checklist, closed:
   single-file build 504 kB (146 kB gzip) verified booting from file://
 - Docs: MODULE_CONTRACT optional capabilities now lists room reactivity
 
+## Completed: Appearance system — dark mode, auto, daylight + time-of-day wallpaper (2026-07-15)
+
+Owner reversed the earlier "defer dark mode" call and asked for it done
+properly, plus auto (system) and daylight (clock) modes, plus a wallpaper
+that changes through the day.
+
+- Theme engine: `AppSettings.theme` (light/dark/auto/daylight);
+  `src/core/theme/` owns resolution (daylight.ts clock, zustand store,
+  `useThemeController` mounted by RuntimeProvider). Applies via
+  `<html data-theme>` + `color-scheme`; auto re-resolves on system
+  change, daylight on a minute timer; localStorage boot hint in
+  index.html kills the flash of wrong theme
+- Dark tokens: warm study-at-night palette in index.css (`:root
+  [data-theme='dark']`) — near-black warm browns, cream ink, accents
+  lifted for dark contrast; shadows deepened; body color transition
+- Overlay themes: every room material now has a lamplit dark twin
+  (cork, manila, graph paper, notepad, gallery; monitor shared) —
+  OverlayFrame picks by applied theme
+- Settings: Appearance row in hub settings; standalone gear now always
+  opens (Appearance + module fields); Modal scrim fixed for dark
+- Daylight wallpaper: `dayPhase` clock (day 7–17, dusk 17–20, night
+  20–7); presets ship true day/dusk/night artwork (6 new SVG variants,
+  same geometry so hotspots align); customs get optional per-phase
+  uploads or an ambient dusk/night tint; `followDaylight` toggle +
+  phase preview chips + per-phase upload slots in the room editor
+- Verified: 107 tests green (daylight clock unit-tested); headless-
+  Chrome CDP sweep — boots light, dark applies instantly + persists,
+  standalone shares it, auto follows emulated system live, daylight
+  matches the clock, room showed the dusk art at 17:xx, dark habits
+  overlay; zero console errors on 11 routes; wallpaper build boots
+  from file:// with all 9 artworks
+
 ## Active Task Template
 
 ### Task

@@ -1,12 +1,20 @@
 import type { BaseEntity } from './entity'
 
+/**
+ * light/dark pin the theme; auto follows the system preference;
+ * daylight follows the clock — light by day, dark at night.
+ */
+export type ThemeMode = 'light' | 'dark' | 'auto' | 'daylight'
+
 export interface AppSettings {
   /** Hub landing shell on desktop; mobile always defaults to simple. */
   defaultShell: 'room' | 'simple'
+  theme: ThemeMode
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultShell: 'room',
+  theme: 'light',
 }
 
 /** One settings record per scope: 'app' or 'module:<moduleId>'. */

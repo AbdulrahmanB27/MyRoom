@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b3a48f"/>
+      <stop offset="0.6" stop-color="#c0b19b"/>
+      <stop offset="1" stop-color="#c9b9a2"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0" stop-color="#a9c4dc"/>
+      <stop offset="0.55" stop-color="#90aecb"/>
+      <stop offset="1" stop-color="#7e9fbe"/>
+    </linearGradient>
+    <radialGradient id="lampGlow" cx="0.5" cy="0.45" r="0.55">
+      <stop offset="0" stop-color="#ffc47a" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#ffb45e" stop-opacity="0"/>
+      <stop offset="1" stop-color="#ffb45e" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vignette" cx="0.5" cy="0.52" r="0.75">
+      <stop offset="0.55" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#40342a" stop-opacity="0.3"/>
+    </radialGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2c3d5e"/>
+      <stop offset="1" stop-color="#1b2740"/>
+    </linearGradient>
+  </defs>
+
+  <!-- walls and ceiling slope -->
+  <rect width="1920" height="1080" fill="url(#wall)"/>
+  <polygon points="0,0 1920,0 1920,120 1450,430 470,430 0,120" fill="#a08f79"/>
+  <rect x="0" y="430" width="1920" height="450" fill="#b1a189"/>
+
+  <!-- skylight -->
+  <rect x="540" y="40" width="840" height="380" rx="14" fill="#8b7b69"/>
+  <rect x="566" y="64" width="788" height="332" rx="8" fill="url(#glass)"/>
+  <clipPath id="skylightClip"><rect x="566" y="64" width="788" height="332" rx="8"/></clipPath>
+  <g clip-path="url(#skylightClip)">
+    <g>
+      <g id="rain" stroke="#eef4fa" stroke-opacity="0.30" stroke-width="3" stroke-linecap="round">
+        <line x1="640" y1="90" x2="610" y2="180"/><line x1="720" y1="120" x2="686" y2="230"/>
+        <line x1="800" y1="80" x2="768" y2="190"/><line x1="880" y1="150" x2="846" y2="260"/>
+        <line x1="920" y1="90" x2="890" y2="170"/><line x1="1030" y1="110" x2="998" y2="220"/>
+        <line x1="1110" y1="80" x2="1078" y2="190"/><line x1="1190" y1="140" x2="1156" y2="250"/>
+        <line x1="1270" y1="90" x2="1238" y2="200"/><line x1="1330" y1="160" x2="1300" y2="250"/>
+        <line x1="700" y1="270" x2="672" y2="360"/><line x1="850" y1="300" x2="822" y2="380"/>
+        <line x1="990" y1="280" x2="960" y2="370"/><line x1="1130" y1="300" x2="1100" y2="385"/>
+        <line x1="1250" y1="270" x2="1222" y2="360"/>
+      </g>
+      <use href="#rain" transform="translate(0,-400)"/>
+      <animateTransform attributeName="transform" type="translate" from="0 0" to="0 400" dur="1.5s" repeatCount="indefinite"/>
+    </g>
+  </g>
+  <line x1="960" y1="64" x2="960" y2="396" stroke="#8b7b69" stroke-width="18"/>
+
+  <!-- floor -->
+  <rect x="0" y="860" width="1920" height="220" fill="#93816b"/>
+  <g stroke="#857260" stroke-width="4">
+    <line x1="0" y1="920" x2="1920" y2="920"/><line x1="0" y1="985" x2="1920" y2="985"/>
+    <line x1="240" y1="860" x2="200" y2="1080"/><line x1="700" y1="860" x2="670" y2="1080"/>
+    <line x1="1220" y1="860" x2="1250" y2="1080"/><line x1="1690" y1="860" x2="1730" y2="1080"/>
+  </g>
+  <ellipse cx="960" cy="1000" rx="430" ry="62" fill="#a18b73"/>
+  <ellipse cx="960" cy="1000" rx="360" ry="48" fill="#b09b82"/>
+
+  <!-- left wall: calendar -->
+  <rect x="178" y="298" width="154" height="174" rx="8" fill="#7d6b57"/>
+  <rect x="186" y="306" width="138" height="158" rx="5" fill="#efe6d3"/>
+  <rect x="186" y="306" width="138" height="34" rx="5" fill="#a35d4e"/>
+  <g fill="#9a8c74">
+    <rect x="196" y="352" width="20" height="14" rx="2"/><rect x="226" y="352" width="20" height="14" rx="2"/>
+    <rect x="256" y="352" width="20" height="14" rx="2"/><rect x="286" y="352" width="20" height="14" rx="2"/>
+    <rect x="196" y="376" width="20" height="14" rx="2"/><rect x="226" y="376" width="20" height="14" rx="2"/>
+    <rect x="256" y="376" width="20" height="14" rx="2" fill="#5f8f6a"/><rect x="286" y="376" width="20" height="14" rx="2"/>
+    <rect x="196" y="400" width="20" height="14" rx="2"/><rect x="226" y="400" width="20" height="14" rx="2" fill="#5f8f6a"/>
+    <rect x="256" y="400" width="20" height="14" rx="2"/><rect x="286" y="400" width="20" height="14" rx="2"/>
+    <rect x="196" y="424" width="20" height="14" rx="2" fill="#5f8f6a"/><rect x="226" y="424" width="20" height="14" rx="2"/>
+    <rect x="256" y="424" width="20" height="14" rx="2"/><rect x="286" y="424" width="20" height="14" rx="2"/>
+  </g>
+
+  <!-- left wall: shelf with idea card box -->
+  <rect x="140" y="586" width="270" height="16" rx="4" fill="#8a7458"/>
+  <rect x="150" y="602" width="12" height="30" fill="#756249"/>
+  <rect x="388" y="602" width="12" height="30" fill="#756249"/>
+  <rect x="196" y="506" width="150" height="80" rx="8" fill="#9c7d57"/>
+  <rect x="206" y="494" width="26" height="22" rx="3" fill="#f2e8d2"/>
+  <rect x="238" y="490" width="26" height="26" rx="3" fill="#e4d6bc"/>
+  <rect x="270" y="494" width="26" height="22" rx="3" fill="#f2e8d2"/>
+  <rect x="302" y="492" width="26" height="24" rx="3" fill="#dcceb2"/>
+
+  <!-- lamp glow (behind desk objects) -->
+  <ellipse cx="960" cy="620" rx="520" ry="380" fill="url(#lampGlow)">
+    <animate attributeName="opacity" values="1;0.82;1;0.9;1" dur="7s" repeatCount="indefinite"/>
+  </ellipse>
+
+  <!-- desk -->
+  <rect x="510" y="698" width="900" height="28" rx="8" fill="#907555"/>
+  <rect x="522" y="726" width="876" height="42" fill="#7d6345"/>
+  <rect x="556" y="768" width="30" height="196" fill="#6c573b"/>
+  <rect x="1334" y="768" width="30" height="196" fill="#6c573b"/>
+  <ellipse cx="965" cy="710" rx="330" ry="20" fill="#ffd9a0" opacity="0"/>
+
+  <!-- lamp -->
+  <ellipse cx="640" cy="694" rx="46" ry="10" fill="#4c4139"/>
+  <line x1="640" y1="690" x2="700" y2="580" stroke="#554943" stroke-width="12" stroke-linecap="round"/>
+  <line x1="700" y1="580" x2="782" y2="556" stroke="#554943" stroke-width="12" stroke-linecap="round"/>
+  <path d="M770 540 L830 590 L774 610 Z" fill="#5d5049"/>
+  <ellipse cx="806" cy="602" rx="26" ry="10" fill="#efe6d4" opacity="0.5"/>
+
+  <!-- monitor (dashboard) -->
+  <rect x="994" y="514" width="286" height="182" rx="12" fill="#23262d"/>
+  <rect x="1008" y="528" width="258" height="154" rx="6" fill="url(#screen)"/>
+  <g fill="#8fb6dd" opacity="0.6">
+    <rect x="1026" y="548" width="120" height="10" rx="4"/>
+    <rect x="1026" y="572" width="180" height="8" rx="4"/>
+    <rect x="1026" y="592" width="150" height="8" rx="4"/>
+    <rect x="1026" y="622" width="70" height="34" rx="5" opacity="0.5"/>
+    <rect x="1108" y="622" width="70" height="34" rx="5" opacity="0.35"/>
+  </g>
+  <rect x="1118" y="696" width="38" height="26" fill="#23262d"/>
+  <rect x="1080" y="720" width="116" height="10" rx="5" fill="#23262d"/>
+
+  <!-- notepad (tasks) -->
+  <g transform="rotate(-4 790 672)">
+    <rect x="700" y="648" width="182" height="52" rx="6" fill="#f4ead2"/>
+    <rect x="700" y="648" width="14" height="52" rx="4" fill="#a35d4e"/>
+    <line x1="730" y1="664" x2="856" y2="664" stroke="#b3a488" stroke-width="4" stroke-linecap="round"/>
+    <line x1="730" y1="678" x2="836" y2="678" stroke="#b3a488" stroke-width="4" stroke-linecap="round"/>
+    <line x1="730" y1="692" x2="848" y2="692" stroke="#b3a488" stroke-width="4" stroke-linecap="round"/>
+  </g>
+  <line x1="906" y1="700" x2="962" y2="688" stroke="#c8b088" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- pinboard (goals) -->
+  <rect x="1494" y="424" width="312" height="262" rx="10" fill="#7a5c3c"/>
+  <rect x="1508" y="438" width="284" height="234" rx="6" fill="#97764f"/>
+  <rect x="1530" y="462" width="74" height="58" rx="3" fill="#f2e8d2" transform="rotate(-3 1567 491)"/>
+  <rect x="1640" y="456" width="66" height="72" rx="3" fill="#d7c8a6" transform="rotate(2 1673 492)"/>
+  <rect x="1724" y="470" width="56" height="48" rx="3" fill="#b1c29e" transform="rotate(-2 1752 494)"/>
+  <rect x="1556" y="556" width="88" height="52" rx="3" fill="#e4d6bc" transform="rotate(2 1600 582)"/>
+  <rect x="1676" y="548" width="70" height="64" rx="3" fill="#f2e8d2" transform="rotate(-3 1711 580)"/>
+  <line x1="1580" y1="520" x2="1660" y2="560" stroke="#a35d4e" stroke-width="3" opacity="0.7"/>
+  <line x1="1706" y1="528" x2="1700" y2="548" stroke="#a35d4e" stroke-width="3" opacity="0.7"/>
+  <circle cx="1567" cy="466" r="4" fill="#a35d4e"/><circle cx="1673" cy="462" r="4" fill="#5f8f6a"/>
+  <circle cx="1752" cy="474" r="4" fill="#b98b2e"/><circle cx="1600" cy="560" r="4" fill="#5a7ba6"/>
+
+  <!-- quote frame (quotes) -->
+  <rect x="1556" y="730" width="188" height="136" rx="8" fill="#7d6b53"/>
+  <rect x="1568" y="742" width="164" height="112" rx="4" fill="#f8f0dd"/>
+  <text x="1592" y="790" font-family="Georgia, serif" font-size="44" fill="#a35d4e">&#8220;</text>
+  <line x1="1596" y1="806" x2="1706" y2="806" stroke="#8a7a5e" stroke-width="5" stroke-linecap="round"/>
+  <line x1="1596" y1="824" x2="1680" y2="824" stroke="#8a7a5e" stroke-width="5" stroke-linecap="round"/>
+
+  <!-- desk clutter -->
+  <rect x="1210" y="668" width="14" height="34" rx="4" fill="#5a7ba6"/>
+  <rect x="1228" y="660" width="14" height="42" rx="4" fill="#a35d4e"/>
+  <rect x="1246" y="674" width="14" height="28" rx="4" fill="#5f8f6a"/>
+  <rect x="1198" y="700" width="72" height="8" rx="3" fill="#756249"/>
+  <ellipse cx="620" cy="470" rx="5" ry="5" fill="#f6efe0" opacity="0.5"/>
+
+  <rect width="1920" height="1080" fill="url(#vignette)"/>
+</svg>

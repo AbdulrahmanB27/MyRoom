@@ -46,6 +46,33 @@
   --duration-ambient: 600ms;
 }
 
+/*
+ * Dark theme — the same study after sundown. Warm near-blacks, cream
+ * ink, accents lifted for contrast on dark. Applied via <html
+ * data-theme>, which the theme controller owns (light/dark/auto/daylight).
+ * Room ambience tokens stay put — the room is its own night.
+ */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-canvas: #18140f;
+  --color-surface: #221c15;
+  --color-surface-2: #2d251c;
+  --color-ink: #ece3d3;
+  --color-ink-soft: #a49481;
+  --color-line: #3a3128;
+  --color-line-strong: #55483a;
+
+  --color-ideas: #d9a439;
+  --color-habits: #63b283;
+  --color-tasks: #7aa3dd;
+  --color-goals: #a98fdd;
+  --color-quotes: #d98a80;
+
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px rgb(0 0 0 / 0.4);
+  --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.55);
+}
+
 /* Room overlays grow out of the hotspot that opened them. */
 @keyframes room-overlay-in {
   from {
@@ -115,6 +142,7 @@
     color: var(--color-ink);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    transition: background-color var(--duration-ambient) ease;
   }
   #root {
     height: 100%;

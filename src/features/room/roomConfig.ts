@@ -23,6 +23,13 @@ export interface RoomConfig {
   customAspect?: number
   /** Custom wallpapers can be still images or looping videos. */
   customKind?: 'image' | 'video'
+  /**
+   * The wallpaper follows the clock: presets swap to their day/dusk/night
+   * art, customs use per-phase variants below or an ambient tint.
+   */
+  followDaylight: boolean
+  /** Optional per-phase custom art (same room, different hour). */
+  customByPhase?: { day?: string; dusk?: string; night?: string }
   hotspots: RoomHotspot[]
   /** Faint outlines on interactive regions even without hover. */
   showHints: boolean

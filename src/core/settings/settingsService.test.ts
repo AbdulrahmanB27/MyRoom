@@ -5,7 +5,7 @@ import { createSettingsService } from './settingsService'
 describe('settings service', () => {
   it('returns defaults when nothing is stored', async () => {
     const service = createSettingsService(createMemoryStorage())
-    expect(await service.getAppSettings()).toEqual({ defaultShell: 'room' })
+    expect(await service.getAppSettings()).toEqual({ defaultShell: 'room', theme: 'light' })
     expect(await service.getModuleSettings('ideas', { defaultView: 'inbox' })).toEqual({
       defaultView: 'inbox',
     })
