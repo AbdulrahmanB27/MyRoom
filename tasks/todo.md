@@ -206,6 +206,31 @@ that changes through the day.
   overlay; zero console errors on 11 routes; wallpaper build boots
   from file:// with all 9 artworks
 
+## Completed: V1 close-out — spec gaps, quotes board, durability, PWA (2026-07-15)
+
+Docs audit found one real gap; owner also asked for a daily quotes board
+and an answer to "what if the browser clears my data".
+
+- Habits Notes view: the last unimplemented spec promise — timeline of
+  every noted day (newest first, color dot + sleep marker, click → day
+  detail); new `listNotedDays` service method; Notes tab + route +
+  "Opens on" option
+- Quotes board: surfaced quote is now pinned-first (one board slot —
+  `pinned` on Quote, `togglePinned` replaces the previous pin; pin
+  actions on card, detail, Random view) then quote-of-the-day (new
+  default; random-per-visit still a setting). Long quotes scale down
+  instead of truncating (widget clamps 3→6 lines as size drops; Random
+  view steps 2xl→base)
+- Durability: boot requests `navigator.storage.persist()`;
+  Settings → Your data shows persistence status + usage estimate +
+  last-backup date (`AppSettings.lastBackupAt`, set on export)
+- PWA: manifest + lit-window icon set (SVG + 192/512 PNG) + offline
+  service worker (network-first shell, cache-first hashed assets),
+  registered only on production web builds — file:// wallpaper builds
+  never register it
+- Docs made true: ROADMAP V1 status note, Tasks spec "as built" note
+  (no waiting/paused statuses), CLAUDE.md PWA bullet
+
 ## Active Task Template
 
 ### Task

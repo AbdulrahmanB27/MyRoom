@@ -21,6 +21,7 @@ export const habitsSettings: ModuleSettingsDefinition = {
         { value: 'today', label: 'Today' },
         { value: 'calendar', label: 'Calendar' },
         { value: 'trends', label: 'Trends' },
+        { value: 'notes', label: 'Notes' },
       ],
     },
     {
@@ -40,4 +41,5 @@ export const habitsViewPaths: Record<string, string> = {
   today: '',
   calendar: 'calendar',
   trends: 'trends',
+  notes: 'notes',
 }

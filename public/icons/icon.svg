@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- MyRoom: a lit window at night — the room, waiting. -->
+  <defs>
+    <radialGradient id="glow" cx="0.5" cy="0.4" r="0.8">
+      <stop offset="0" stop-color="#ffdd96"/>
+      <stop offset="0.55" stop-color="#e5ab45"/>
+      <stop offset="1" stop-color="#96631f"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="#221a10"/>
+  <rect x="132" y="116" width="248" height="280" rx="26" fill="url(#glow)"/>
+  <rect x="132" y="116" width="248" height="280" rx="26" fill="none" stroke="#3c2d18" stroke-width="18"/>
+  <line x1="256" y1="128" x2="256" y2="384" stroke="#3c2d18" stroke-width="15"/>
+  <line x1="146" y1="256" x2="366" y2="256" stroke="#3c2d18" stroke-width="15"/>
+  <rect x="112" y="392" width="288" height="18" rx="9" fill="#54401f"/>
+</svg>

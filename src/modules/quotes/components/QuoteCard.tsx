@@ -1,4 +1,4 @@
-import { Heart } from 'lucide-react'
+import { Heart, Pin } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
@@ -44,6 +44,21 @@ export function QuoteCard({ quote, onChanged, actions }: {
         </blockquote>
         <div className="flex shrink-0 items-center gap-1" onClick={(event) => event.stopPropagation()}>
           {actions}
+          <button
+            type="button"
+            aria-label={quote.pinned ? 'Unpin from board' : 'Pin to board'}
+            title={quote.pinned ? 'Unpin from board' : 'Pin to board'}
+            onClick={async () => {
+              await service.togglePinned(quote.id)
+              onChanged()
+            }}
+            className={cn(
+              'flex size-8 items-center justify-center rounded-control transition-colors duration-150 hover:bg-surface-2',
+              quote.pinned ? 'text-[color:var(--color-quotes)]' : 'text-ink-soft/60',
+            )}
+          >
+            <Pin className="size-4" fill={quote.pinned ? 'currentColor' : 'none'} />
+          </button>
           <button
             type="button"
             aria-label={quote.favorite ? 'Unfavorite quote' : 'Favorite quote'}

@@ -1,4 +1,4 @@
-import { Heart, Quote as QuoteIcon, Shuffle } from 'lucide-react'
+import { Heart, Pin, Quote as QuoteIcon, Shuffle } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Button, EmptyState, Panel } from '@/design/components'
 import { cn } from '@/design/cn'
@@ -35,6 +35,15 @@ export function QuotesRandomView() {
       />
     )
   }
+  // Long quotes step down in size so they still land as one piece.
+  const fit =
+    quote.text.length > 420
+      ? 'text-base'
+      : quote.text.length > 260
+        ? 'text-lg'
+        : quote.text.length > 140
+          ? 'text-xl'
+          : 'text-2xl'
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <Panel className="space-y-5 px-8 py-12 text-center">
@@ -42,7 +51,7 @@ export function QuotesRandomView() {
           “
         </span>
         <blockquote>
-          <p className="font-display text-2xl leading-snug text-balance">{quote.text}</p>
+          <p className={cn('font-display leading-snug text-balance', fit)}>{quote.text}</p>
           <footer className="mt-4 text-sm text-ink-soft">
             — {quote.author || 'Unknown'}
             {quote.source && <span className="text-ink-soft/70"> · {quote.source}</span>}
@@ -65,6 +74,20 @@ export function QuotesRandomView() {
             fill={quote.favorite ? 'currentColor' : 'none'}
           />
           {quote.favorite ? 'Favorited' : 'Favorite'}
+        </Button>
+        <Button
+          variant="ghost"
+          title="A pinned quote holds the board until you unpin it"
+          onClick={async () => {
+            const updated = await service.togglePinned(quote.id)
+            setQuote(updated)
+          }}
+        >
+          <Pin
+            className={cn('size-4', quote.pinned && 'text-[color:var(--color-quotes)]')}
+            fill={quote.pinned ? 'currentColor' : 'none'}
+          />
+          {quote.pinned ? 'Pinned to board' : 'Pin to board'}
         </Button>
       </div>
     </div>

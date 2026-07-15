@@ -9,7 +9,7 @@ export interface QuotesSettings extends Record<string, unknown> {
 
 export const quotesSettingsDefaults: QuotesSettings = {
   defaultView: 'library',
-  surfaceMode: 'random',
+  surfaceMode: 'daily',
 }
 
 export const quotesSettings: ModuleSettingsDefinition = {
@@ -28,12 +28,12 @@ export const quotesSettings: ModuleSettingsDefinition = {
     },
     {
       key: 'surfaceMode',
-      label: 'Widget shows',
-      description: 'A stable quote of the day, or a new one every visit.',
+      label: 'Board shows',
+      description: 'A pinned quote always holds the board; otherwise pick how it rotates.',
       kind: 'select',
       options: [
-        { value: 'random', label: 'Random each visit' },
         { value: 'daily', label: 'Quote of the day' },
+        { value: 'random', label: 'Random each visit' },
       ],
     },
   ],

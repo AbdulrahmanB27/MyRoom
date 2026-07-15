@@ -1,5 +1,13 @@
 # Development Roadmap
 
+> **Status (2026-07-15): V1 is complete.** Phases 1–8 shipped: all five
+> modules are real in all three shells, plus appearance system (dark /
+> auto / daylight + time-of-day wallpaper), PWA installability, and
+> local-data durability (persistent storage + backup tracking). The
+> "connected cloud backend / sync behavior" items in Phase 7 were
+> **deliberately deferred past V1** (see CLAUDE.md: local-first only);
+> everything under "Later Phase Direction" remains open.
+
 This roadmap defines the recommended implementation sequence.
 
 The goal is to keep the project coherent for AI-assisted development while preserving strong module boundaries.

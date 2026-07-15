@@ -10,6 +10,8 @@ export interface AppSettings {
   /** Hub landing shell on desktop; mobile always defaults to simple. */
   defaultShell: 'room' | 'simple'
   theme: ThemeMode
+  /** ISO timestamp of the last full backup export; unset = never. */
+  lastBackupAt?: string
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {

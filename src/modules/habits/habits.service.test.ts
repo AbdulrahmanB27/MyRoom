@@ -59,6 +59,17 @@ describe('daily logging', () => {
     await habits.setDayColor(today, undefined)
     expect((await habits.getDayOverview(today)).dayLog?.dayColor).toBeUndefined()
   })
+
+  it('the notes timeline lists only noted days, newest first', async () => {
+    const habits = service()
+    const today = todayKey()
+    await habits.setNote(addDays(today, -3), 'Older note.')
+    await habits.setNote(today, 'Fresh note.')
+    await habits.setDayColor(addDays(today, -1), 'green') // day log without a note
+    await habits.setNote(addDays(today, -2), '   ') // whitespace never counts
+    const noted = await habits.listNotedDays()
+    expect(noted.map((log) => log.date)).toEqual([today, addDays(today, -3)])
+  })
 })
 
 describe('calendar month data', () => {

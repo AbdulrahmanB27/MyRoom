@@ -92,6 +92,7 @@ export function createQuotesService(storage: StorageInterface) {
         occasion: '',
         tags: [],
         favorite: false,
+        pinned: false,
       })
     },
 
@@ -116,6 +117,17 @@ export function createQuotesService(storage: StorageInterface) {
       const quote = await repository.getQuote(id)
       if (!quote) throw new Error(`quote not found: ${id}`)
       return repository.updateQuote(id, { favorite: !quote.favorite })
+    },
+
+    /** The board holds one pinned quote: pinning replaces the previous pin. */
+    async togglePinned(id: string): Promise<Quote> {
+      const quote = await repository.getQuote(id)
+      if (!quote) throw new Error(`quote not found: ${id}`)
+      if (!quote.pinned) {
+        const others = (await repository.listQuotes(true)).filter((other) => other.pinned && other.id !== id)
+        for (const other of others) await repository.updateQuote(other.id, { pinned: false })
+      }
+      return repository.updateQuote(id, { pinned: !quote.pinned })
     },
 
     archiveQuote: (id: string) => repository.archiveQuote(id, true),
@@ -163,12 +175,15 @@ export function createQuotesService(storage: StorageInterface) {
     },
 
     /**
-     * 'random' picks fresh every call; 'daily' picks deterministically
-     * from the local date, so the widget holds one quote all day.
+     * A pinned quote always holds the board. Otherwise 'daily' picks
+     * deterministically from the local date (one quote all day) and
+     * 'random' picks fresh every call.
      */
-    async getWidgetOverview(mode: 'random' | 'daily' = 'random'): Promise<QuotesWidgetOverview> {
+    async getWidgetOverview(mode: 'random' | 'daily' = 'daily'): Promise<QuotesWidgetOverview> {
       const quotes = await repository.listQuotes(false)
       if (quotes.length === 0) return { totalCount: 0 }
+      const pinned = quotes.find((quote) => quote.pinned)
+      if (pinned) return { totalCount: quotes.length, surfaced: pinned }
       let index: number
       if (mode === 'daily') {
         const seed = [...todayKey()].reduce((sum, char) => sum * 31 + char.charCodeAt(0), 7)

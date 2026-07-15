@@ -116,6 +116,13 @@ export function createHabitsService(storage: StorageInterface) {
       }
     },
 
+    /** Every day that carries a note, newest first — the notes timeline. */
+    async listNotedDays(): Promise<DayLog[]> {
+      return (await repository.listDayLogs())
+        .filter((log) => log.note?.trim())
+        .sort((a, b) => b.date.localeCompare(a.date))
+    },
+
     setDayColor: (date: string, dayColor?: DayColor) => upsertDayLog(date, { dayColor }),
     setSleep: (date: string, sleep: { sleepStart?: string; sleepEnd?: string; sleepQuality?: number }) =>
       upsertDayLog(date, sleep),

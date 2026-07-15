@@ -7,6 +7,7 @@ const tabs = [
   { id: 'calendar', label: 'Calendar', segment: 'calendar' },
   { id: 'habits', label: 'Habits', segment: 'habits' },
   { id: 'trends', label: 'Trends', segment: 'trends' },
+  { id: 'notes', label: 'Notes', segment: 'notes' },
 ]
 
 export function HabitsLayout() {

@@ -33,6 +33,7 @@ export function createHabitsRepository(storage: StorageInterface) {
     deleteEntry: (id: string) => entries.delete(id),
 
     getDayLog: async (date: string) => (await dayLogs.list({ filter: { date } }))[0],
+    listDayLogs: () => dayLogs.list(),
     listDayLogsInRange: async (from: string, to: string) =>
       (await dayLogs.list()).filter((log) => log.date >= from && log.date <= to),
     createDayLog: (input: CreateInput<DayLog>) => dayLogs.create(input),

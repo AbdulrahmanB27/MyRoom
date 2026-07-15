@@ -5,6 +5,7 @@ import { HabitDayDetailView } from './HabitDayDetailView'
 import { HabitsCalendarView } from './HabitsCalendarView'
 import { HabitsLayout } from './HabitsLayout'
 import { HabitsManageView } from './HabitsManageView'
+import { HabitsNotesView } from './HabitsNotesView'
 import { HabitsTodayView } from './HabitsTodayView'
 import { HabitsTrendsView } from './HabitsTrendsView'
 
@@ -17,6 +18,7 @@ export function HabitsModule() {
         <Route path="calendar" element={<HabitsCalendarView />} />
         <Route path="habits" element={<HabitsManageView />} />
         <Route path="trends" element={<HabitsTrendsView />} />
+        <Route path="notes" element={<HabitsNotesView />} />
         <Route path="day/:date" element={<HabitDayDetailView />} />
       </Route>
       <Route path="*" element={<Navigate to="." replace />} />

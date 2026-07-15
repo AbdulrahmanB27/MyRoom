@@ -10,6 +10,8 @@ export interface Quote extends BaseEntity {
   occasion: string
   tags: string[]
   favorite: boolean
+  /** Pinned to the board: always the surfaced quote. One at a time. */
+  pinned: boolean
 }
 
 export const QUOTES_COLLECTION = 'quotes.quotes'

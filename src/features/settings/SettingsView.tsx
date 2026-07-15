@@ -1,8 +1,9 @@
-import { AlertTriangle, Download, Upload } from 'lucide-react'
+import { AlertTriangle, Download, ShieldCheck, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { createSettingsService } from '@/core/settings/settingsService'
+import { formatBytes, getStorageStatus } from '@/core/storage/persistence'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { Button, Input, Panel, SectionHeader, Select } from '@/design/components'
 import { AppearanceRow } from './AppearanceRow'
@@ -24,6 +25,7 @@ export function SettingsView() {
     [storage, version],
   )
   const modules = registry.getAll()
+  const storageStatus = useAsyncValue(() => getStorageStatus(), [])
 
   async function updateApp(values: Partial<AppSettings>) {
     await createSettingsService(storage).updateAppSettings(values)
@@ -41,6 +43,7 @@ export function SettingsView() {
       anchor.download = `myroom-backup-${new Date().toISOString().slice(0, 10)}.json`
       anchor.click()
       URL.revokeObjectURL(url)
+      await updateApp({ lastBackupAt: new Date().toISOString() })
     } finally {
       setBusy(false)
     }
@@ -92,8 +95,27 @@ export function SettingsView() {
         <h3 className="text-sm font-semibold">Your data</h3>
         <p className="text-xs text-ink-soft">
           Everything lives locally in this browser (or wallpaper). Backups carry all modules, links, and settings in
-          one file — the way to move data between the browser and the wallpaper.
+          one file — the way to move data between the browser and the wallpaper, and your insurance if browsing data
+          ever gets cleared.
         </p>
+        {storageStatus?.supported && (
+          <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ink-soft">
+            <ShieldCheck
+              className="size-3.5 shrink-0"
+              style={{ color: storageStatus.persisted ? 'var(--color-habits)' : undefined }}
+            />
+            {storageStatus.persisted
+              ? 'Protected from automatic browser cleanup.'
+              : 'The browser may reclaim this space if disk runs low — installing the app or regular backups protect against that.'}
+            {storageStatus.usageBytes !== undefined && (
+              <span className="text-ink-soft/70 tabular-nums">Using {formatBytes(storageStatus.usageBytes)}.</span>
+            )}
+            <span className="text-ink-soft/70">
+              Last backup:{' '}
+              {appSettings?.lastBackupAt ? new Date(appSettings.lastBackupAt).toLocaleDateString() : 'never'}
+            </span>
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
           <Button disabled={busy} onClick={exportEverything}>
             <Download className="size-4" /> Export everything

@@ -270,6 +270,12 @@ V1 task statuses:
 - `completed`
 - `archived`
 
+> **As built (V1):** the implementation shipped `inbox / planned / active /
+> completed` with `archived` as a separate flag, and dropped `waiting` — a
+> deliberate simplification (planned covers "not now"). Project status
+> likewise shipped `active / completed` without `paused`. Revisit if a
+> real waiting-on-someone workflow emerges.
+
 ### Meaning
 
 #### Inbox

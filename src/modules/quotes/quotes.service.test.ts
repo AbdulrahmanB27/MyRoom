@@ -130,3 +130,36 @@ describe('random surfacing', () => {
     }
   })
 })
+
+describe('board pinning', () => {
+  it('holds one pin at a time — pinning replaces the previous pin', async () => {
+    const quotes = service()
+    const a = await quotes.captureQuote({ text: 'First on the board.' })
+    const b = await quotes.captureQuote({ text: 'Takes the board over.' })
+    expect((await quotes.togglePinned(a.id)).pinned).toBe(true)
+    expect((await quotes.togglePinned(b.id)).pinned).toBe(true)
+    expect((await quotes.getQuote(a.id))?.pinned).toBe(false)
+    expect((await quotes.togglePinned(b.id)).pinned).toBe(false)
+  })
+
+  it('a pinned quote always holds the board in both surface modes', async () => {
+    const quotes = service()
+    for (let i = 0; i < 8; i++) await quotes.captureQuote({ text: `Quote ${i}` })
+    const star = await quotes.captureQuote({ text: 'The chosen one.' })
+    await quotes.togglePinned(star.id)
+    for (const mode of ['daily', 'random'] as const) {
+      for (let i = 0; i < 5; i++) {
+        expect((await quotes.getWidgetOverview(mode)).surfaced?.id).toBe(star.id)
+      }
+    }
+  })
+
+  it('an archived pin leaves the board to the daily rotation', async () => {
+    const quotes = service()
+    const stay = await quotes.captureQuote({ text: 'Still here.' })
+    const gone = await quotes.captureQuote({ text: 'Pinned then archived.' })
+    await quotes.togglePinned(gone.id)
+    await quotes.archiveQuote(gone.id)
+    expect((await quotes.getWidgetOverview()).surfaced?.id).toBe(stay.id)
+  })
+})
