@@ -9,8 +9,9 @@ import { createAppRouter } from './app/router'
 void requestPersistentStorage()
 
 // Offline support + installability — production web builds only. The
-// wallpaper build boots from file://, where service workers don't exist.
-if (import.meta.env.PROD && 'serviceWorker' in navigator && window.location.protocol !== 'file:') {
+// wallpaper (file://) and new-tab extension (chrome-extension://) targets
+// are already local; only http(s) wants the service worker.
+if (import.meta.env.PROD && 'serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {
       // offline caching is an enhancement; the app works without it

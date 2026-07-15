@@ -9,14 +9,7 @@
     <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <title>MyRoom</title>
-    <script>
-      // Boot hint only — the real theme setting lives in app storage and
-      // is applied by the theme controller; this prevents a light flash.
-      try {
-        document.documentElement.dataset.theme = localStorage.getItem('myroom-theme') || 'light'
-        document.documentElement.style.colorScheme = document.documentElement.dataset.theme
-      } catch (e) {}
-    </script>
+    <script src="./boot-theme.js"></script>
   </head>
   <body>
     <div id="root"></div>

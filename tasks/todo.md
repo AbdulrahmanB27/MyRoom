@@ -231,6 +231,26 @@ and an answer to "what if the browser clears my data".
 - Docs made true: ROADMAP V1 status note, Tasks spec "as built" note
   (no waiting/paused statuses), CLAUDE.md PWA bullet
 
+## Completed: New-tab extension target + habits month visuals (2026-07-15)
+
+Owner: extension should honor "Hub opens in" (default room — already the
+default); habits needs progress visuals like the classic spreadsheet
+trackers.
+
+- Extension: `npm run build:extension` → `dist-extension/` with an MV3
+  manifest (`chrome_url_overrides.newtab`), 16/48/128 icons; docs in
+  docs/BROWSER_EXTENSION.md. Extension CSP forbids inline scripts, so
+  the theme boot hint moved to `public/boot-theme.js` (classic script —
+  works on file:// too; verified); SW registration narrowed to http(s).
+  Note: modern branded Chrome removed --load-extension, so headless
+  smoke-testing isn't possible — output verified CSP-clean instead
+- Habits Trends grew a month section (any month, ‹ › nav):
+  `getMonthProgress` service method (habit × day matrix, daily %, goal/
+  done/left) + ProgressRing design component (SVG donut) + MonthMatrix
+  (the classic tracker wall — habit rows × day squares in habit colors,
+  today highlighted, horizontal scroll) + daily bar chart + per-habit
+  month analysis (count/total · %). Verified seeded in light + dark
+
 ## Active Task Template
 
 ### Task

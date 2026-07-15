@@ -34,6 +34,26 @@ export interface TrendsSummary {
   perHabit30: { habit: Habit; pct: number }[]
 }
 
+export interface MonthHabitProgress {
+  habit: Habit
+  /** Index 0 = the 1st of the month. */
+  doneByDay: boolean[]
+  doneCount: number
+  pct: number
+}
+
+export interface MonthProgress {
+  daysInMonth: number
+  /** Whole-roster completion per day of month, 0–100. */
+  dailyPct: number[]
+  habits: MonthHabitProgress[]
+  /** Active habits × days in month — every possible check. */
+  goal: number
+  completed: number
+  left: number
+  pct: number
+}
+
 export interface HabitsWidgetOverview {
   doneCount: number
   totalCount: number
@@ -161,6 +181,39 @@ export function createHabitsService(storage: StorageInterface) {
           focusedDone: habitId ? done.has(habitId) : undefined,
         }
       })
+    },
+
+    /** The month as a picture: habit × day grid, daily bars, overall ring. */
+    async getMonthProgress(year: number, month: number): Promise<MonthProgress> {
+      const daysInMonth = new Date(year, month + 1, 0).getDate()
+      const key = (day: number) =>
+        `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+      const [habits, entries] = await Promise.all([
+        activeHabits(),
+        repository.listEntriesInRange(key(1), key(daysInMonth)),
+      ])
+      const doneSet = new Set(entries.map((entry) => `${entry.habitId}|${entry.date}`))
+      const habitRows = habits.map((habit) => {
+        const doneByDay = Array.from({ length: daysInMonth }, (_, i) => doneSet.has(`${habit.id}|${key(i + 1)}`))
+        const doneCount = doneByDay.filter(Boolean).length
+        return { habit, doneByDay, doneCount, pct: Math.round((doneCount / daysInMonth) * 100) }
+      })
+      const dailyPct = Array.from({ length: daysInMonth }, (_, i) =>
+        habits.length === 0
+          ? 0
+          : Math.round((habitRows.filter((row) => row.doneByDay[i]).length / habits.length) * 100),
+      )
+      const goal = habits.length * daysInMonth
+      const completed = habitRows.reduce((sum, row) => sum + row.doneCount, 0)
+      return {
+        daysInMonth,
+        dailyPct,
+        habits: habitRows,
+        goal,
+        completed,
+        left: goal - completed,
+        pct: goal === 0 ? 0 : Math.round((completed / goal) * 100),
+      }
     },
 
     async getTrends(): Promise<TrendsSummary> {

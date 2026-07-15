@@ -102,6 +102,36 @@ describe('calendar month data', () => {
     const cells2 = await habits.getMonthData(year, month - 1, read.id)
     expect(cells2.find((c) => c.date === today)!.focusedDone).toBe(true)
   })
+
+  it('month progress: grid, daily percentages, goal/completed/left', async () => {
+    const habits = service()
+    const run = await habits.createHabit({ name: 'Run' })
+    const read = await habits.createHabit({ name: 'Read' })
+    // Fixed month far from today so entries land deterministically.
+    await habits.toggleHabit(run.id, '2026-03-01')
+    await habits.toggleHabit(read.id, '2026-03-01')
+    await habits.toggleHabit(run.id, '2026-03-02')
+    const progress = await habits.getMonthProgress(2026, 2)
+    expect(progress.daysInMonth).toBe(31)
+    expect(progress.goal).toBe(62)
+    expect(progress.completed).toBe(3)
+    expect(progress.left).toBe(59)
+    expect(progress.pct).toBe(5)
+    expect(progress.dailyPct[0]).toBe(100)
+    expect(progress.dailyPct[1]).toBe(50)
+    expect(progress.dailyPct[2]).toBe(0)
+    const runRow = progress.habits.find((row) => row.habit.id === run.id)!
+    expect(runRow.doneByDay.slice(0, 3)).toEqual([true, true, false])
+    expect(runRow.doneCount).toBe(2)
+    expect(runRow.pct).toBe(6)
+  })
+
+  it('month progress is empty-safe with no habits', async () => {
+    const progress = await service().getMonthProgress(2026, 2)
+    expect(progress.goal).toBe(0)
+    expect(progress.pct).toBe(0)
+    expect(progress.dailyPct.every((pct) => pct === 0)).toBe(true)
+  })
 })
 
 describe('trends', () => {
