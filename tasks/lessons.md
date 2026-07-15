@@ -63,7 +63,34 @@ Verified by loading dist/index.html directly in the browser.
 Any change to the build pipeline must keep `npm run build:wallpaper`
 bootable straight from file:// — test by opening dist/index.html.
 
-## Relative links inside splat routes shift with the URL (react-router 7)
+## Native `<select>` hard-crashes Wallpaper Engine's browser (2026-07-16)
+
+### Problem
+Opening the Tasks/Habits/Quotes overlays in the Wallpaper Engine build
+killed the renderer ("Aw, Snap! STATUS_ILLEGAL_INSTRUCTION") while
+Ideas/Goals/Dashboard worked. Same build was fine in real Chrome.
+
+### Root Cause
+WE runs CEF (Chrome 146) in off-screen rendering mode, and *attaching a
+native `<select>` element to the DOM* — even with `appearance: none` —
+crashes its renderer process natively (no JS error to catch; error
+boundaries can't help). Isolated by CDP-probing the live wallpaper over
+WE's remote-debugging port: text/checkbox/textarea/datalist/date/time
+inputs all survive; only `<select>` dies. The three crashing overlays
+were exactly the ones whose first view renders a Select.
+
+### Correct Solution
+The design-system `Select` is now a custom button + listbox with the
+same API (`value`, `onChange` → `event.target.value`, `<option>`
+children) and no native select element — one component rewrite fixed
+every surface at once.
+
+### Rule
+Never render a native `<select>` anywhere in the app — always the
+design-system Select. When adopting a new native control (dialog,
+popover, color input…), probe it inside Wallpaper Engine first: enable
+WE's CEF devtools port and attach; a crash there is invisible in normal
+browser testing.
 
 ### Problem
 Module-internal links (e.g. to `idea/:id`) resolve differently depending
