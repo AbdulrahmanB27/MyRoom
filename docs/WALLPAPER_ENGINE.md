@@ -18,12 +18,16 @@ floating overlays. This document covers packaging it for
 ## Packaging steps
 
 1. `npm run build:wallpaper` — builds the app and writes
-   `dist/project.json` (the Wallpaper Engine web-wallpaper manifest).
-2. Copy the entire `dist` folder into your Wallpaper Engine projects
-   directory, e.g.
-   `C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine\projects\myprojects\myroom`.
-3. In Wallpaper Engine, the wallpaper appears under **Installed** (it may
-   need a restart or *Displays → Open Wallpaper* → browse).
+   `dist/project.json` (mirroring what Wallpaper Engine's editor writes)
+   plus `dist/preview.jpg`.
+2. **Recommended import path** (the officially supported flow): open the
+   **Wallpaper Engine editor** and drag `dist/index.html` onto the
+   **Create Wallpaper** button. WE copies the folder into
+   `projects\myprojects\` itself and registers the project.
+3. Alternative: copy the entire `dist` folder manually into
+   `...\wallpaper_engine\projects\myprojects\myroom`, then restart WE or
+   use *Displays → Open Wallpaper* → browse. If WE misbehaves on a
+   manually copied folder, fall back to the editor import above.
 4. Enable mouse interaction: **Settings → Performance → Interaction /
    mouse input** must allow web wallpapers to receive clicks, or the
    hotspots won't respond.

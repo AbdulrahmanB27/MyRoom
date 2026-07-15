@@ -23,6 +23,11 @@ const manifest = {
     48: 'icons/icon-48.png',
     128: 'icons/icon-128.png',
   },
+  // Firefox: required add-on id for signing/permanent installs.
+  // Chromium browsers ignore this key.
+  browser_specific_settings: {
+    gecko: { id: 'myroom@local' },
+  },
 }
 
 writeFileSync(resolve(dist, 'manifest.json'), JSON.stringify(manifest, null, 2))

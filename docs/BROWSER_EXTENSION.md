@@ -43,6 +43,32 @@ Publishing to the Chrome Web Store later is optional (one-time developer
 fee); load-unpacked is fine for personal use, it just shows a "developer
 mode" reminder on browser start.
 
+## The footer bar
+
+Since Chrome 138, Chrome itself draws a footer on extension new-tab
+pages showing the extension name plus "Customize Chrome". It is not part
+of MyRoom and can't be removed by the extension — but the user can hide
+it: **right-click the footer → "Hide footer on New Tab page"**, or
+Customize Chrome side panel → toggle "Show footer" off.
+
+## Firefox
+
+The manifest carries `browser_specific_settings.gecko.id`
+(`myroom@local`), which Firefox requires; Chromium browsers ignore the
+key. Two ways to run it:
+
+- **Temporary (instant):** `about:debugging#/runtime/this-firefox` →
+  **Load Temporary Add-on…** → pick `dist-extension/manifest.json`.
+  Removed when Firefox restarts.
+- **Permanent:** Firefox only installs signed add-ons. Zip
+  `dist-extension`, submit it on addons.mozilla.org as **self-distributed
+  / unlisted** (free), and install the signed `.xpi` it returns.
+  (Firefox Developer Edition/Nightly can instead set
+  `xpinstall.signatures.required = false` in `about:config`.)
+
+Edge and other Chromium browsers load the unpacked folder exactly like
+Chrome.
+
 ## Updating
 
 Rebuild, then hit the refresh icon on the extension card in

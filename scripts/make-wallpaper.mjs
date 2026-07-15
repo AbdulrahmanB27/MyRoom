@@ -1,6 +1,9 @@
-// Writes the Wallpaper Engine project manifest into dist/ after a build,
-// turning the build output into a drop-in web wallpaper project folder.
-import { writeFileSync, existsSync } from 'node:fs'
+// Writes the Wallpaper Engine project manifest + preview into dist/ after a
+// build, turning the build output into a drop-in web wallpaper project
+// folder. Fields mirror what Wallpaper Engine's own editor writes when it
+// imports a web wallpaper — nonstandard/missing fields (especially a
+// missing preview) have been reported to upset the app.
+import { copyFileSync, writeFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const dist = resolve(process.cwd(), 'dist')
@@ -9,18 +12,31 @@ if (!existsSync(resolve(dist, 'index.html'))) {
   process.exit(1)
 }
 
+copyFileSync(resolve(process.cwd(), 'scripts/assets/preview.jpg'), resolve(dist, 'preview.jpg'))
+
 const project = {
-  title: 'MyRoom',
+  contentrating: 'Everyone',
   description:
     'A personal operating system as your wallpaper: ideas, habits, tasks, goals, and quotes behind interactive hotspots in a cozy room.',
-  type: 'web',
   file: 'index.html',
   general: {
     supportsaudioprocessing: false,
+    properties: {
+      schemecolor: {
+        order: 0,
+        text: 'ui_browse_properties_scheme_color',
+        type: 'color',
+        value: '0.13 0.10 0.06',
+      },
+    },
   },
+  preview: 'preview.jpg',
   tags: ['Abstract'],
+  title: 'MyRoom',
+  type: 'web',
+  version: 1,
   visibility: 'private',
 }
 
 writeFileSync(resolve(dist, 'project.json'), JSON.stringify(project, null, 2))
-console.log('Wrote dist/project.json — copy the dist folder into Wallpaper Engine (see docs/WALLPAPER_ENGINE.md).')
+console.log('Wrote dist/project.json + preview.jpg — copy the dist folder into Wallpaper Engine (see docs/WALLPAPER_ENGINE.md).')
