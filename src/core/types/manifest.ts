@@ -36,6 +36,18 @@ export interface ModuleCapabilities {
    * means "nothing to show"; the hotspot falls back to its accent.
    */
   roomGlow?: (storage: StorageInterface) => Promise<string | undefined>
+  /**
+   * Room reactivity: live text rendered on the wallpaper inside the
+   * module's hotspot — e.g. Quotes pins the board quote to the quote
+   * board. Undefined means "nothing to show".
+   */
+  roomCard?: (storage: StorageInterface) => Promise<RoomCardContent | undefined>
+}
+
+/** What a roomCard-capable module pins onto its hotspot. */
+export interface RoomCardContent {
+  text: string
+  attribution?: string
 }
 
 export interface ModuleNavItem {

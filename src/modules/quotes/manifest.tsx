@@ -1,7 +1,8 @@
 import { Quote } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
+import { createSettingsService } from '@/core/settings/settingsService'
 import { createQuotesService } from './services/quotes.service'
-import { quotesSettings } from './settings'
+import { quotesSettings, quotesSettingsDefaults, type QuotesSettings } from './settings'
 import { QUOTES_COLLECTION, type Quote as QuoteEntity } from './schema'
 import { QuotesModule } from './views/QuotesModule'
 import { QuotesWidget } from './widget/QuotesWidget'
@@ -55,6 +56,15 @@ export const quotesManifest: ModuleManifest = {
       async add(storage, text) {
         await createQuotesService(storage).captureQuote({ text })
       },
+    },
+    /** The board quote, pinned right onto the room's quote board. */
+    async roomCard(storage) {
+      const prefs = (await createSettingsService(storage).getModuleSettings(
+        'quotes',
+        quotesSettingsDefaults,
+      )) as QuotesSettings
+      const { surfaced } = await createQuotesService(storage).getWidgetOverview(prefs.surfaceMode)
+      return surfaced ? { text: surfaced.text, attribution: surfaced.author || undefined } : undefined
     },
   },
 }

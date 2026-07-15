@@ -251,6 +251,22 @@ trackers.
   today highlighted, horizontal scroll) + daily bar chart + per-habit
   month analysis (count/total · %). Verified seeded in light + dark
 
+## Completed: Live quote on the room's quote board (roomCard) (2026-07-15)
+
+Owner noticed the room's quote board is static artwork and wanted the
+actual quote visible without opening the overlay.
+
+- New optional manifest capability `roomCard`: live text a module pins
+  onto its hotspot (`{ text, attribution? }`). Quotes implements it with
+  the same pinned-first/daily surfacing as the widget
+- RoomShell: `useRoomCards` (same refresh pattern as glows — reloads
+  when the wallpaper comes back to the front) + `HotspotCard` renders a
+  paper chip centered in the hotspot; font sizes in container-query
+  units so it scales with the hotspot, long quotes step down and clamp
+- Verified live on the midnight-study board (pin → visible on
+  wallpaper); WE crash on interaction diagnosed as the known WE
+  "UI hardware acceleration off" Chromium bug (user-side setting)
+
 ## Active Task Template
 
 ### Task

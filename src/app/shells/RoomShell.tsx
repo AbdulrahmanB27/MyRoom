@@ -11,14 +11,49 @@ import { RoomEditor } from '@/features/room/RoomEditor'
 import { defaultRoomConfig, phaseScrims, resolveWallpaper } from '@/features/room/presets'
 import { createRoomConfigService, DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
 import { getRoomTarget } from '@/features/room/targets'
+import { useRoomCards } from '@/features/room/useRoomCards'
 import { useRoomGlows } from '@/features/room/useRoomGlows'
 import { useRoomStage } from '@/features/room/useRoomStage'
+import type { RoomCardContent } from '@/core/types'
 
-function HotspotButton({ hotspot, showHint, glow, onOpen }: {
+/** Live text pinned onto a hotspot (roomCard capability): paper on the wall. */
+function HotspotCard({ card }: { card: RoomCardContent }) {
+  const length = card.text.length
+  // Font scales with the hotspot itself (cqw); longer quotes step down and clamp.
+  const fontSize = length > 240 ? '4.5cqw' : length > 120 ? '5.5cqw' : length > 60 ? '7cqw' : '8.5cqw'
+  const clamp = length > 240 ? 'line-clamp-6' : length > 120 ? 'line-clamp-5' : 'line-clamp-4'
+  return (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute inset-0 flex items-center justify-center p-[7%]"
+    >
+      <span className="max-h-full min-w-0 rounded-lg bg-[rgb(246_239_223/0.92)] px-[5%] py-[4%] text-center shadow-[0_2px_10px_rgb(0_0_0/0.25)]">
+        <span
+          className={cn('font-display block leading-snug text-balance text-[#4a3a24]', clamp)}
+          style={{ fontSize: `clamp(9px, ${fontSize}, 21px)` }}
+        >
+          {card.text}
+        </span>
+        {card.attribution && (
+          <span
+            className="mt-[2%] block truncate text-[#4a3a24]/60"
+            style={{ fontSize: `clamp(8px, 3.5cqw, 13px)` }}
+          >
+            — {card.attribution}
+          </span>
+        )}
+      </span>
+    </span>
+  )
+}
+
+function HotspotButton({ hotspot, showHint, glow, card, onOpen }: {
   hotspot: RoomHotspot
   showHint: boolean
   /** Live tint from the module (roomGlow capability); keeps the outline softly visible. */
   glow?: string
+  /** Live text from the module (roomCard capability), pinned onto the region. */
+  card?: RoomCardContent
   onOpen: (origin: OverlayOrigin) => void
 }) {
   const target = getRoomTarget(hotspot.target)
@@ -35,8 +70,10 @@ function HotspotButton({ hotspot, showHint, glow, onOpen }: {
         top: `${hotspot.y}%`,
         width: `${hotspot.w}%`,
         height: `${hotspot.h}%`,
+        containerType: 'size',
       }}
     >
+      {card && <HotspotCard card={card} />}
       <span
         aria-hidden
         className={cn(
@@ -80,6 +117,7 @@ export function RoomShell() {
   const [editing, setEditing] = useState(false)
   const [quickAddOpen, setQuickAddOpen] = useState(false)
   const glows = useRoomGlows(storage)
+  const cards = useRoomCards(storage)
 
   useEffect(() => {
     void configService.load().then(setConfig)
@@ -142,6 +180,7 @@ export function RoomShell() {
             hotspot={hotspot}
             showHint={config.showHints}
             glow={glows[hotspot.target]}
+            card={cards[hotspot.target]}
             onOpen={(origin) =>
               navigate(
                 hotspot.target === DASHBOARD_TARGET
