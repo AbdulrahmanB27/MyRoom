@@ -1,0 +1,25 @@
+// Pre-app boot script. Kept as a classic external script: extension pages
+// forbid inline scripts (CSP), and classic scripts (unlike modules) also
+// load fine from file://.
+
+// 1. Theme boot hint only — the real setting lives in app storage and is
+//    applied by the theme controller; this prevents a light flash.
+try {
+  document.documentElement.dataset.theme = localStorage.getItem('myroom-theme') || 'light'
+  document.documentElement.style.colorScheme = document.documentElement.dataset.theme
+} catch (e) {
+  void e
+}
+
+// 2. Wallpaper Engine bridge. WE renders at native monitor resolution with
+//    no OS display scaling, so the app exposes a "UI scale" slider in WE's
+//    wallpaper properties (see scripts/make-wallpaper.mjs). Must be a global
+//    defined before load or WE may skip the initial property push. Inert
+//    everywhere else — only WE ever calls it.
+window.wallpaperPropertyListener = {
+  applyUserProperties: function (properties) {
+    if (properties.uiscale && properties.uiscale.value) {
+      document.documentElement.style.zoom = String(properties.uiscale.value / 100)
+    }
+  },
+}

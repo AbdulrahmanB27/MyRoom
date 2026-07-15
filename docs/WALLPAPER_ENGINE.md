@@ -32,6 +32,31 @@ floating overlays. This document covers packaging it for
    mouse input** must allow web wallpapers to receive clicks, or the
    hotspots won't respond.
 
+## UI scale
+
+WE renders at the monitor's native resolution with no OS display
+scaling, so the app can look tiny on high-DPI screens. The project ships
+a **UI scale (%)** slider (default 125) in WE's wallpaper properties —
+select the wallpaper in WE and adjust it in the right-hand panel. It is
+read by `window.wallpaperPropertyListener` in `public/boot.js` and
+applied as CSS zoom, so hotspot alignment is unaffected.
+
+## Typing (keyboard input)
+
+Wallpaper Engine **blocks keyboard input to imported and workshop
+wallpapers by design** (it refuses to forward keystrokes to wallpaper
+processes for security). Mouse interaction — opening overlays, checking
+habits, completing tasks, pinning quotes — all works; text fields do
+not.
+
+The supported exception: web wallpapers loaded through **Open from URL**
+(bottom-left in the WE browser window; a `file:///` path to
+`dist/index.html` works too) accept keyboard input **while desktop icons
+are hidden** — that dialog offers to bind a hotkey that toggles icons,
+so you can hide icons → type into the room → unhide. Alternatively, do
+heavy capture in the browser/PWA/extension copy and treat the wallpaper
+as the glanceable, clickable surface.
+
 ## Setting up your room
 
 - The room opens with the **Midnight Study** preset and its hotspots

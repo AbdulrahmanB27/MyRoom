@@ -28,6 +28,19 @@ const project = {
         type: 'color',
         value: '0.13 0.10 0.06',
       },
+      // Read by window.wallpaperPropertyListener in public/boot.js — WE
+      // renders at native resolution with no OS display scaling, so users
+      // pick their own zoom.
+      uiscale: {
+        order: 1,
+        text: 'UI scale (%)',
+        type: 'slider',
+        value: 125,
+        min: 75,
+        max: 200,
+        step: 5,
+        editable: true,
+      },
     },
   },
   preview: 'preview.jpg',

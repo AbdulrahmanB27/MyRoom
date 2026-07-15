@@ -14,7 +14,7 @@ Edge, and other Chromium browsers; Firefox also supports
   **"Hub opens in"** setting decides room or simple mode (room by
   default; mobile-width windows fall back to simple as always).
 - Extension pages enforce a CSP that forbids inline scripts — that is why
-  the theme boot hint lives in `public/boot-theme.js` instead of inline in
+  the pre-app boot script lives in `public/boot.js` instead of inline in
   `index.html`. Keep it that way.
 - The service worker is **not** registered here (extension pages are
   already local); registration is gated to http(s) in `src/main.tsx`.
