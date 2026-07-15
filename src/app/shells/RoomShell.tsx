@@ -4,6 +4,7 @@ import { Route, Routes, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useDayPhase } from '@/core/theme/useDayPhase'
+import { useWeOverrides } from '@/core/we/weOverrides'
 import { cn } from '@/design/cn'
 import { QuickAddDialog } from '@/features/quickadd/QuickAddDialog'
 import { overlayOriginFrom, RoomDashboardOverlay, RoomModuleOverlay, RoomSettingsOverlay, type OverlayOrigin } from '@/features/room/RoomOverlay'
@@ -123,9 +124,15 @@ export function RoomShell() {
     void configService.load().then(setConfig)
   }, [configService])
 
-  const followDaylight = (config ?? defaultRoomConfig).followDaylight
+  // Presentation overrides from Wallpaper Engine's properties panel.
+  const weHidden = useWeOverrides((state) => state.hiddenModules)
+  const weWallpaperId = useWeOverrides((state) => state.wallpaperId)
+
+  const baseConfig = config ?? defaultRoomConfig
+  const effectiveConfig = weWallpaperId ? { ...baseConfig, wallpaperId: weWallpaperId } : baseConfig
+  const followDaylight = effectiveConfig.followDaylight
   const phase = useDayPhase(followDaylight)
-  const wallpaper = resolveWallpaper(config ?? defaultRoomConfig, followDaylight ? phase : undefined)
+  const wallpaper = resolveWallpaper(effectiveConfig, followDaylight ? phase : undefined)
   const scrim = followDaylight && !wallpaper.phaseArt ? phaseScrims[phase] : undefined
   const { containerRef, stageStyle } = useRoomStage(wallpaper.aspect)
   const modules = registry.getAll().filter((module) => module.supportsHub)
@@ -174,7 +181,7 @@ export function RoomShell() {
             style={{ background: scrim }}
           />
         )}
-        {config?.hotspots.map((hotspot) => (
+        {config?.hotspots.filter((hotspot) => !weHidden.includes(hotspot.target)).map((hotspot) => (
           <HotspotButton
             key={hotspot.id}
             hotspot={hotspot}

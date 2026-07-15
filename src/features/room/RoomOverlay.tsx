@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
 import { useThemeStore } from '@/core/theme/themeStore'
+import { useWeOverrides } from '@/core/we/weOverrides'
 import { Button, ErrorBoundary, IconButton, SearchInput, WidgetShell } from '@/design/components'
 import { QuickAddDialog } from '@/features/quickadd/QuickAddDialog'
 import { GlobalSearchResults } from '@/features/search/GlobalSearchResults'
@@ -111,7 +112,8 @@ export function RoomModuleOverlay({ module }: { module: ModuleManifest }) {
  */
 export function RoomDashboardOverlay() {
   const navigate = useNavigate()
-  const widgets = registry.getWidgets()
+  const weHidden = useWeOverrides((state) => state.hiddenModules)
+  const widgets = registry.getWidgets().filter(({ module }) => !weHidden.includes(module.id))
   const [query, setQuery] = useState('')
   const [quickAddOpen, setQuickAddOpen] = useState(false)
   // Bumping this remounts the widget grid so counts reflect quick adds.

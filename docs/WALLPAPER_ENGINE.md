@@ -32,14 +32,22 @@ floating overlays. This document covers packaging it for
    mouse input** must allow web wallpapers to receive clicks, or the
    hotspots won't respond.
 
-## UI scale
+## Wallpaper properties (WE's right-hand panel)
 
-WE renders at the monitor's native resolution with no OS display
-scaling, so the app can look tiny on high-DPI screens. The project ships
-a **UI scale (%)** slider (default 125) in WE's wallpaper properties —
-select the wallpaper in WE and adjust it in the right-hand panel. It is
-read by `window.wallpaperPropertyListener` in `public/boot.js` and
-applied as CSS zoom, so hotspot alignment is unaffected.
+Because WE blocks keyboard input to imported wallpapers, the common
+knobs are exposed as WE wallpaper properties — select the wallpaper in
+WE and adjust them in the right-hand panel. `public/boot.js` receives
+the pushes (`wallpaperPropertyListener`) and forwards them to the app
+(`src/core/we/`); all of it is transient presentation state — nothing
+overwrites the app's own stored settings.
+
+- **UI scale (%)** (default 125): WE renders at native monitor
+  resolution with no OS display scaling, so high-DPI screens need zoom.
+  Applied as CSS zoom; hotspot alignment is unaffected.
+- **Theme**: App setting / Light / Dark / Auto / Daylight.
+- **Room artwork**: App setting or force a preset.
+- **Show Ideas/Habits/Tasks/Goals/Quotes**: hide a module's hotspot and
+  dashboard widget on the wallpaper.
 
 ## Typing (keyboard input)
 

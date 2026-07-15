@@ -28,9 +28,9 @@ const project = {
         type: 'color',
         value: '0.13 0.10 0.06',
       },
-      // Read by window.wallpaperPropertyListener in public/boot.js — WE
-      // renders at native resolution with no OS display scaling, so users
-      // pick their own zoom.
+      // All read by window.wallpaperPropertyListener in public/boot.js and
+      // forwarded to the app (src/core/we/). WE renders at native
+      // resolution with no OS display scaling, so users pick their own zoom.
       uiscale: {
         order: 1,
         text: 'UI scale (%)',
@@ -41,6 +41,36 @@ const project = {
         step: 5,
         editable: true,
       },
+      thememode: {
+        order: 2,
+        text: 'Theme',
+        type: 'combo',
+        value: 'app',
+        options: [
+          { label: 'App setting', value: 'app' },
+          { label: 'Light', value: 'light' },
+          { label: 'Dark', value: 'dark' },
+          { label: 'Auto (system)', value: 'auto' },
+          { label: 'Daylight (by the clock)', value: 'daylight' },
+        ],
+      },
+      wallpaperchoice: {
+        order: 3,
+        text: 'Room artwork',
+        type: 'combo',
+        value: 'app',
+        options: [
+          { label: 'App setting', value: 'app' },
+          { label: 'Midnight Study', value: 'midnight-study' },
+          { label: 'Sunset Loft', value: 'sunset-loft' },
+          { label: 'Cozy Library', value: 'cozy-library' },
+        ],
+      },
+      showideas: { order: 4, text: 'Show Ideas', type: 'bool', value: true },
+      showhabits: { order: 5, text: 'Show Habits', type: 'bool', value: true },
+      showtasks: { order: 6, text: 'Show Tasks', type: 'bool', value: true },
+      showgoals: { order: 7, text: 'Show Goals', type: 'bool', value: true },
+      showquotes: { order: 8, text: 'Show Quotes', type: 'bool', value: true },
     },
   },
   preview: 'preview.jpg',

@@ -16,10 +16,20 @@ try {
 //    wallpaper properties (see scripts/make-wallpaper.mjs). Must be a global
 //    defined before load or WE may skip the initial property push. Inert
 //    everywhere else — only WE ever calls it.
+window.__weProperties = {}
 window.wallpaperPropertyListener = {
   applyUserProperties: function (properties) {
+    // UI scale applies here, pre-app, so there is never a tiny flash.
     if (properties.uiscale && properties.uiscale.value) {
       document.documentElement.style.zoom = String(properties.uiscale.value / 100)
+    }
+    // Everything else is buffered and forwarded to the app (WE only sends
+    // CHANGED properties per push, so the buffer keeps the full picture).
+    for (var key in properties) window.__weProperties[key] = properties[key]
+    try {
+      window.dispatchEvent(new CustomEvent('we-properties', { detail: properties }))
+    } catch (e) {
+      void e
     }
   },
 }
