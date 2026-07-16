@@ -44,11 +44,20 @@ npm run companion    # http://localhost:13180, data in %APPDATA%\MyRoom
 
 Options: `node companion/server.mjs --port 13180 --data <file> --dir <dist>`.
 
-Start it with Windows automatically: create a shortcut to
-`node <repo>\companion\server.mjs` in `shell:startup`, or a Task
-Scheduler logon task. (A proper installable tray app — Tauri — is the
-planned packaging step; this Node service is the same server it will
-wrap.)
+## Running it in the background (recommended)
+
+```powershell
+npm run companion:install    # starts hidden + runs at every Windows login
+npm run companion:uninstall  # stops it and removes the login launcher
+```
+
+`companion/install.ps1` writes a `.vbs` launcher into the user's Startup
+folder that runs `node companion/server.mjs` with no window, and starts
+it immediately. Re-run it after any `npm run build` — it restarts the
+server so the new build is served. Uninstall never touches the data
+file. (A signed installable tray app — Tauri — remains the packaging
+step if MyRoom is ever distributed to other people; for the owner's
+machine these scripts are the whole story.)
 
 ## Using it from each surface
 

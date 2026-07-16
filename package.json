@@ -9,6 +9,8 @@
     "build:wallpaper": "tsc -b && vite build --mode wallpaper && node scripts/make-wallpaper.mjs",
     "build:extension": "tsc -b && vite build --outDir dist-extension && node scripts/make-extension.mjs",
     "companion": "node companion/server.mjs",
+    "companion:install": "powershell -NoProfile -ExecutionPolicy Bypass -File companion/install.ps1",
+    "companion:uninstall": "powershell -NoProfile -ExecutionPolicy Bypass -File companion/uninstall.ps1",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
