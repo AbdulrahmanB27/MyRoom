@@ -15,9 +15,12 @@ interface WeOverridesState {
   /** Safe-area strips (px) covered by desktop bars/taskbar. */
   insetTop: number
   insetBottom: number
+  /** Monitor clock forced by the WE panel; undefined = app setting. */
+  showClock?: boolean
   setModuleHidden: (moduleId: string, hidden: boolean) => void
   setWallpaperId: (wallpaperId?: string) => void
   setInsets: (insets: { top?: number; bottom?: number }) => void
+  setShowClock: (showClock?: boolean) => void
 }
 
 export const useWeOverrides = create<WeOverridesState>((set) => ({
@@ -32,6 +35,7 @@ export const useWeOverrides = create<WeOverridesState>((set) => ({
         : state.hiddenModules.filter((id) => id !== moduleId),
     })),
   setWallpaperId: (wallpaperId) => set({ wallpaperId }),
+  setShowClock: (showClock) => set({ showClock }),
   setInsets: (insets) =>
     set((state) => ({
       insetTop: insets.top ?? state.insetTop,

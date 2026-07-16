@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
+import { useModuleVisibilityController } from '../settings/moduleVisibility'
 import { getStorage } from '../storage/createStorage'
 import { useThemeController } from '../theme/useThemeController'
 import { useWallpaperEngineBridge } from '../we/useWallpaperEngineBridge'
@@ -18,6 +19,7 @@ export function RuntimeProvider({ shell, children }: { shell: ShellKind; childre
   }, [shell])
   useThemeController(value.storage)
   useWallpaperEngineBridge(value.storage)
+  useModuleVisibilityController(value.storage)
   return <Context.Provider value={value}>{children}</Context.Provider>
 }
 

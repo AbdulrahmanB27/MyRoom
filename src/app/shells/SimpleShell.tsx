@@ -2,6 +2,7 @@ import { Armchair, House, Settings } from 'lucide-react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
 import { useRuntime } from '@/core/runtime/RuntimeProvider'
+import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { cn } from '@/design/cn'
 import { ErrorBoundary } from '@/design/components'
 
@@ -20,7 +21,10 @@ export function SimpleShell() {
   const navigate = useNavigate()
   const location = useLocation()
   const { flags } = useRuntime()
-  const modules = registry.getAll().filter((module) => module.supportsHub)
+  const hidden = useModuleVisibility((state) => state.hiddenModules)
+  const modules = registry
+    .getAll()
+    .filter((module) => module.supportsHub && !hidden.includes(module.id))
   // Keyed per section so an error in one module clears when you leave it.
   const section = location.pathname.split('/')[2] ?? 'home'
 

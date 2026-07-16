@@ -2,6 +2,7 @@ import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
+import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { Button, SearchInput, SectionHeader, WidgetShell } from '@/design/components'
 import { cn } from '@/design/cn'
 import { QuickAddDialog } from '@/features/quickadd/QuickAddDialog'
@@ -10,7 +11,8 @@ import { GlobalSearchResults } from '@/features/search/GlobalSearchResults'
 /** Simple-mode home: every module at a glance, search across all of them. */
 export function Dashboard() {
   const navigate = useNavigate()
-  const widgets = registry.getWidgets()
+  const hidden = useModuleVisibility((state) => state.hiddenModules)
+  const widgets = registry.getWidgets().filter(({ module }) => !hidden.includes(module.id))
   const [query, setQuery] = useState('')
   const [quickAddOpen, setQuickAddOpen] = useState(false)
   // Bumping this remounts the widget grid so counts reflect quick adds.

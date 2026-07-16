@@ -3,11 +3,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { Route, Routes, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
+import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { useDayPhase } from '@/core/theme/useDayPhase'
 import { useWeOverrides } from '@/core/we/weOverrides'
 import { cn } from '@/design/cn'
 import { QuickAddDialog } from '@/features/quickadd/QuickAddDialog'
 import { overlayOriginFrom, RoomDashboardOverlay, RoomModuleOverlay, RoomSettingsOverlay, type OverlayOrigin } from '@/features/room/RoomOverlay'
+import { RoomClock } from '@/features/room/RoomClock'
 import { RoomEditor } from '@/features/room/RoomEditor'
 import { defaultRoomConfig, phaseScrims, resolveWallpaper } from '@/features/room/presets'
 import { createRoomConfigService, DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
@@ -40,7 +42,7 @@ function HotspotCard({ card }: { card: RoomCardContent }) {
             className="mt-[2%] block truncate text-[#4a3a24]/60"
             style={{ fontSize: `clamp(8px, 3.5cqw, 13px)` }}
           >
-            — {card.attribution}
+            {card.attribution}
           </span>
         )}
       </span>
@@ -129,6 +131,8 @@ export function RoomShell() {
   const weWallpaperId = useWeOverrides((state) => state.wallpaperId)
   const insetTop = useWeOverrides((state) => state.insetTop)
   const insetBottom = useWeOverrides((state) => state.insetBottom)
+  const weShowClock = useWeOverrides((state) => state.showClock)
+  const appHidden = useModuleVisibility((state) => state.hiddenModules)
 
   const baseConfig = config ?? defaultRoomConfig
   const effectiveConfig = weWallpaperId ? { ...baseConfig, wallpaperId: weWallpaperId } : baseConfig
@@ -138,6 +142,10 @@ export function RoomShell() {
   const scrim = followDaylight && !wallpaper.phaseArt ? phaseScrims[phase] : undefined
   const { containerRef, stageStyle } = useRoomStage(wallpaper.aspect)
   const modules = registry.getAll().filter((module) => module.supportsHub)
+  const showClock = weShowClock ?? effectiveConfig.showClock ?? true
+  const clockHotspot = showClock
+    ? effectiveConfig.hotspots.find((hotspot) => hotspot.target === DASHBOARD_TARGET)
+    : undefined
 
   async function saveConfig(next: RoomConfig) {
     setConfig(next)
@@ -188,7 +196,7 @@ export function RoomShell() {
             style={{ background: scrim }}
           />
         )}
-        {config?.hotspots.filter((hotspot) => !weHidden.includes(hotspot.target)).map((hotspot) => (
+        {config?.hotspots.filter((hotspot) => !weHidden.includes(hotspot.target) && !appHidden.includes(hotspot.target)).map((hotspot) => (
           <HotspotButton
             key={hotspot.id}
             hotspot={hotspot}
@@ -205,6 +213,7 @@ export function RoomShell() {
             }
           />
         ))}
+        {clockHotspot && <RoomClock hotspot={clockHotspot} />}
       </div>
 
       {/* Global controls: quiet until hovered, outside the fiction of the room */}

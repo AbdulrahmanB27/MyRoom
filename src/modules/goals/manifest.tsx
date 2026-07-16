@@ -62,5 +62,14 @@ export const goalsManifest: ModuleManifest = {
         await createGoalsService(storage).createGoal({ title: text })
       },
     },
+    /** The wall poster carries the featured goal: its vision or next step. */
+    async roomCard(storage) {
+      const { featured } = await createGoalsService(storage).getWidgetOverview()
+      if (!featured) return undefined
+      return {
+        text: featured.display,
+        attribution: featured.display === featured.title ? undefined : featured.title,
+      }
+    },
   },
 }

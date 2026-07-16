@@ -293,6 +293,36 @@ real answer.
   Open from URL → http://localhost:13180
 - Remaining for later: Tauri/tray packaging + autostart (memory note)
 
+## Completed: Room fully alive + tracker-wall month + module visibility (2026-07-16)
+
+Owner picked gaps 2/3/4 from docs/VISION_AUDIT.md plus the good parts of
+their spreadsheet tracker reference:
+
+- Live clock (gap 3): RoomClock in the dashboard/monitor hotspot (minute
+  updates aligned to the minute boundary, cqh-scaled, non-interactive);
+  `RoomConfig.showClock` + editor toggle + WE `showclock` property
+- Room live state (gap 2): roomCard on the remaining three modules —
+  Goals (featured goal's next milestone/vision, title attribution),
+  Tasks ("N due today · high priority", silent when clear), Ideas
+  ("N ideas to sort", silent when inbox empty). HotspotCard attribution
+  is now raw text (quotes carry their own em-dash)
+- Habits month visuals (spreadsheet): daily bars tinted by day quality
+  (green/red via DAY_COLOR_ACCENT), "Each week" bars (7-day chunks),
+  per-habit analysis ranked strongest-first. `MonthProgress` gained
+  `dayColors` + `weeks`. Mood/motivation input from the reference was
+  deliberately skipped — green/red day + note already covers it without
+  violating "keep input light"
+- Module visibility (gap 4): `AppSettings.hiddenModules` + zustand
+  mirror (`core/settings/moduleVisibility`, controller mounted by
+  RuntimeProvider); filters simple nav, room hotspots, both widget
+  grids, global search, quick add. Settings → Modules panel. Routes
+  stay mounted (deep links work); standalone untouched; WE toggles
+  remain separate transient overrides
+- Verified: 124 tests, lint clean, seeded scratch companion (port
+  13299) + CDP screenshots — room shows clock + all five live objects,
+  trends shows tinted/weekly bars + ranking, hiding Tasks removed it
+  from nav/hotspots/cards live
+
 ## Active Task Template
 
 ### Task

@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
+import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { globalSearch } from '@/core/search/globalSearch'
 import { Panel, Tag } from '@/design/components'
@@ -14,9 +15,10 @@ export function GlobalSearchResults({ query, pathPrefix, onNavigate }: {
 }) {
   const storage = useStorage()
   const navigate = useNavigate()
+  const hidden = useModuleVisibility((state) => state.hiddenModules)
   const hits = useAsyncValue(
-    () => globalSearch(registry.getAll(), storage, query),
-    [storage, query],
+    () => globalSearch(registry.getAll().filter((module) => !hidden.includes(module.id)), storage, query),
+    [storage, query, hidden],
   )
 
   if (!query.trim()) return null

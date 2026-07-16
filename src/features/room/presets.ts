@@ -91,6 +91,7 @@ export const defaultRoomConfig: RoomConfig = {
   hotspots: wallpaperPresets[0].defaultHotspots,
   followDaylight: true,
   showHints: true,
+  showClock: true,
 }
 
 export interface ResolvedWallpaper {

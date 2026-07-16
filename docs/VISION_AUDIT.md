@@ -100,12 +100,13 @@ router, relative base) [x], lower-FPS tolerance [x], WE properties panel [x]
 - [x] Window lighting reacts to time. — *Presets ship true day/dusk/night
   artwork; customs get per-phase slots or ambient tint; `daylight` theme mode
   follows the clock.*
-- [ ] Monitor clock is live. — **Missing.** *No clock anywhere in the room. A
-  natural, small addition — very much in the wallpaper spirit.*
-- [-] Module objects show useful live state. — *Habits hotspot glows with
-  today's day color (`roomGlow`); the quote board shows the real pinned/daily
-  quote (`roomCard`). Tasks, Goals, Ideas objects are still static artwork —
-  the capabilities exist, those modules just don't implement them yet.*
+- [x] Monitor clock is live. — *Added 2026-07-16: minute clock centered in the
+  dashboard hotspot; editor toggle + WE panel property.*
+- [x] Module objects show useful live state. — *All five as of 2026-07-16:
+  Habits glows with the day color, Quotes shows the board quote, Goals'
+  poster carries the featured goal's vision/next milestone, Tasks' planner
+  shows the due-today load, Ideas' box hints at inbox count (all quiet when
+  there's nothing to say).*
 - [x] Hover animations make objects easier to understand.
 - [x] Ambient motion does not interfere with productivity.
 - [x] Reduced-motion behavior exists. — *`prefers-reduced-motion` honored in
@@ -129,9 +130,8 @@ router, relative base) [x], lower-FPS tolerance [x], WE properties panel [x]
 - [x] Prompt-copy helpers exist. — *8 templates built from stored idea context,
   preview + one-click copy; visibility is a module setting.*
 - [x] Ideas work in standalone and hub modes.
-- [ ] The room object shows useful idea state. — **Missing.** *The card box is
-  static; no glow/card implemented for Ideas (inbox count lives only in the
-  dashboard widget).*
+- [x] The room object shows useful idea state. — *`roomCard` (2026-07-16):
+  "N ideas to sort" when the inbox has items; silent when clear.*
 - Related ideas: [x] possible — the link system permits same-module links, so
   idea ↔ idea works from the Linked Items panel.
 - Optional next-steps/risks/use-cases fields: [Changed] — covered as prompt
@@ -174,8 +174,8 @@ router, relative base) [x], lower-FPS tolerance [x], WE properties panel [x]
 - [x] Task entry is quick.
 - [x] The module does not force unnecessary calendar complexity.
 - [x] The module works in standalone and hub modes.
-- [ ] The room object previews today's work. — **Missing.** *The notepad is
-  static artwork; no glow/card for Tasks.*
+- [x] The room object previews today's work. — *`roomCard` (2026-07-16):
+  due-today count + high-priority note; nothing due, nothing shown.*
 - Waiting/Cancelled statuses: [N/A] — deliberately trimmed (recorded in the
   Tasks spec's as-built note).
 - Subtasks, recurring, templates, batch edit, focus mode: [ ] — deliberately
@@ -195,9 +195,9 @@ router, relative base) [x], lower-FPS tolerance [x], WE properties panel [x]
 - [x] Goals can link to supporting modules. — *Tasks, ideas, quotes, habits
   via the shared link system.*
 - [x] The module works in standalone and hub modes.
-- [ ] The room poster updates with real goal data. — **Missing.** *The
-  pinboard is static; `roomCard` (which Quotes proved) is the obvious
-  fit — featured goal + next milestone on the wall.*
+- [x] The room poster updates with real goal data. — *`roomCard`
+  (2026-07-16): the featured goal's next milestone (or vision) with the
+  goal title as attribution.*
 - Extra envisioned fields (why-it-matters, definition of success, obstacles,
   area of life, linked-quote display): [-] — vision covers the "why"; the
   rest stayed out to keep V1 light.
@@ -243,11 +243,12 @@ router, relative base) [x], lower-FPS tolerance [x], WE properties panel [x]
 
 ## §13 Module Installation / Optional Extensions
 
-- [-] Modules can be enabled or disabled. — *Only on the wallpaper (WE panel
-  toggles, transient by design). No in-app installed-modules setting; the
-  registry architecture makes this straightforward when wanted.*
+- [x] Modules can be enabled or disabled. — *Settings → Modules (2026-07-16):
+  per-module hub visibility. Hidden modules leave nav, hotspots, widgets,
+  search, and quick add; data and standalone pages stay. WE panel toggles
+  remain as transient wallpaper-side overrides.*
 - [x] Standalone modules and hub modules use the same core implementation.
-- [ ] Module installation state is saved. — *Nothing to save yet.*
+- [x] Module installation state is saved. — *`AppSettings.hiddenModules`.*
 
 ## §14 Custom Module System
 
@@ -368,26 +369,19 @@ router, relative base) [x], lower-FPS tolerance [x], WE properties panel [x]
 
 ## The Gap List (what's genuinely not done)
 
-Ordered by how much daily value each would add:
+Ordered by how much daily value each would add. *(2026-07-16 update: the
+original items 2, 3, and 4 — room live state, the clock, and module
+enable/disable — are done, and the daily bars now carry day-quality colors.)*
 
 1. **Review / weekly report layer** — the one big unbuilt vision item. All
    the data (tasks completed, habit rates, green/red days, sleep, milestones,
    ideas captured, quote of the week) is already local; it's a read-only
    module — no new storage, pure synthesis.
-2. **Room live state for Goals, Tasks, Ideas** — `roomGlow`/`roomCard` exist
-   and are proven (Habits, Quotes). Goal poster showing the featured goal's
-   next milestone; tasks notepad showing due-today count; ideas box hinting
-   at inbox count.
-3. **Live clock in the room** — tiny; strongly in the wallpaper spirit.
-4. **Module enable/disable in the app** (hub visibility setting per module) —
-   the vision's "no bloat" promise; registry makes it cheap.
-5. **Random view theme/occasion scope** — service already supports it; UI
+2. **Random view theme/occasion scope** — service already supports it; UI
    picker missing.
-6. **Sleep/day-color correlation + success-by-weekday trends** — the
-   analytical tail of the Habits vision.
-7. **Quotes personal-notes field** — small schema + editor addition.
-8. Notifications, gym, schedule, journal depth, custom modules, module
+3. **Sleep correlation + success-by-weekday trends** — the analytical tail
+   of the Habits vision (day-color-tinted daily bars now cover the basic
+   quality↔completion read).
+4. **Quotes personal-notes field** — small schema + editor addition.
+5. Notifications, gym, schedule, journal depth, custom modules, module
    builder, cloud sync — deferred by explicit decision, in the docs.
-
-Items 2, 3, 5, 7 are each under an hour. Item 1 is the next module-sized
-piece of work when the owner wants it.

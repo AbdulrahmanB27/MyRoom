@@ -12,6 +12,11 @@ export interface AppSettings {
   theme: ThemeMode
   /** ISO timestamp of the last full backup export; unset = never. */
   lastBackupAt?: string
+  /**
+   * Module ids hidden from the hub (nav, hotspots, widgets, search,
+   * quick add). Presentation only — data and standalone pages stay.
+   */
+  hiddenModules?: string[]
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {

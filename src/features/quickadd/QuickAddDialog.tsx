@@ -2,6 +2,7 @@ import { Check, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
+import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { Button, Input, Modal } from '@/design/components'
 import { cn } from '@/design/cn'
 
@@ -15,9 +16,10 @@ export function QuickAddDialog({ open, onClose, onAdded }: {
   onAdded: () => void
 }) {
   const storage = useStorage()
+  const hidden = useModuleVisibility((state) => state.hiddenModules)
   const targets = useMemo(
-    () => registry.getAll().filter((module) => module.capabilities?.quickAdd),
-    [],
+    () => registry.getAll().filter((module) => module.capabilities?.quickAdd && !hidden.includes(module.id)),
+    [hidden],
   )
   const [targetId, setTargetId] = useState(targets[0]?.id ?? '')
   const [text, setText] = useState('')

@@ -50,6 +50,9 @@ export function useWallpaperEngineBridge(storage: StorageInterface): void {
         if (typeof value === 'boolean') useWeOverrides.getState().setModuleHidden(moduleId, !value)
       }
 
+      const showClock = properties.showclock?.value
+      if (typeof showClock === 'boolean') useWeOverrides.getState().setShowClock(showClock)
+
       const insetTop = properties.insettop?.value
       const insetBottom = properties.insetbottom?.value
       if (typeof insetTop === 'number' || typeof insetBottom === 'number') {

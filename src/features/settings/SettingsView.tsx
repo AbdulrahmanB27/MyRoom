@@ -2,6 +2,7 @@ import { AlertTriangle, Download, ShieldCheck, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
+import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { createSettingsService } from '@/core/settings/settingsService'
 import { formatBytes, getStorageStatus } from '@/core/storage/persistence'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
@@ -30,6 +31,13 @@ export function SettingsView() {
   async function updateApp(values: Partial<AppSettings>) {
     await createSettingsService(storage).updateAppSettings(values)
     setVersion((v) => v + 1)
+  }
+
+  async function toggleModule(moduleId: string, hide: boolean) {
+    const current = appSettings?.hiddenModules ?? []
+    const hiddenModules = hide ? [...new Set([...current, moduleId])] : current.filter((id) => id !== moduleId)
+    useModuleVisibility.getState().setHiddenModules(hiddenModules)
+    await updateApp({ hiddenModules })
   }
 
   async function exportEverything() {
@@ -89,6 +97,35 @@ export function SettingsView() {
             <option value="simple">Simple</option>
           </Select>
         </div>
+      </Panel>
+
+      <Panel className="space-y-1">
+        <h3 className="mb-1 text-sm font-semibold">Modules</h3>
+        <p className="text-xs text-ink-soft">
+          Hidden modules disappear from the hub — nav, room hotspots, widgets, search, quick add. Their data and
+          standalone pages stay untouched.
+        </p>
+        {modules
+          .filter((module) => module.supportsHub)
+          .map((module) => {
+            const hidden = (appSettings?.hiddenModules ?? []).includes(module.id)
+            return (
+              <div key={module.id} className="flex items-center justify-between gap-6 py-2">
+                <span className="flex items-center gap-2 text-sm">
+                  <module.icon className="size-4" style={{ color: module.accentColor }} />
+                  {module.name}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={!hidden}
+                  disabled={appSettings === undefined}
+                  onChange={(event) => void toggleModule(module.id, !event.target.checked)}
+                  aria-label={`Show ${module.name} in the hub`}
+                  className="size-4 accent-[var(--color-ink)]"
+                />
+              </div>
+            )
+          })}
       </Panel>
 
       <Panel className="space-y-3">

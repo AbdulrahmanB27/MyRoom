@@ -64,7 +64,7 @@ export const quotesManifest: ModuleManifest = {
         quotesSettingsDefaults,
       )) as QuotesSettings
       const { surfaced } = await createQuotesService(storage).getWidgetOverview(prefs.surfaceMode)
-      return surfaced ? { text: surfaced.text, attribution: surfaced.author || undefined } : undefined
+      return surfaced ? { text: surfaced.text, attribution: surfaced.author ? `— ${surfaced.author}` : undefined } : undefined
     },
   },
 }

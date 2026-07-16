@@ -46,6 +46,10 @@ export interface MonthProgress {
   daysInMonth: number
   /** Whole-roster completion per day of month, 0–100. */
   dailyPct: number[]
+  /** Day quality per day of month — tints the daily bars. */
+  dayColors: (DayColor | undefined)[]
+  /** Seven-day chunks from the 1st (the tracker-wall "week 1…5"). */
+  weeks: { label: string; pct: number }[]
   habits: MonthHabitProgress[]
   /** Active habits × days in month — every possible check. */
   goal: number
@@ -188,11 +192,13 @@ export function createHabitsService(storage: StorageInterface) {
       const daysInMonth = new Date(year, month + 1, 0).getDate()
       const key = (day: number) =>
         `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-      const [habits, entries] = await Promise.all([
+      const [habits, entries, logs] = await Promise.all([
         activeHabits(),
         repository.listEntriesInRange(key(1), key(daysInMonth)),
+        repository.listDayLogsInRange(key(1), key(daysInMonth)),
       ])
       const doneSet = new Set(entries.map((entry) => `${entry.habitId}|${entry.date}`))
+      const colorByDate = new Map(logs.map((log) => [log.date, log.dayColor]))
       const habitRows = habits.map((habit) => {
         const doneByDay = Array.from({ length: daysInMonth }, (_, i) => doneSet.has(`${habit.id}|${key(i + 1)}`))
         const doneCount = doneByDay.filter(Boolean).length
@@ -205,9 +211,20 @@ export function createHabitsService(storage: StorageInterface) {
       )
       const goal = habits.length * daysInMonth
       const completed = habitRows.reduce((sum, row) => sum + row.doneCount, 0)
+      const weeks = Array.from({ length: Math.ceil(daysInMonth / 7) }, (_, w) => {
+        const days = Math.min(7, daysInMonth - w * 7)
+        const done = habitRows.reduce(
+          (sum, row) => sum + row.doneByDay.slice(w * 7, w * 7 + days).filter(Boolean).length,
+          0,
+        )
+        const possible = habits.length * days
+        return { label: `Week ${w + 1}`, pct: possible === 0 ? 0 : Math.round((done / possible) * 100) }
+      })
       return {
         daysInMonth,
         dailyPct,
+        dayColors: Array.from({ length: daysInMonth }, (_, i) => colorByDate.get(key(i + 1))),
+        weeks,
         habits: habitRows,
         goal,
         completed,

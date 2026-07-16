@@ -62,5 +62,11 @@ export const ideasManifest: ModuleManifest = {
         await createIdeasService(storage).captureIdea({ text })
       },
     },
+    /** The card box hints when the inbox needs sorting; silent when clear. */
+    async roomCard(storage) {
+      const { inboxCount } = await createIdeasService(storage).getOverview()
+      if (inboxCount === 0) return undefined
+      return { text: `${inboxCount} ${inboxCount === 1 ? 'idea' : 'ideas'} to sort` }
+    },
   },
 }

@@ -33,6 +33,8 @@ export interface RoomConfig {
   hotspots: RoomHotspot[]
   /** Faint outlines on interactive regions even without hover. */
   showHints: boolean
+  /** Live clock centered in the dashboard (monitor) hotspot. Default on. */
+  showClock?: boolean
 }
 
 export const DASHBOARD_TARGET = 'dashboard'

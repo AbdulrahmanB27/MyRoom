@@ -2,6 +2,7 @@ import { Plus, Settings as SettingsIcon, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
+import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { useThemeStore } from '@/core/theme/themeStore'
 import { useWeOverrides } from '@/core/we/weOverrides'
 import { Button, ErrorBoundary, IconButton, SearchInput, WidgetShell } from '@/design/components'
@@ -113,7 +114,10 @@ export function RoomModuleOverlay({ module }: { module: ModuleManifest }) {
 export function RoomDashboardOverlay() {
   const navigate = useNavigate()
   const weHidden = useWeOverrides((state) => state.hiddenModules)
-  const widgets = registry.getWidgets().filter(({ module }) => !weHidden.includes(module.id))
+  const appHidden = useModuleVisibility((state) => state.hiddenModules)
+  const widgets = registry
+    .getWidgets()
+    .filter(({ module }) => !weHidden.includes(module.id) && !appHidden.includes(module.id))
   const [query, setQuery] = useState('')
   const [quickAddOpen, setQuickAddOpen] = useState(false)
   // Bumping this remounts the widget grid so counts reflect quick adds.

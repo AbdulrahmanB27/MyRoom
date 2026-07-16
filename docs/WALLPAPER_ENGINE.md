@@ -48,6 +48,10 @@ overwrites the app's own stored settings.
 - **Room artwork**: App setting or force a preset.
 - **Show Ideas/Habits/Tasks/Goals/Quotes**: hide a module's hotspot and
   dashboard widget on the wallpaper.
+- **Show clock on the monitor**: the live clock rendered in the
+  dashboard (monitor) hotspot.
+- **Top/Bottom inset (px)**: letterbox the room into the visible band
+  when desktop bars or the taskbar cover the screen edges.
 
 ## Typing (keyboard input)
 

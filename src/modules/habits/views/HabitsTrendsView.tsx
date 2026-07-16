@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { EmptyState, IconButton, Panel, ProgressBar, ProgressRing, SectionHeader } from '@/design/components'
 import { MonthMatrix } from '../components/MonthMatrix'
+import { DAY_COLOR_ACCENT } from '../schema'
 import { TrendStat } from '../components/TrendStat'
 import { useHabitsService } from '../hooks/useHabitsService'
 import { formatHours } from '../utils/time'
@@ -89,18 +90,43 @@ export function HabitsTrendsView() {
               <span className="text-xl font-semibold tabular-nums">{progress.left}</span>
             </div>
             <div className="min-w-48 flex-1">
-              <span className="mb-1.5 block text-xs text-ink-soft">Each day</span>
+              <span className="mb-1.5 block text-xs text-ink-soft">
+                Each day <span className="text-ink-soft/60">— colored by day quality</span>
+              </span>
               <div className="flex h-14 items-end gap-px">
-                {progress.dailyPct.map((pct, i) => (
-                  <span
-                    key={i}
-                    title={`Day ${i + 1}: ${pct}%`}
-                    className={`flex-1 rounded-t-[2px] ${i + 1 === todayDay ? 'opacity-100' : 'opacity-75'}`}
-                    style={{
-                      height: `${Math.max(pct, 3)}%`,
-                      backgroundColor: pct > 0 ? 'var(--color-habits)' : 'var(--color-surface-2)',
-                    }}
-                  />
+                {progress.dailyPct.map((pct, i) => {
+                  const color = progress.dayColors[i]
+                  return (
+                    <span
+                      key={i}
+                      title={`Day ${i + 1}: ${pct}%${color ? ` · ${color} day` : ''}`}
+                      className={`flex-1 rounded-t-[2px] ${i + 1 === todayDay ? 'opacity-100' : 'opacity-75'}`}
+                      style={{
+                        height: `${Math.max(pct, 3)}%`,
+                        backgroundColor: color
+                          ? DAY_COLOR_ACCENT[color]
+                          : pct > 0
+                            ? 'var(--color-habits)'
+                            : 'var(--color-surface-2)',
+                      }}
+                    />
+                  )
+                })}
+              </div>
+            </div>
+            <div className="min-w-36">
+              <span className="mb-1.5 block text-xs text-ink-soft">Each week</span>
+              <div className="flex h-14 items-end gap-1.5">
+                {progress.weeks.map((week) => (
+                  <span key={week.label} className="flex h-full flex-1 flex-col justify-end" title={`${week.label}: ${week.pct}%`}>
+                    <span
+                      className="w-6 rounded-t-[2px]"
+                      style={{
+                        height: `${Math.max(week.pct, 3)}%`,
+                        backgroundColor: week.pct > 0 ? 'var(--color-habits)' : 'var(--color-surface-2)',
+                      }}
+                    />
+                  </span>
                 ))}
               </div>
             </div>
@@ -112,9 +138,10 @@ export function HabitsTrendsView() {
           </Panel>
 
           <Panel className="space-y-3">
-            <SectionHeader title="Per habit" description={`Completion across ${monthLabel}`} />
-            {progress.habits.map((row) => (
+            <SectionHeader title="Per habit" description={`Completion across ${monthLabel}, strongest first`} />
+            {[...progress.habits].sort((a, b) => b.pct - a.pct).map((row, rank) => (
               <div key={row.habit.id} className="flex items-center gap-3">
+                <span className="w-5 text-right text-xs tabular-nums text-ink-soft/60">{rank + 1}</span>
                 <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: row.habit.color }} />
                 <span className="w-40 truncate text-sm">{row.habit.name}</span>
                 <ProgressBar value={row.doneCount} max={progress.daysInMonth} accent={row.habit.color} className="flex-1" />

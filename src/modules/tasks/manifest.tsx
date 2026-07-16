@@ -61,5 +61,16 @@ export const tasksManifest: ModuleManifest = {
         await createTasksService(storage).captureTask({ title: text })
       },
     },
+    /** The desk planner shows today's load — nothing due, nothing shown. */
+    async roomCard(storage) {
+      const { dueToday, criticalCount } = await createTasksService(storage).getWidgetOverview()
+      if (dueToday > 0) {
+        return {
+          text: `${dueToday} due today`,
+          attribution: criticalCount > 0 ? `${criticalCount} high priority` : undefined,
+        }
+      }
+      return criticalCount > 0 ? { text: `${criticalCount} high priority` } : undefined
+    },
   },
 }
