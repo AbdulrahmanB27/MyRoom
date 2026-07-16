@@ -127,6 +127,8 @@ export function RoomShell() {
   // Presentation overrides from Wallpaper Engine's properties panel.
   const weHidden = useWeOverrides((state) => state.hiddenModules)
   const weWallpaperId = useWeOverrides((state) => state.wallpaperId)
+  const insetTop = useWeOverrides((state) => state.insetTop)
+  const insetBottom = useWeOverrides((state) => state.insetBottom)
 
   const baseConfig = config ?? defaultRoomConfig
   const effectiveConfig = weWallpaperId ? { ...baseConfig, wallpaperId: weWallpaperId } : baseConfig
@@ -155,6 +157,11 @@ export function RoomShell() {
   }
 
   return (
+    // Outer band: safe-area strips for desktop bars/taskbar (WE insets).
+    <div
+      className="h-full bg-room-bg"
+      style={{ paddingTop: insetTop || undefined, paddingBottom: insetBottom || undefined }}
+    >
     <div ref={containerRef} className="relative h-full overflow-hidden bg-room-bg text-room-ink">
       <div style={stageStyle}>
         {wallpaper.kind === 'video' ? (
@@ -261,6 +268,7 @@ export function RoomShell() {
       </Routes>
 
       <QuickAddDialog open={quickAddOpen} onClose={() => setQuickAddOpen(false)} onAdded={() => {}} />
+    </div>
     </div>
   )
 }

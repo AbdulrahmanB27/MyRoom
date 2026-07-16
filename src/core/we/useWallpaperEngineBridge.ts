@@ -49,6 +49,15 @@ export function useWallpaperEngineBridge(storage: StorageInterface): void {
         const value = properties[key]?.value
         if (typeof value === 'boolean') useWeOverrides.getState().setModuleHidden(moduleId, !value)
       }
+
+      const insetTop = properties.insettop?.value
+      const insetBottom = properties.insetbottom?.value
+      if (typeof insetTop === 'number' || typeof insetBottom === 'number') {
+        useWeOverrides.getState().setInsets({
+          top: typeof insetTop === 'number' ? insetTop : undefined,
+          bottom: typeof insetBottom === 'number' ? insetBottom : undefined,
+        })
+      }
     }
 
     // Catch up on everything WE pushed before the app booted, then listen.

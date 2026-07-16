@@ -267,6 +267,32 @@ actual quote visible without opening the overlay.
   wallpaper); WE crash on interaction diagnosed as the known WE
   "UI hardware acceleration off" Chromium bug (user-side setting)
 
+## Completed: WE screen insets + the Companion (2026-07-16)
+
+Owner's desktop bars covered the wallpaper's edges, and the WE data
+problem ("nothing to glance at, no way to add stuff, no sync") got its
+real answer.
+
+- WE insets: Top/Bottom inset sliders in WE's properties panel letterbox
+  the room into the visible band (RoomShell safe-area padding)
+- **The Companion** (docs/COMPANION.md): `npm run companion` — a
+  zero-dependency Node server (`companion/server.mjs`) that serves the
+  built app at http://localhost:13180 and persists a dumb record store
+  to `%APPDATA%\MyRoom\data.json` (debounced atomic writes). All entity
+  logic stays in shared client-side entityOps
+- New storage adapter `src/adapters/companion/` passes the same
+  conformance suite as IndexedDB/memory (test boots the real server;
+  +11 tests, 124 total) — invariant intact: view → hook → service →
+  repository → storage interface → adapter
+- Boot detection (prod only): ping same-origin then 127.0.0.1:13180
+  (400ms bound) → companion adapter, else IndexedDB. Extension manifest
+  gained localhost host_permissions; settings badge shows when connected
+- Verified end-to-end: idea captured in one browser profile landed in
+  data.json and appeared in a second profile AND on the file:// wallpaper
+  build's quote board (seeded pinned quote via API). WE keyboard input:
+  Open from URL → http://localhost:13180
+- Remaining for later: Tauri/tray packaging + autostart (memory note)
+
 ## Active Task Template
 
 ### Task

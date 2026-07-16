@@ -93,11 +93,18 @@ export function SettingsView() {
 
       <Panel className="space-y-3">
         <h3 className="text-sm font-semibold">Your data</h3>
-        <p className="text-xs text-ink-soft">
-          Everything lives locally in this browser (or wallpaper). Backups carry all modules, links, and settings in
-          one file — the way to move data between the browser and the wallpaper, and your insurance if browsing data
-          ever gets cleared.
-        </p>
+        {storage.kind === 'companion' ? (
+          <p className="flex items-center gap-1.5 text-xs text-ink-soft">
+            <ShieldCheck className="size-3.5 shrink-0" style={{ color: 'var(--color-habits)' }} />
+            Connected to the companion — data lives in files on this PC, shared by every MyRoom surface.
+          </p>
+        ) : (
+          <p className="text-xs text-ink-soft">
+            Everything lives locally in this browser (or wallpaper). Backups carry all modules, links, and settings in
+            one file — the way to move data between the browser and the wallpaper, and your insurance if browsing data
+            ever gets cleared.
+          </p>
+        )}
         {storageStatus?.supported && (
           <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ink-soft">
             <ShieldCheck

@@ -12,13 +12,19 @@ interface WeOverridesState {
   hiddenModules: string[]
   /** Preset id forced by the WE panel; undefined = app setting. */
   wallpaperId?: string
+  /** Safe-area strips (px) covered by desktop bars/taskbar. */
+  insetTop: number
+  insetBottom: number
   setModuleHidden: (moduleId: string, hidden: boolean) => void
   setWallpaperId: (wallpaperId?: string) => void
+  setInsets: (insets: { top?: number; bottom?: number }) => void
 }
 
 export const useWeOverrides = create<WeOverridesState>((set) => ({
   hiddenModules: [],
   wallpaperId: undefined,
+  insetTop: 0,
+  insetBottom: 0,
   setModuleHidden: (moduleId, hidden) =>
     set((state) => ({
       hiddenModules: hidden
@@ -26,4 +32,9 @@ export const useWeOverrides = create<WeOverridesState>((set) => ({
         : state.hiddenModules.filter((id) => id !== moduleId),
     })),
   setWallpaperId: (wallpaperId) => set({ wallpaperId }),
+  setInsets: (insets) =>
+    set((state) => ({
+      insetTop: insets.top ?? state.insetTop,
+      insetBottom: insets.bottom ?? state.insetBottom,
+    })),
 }))

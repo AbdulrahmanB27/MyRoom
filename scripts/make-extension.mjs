@@ -18,6 +18,9 @@ const manifest = {
   description:
     'Every new tab opens into your room: ideas, habits, tasks, goals, and quotes in one calm place. All data stays on your device.',
   chrome_url_overrides: { newtab: 'index.html' },
+  // Lets the new tab connect to the local companion server when it runs
+  // (docs/COMPANION.md); harmless when it doesn't.
+  host_permissions: ['http://127.0.0.1:13180/*', 'http://localhost:13180/*'],
   icons: {
     16: 'icons/icon-16.png',
     48: 'icons/icon-48.png',

@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router-dom'
 import '@/styles/index.css'
+import { detectCompanion } from '@/core/storage/companionDetect'
 import { requestPersistentStorage } from '@/core/storage/persistence'
 import { createAppRouter } from './app/router'
 
@@ -19,8 +20,12 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && /^https?:$/.test(win
   })
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <RouterProvider router={createAppRouter()} />
-  </StrictMode>,
-)
+// Storage is chosen once at boot, so companion discovery gates the first
+// render (bounded to ~a second; instant when none is running locally).
+void detectCompanion().finally(() => {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <RouterProvider router={createAppRouter()} />
+    </StrictMode>,
+  )
+})
