@@ -73,8 +73,23 @@ const project = {
       showquotes: { order: 8, text: 'Show Quotes', type: 'bool', value: true },
       showclock: { order: 9, text: 'Show clock on the monitor', type: 'bool', value: true },
       showcards: { order: 10, text: 'Show live cards on hotspots', type: 'bool', value: true },
-      insettop: {
+      weathermode: {
         order: 11,
+        text: 'Weather',
+        type: 'combo',
+        value: 'app',
+        options: [
+          { label: 'App setting', value: 'app' },
+          { label: 'Off', value: 'off' },
+          { label: 'Rain', value: 'rain' },
+          { label: 'Snow', value: 'snow' },
+          { label: 'Real weather (needs location below)', value: 'auto' },
+        ],
+      },
+      weatherlat: { order: 12, text: 'Location latitude (for real weather)', type: 'textinput', value: '' },
+      weatherlon: { order: 13, text: 'Location longitude (for real weather)', type: 'textinput', value: '' },
+      insettop: {
+        order: 14,
         text: 'Top inset (px) — for desktop bars',
         type: 'slider',
         value: 0,
@@ -84,7 +99,7 @@ const project = {
         editable: true,
       },
       insetbottom: {
-        order: 12,
+        order: 15,
         text: 'Bottom inset (px) — for the taskbar',
         type: 'slider',
         value: 0,

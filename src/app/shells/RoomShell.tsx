@@ -14,9 +14,11 @@ import { RoomEditor } from '@/features/room/RoomEditor'
 import { defaultRoomConfig, phaseScrims, resolveWallpaper } from '@/features/room/presets'
 import { createRoomConfigService, DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
 import { getRoomTarget, type RoomTarget } from '@/features/room/targets'
+import { useAutoWeather } from '@/features/room/useAutoWeather'
 import { useRoomCards } from '@/features/room/useRoomCards'
 import { useRoomGlows } from '@/features/room/useRoomGlows'
 import { useRoomStage } from '@/features/room/useRoomStage'
+import { WeatherLayer } from '@/features/room/WeatherLayer'
 import type { RoomCardContent } from '@/core/types'
 
 /**
@@ -146,6 +148,9 @@ export function RoomShell() {
   const insetBottom = useWeOverrides((state) => state.insetBottom)
   const weShowClock = useWeOverrides((state) => state.showClock)
   const weShowCards = useWeOverrides((state) => state.showCards)
+  const weWeatherMode = useWeOverrides((state) => state.weatherMode)
+  const weWeatherLat = useWeOverrides((state) => state.weatherLat)
+  const weWeatherLon = useWeOverrides((state) => state.weatherLon)
   const appHidden = useModuleVisibility((state) => state.hiddenModules)
 
   const baseConfig = config ?? defaultRoomConfig
@@ -160,7 +165,15 @@ export function RoomShell() {
   const clockHotspot = showClock
     ? effectiveConfig.hotspots.find((hotspot) => hotspot.target === DASHBOARD_TARGET)
     : undefined
-  const showLiveCards = weShowCards ?? effectiveConfig.showLiveCards ?? true
+  // Cards default on for presets (drawn for them), off on custom art.
+  const showLiveCards = weShowCards ?? effectiveConfig.showLiveCards ?? effectiveConfig.wallpaperId !== 'custom'
+  const weatherMode = weWeatherMode ?? effectiveConfig.weatherMode ?? 'off'
+  const autoKind = useAutoWeather(
+    weatherMode === 'auto',
+    weWeatherLat ?? effectiveConfig.weatherLat,
+    weWeatherLon ?? effectiveConfig.weatherLon,
+  )
+  const weatherKind = weatherMode === 'rain' || weatherMode === 'snow' ? weatherMode : weatherMode === 'auto' ? autoKind : undefined
 
   async function saveConfig(next: RoomConfig) {
     setConfig(next)
@@ -211,6 +224,7 @@ export function RoomShell() {
             style={{ background: scrim }}
           />
         )}
+        {weatherKind && <WeatherLayer kind={weatherKind} regions={wallpaper.weatherRegions} />}
         {config?.hotspots.filter((hotspot) => !weHidden.includes(hotspot.target) && !appHidden.includes(hotspot.target)).map((hotspot) => (
           <HotspotButton
             key={hotspot.id}

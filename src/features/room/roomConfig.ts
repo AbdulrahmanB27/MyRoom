@@ -35,9 +35,24 @@ export interface RoomConfig {
   showHints: boolean
   /** Live clock centered in the dashboard (monitor) hotspot. Default on. */
   showClock?: boolean
-  /** Live module cards (quote, due count, …) pinned on hotspots. Default on. */
+  /**
+   * Live module cards (quote, due count, …) pinned on hotspots.
+   * Unset defaults to on for presets, off for custom wallpapers —
+   * the chips are drawn for the bundled rooms; on someone else's
+   * artwork they're opt-in.
+   */
   showLiveCards?: boolean
+  /**
+   * Ambient precipitation: fixed rain/snow, or 'auto' following the
+   * real local weather (Open-Meteo, keyless) at the coordinates below.
+   * Falls inside preset window regions; full-scene (sparse) on customs.
+   */
+  weatherMode?: WeatherMode
+  weatherLat?: number
+  weatherLon?: number
 }
+
+export type WeatherMode = 'off' | 'rain' | 'snow' | 'auto'
 
 export const DASHBOARD_TARGET = 'dashboard'
 const ROOM_SCOPE = 'room'

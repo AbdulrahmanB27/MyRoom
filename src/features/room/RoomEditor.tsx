@@ -219,7 +219,8 @@ export function RoomEditor({ config, onSave, onCancel }: {
                   <Select
                     value={hotspot.target}
                     onChange={(event) => updateHotspot(hotspot.id, { target: event.target.value })}
-                    className="h-7 border-white/20 bg-black/60 px-1.5 py-0 text-xs text-room-ink"
+                    tone="dark"
+                    className="h-7 px-1.5 py-0 text-xs"
                     aria-label="Hotspot opens"
                   >
                     {targets.map((candidate) => (
@@ -263,7 +264,7 @@ export function RoomEditor({ config, onSave, onCancel }: {
           value={draft.wallpaperId}
           onChange={(event) => selectWallpaper(event.target.value)}
           aria-label="Wallpaper"
-          className="border-white/20 bg-black/40 text-room-ink"
+          tone="dark"
         >
           {wallpaperPresets.map((preset) => (
             <option key={preset.id} value={preset.id}>
@@ -313,12 +314,62 @@ export function RoomEditor({ config, onSave, onCancel }: {
           title="Live module cards pinned on hotspots (quote, due tasks, …)"
           className={cn(
             'text-room-ink hover:bg-white/10 hover:text-room-ink',
-            (draft.showLiveCards ?? true) && 'bg-white/15',
+            (draft.showLiveCards ?? draft.wallpaperId !== 'custom') && 'bg-white/15',
           )}
-          onClick={() => setDraft((prev) => ({ ...prev, showLiveCards: !(prev.showLiveCards ?? true) }))}
+          onClick={() =>
+            setDraft((prev) => ({
+              ...prev,
+              showLiveCards: !(prev.showLiveCards ?? prev.wallpaperId !== 'custom'),
+            }))
+          }
         >
           <StickyNote className="size-4" /> Live cards
         </Button>
+        <Select
+          value={draft.weatherMode ?? 'off'}
+          onChange={(event) =>
+            setDraft((prev) => ({ ...prev, weatherMode: event.target.value as RoomConfig['weatherMode'] }))
+          }
+          aria-label="Weather"
+          tone="dark"
+        >
+          <option value="off">No weather</option>
+          <option value="rain">Rain</option>
+          <option value="snow">Snow</option>
+          <option value="auto">Real weather</option>
+        </Select>
+        {draft.weatherMode === 'auto' && (
+          <span className="flex items-center gap-1">
+            <input
+              type="number"
+              step="0.01"
+              placeholder="lat"
+              aria-label="Latitude"
+              value={draft.weatherLat ?? ''}
+              onChange={(event) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  weatherLat: event.target.value === '' ? undefined : Number(event.target.value),
+                }))
+              }
+              className="w-20 rounded-control border border-white/15 bg-black/35 px-2 py-1.5 text-xs text-room-ink placeholder:text-room-ink/40 focus:border-white/40 focus:outline-none"
+            />
+            <input
+              type="number"
+              step="0.01"
+              placeholder="lon"
+              aria-label="Longitude"
+              value={draft.weatherLon ?? ''}
+              onChange={(event) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  weatherLon: event.target.value === '' ? undefined : Number(event.target.value),
+                }))
+              }
+              className="w-20 rounded-control border border-white/15 bg-black/35 px-2 py-1.5 text-xs text-room-ink placeholder:text-room-ink/40 focus:border-white/40 focus:outline-none"
+            />
+          </span>
+        )}
         {draft.followDaylight && (
           <div className="flex items-center gap-1">
             {PHASES.map((phaseOption) => (

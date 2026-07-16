@@ -124,6 +124,31 @@
   }
 }
 
+/* Weather particles: `top` runs the full region height regardless of
+   particle size; drops carry a static rotate, flakes sway sideways. */
+@keyframes room-fall {
+  from {
+    top: -14%;
+  }
+  to {
+    top: 112%;
+  }
+}
+@keyframes room-sway {
+  0%,
+  100% {
+    margin-left: 0;
+  }
+  50% {
+    margin-left: 9px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-weather {
+    display: none;
+  }
+}
+
 /* Hide scrollbars where swiping is the natural gesture (mobile nav rail). */
 .scrollbar-none {
   scrollbar-width: none;

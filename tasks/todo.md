@@ -367,6 +367,33 @@ pretending to be part of the picture break on custom wallpapers. Chose
   left `hiddenModules:["tasks"]` in scratch data — the visibility
   feature doing its job, cleared via API)
 
+## Completed: Window weather, dark editor dropdowns, card defaults (2026-07-17)
+
+Owner approved lean weather, wanted it in the preset windows (not
+full-screen), zero cost when off, and flagged the editor's light
+dropdowns clashing with dark rooms:
+
+- WeatherLayer: rain/snow particles falling inside per-preset window
+  rects (skylight / loft glass / library window — measured from the
+  SVGs); custom wallpapers get a sparse full-scene fallback. CSS-only
+  animation (top + sway keyframes), negative delays for instant
+  mid-flight scatter, `prefers-reduced-motion` hides it, and OFF
+  renders no DOM at all — literally zero cost
+- Modes: off / rain / snow / auto. Auto polls Open-Meteo (keyless, no
+  account) every 15 min at configured lat/lon; unreachable network
+  degrades to no effect. Config on RoomConfig; editor Select + lat/lon
+  inputs; WE panel combo + latitude/longitude text properties
+  (per-axis merge so WE's single-property pushes don't clobber)
+- Select gained tone="dark" (button + popup + active row); the room
+  editor's preset picker, hotspot dropdowns, and weather select use it
+  — no more white pills on dark rooms
+- Live cards now default OFF on custom wallpapers (on for presets)
+  until explicitly toggled — addresses "would look out of place on
+  custom art" without losing the feature
+- Verified via scratch companion + CDP: rain clipped to the skylight
+  (45 drops, 1 region), snow variant, weather-off leaves zero DOM,
+  Open-Meteo reachable, editor chrome fully dark
+
 ## Active Task Template
 
 ### Task

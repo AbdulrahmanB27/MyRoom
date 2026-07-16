@@ -56,6 +56,27 @@ export function useWallpaperEngineBridge(storage: StorageInterface): void {
       const showCards = properties.showcards?.value
       if (typeof showCards === 'boolean') useWeOverrides.getState().setShowCards(showCards)
 
+      const weatherMode = properties.weathermode?.value
+      if (typeof weatherMode === 'string') {
+        useWeOverrides
+          .getState()
+          .setWeatherMode(
+            weatherMode === 'off' || weatherMode === 'rain' || weatherMode === 'snow' || weatherMode === 'auto'
+              ? weatherMode
+              : undefined, // 'app' — hand control back to the room setting
+          )
+      }
+      const weatherLat = properties.weatherlat?.value
+      if (typeof weatherLat === 'string') {
+        const parsed = Number(weatherLat)
+        useWeOverrides.getState().setWeatherCoords({ lat: weatherLat.trim() === '' || Number.isNaN(parsed) ? undefined : parsed })
+      }
+      const weatherLon = properties.weatherlon?.value
+      if (typeof weatherLon === 'string') {
+        const parsed = Number(weatherLon)
+        useWeOverrides.getState().setWeatherCoords({ lon: weatherLon.trim() === '' || Number.isNaN(parsed) ? undefined : parsed })
+      }
+
       const insetTop = properties.insettop?.value
       const insetBottom = properties.insetbottom?.value
       if (typeof insetTop === 'number' || typeof insetBottom === 'number') {

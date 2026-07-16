@@ -1,4 +1,5 @@
 import { DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from './roomConfig'
+import type { WeatherRegion } from './WeatherLayer'
 import type { DayPhase } from '@/core/theme/daylight'
 
 export interface WallpaperPreset {
@@ -11,6 +12,8 @@ export interface WallpaperPreset {
   aspect: number
   /** Hotspots aligned to this artwork, in percent of the image. */
   defaultHotspots: RoomHotspot[]
+  /** Window glass rects (percent) — where weather falls, behind the panes. */
+  weatherRegions?: WeatherRegion[]
 }
 
 function spots(list: [target: string, x: number, y: number, w: number, h: number][]): RoomHotspot[] {
@@ -41,6 +44,8 @@ export const wallpaperPresets: WallpaperPreset[] = [
       ['ideas', 7.3, 44.4, 14.1, 14.8], // card box on shelf
       ['habits', 9.3, 27.6, 8.0, 16.1], // wall calendar
     ]),
+    // The skylight glass (SVG rect 566,64 788×332 on 1920×1080).
+    weatherRegions: [{ x: 29.5, y: 5.9, w: 41.0, h: 30.8 }],
   },
   {
     id: 'sunset-loft',
@@ -60,6 +65,8 @@ export const wallpaperPresets: WallpaperPreset[] = [
       ['quotes', 4.3, 41.9, 10.2, 22.0], // poster
       ['habits', 86.0, 17.8, 8.9, 17.8], // calendar
     ]),
+    // The loft's floor-to-ceiling glass (SVG rect 372,72 1176×796).
+    weatherRegions: [{ x: 19.4, y: 6.7, w: 61.2, h: 73.7 }],
   },
   {
     id: 'cozy-library',
@@ -79,6 +86,8 @@ export const wallpaperPresets: WallpaperPreset[] = [
       ['quotes', 31.0, 10.9, 9.2, 8.3], // framed quote
       ['habits', 61.5, 22.4, 8.2, 10.0], // calendar
     ]),
+    // The tall side window (SVG rect 56,140 212×450).
+    weatherRegions: [{ x: 2.9, y: 13.0, w: 11.0, h: 41.7 }],
   },
 ]
 
@@ -92,7 +101,8 @@ export const defaultRoomConfig: RoomConfig = {
   followDaylight: true,
   showHints: true,
   showClock: true,
-  showLiveCards: true,
+  // showLiveCards stays unset: effective default is per-wallpaper
+  // (on for presets, off for customs) until the user chooses.
 }
 
 export interface ResolvedWallpaper {
@@ -101,6 +111,8 @@ export interface ResolvedWallpaper {
   kind: 'image' | 'video'
   /** True when the art itself is phase-specific — no ambient tint needed. */
   phaseArt: boolean
+  /** Preset window rects for weather; undefined = no known windows (custom). */
+  weatherRegions?: WeatherRegion[]
 }
 
 /**
@@ -119,7 +131,13 @@ export function resolveWallpaper(config: RoomConfig, phase?: DayPhase): Resolved
   }
   const preset = getPreset(config.wallpaperId) ?? wallpaperPresets[0]
   const phaseSrc = phase ? preset.srcByPhase?.[phase] : undefined
-  return { src: phaseSrc ?? preset.src, aspect: preset.aspect, kind: 'image', phaseArt: Boolean(phaseSrc) }
+  return {
+    src: phaseSrc ?? preset.src,
+    aspect: preset.aspect,
+    kind: 'image',
+    phaseArt: Boolean(phaseSrc),
+    weatherRegions: preset.weatherRegions,
+  }
 }
 
 /**

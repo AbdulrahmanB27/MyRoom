@@ -19,11 +19,17 @@ interface WeOverridesState {
   showClock?: boolean
   /** Live module cards forced by the WE panel; undefined = app setting. */
   showCards?: boolean
+  /** Weather forced by the WE panel; undefined = app setting. */
+  weatherMode?: 'off' | 'rain' | 'snow' | 'auto'
+  weatherLat?: number
+  weatherLon?: number
   setModuleHidden: (moduleId: string, hidden: boolean) => void
   setWallpaperId: (wallpaperId?: string) => void
   setInsets: (insets: { top?: number; bottom?: number }) => void
   setShowClock: (showClock?: boolean) => void
   setShowCards: (showCards?: boolean) => void
+  setWeatherMode: (weatherMode?: 'off' | 'rain' | 'snow' | 'auto') => void
+  setWeatherCoords: (coords: { lat?: number; lon?: number }) => void
 }
 
 export const useWeOverrides = create<WeOverridesState>((set) => ({
@@ -40,6 +46,14 @@ export const useWeOverrides = create<WeOverridesState>((set) => ({
   setWallpaperId: (wallpaperId) => set({ wallpaperId }),
   setShowClock: (showClock) => set({ showClock }),
   setShowCards: (showCards) => set({ showCards }),
+  setWeatherMode: (weatherMode) => set({ weatherMode }),
+  // WE pushes lat/lon as separate properties — merge per axis so one
+  // push never clobbers the other ('in' lets an empty field clear).
+  setWeatherCoords: (coords) =>
+    set((state) => ({
+      weatherLat: 'lat' in coords ? coords.lat : state.weatherLat,
+      weatherLon: 'lon' in coords ? coords.lon : state.weatherLon,
+    })),
   setInsets: (insets) =>
     set((state) => ({
       insetTop: insets.top ?? state.insetTop,

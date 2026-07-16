@@ -21,6 +21,8 @@ export interface SelectProps {
   className?: string
   'aria-label'?: string
   children?: ReactNode
+  /** 'dark' blends into the room's dark chrome (editor over the wallpaper). */
+  tone?: 'light' | 'dark'
 }
 
 interface Option {
@@ -52,7 +54,7 @@ function collectOptions(children: ReactNode): Option[] {
   return options
 }
 
-export function Select({ value, onChange, disabled, className, 'aria-label': ariaLabel, children }: SelectProps) {
+export function Select({ value, onChange, disabled, className, 'aria-label': ariaLabel, children, tone = 'light' }: SelectProps) {
   const options = collectOptions(children)
   const current = options.find((option) => option.value === String(value ?? '')) ?? options[0]
   const [open, setOpen] = useState(false)
@@ -138,9 +140,11 @@ export function Select({ value, onChange, disabled, className, 'aria-label': ari
         onClick={() => (open ? setOpen(false) : openList())}
         className={cn(
           'flex w-full items-center justify-between gap-1.5',
-          'rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-ink',
-          'focus:border-line-strong focus:outline-none',
-          'disabled:cursor-not-allowed disabled:opacity-45',
+          'rounded-control border px-2.5 py-2 text-sm',
+          tone === 'dark'
+            ? 'border-white/15 bg-black/35 text-room-ink focus:border-white/40'
+            : 'border-line bg-surface text-ink focus:border-line-strong',
+          'focus:outline-none disabled:cursor-not-allowed disabled:opacity-45',
           className,
         )}
       >
@@ -153,7 +157,10 @@ export function Select({ value, onChange, disabled, className, 'aria-label': ari
           id={listboxId}
           role="listbox"
           aria-label={ariaLabel}
-          className="absolute top-full left-0 z-50 mt-1 max-h-64 min-w-full overflow-y-auto rounded-control border border-line bg-surface py-1 text-sm text-ink shadow-lift"
+          className={cn(
+            'absolute top-full left-0 z-50 mt-1 max-h-64 min-w-full overflow-y-auto rounded-control border py-1 text-sm shadow-lift',
+            tone === 'dark' ? 'border-white/10 bg-[#262029] text-room-ink' : 'border-line bg-surface text-ink',
+          )}
         >
           {options.map((option, index) => (
             <li
@@ -167,7 +174,7 @@ export function Select({ value, onChange, disabled, className, 'aria-label': ari
               onMouseEnter={() => setActive(index)}
               className={cn(
                 'cursor-pointer px-2.5 py-1.5 whitespace-nowrap',
-                index === active && 'bg-surface-2',
+                index === active && (tone === 'dark' ? 'bg-white/10' : 'bg-surface-2'),
                 option.value === current?.value && 'font-semibold',
               )}
             >

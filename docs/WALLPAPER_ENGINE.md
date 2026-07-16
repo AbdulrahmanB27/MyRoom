@@ -52,6 +52,10 @@ overwrites the app's own stored settings.
   dashboard (monitor) hotspot.
 - **Show live cards on hotspots**: the badged module chips (board
   quote, due tasks, inbox count, next milestone).
+- **Weather** + **latitude/longitude**: rain or snow behind the preset
+  windows (sparse full-scene on custom art). 'Real weather' follows the
+  actual conditions at the given coordinates (Open-Meteo, keyless);
+  Off renders nothing at all.
 - **Top/Bottom inset (px)**: letterbox the room into the visible band
   when desktop bars or the taskbar cover the screen edges.
 
