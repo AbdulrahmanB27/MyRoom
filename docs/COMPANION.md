@@ -55,9 +55,32 @@ npm run companion:uninstall  # stops it and removes the login launcher
 folder that runs `node companion/server.mjs` with no window, and starts
 it immediately. Re-run it after any `npm run build` — it restarts the
 server so the new build is served. Uninstall never touches the data
-file. (A signed installable tray app — Tauri — remains the packaging
-step if MyRoom is ever distributed to other people; for the owner's
-machine these scripts are the whole story.)
+file.
+
+## The desktop app (Tauri)
+
+`desktop/` packages the companion as a real Windows app: a tray icon, a
+window showing the room, and the same record store — reimplemented in
+Rust (`desktop/src-tauri/src/server.rs`) as a deliberate mirror of
+`companion/server.mjs`: same routes, same status codes, same
+`%APPDATA%\MyRoom\data.json`. The script and the app are
+interchangeable; run either (the app detects a busy port and rides on
+whatever companion is already serving).
+
+```powershell
+npm run desktop:build   # web build + cargo build → NSIS installer
+npm run desktop:dev     # dev window against the repo's dist
+```
+
+The installer lands in `desktop/src-tauri/target/release/bundle/nsis/`.
+Tray menu: Open MyRoom / Start with Windows (autostart toggle) / Quit.
+Closing the window hides to the tray — the server keeps running.
+**Run one autostart, not both**: if you install the desktop app, run
+`npm run companion:uninstall` to retire the script launcher.
+
+If the API contract ever changes, change it in BOTH servers and in
+`src/adapters/companion/` — the storage conformance suite covers the
+Node server; the Rust server must stay a faithful mirror.
 
 ## Using it from each surface
 

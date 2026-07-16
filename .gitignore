@@ -3,6 +3,10 @@ dist
 dist-extension
 dist-ssr
 *.local
+
+# tauri (desktop companion)
+desktop/src-tauri/target
+desktop/src-tauri/gen
 .DS_Store
 
 # editor

@@ -11,6 +11,8 @@
     "companion": "node companion/server.mjs",
     "companion:install": "powershell -NoProfile -ExecutionPolicy Bypass -File companion/install.ps1",
     "companion:uninstall": "powershell -NoProfile -ExecutionPolicy Bypass -File companion/uninstall.ps1",
+    "desktop:dev": "cd desktop && tauri dev",
+    "desktop:build": "npm run build && cd desktop && tauri build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -27,6 +29,7 @@
   "devDependencies": {
     "@eslint/js": "^9.29.0",
     "@tailwindcss/vite": "^4.1.0",
+    "@tauri-apps/cli": "^2.11.4",
     "@types/node": "^24.0.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",

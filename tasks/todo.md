@@ -323,6 +323,28 @@ their spreadsheet tracker reference:
   trends shows tinted/weekly bars + ranking, hiding Tasks removed it
   from nav/hotspots/cards live
 
+## Completed: Desktop app — the companion as a Tauri tray app (2026-07-16)
+
+Owner asked for the Tauri packaging. Machine prep: rustup +
+VS 2022 Build Tools installed (winget); cargo on this network needs
+`[http] multiplexing = false` in ~/.cargo/config.toml (HTTP2 fetch
+errors otherwise).
+
+- `desktop/src-tauri/` — Tauri v2 app: tray icon (Open / Start with
+  Windows via tauri-plugin-autostart / Quit), single-instance, window
+  at http://127.0.0.1:13180, close-to-tray, NSIS installer (2.1 MB,
+  per-user). `npm run desktop:build` / `desktop:dev`
+- `desktop/src-tauri/src/server.rs` — the record store in Rust, a
+  deliberate mirror of companion/server.mjs (same routes/status codes/
+  data file, CORS, debounced atomic writes, SPA static fallback from
+  bundled dist resources). Port busy → rides on the running companion.
+  Contract changes must touch BOTH servers + src/adapters/companion/
+- Smoke-tested against an isolated APPDATA: ping identity, static
+  serving, PUT/GET round-trip, id-mismatch 400, debounced data.json on
+  disk, DELETE → empty. Node companion restored afterwards
+- Docs: COMPANION.md desktop section (run ONE autostart, not both);
+  CLAUDE.md commands
+
 ## Active Task Template
 
 ### Task

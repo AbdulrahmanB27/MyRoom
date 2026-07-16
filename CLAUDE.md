@@ -69,6 +69,8 @@ npm run build:wallpaper  # single-file build + project.json for Wallpaper Engine
 npm test         # Vitest core suite: registry, runtime, storage conformance, settings
 npm run lint     # eslint
 npm run preview  # serve the production build
+npm run companion       # local data server (node companion/server.mjs, port 13180)
+npm run desktop:build   # Tauri tray app + NSIS installer wrapping the companion
 ```
 
 ## Expected Shape

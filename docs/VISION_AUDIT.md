@@ -296,7 +296,8 @@ router, relative base) [x], lower-FPS tolerance [x], WE properties panel [x]
 - [x] Mobile uses the same module logic.
 - [x] Wallpaper build derived from the same web codebase.
 - Beyond the plan: browser extension new-tab (Chrome + Firefox-compatible
-  manifest) and the Companion desktop service.
+  manifest), the Companion desktop service, and a packaged Tauri desktop
+  app (tray + autostart + installer) wrapping the same store.
 
 ## §17 Global Features
 
