@@ -172,6 +172,11 @@ Defines:
 ### `docs/ROADMAP.md`
 Defines the phased project direction at a high level.
 
+### `docs/VISION_AUDIT.md`
+The owner's pre-code product vision audited checkbox-by-checkbox against the
+shipped V1 (2026-07-16): complete / partial / missing / deliberately changed,
+plus the ranked list of remaining gaps.
+
 ---
 
 ## 4.3 Agent execution docs
