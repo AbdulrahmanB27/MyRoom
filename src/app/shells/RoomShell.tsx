@@ -13,14 +13,20 @@ import { RoomClock } from '@/features/room/RoomClock'
 import { RoomEditor } from '@/features/room/RoomEditor'
 import { defaultRoomConfig, phaseScrims, resolveWallpaper } from '@/features/room/presets'
 import { createRoomConfigService, DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
-import { getRoomTarget } from '@/features/room/targets'
+import { getRoomTarget, type RoomTarget } from '@/features/room/targets'
 import { useRoomCards } from '@/features/room/useRoomCards'
 import { useRoomGlows } from '@/features/room/useRoomGlows'
 import { useRoomStage } from '@/features/room/useRoomStage'
 import type { RoomCardContent } from '@/core/types'
 
-/** Live text pinned onto a hotspot (roomCard capability): paper on the wall. */
-function HotspotCard({ card }: { card: RoomCardContent }) {
+/**
+ * Live text pinned onto a hotspot (roomCard capability). Deliberately a
+ * badged MyRoom chip — module icon + accent — rather than fake artwork:
+ * hotspots are user-drawn regions over ANY wallpaper, so the card must
+ * read as UI that belongs to the app, not as part of a picture it may
+ * not match.
+ */
+function HotspotCard({ card, target }: { card: RoomCardContent; target: RoomTarget }) {
   const length = card.text.length
   // Font scales with the hotspot itself (cqw); longer quotes step down and clamp.
   const fontSize = length > 240 ? '4.5cqw' : length > 120 ? '5.5cqw' : length > 60 ? '7cqw' : '8.5cqw'
@@ -30,7 +36,14 @@ function HotspotCard({ card }: { card: RoomCardContent }) {
       aria-hidden
       className="pointer-events-none absolute inset-0 flex items-center justify-center p-[7%]"
     >
-      <span className="max-h-full min-w-0 rounded-lg bg-[rgb(246_239_223/0.92)] px-[5%] py-[4%] text-center shadow-[0_2px_10px_rgb(0_0_0/0.25)]">
+      <span
+        className="max-h-full min-w-0 overflow-hidden rounded-lg bg-[rgb(246_239_223/0.94)] px-[5%] py-[4%] text-center shadow-[0_2px_10px_rgb(0_0_0/0.25)]"
+        style={{ borderTop: `2px solid ${target.accent}` }}
+      >
+        <target.icon
+          className="mx-auto mb-[2%]"
+          style={{ color: target.accent, width: 'clamp(10px, 7cqw, 16px)', height: 'clamp(10px, 7cqw, 16px)' }}
+        />
         <span
           className={cn('font-display block leading-snug text-balance text-[#4a3a24]', clamp)}
           style={{ fontSize: `clamp(9px, ${fontSize}, 21px)` }}
@@ -76,7 +89,7 @@ function HotspotButton({ hotspot, showHint, glow, card, onOpen }: {
         containerType: 'size',
       }}
     >
-      {card && <HotspotCard card={card} />}
+      {card && <HotspotCard card={card} target={target} />}
       <span
         aria-hidden
         className={cn(
@@ -132,6 +145,7 @@ export function RoomShell() {
   const insetTop = useWeOverrides((state) => state.insetTop)
   const insetBottom = useWeOverrides((state) => state.insetBottom)
   const weShowClock = useWeOverrides((state) => state.showClock)
+  const weShowCards = useWeOverrides((state) => state.showCards)
   const appHidden = useModuleVisibility((state) => state.hiddenModules)
 
   const baseConfig = config ?? defaultRoomConfig
@@ -146,6 +160,7 @@ export function RoomShell() {
   const clockHotspot = showClock
     ? effectiveConfig.hotspots.find((hotspot) => hotspot.target === DASHBOARD_TARGET)
     : undefined
+  const showLiveCards = weShowCards ?? effectiveConfig.showLiveCards ?? true
 
   async function saveConfig(next: RoomConfig) {
     setConfig(next)
@@ -202,7 +217,7 @@ export function RoomShell() {
             hotspot={hotspot}
             showHint={config.showHints}
             glow={glows[hotspot.target]}
-            card={cards[hotspot.target]}
+            card={showLiveCards ? cards[hotspot.target] : undefined}
             onOpen={(origin) =>
               navigate(
                 hotspot.target === DASHBOARD_TARGET

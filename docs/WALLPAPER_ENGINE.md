@@ -50,6 +50,8 @@ overwrites the app's own stored settings.
   dashboard widget on the wallpaper.
 - **Show clock on the monitor**: the live clock rendered in the
   dashboard (monitor) hotspot.
+- **Show live cards on hotspots**: the badged module chips (board
+  quote, due tasks, inbox count, next milestone).
 - **Top/Bottom inset (px)**: letterbox the room into the visible band
   when desktop bars or the taskbar cover the screen edges.
 

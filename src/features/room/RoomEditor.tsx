@@ -1,4 +1,4 @@
-import { Check, Clock3, ImagePlus, RotateCcw, SunMoon, Trash2, X } from 'lucide-react'
+import { Check, Clock3, ImagePlus, RotateCcw, StickyNote, SunMoon, Trash2, X } from 'lucide-react'
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { dayPhase, type DayPhase } from '@/core/theme/daylight'
 import { Button, Select } from '@/design/components'
@@ -306,6 +306,18 @@ export function RoomEditor({ config, onSave, onCancel }: {
           onClick={() => setDraft((prev) => ({ ...prev, showClock: !(prev.showClock ?? true) }))}
         >
           <Clock3 className="size-4" /> Clock
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          title="Live module cards pinned on hotspots (quote, due tasks, …)"
+          className={cn(
+            'text-room-ink hover:bg-white/10 hover:text-room-ink',
+            (draft.showLiveCards ?? true) && 'bg-white/15',
+          )}
+          onClick={() => setDraft((prev) => ({ ...prev, showLiveCards: !(prev.showLiveCards ?? true) }))}
+        >
+          <StickyNote className="size-4" /> Live cards
         </Button>
         {draft.followDaylight && (
           <div className="flex items-center gap-1">

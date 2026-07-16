@@ -345,6 +345,28 @@ errors otherwise).
 - Docs: COMPANION.md desktop section (run ONE autostart, not both);
   CLAUDE.md commands
 
+## Completed: Honest live cards + fullscreen overlays (2026-07-16)
+
+Owner realized hotspots are regions over arbitrary artwork, so cards
+pretending to be part of the picture break on custom wallpapers. Chose
+(from their options) the badged-chip direction over disabling:
+
+- HotspotCard redesigned as an explicit MyRoom chip: module icon +
+  accent top border on the paper — reads as app UI on ANY wallpaper
+  instead of imitating artwork it may not match. Quotes keep their
+  em-dash attribution; stat cards get plain attributions
+- New `showLiveCards` room setting (default on): editor "Live cards"
+  toggle + WE `showcards` panel property (transient), independent of
+  the clock toggle
+- Room overlays gained a fullscreen toggle (Maximize2/Minimize2 in the
+  frame header) — panel for a glance, fullscreen for deep sessions;
+  per-overlay, not persisted
+- Verified via scratch companion + CDP: badged cards on all five
+  objects at night phase, fullscreen = viewport width, cards toggle
+  hides chips but keeps the clock. (Side effect caught: batch-2's test
+  left `hiddenModules:["tasks"]` in scratch data — the visibility
+  feature doing its job, cleared via API)
+
 ## Active Task Template
 
 ### Task

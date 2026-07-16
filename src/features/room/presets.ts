@@ -92,6 +92,7 @@ export const defaultRoomConfig: RoomConfig = {
   followDaylight: true,
   showHints: true,
   showClock: true,
+  showLiveCards: true,
 }
 
 export interface ResolvedWallpaper {

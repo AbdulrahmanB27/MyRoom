@@ -72,8 +72,9 @@ const project = {
       showgoals: { order: 7, text: 'Show Goals', type: 'bool', value: true },
       showquotes: { order: 8, text: 'Show Quotes', type: 'bool', value: true },
       showclock: { order: 9, text: 'Show clock on the monitor', type: 'bool', value: true },
+      showcards: { order: 10, text: 'Show live cards on hotspots', type: 'bool', value: true },
       insettop: {
-        order: 10,
+        order: 11,
         text: 'Top inset (px) — for desktop bars',
         type: 'slider',
         value: 0,
@@ -83,7 +84,7 @@ const project = {
         editable: true,
       },
       insetbottom: {
-        order: 11,
+        order: 12,
         text: 'Bottom inset (px) — for the taskbar',
         type: 'slider',
         value: 0,

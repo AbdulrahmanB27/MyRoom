@@ -35,6 +35,8 @@ export interface RoomConfig {
   showHints: boolean
   /** Live clock centered in the dashboard (monitor) hotspot. Default on. */
   showClock?: boolean
+  /** Live module cards (quote, due count, …) pinned on hotspots. Default on. */
+  showLiveCards?: boolean
 }
 
 export const DASHBOARD_TARGET = 'dashboard'

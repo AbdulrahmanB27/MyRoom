@@ -1,4 +1,4 @@
-import { Plus, Settings as SettingsIcon, X } from 'lucide-react'
+import { Maximize2, Minimize2, Plus, Settings as SettingsIcon, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
@@ -37,6 +37,8 @@ function OverlayFrame({ targetId, title, icon, accent, children }: {
   const applied = useThemeStore((state) => state.applied)
   const theme = getOverlayTheme(targetId, applied)
   const close = () => navigate('/room')
+  // Full screen for deep sessions in a module; panel for a quick glance.
+  const [expanded, setExpanded] = useState(false)
 
   // Grow out of the hotspot that was clicked; fall back to a right-edge
   // origin for deep links. Computed once per mount.
@@ -54,22 +56,34 @@ function OverlayFrame({ targetId, title, icon, accent, children }: {
     <div className="absolute inset-0 z-20">
       <div className="room-overlay-backdrop absolute inset-0 bg-black/30" onClick={close} />
       <aside
-        className="room-overlay-panel absolute top-0 right-0 bottom-0 flex w-[min(600px,94vw)] flex-col rounded-l-2xl border-l border-line bg-canvas text-ink shadow-lift"
+        className={
+          expanded
+            ? 'room-overlay-panel absolute inset-0 flex flex-col border-line bg-canvas text-ink shadow-lift'
+            : 'room-overlay-panel absolute top-0 right-0 bottom-0 flex w-[min(600px,94vw)] flex-col rounded-l-2xl border-l border-line bg-canvas text-ink shadow-lift'
+        }
         style={{ transformOrigin, ...theme.panel }}
         role="dialog"
         aria-label={title}
       >
         <header
-          className="flex items-center justify-between gap-3 rounded-tl-2xl border-b border-line bg-surface px-5 py-3 text-ink"
+          className={`flex items-center justify-between gap-3 border-b border-line bg-surface px-5 py-3 text-ink ${expanded ? '' : 'rounded-tl-2xl'}`}
           style={{ borderTopColor: accent, borderTopWidth: 3, ...theme.header }}
         >
           <div className="flex items-center gap-2.5">
             <span style={{ color: accent }}>{icon}</span>
             <h2 className="text-base font-semibold">{title}</h2>
           </div>
-          <IconButton label="Close" onClick={close}>
-            <X className="size-4" />
-          </IconButton>
+          <div className="flex items-center gap-1">
+            <IconButton
+              label={expanded ? 'Exit full screen' : 'Full screen'}
+              onClick={() => setExpanded((value) => !value)}
+            >
+              {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+            </IconButton>
+            <IconButton label="Close" onClick={close}>
+              <X className="size-4" />
+            </IconButton>
+          </div>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto p-5" style={theme.body}>
           <ErrorBoundary label={title}>{children}</ErrorBoundary>
