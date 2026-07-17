@@ -48,10 +48,11 @@ export function SimpleShell() {
         </nav>
         <div className="ml-auto flex items-center gap-1 md:mt-auto md:ml-0 md:flex-col md:items-stretch">
           {flags.room && (
+            // The room is desktop-only; small screens stay in simple mode.
             <button
               type="button"
               onClick={() => navigate('/room')}
-              className="flex items-center gap-2.5 rounded-control px-3 py-2 text-sm text-ink-soft transition-colors duration-150 hover:bg-surface-2/60 hover:text-ink"
+              className="hidden items-center gap-2.5 rounded-control px-3 py-2 text-sm text-ink-soft transition-colors duration-150 hover:bg-surface-2/60 hover:text-ink md:flex"
             >
               <Armchair className="size-4" />
               <span className="whitespace-nowrap">Room</span>

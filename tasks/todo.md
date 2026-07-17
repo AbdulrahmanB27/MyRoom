@@ -394,6 +394,33 @@ dropdowns clashing with dark rooms:
   (45 drops, 1 region), snow variant, weather-off leaves zero DOM,
   Open-Meteo reachable, editor chrome fully dark
 
+## Completed: One weather system, per-preset conditions, cards retired, mobile lock (2026-07-17)
+
+Owner: double rain on midnight study; wants more conditions with
+per-wallpaper fitness (never sun over the midnight study, rain as its
+default); retire live cards; basic mobile; asked about no-database sync.
+
+- Baked animated rain stripped from all three midnight-study SVGs; the
+  preset now declares `weather: { regions, supported, default: 'rain' }`
+  so the study still rains by default — through the ONE live system,
+  replaced whenever another condition is active
+- New kinds: thunderstorm (denser rain + double lightning flash),
+  cloudy (blurred drifting clouds), sunny (soft warm glow). Per-preset
+  `supported` lists (no sun on midnight study; customs = particle kinds
+  only); unsupported picks clamp to the preset default. Editor dropdown
+  only offers what fits + "Default (Rain)" label; WE combo carries all
+  + clamps app-side. Auto maps WMO codes to all five kinds
+- Live cards retired per owner: `LIVE_CARDS = false` in RoomShell keeps
+  the whole roomCard pipeline dormant (not deleted); editor toggle, WE
+  property, and config field removed. Still live: glow, clock, weather
+- Mobile: room routes bounce to /simple below 768px; Room nav button
+  hidden on mobile — the phone lives in simple mode
+- Companion `--lan` flag (bind 0.0.0.0): phone on the same Wi-Fi uses
+  http://<pc-ip>:13180 — multi-device sync without any database
+- Verified via scratch companion + CDP: default rain (45 drops, no
+  cards, clock), editor options minus Sunny, sunny→rain clamp, thunder
+  flash, 3 clouds, mobile redirect + hidden Room button
+
 ## Active Task Template
 
 ### Task

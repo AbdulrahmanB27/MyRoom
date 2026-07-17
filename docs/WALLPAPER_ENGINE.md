@@ -50,12 +50,13 @@ overwrites the app's own stored settings.
   dashboard widget on the wallpaper.
 - **Show clock on the monitor**: the live clock rendered in the
   dashboard (monitor) hotspot.
-- **Show live cards on hotspots**: the badged module chips (board
-  quote, due tasks, inbox count, next milestone).
-- **Weather** + **latitude/longitude**: rain or snow behind the preset
-  windows (sparse full-scene on custom art). 'Real weather' follows the
-  actual conditions at the given coordinates (Open-Meteo, keyless);
-  Off renders nothing at all.
+- **Weather** + **latitude/longitude**: rain, snow, thunderstorm,
+  cloudy, or sunny behind the preset windows (particle kinds only,
+  sparse and full-scene, on custom art). Each preset declares what fits
+  — the midnight study never gets sun and rains by default — and an
+  unsupported pick falls back to the artwork's default. 'Real weather'
+  follows the actual conditions at the given coordinates (Open-Meteo,
+  keyless); Off renders nothing at all.
 - **Top/Bottom inset (px)**: letterbox the room into the visible band
   when desktop bars or the taskbar cover the screen edges.
 

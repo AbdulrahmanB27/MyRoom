@@ -1,6 +1,16 @@
 import { DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from './roomConfig'
-import type { WeatherRegion } from './WeatherLayer'
+import type { WeatherKind, WeatherRegion } from './WeatherLayer'
 import type { DayPhase } from '@/core/theme/daylight'
+
+/** What weather this artwork can host, and where. */
+export interface PresetWeather {
+  /** Window glass rects (percent) — where weather lives, behind the panes. */
+  regions: WeatherRegion[]
+  /** Conditions that fit the artwork (no sun over the midnight study). */
+  supported: WeatherKind[]
+  /** Played when the user hasn't chosen; also the unsupported-fallback. */
+  default?: WeatherKind
+}
 
 export interface WallpaperPreset {
   id: string
@@ -12,8 +22,7 @@ export interface WallpaperPreset {
   aspect: number
   /** Hotspots aligned to this artwork, in percent of the image. */
   defaultHotspots: RoomHotspot[]
-  /** Window glass rects (percent) — where weather falls, behind the panes. */
-  weatherRegions?: WeatherRegion[]
+  weather?: PresetWeather
 }
 
 function spots(list: [target: string, x: number, y: number, w: number, h: number][]): RoomHotspot[] {
@@ -44,8 +53,13 @@ export const wallpaperPresets: WallpaperPreset[] = [
       ['ideas', 7.3, 44.4, 14.1, 14.8], // card box on shelf
       ['habits', 9.3, 27.6, 8.0, 16.1], // wall calendar
     ]),
-    // The skylight glass (SVG rect 566,64 788×332 on 1920×1080).
-    weatherRegions: [{ x: 29.5, y: 5.9, w: 41.0, h: 30.8 }],
+    // The skylight glass (SVG rect 566,64 788×332 on 1920×1080). A rainy
+    // night room by nature: rain is its resting state, sun never fits.
+    weather: {
+      regions: [{ x: 29.5, y: 5.9, w: 41.0, h: 30.8 }],
+      supported: ['rain', 'snow', 'thunder', 'cloudy'],
+      default: 'rain',
+    },
   },
   {
     id: 'sunset-loft',
@@ -66,7 +80,10 @@ export const wallpaperPresets: WallpaperPreset[] = [
       ['habits', 86.0, 17.8, 8.9, 17.8], // calendar
     ]),
     // The loft's floor-to-ceiling glass (SVG rect 372,72 1176×796).
-    weatherRegions: [{ x: 19.4, y: 6.7, w: 61.2, h: 73.7 }],
+    weather: {
+      regions: [{ x: 19.4, y: 6.7, w: 61.2, h: 73.7 }],
+      supported: ['rain', 'snow', 'thunder', 'cloudy', 'sunny'],
+    },
   },
   {
     id: 'cozy-library',
@@ -87,7 +104,10 @@ export const wallpaperPresets: WallpaperPreset[] = [
       ['habits', 61.5, 22.4, 8.2, 10.0], // calendar
     ]),
     // The tall side window (SVG rect 56,140 212×450).
-    weatherRegions: [{ x: 2.9, y: 13.0, w: 11.0, h: 41.7 }],
+    weather: {
+      regions: [{ x: 2.9, y: 13.0, w: 11.0, h: 41.7 }],
+      supported: ['rain', 'snow', 'thunder', 'cloudy', 'sunny'],
+    },
   },
 ]
 
@@ -111,8 +131,8 @@ export interface ResolvedWallpaper {
   kind: 'image' | 'video'
   /** True when the art itself is phase-specific — no ambient tint needed. */
   phaseArt: boolean
-  /** Preset window rects for weather; undefined = no known windows (custom). */
-  weatherRegions?: WeatherRegion[]
+  /** Preset weather rules; undefined = custom art (particle kinds, full scene). */
+  weather?: PresetWeather
 }
 
 /**
@@ -136,7 +156,7 @@ export function resolveWallpaper(config: RoomConfig, phase?: DayPhase): Resolved
     aspect: preset.aspect,
     kind: 'image',
     phaseArt: Boolean(phaseSrc),
-    weatherRegions: preset.weatherRegions,
+    weather: preset.weather,
   }
 }
 

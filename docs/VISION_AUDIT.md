@@ -102,11 +102,11 @@ router, relative base) [x], lower-FPS tolerance [x], WE properties panel [x]
   follows the clock.*
 - [x] Monitor clock is live. — *Added 2026-07-16: minute clock centered in the
   dashboard hotspot; editor toggle + WE panel property.*
-- [x] Module objects show useful live state. — *All five as of 2026-07-16:
-  Habits glows with the day color, Quotes shows the board quote, Goals'
-  poster carries the featured goal's vision/next milestone, Tasks' planner
-  shows the due-today load, Ideas' box hints at inbox count (all quiet when
-  there's nothing to say).*
+- [Changed] Module objects show useful live state. — *Built for all five
+  (roomCard chips), then retired by the owner 2026-07-17: text chips never
+  sat right over arbitrary artwork. What remains live on the wallpaper:
+  the habits day-color glow, the monitor clock, and ambient weather. The
+  roomCard pipeline stays dormant behind `LIVE_CARDS` in RoomShell.*
 - [x] Hover animations make objects easier to understand.
 - [x] Ambient motion does not interfere with productivity.
 - [x] Reduced-motion behavior exists. — *`prefers-reduced-motion` honored in

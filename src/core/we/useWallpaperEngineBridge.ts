@@ -53,16 +53,14 @@ export function useWallpaperEngineBridge(storage: StorageInterface): void {
       const showClock = properties.showclock?.value
       if (typeof showClock === 'boolean') useWeOverrides.getState().setShowClock(showClock)
 
-      const showCards = properties.showcards?.value
-      if (typeof showCards === 'boolean') useWeOverrides.getState().setShowCards(showCards)
-
       const weatherMode = properties.weathermode?.value
       if (typeof weatherMode === 'string') {
+        const modes = ['off', 'rain', 'snow', 'thunder', 'cloudy', 'sunny', 'auto'] as const
         useWeOverrides
           .getState()
           .setWeatherMode(
-            weatherMode === 'off' || weatherMode === 'rain' || weatherMode === 'snow' || weatherMode === 'auto'
-              ? weatherMode
+            (modes as readonly string[]).includes(weatherMode)
+              ? (weatherMode as (typeof modes)[number])
               : undefined, // 'app' — hand control back to the room setting
           )
       }

@@ -143,6 +143,40 @@
     margin-left: 9px;
   }
 }
+/* Lightning: dark for seconds, then a double flash. */
+@keyframes room-lightning {
+  0%,
+  84%,
+  88.5%,
+  100% {
+    opacity: 0;
+  }
+  85%,
+  87.5% {
+    opacity: 0.55;
+  }
+  86.5% {
+    opacity: 0.15;
+  }
+}
+/* Clouds cross the whole region; left % tracks the region width. */
+@keyframes room-drift {
+  from {
+    left: -45%;
+  }
+  to {
+    left: 110%;
+  }
+}
+@keyframes room-sunny {
+  0%,
+  100% {
+    opacity: 0.75;
+  }
+  50% {
+    opacity: 1;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .room-weather {
     display: none;

@@ -1,6 +1,6 @@
 import { Eye, EyeOff, LayoutList, Pencil, Plus, Settings } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { Route, Routes, useNavigate } from 'react-router-dom'
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
@@ -18,8 +18,16 @@ import { useAutoWeather } from '@/features/room/useAutoWeather'
 import { useRoomCards } from '@/features/room/useRoomCards'
 import { useRoomGlows } from '@/features/room/useRoomGlows'
 import { useRoomStage } from '@/features/room/useRoomStage'
-import { WeatherLayer } from '@/features/room/WeatherLayer'
+import { FULL_SCENE_KINDS, WeatherLayer } from '@/features/room/WeatherLayer'
 import type { RoomCardContent } from '@/core/types'
+
+/**
+ * Live cards shipped, then were retired by the owner (2026-07-17): text
+ * chips never sat right over arbitrary artwork. The whole pipeline —
+ * roomCard capability, useRoomCards, HotspotCard — stays dormant behind
+ * this flag rather than deleted; flip it to revisit the idea.
+ */
+const LIVE_CARDS = false
 
 /**
  * Live text pinned onto a hotspot (roomCard capability). Deliberately a
@@ -135,7 +143,7 @@ export function RoomShell() {
   const [editing, setEditing] = useState(false)
   const [quickAddOpen, setQuickAddOpen] = useState(false)
   const glows = useRoomGlows(storage)
-  const cards = useRoomCards(storage)
+  const cards = useRoomCards(storage, LIVE_CARDS)
 
   useEffect(() => {
     void configService.load().then(setConfig)
@@ -147,7 +155,6 @@ export function RoomShell() {
   const insetTop = useWeOverrides((state) => state.insetTop)
   const insetBottom = useWeOverrides((state) => state.insetBottom)
   const weShowClock = useWeOverrides((state) => state.showClock)
-  const weShowCards = useWeOverrides((state) => state.showCards)
   const weWeatherMode = useWeOverrides((state) => state.weatherMode)
   const weWeatherLat = useWeOverrides((state) => state.weatherLat)
   const weWeatherLon = useWeOverrides((state) => state.weatherLon)
@@ -165,15 +172,24 @@ export function RoomShell() {
   const clockHotspot = showClock
     ? effectiveConfig.hotspots.find((hotspot) => hotspot.target === DASHBOARD_TARGET)
     : undefined
-  // Cards default on for presets (drawn for them), off on custom art.
-  const showLiveCards = weShowCards ?? effectiveConfig.showLiveCards ?? effectiveConfig.wallpaperId !== 'custom'
-  const weatherMode = weWeatherMode ?? effectiveConfig.weatherMode ?? 'off'
+  // Weather: explicit mode wins; unset falls to the wallpaper's own
+  // default (the midnight study rains). A condition the artwork doesn't
+  // support (sun over the midnight study) clamps to that default too.
+  const weatherMode = weWeatherMode ?? effectiveConfig.weatherMode
   const autoKind = useAutoWeather(
     weatherMode === 'auto',
     weWeatherLat ?? effectiveConfig.weatherLat,
     weWeatherLon ?? effectiveConfig.weatherLon,
   )
-  const weatherKind = weatherMode === 'rain' || weatherMode === 'snow' ? weatherMode : weatherMode === 'auto' ? autoKind : undefined
+  const supportedKinds = wallpaper.weather?.supported ?? FULL_SCENE_KINDS
+  const requestedKind =
+    weatherMode === 'auto' ? autoKind : weatherMode === 'off' ? undefined : (weatherMode ?? wallpaper.weather?.default)
+  const weatherKind =
+    requestedKind === undefined
+      ? undefined
+      : supportedKinds.includes(requestedKind)
+        ? requestedKind
+        : wallpaper.weather?.default
 
   async function saveConfig(next: RoomConfig) {
     setConfig(next)
@@ -186,6 +202,11 @@ export function RoomShell() {
     const next = { ...config, showHints: !config.showHints }
     setConfig(next)
     await configService.save(next)
+  }
+
+  // The room is a desktop surface; small screens live in simple mode.
+  if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
+    return <Navigate to="/simple" replace />
   }
 
   if (editing && config) {
@@ -224,14 +245,14 @@ export function RoomShell() {
             style={{ background: scrim }}
           />
         )}
-        {weatherKind && <WeatherLayer kind={weatherKind} regions={wallpaper.weatherRegions} />}
+        {weatherKind && <WeatherLayer kind={weatherKind} regions={wallpaper.weather?.regions} />}
         {config?.hotspots.filter((hotspot) => !weHidden.includes(hotspot.target) && !appHidden.includes(hotspot.target)).map((hotspot) => (
           <HotspotButton
             key={hotspot.id}
             hotspot={hotspot}
             showHint={config.showHints}
             glow={glows[hotspot.target]}
-            card={showLiveCards ? cards[hotspot.target] : undefined}
+            card={LIVE_CARDS ? cards[hotspot.target] : undefined}
             onOpen={(origin) =>
               navigate(
                 hotspot.target === DASHBOARD_TARGET

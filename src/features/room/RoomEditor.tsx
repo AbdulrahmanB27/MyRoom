@@ -1,14 +1,23 @@
-import { Check, Clock3, ImagePlus, RotateCcw, StickyNote, SunMoon, Trash2, X } from 'lucide-react'
+import { Check, Clock3, ImagePlus, RotateCcw, SunMoon, Trash2, X } from 'lucide-react'
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { dayPhase, type DayPhase } from '@/core/theme/daylight'
 import { Button, Select } from '@/design/components'
 import { cn } from '@/design/cn'
 import { getPreset, phaseScrims, resolveWallpaper, wallpaperPresets } from './presets'
+import { FULL_SCENE_KINDS, type WeatherKind } from './WeatherLayer'
 import { newHotspotId, type RoomConfig, type RoomHotspot } from './roomConfig'
 import { getRoomTarget, getRoomTargets } from './targets'
 import { useRoomStage } from './useRoomStage'
 
 const PHASES: DayPhase[] = ['day', 'dusk', 'night']
+
+const WEATHER_LABELS: Record<WeatherKind, string> = {
+  rain: 'Rain',
+  snow: 'Snow',
+  thunder: 'Thunderstorm',
+  cloudy: 'Cloudy',
+  sunny: 'Sunny',
+}
 
 type Drag =
   | { kind: 'draw'; startX: number; startY: number; x: number; y: number; w: number; h: number }
@@ -37,6 +46,9 @@ export function RoomEditor({ config, onSave, onCancel }: {
 
   const wallpaper = resolveWallpaper(draft, draft.followDaylight ? previewPhase : undefined)
   const scrim = draft.followDaylight && !wallpaper.phaseArt ? phaseScrims[previewPhase] : undefined
+  // Only conditions this artwork can host (customs: the particle kinds).
+  const weatherSupported = wallpaper.weather?.supported ?? FULL_SCENE_KINDS
+  const weatherDefault = wallpaper.weather?.default
   const { containerRef, stageStyle } = useRoomStage(wallpaper.aspect)
   const targets = getRoomTargets()
 
@@ -308,34 +320,27 @@ export function RoomEditor({ config, onSave, onCancel }: {
         >
           <Clock3 className="size-4" /> Clock
         </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          title="Live module cards pinned on hotspots (quote, due tasks, …)"
-          className={cn(
-            'text-room-ink hover:bg-white/10 hover:text-room-ink',
-            (draft.showLiveCards ?? draft.wallpaperId !== 'custom') && 'bg-white/15',
-          )}
-          onClick={() =>
+        <Select
+          value={draft.weatherMode ?? 'default'}
+          onChange={(event) =>
             setDraft((prev) => ({
               ...prev,
-              showLiveCards: !(prev.showLiveCards ?? prev.wallpaperId !== 'custom'),
+              weatherMode:
+                event.target.value === 'default' ? undefined : (event.target.value as RoomConfig['weatherMode']),
             }))
-          }
-        >
-          <StickyNote className="size-4" /> Live cards
-        </Button>
-        <Select
-          value={draft.weatherMode ?? 'off'}
-          onChange={(event) =>
-            setDraft((prev) => ({ ...prev, weatherMode: event.target.value as RoomConfig['weatherMode'] }))
           }
           aria-label="Weather"
           tone="dark"
         >
+          <option value="default">
+            {weatherDefault ? `Default (${WEATHER_LABELS[weatherDefault]})` : 'Default (clear)'}
+          </option>
           <option value="off">No weather</option>
-          <option value="rain">Rain</option>
-          <option value="snow">Snow</option>
+          {weatherSupported.map((kind) => (
+            <option key={kind} value={kind}>
+              {WEATHER_LABELS[kind]}
+            </option>
+          ))}
           <option value="auto">Real weather</option>
         </Select>
         {draft.weatherMode === 'auto' && (

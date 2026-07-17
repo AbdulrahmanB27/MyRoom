@@ -186,8 +186,13 @@ if (isMain) {
     return index !== -1 ? process.argv[index + 1] : undefined
   }
   const appData = process.env.APPDATA ?? join(process.env.HOME ?? '.', '.config')
+  // --lan exposes the companion to the local network (phone/tablet on the
+  // same Wi-Fi browse to http://<pc-ip>:13180 and share this dataset).
+  // Unauthenticated by design — only use it on networks you trust.
+  const lan = process.argv.includes('--lan')
   const companion = createCompanionServer({
     port: Number(arg('--port') ?? process.env.COMPANION_PORT ?? DEFAULT_PORT),
+    host: lan ? '0.0.0.0' : '127.0.0.1',
     dataFile: arg('--data') ?? join(appData, 'MyRoom', 'data.json'),
     staticDir: arg('--dir') ?? resolve(dirname(fileURLToPath(import.meta.url)), '..', 'dist'),
   })

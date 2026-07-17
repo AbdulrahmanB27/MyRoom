@@ -42,7 +42,14 @@ npm run build        # the companion serves the regular web build (dist/)
 npm run companion    # http://localhost:13180, data in %APPDATA%\MyRoom
 ```
 
-Options: `node companion/server.mjs --port 13180 --data <file> --dir <dist>`.
+Options: `node companion/server.mjs --port 13180 --data <file> --dir <dist> [--lan]`.
+
+`--lan` binds 0.0.0.0 instead of localhost: a phone or tablet **on the
+same Wi-Fi** can browse to `http://<pc-ip>:13180` (find the IP with
+`ipconfig`) and work against this same dataset — multi-device sync with
+no cloud and no account, whenever the PC is on. The API has no auth, so
+only use it on networks you trust; Windows will ask once to allow
+Node through the firewall.
 
 ## Running it in the background (recommended)
 

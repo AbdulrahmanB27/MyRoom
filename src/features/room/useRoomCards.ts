@@ -9,13 +9,13 @@ import type { RoomCardContent, StorageInterface } from '@/core/types'
  * whenever the wallpaper comes back to the front, so pinning a new
  * quote shows on the board the moment the overlay closes.
  */
-export function useRoomCards(storage: StorageInterface): Record<string, RoomCardContent> {
+export function useRoomCards(storage: StorageInterface, enabled = true): Record<string, RoomCardContent> {
   const location = useLocation()
   const wallpaperInFront = location.pathname === '/room'
   const [cards, setCards] = useState<Record<string, RoomCardContent>>({})
 
   useEffect(() => {
-    if (!wallpaperInFront) return
+    if (!enabled || !wallpaperInFront) return
     let cancelled = false
     const sources = registry.getAll().filter((module) => module.supportsHub && module.capabilities?.roomCard)
     void Promise.all(
@@ -30,7 +30,7 @@ export function useRoomCards(storage: StorageInterface): Record<string, RoomCard
     return () => {
       cancelled = true
     }
-  }, [storage, wallpaperInFront])
+  }, [storage, wallpaperInFront, enabled])
 
   return cards
 }
