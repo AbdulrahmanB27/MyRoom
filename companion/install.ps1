@@ -3,7 +3,9 @@
 #  - drops it in the user's Startup folder so it runs at every login
 #  - starts it now
 # Re-run any time (e.g. after `npm run build`) - it restarts the server.
-# Undo with companion/uninstall.ps1.
+# -Lan opens it to the local network (phone on the same Wi-Fi syncs via
+# http://<pc-ip>:13180). Undo with companion/uninstall.ps1.
+param([switch]$Lan)
 $ErrorActionPreference = 'Stop'
 
 $repo = Split-Path -Parent $PSScriptRoot
@@ -23,7 +25,9 @@ if ($existing) {
 
 # Hidden launcher: wscript runs node with no window at all.
 $launcher = Join-Path ([Environment]::GetFolderPath('Startup')) 'MyRoom Companion.vbs'
-$vbs = 'CreateObject("WScript.Shell").Run """' + $node + '"" ""' + $serverPath + '""", 0, False'
+$lanArg = ''
+if ($Lan) { $lanArg = ' --lan' }
+$vbs = 'CreateObject("WScript.Shell").Run """' + $node + '"" ""' + $serverPath + '""' + $lanArg + '", 0, False'
 Set-Content -Path $launcher -Value $vbs -Encoding ASCII
 
 # Start it now, the same hidden way login will.
@@ -36,6 +40,10 @@ try {
     Write-Host 'MyRoom companion installed and running at http://localhost:13180'
     Write-Host "Starts automatically at login (launcher: $launcher)"
     Write-Host "Data file: $env:APPDATA\MyRoom\data.json"
+    if ($Lan) {
+      $ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.PrefixOrigin -eq 'Dhcp' } | Select-Object -First 1).IPAddress
+      Write-Host "LAN mode: other devices on this network can use http://$($ip):13180"
+    }
   } else {
     Write-Warning 'Port 13180 answered but not as the companion - is something else using it?'
   }

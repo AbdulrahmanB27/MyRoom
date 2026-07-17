@@ -85,8 +85,12 @@ function OverlayFrame({ targetId, title, icon, accent, children }: {
             </IconButton>
           </div>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto p-5" style={theme.body}>
-          <ErrorBoundary label={title}>{children}</ErrorBoundary>
+        <div className="min-h-0 flex-1 overflow-y-auto" style={theme.body}>
+          {/* Full screen reads like simple mode: a centered column, not
+              a 600px layout stretched across the monitor. */}
+          <div className={expanded ? 'mx-auto max-w-4xl p-5 md:p-8' : 'p-5'}>
+            <ErrorBoundary label={title}>{children}</ErrorBoundary>
+          </div>
         </div>
       </aside>
     </div>
