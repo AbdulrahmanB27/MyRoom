@@ -1,4 +1,4 @@
-import { ArrowUpDown, Check, Clock3, ImagePlus, RotateCcw, SunMoon, Trash2, X } from 'lucide-react'
+import { ArrowUpDown, Check, Clock3, HelpCircle, ImagePlus, RotateCcw, SunMoon, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { dayPhase, type DayPhase } from '@/core/theme/daylight'
 import { Button, Select } from '@/design/components'
@@ -197,16 +197,37 @@ export function RoomEditor({ config, onSave, onCancel }: {
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // The floating bar can cover hotspots near an edge — let it swap ends.
+  // The floating bar can cover hotspots near an edge — the corner arrows
+  // or a short vertical drag on the bar snap it to the other edge.
   const [barAtBottom, setBarAtBottom] = useState(false)
+
+  function handleBarDown(event: ReactPointerEvent) {
+    // Drags that start inside a dropdown list or an input are scrolling
+    // or text-editing, not moving the bar.
+    if ((event.target as HTMLElement).closest('[role="listbox"], input')) return
+    const startY = event.clientY
+    const fromBottom = barAtBottom
+    function onMove(pointer: PointerEvent) {
+      const dy = pointer.clientY - startY
+      if (fromBottom ? dy < -48 : dy > 48) {
+        setBarAtBottom(!fromBottom)
+        stop()
+      }
+    }
+    function stop() {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', stop)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', stop)
+  }
 
   const activePreset = getPreset(draft.wallpaperId)
 
   return (
-    <div ref={containerRef} className="relative h-full touch-none overflow-hidden bg-room-bg text-room-ink">
+    <div ref={containerRef} className="relative h-full touch-none overflow-hidden bg-room-bg text-room-ink select-none">
       <div style={stageStyle}>
         {wallpaper.kind === 'video' ? (
           <video
@@ -293,6 +314,7 @@ export function RoomEditor({ config, onSave, onCancel }: {
 
       {/* Toolbar */}
       <div
+        onPointerDown={handleBarDown}
         className={cn(
           'absolute left-1/2 z-10 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-panel border border-white/15 bg-black/60 px-3 py-2 backdrop-blur-sm',
           barAtBottom ? 'bottom-3' : 'top-3',
@@ -462,24 +484,39 @@ export function RoomEditor({ config, onSave, onCancel }: {
             <RotateCcw className="size-4" /> Reset spots
           </Button>
         )}
-        <span className="px-1 text-xs text-room-ink/60">
-          Drag on the wallpaper to add a hotspot · paste (Ctrl+V) an image to make it the wallpaper
-        </span>
-        <Button
-          size="sm"
-          variant="ghost"
-          title="Move this bar to the other edge"
-          className="text-room-ink hover:bg-white/10 hover:text-room-ink"
-          onClick={() => setBarAtBottom((value) => !value)}
-        >
-          <ArrowUpDown className="size-4" />
-        </Button>
         <Button size="sm" variant="ghost" className="text-room-ink hover:bg-white/10 hover:text-room-ink" onClick={onCancel}>
           <X className="size-4" /> Cancel
         </Button>
         <Button size="sm" variant="primary" className="bg-room-glow text-room-bg hover:opacity-90" onClick={() => onSave(draft)}>
           <Check className="size-4" /> Save room
         </Button>
+        <span className="group relative flex">
+          <span
+            tabIndex={0}
+            aria-label="Editor tips"
+            className="flex size-7 cursor-help items-center justify-center rounded-md text-room-ink/50 hover:bg-white/10 hover:text-room-ink focus:outline-none"
+          >
+            <HelpCircle className="size-3.5" />
+          </span>
+          <span
+            className={cn(
+              'pointer-events-none absolute right-0 z-20 hidden w-64 rounded-md border border-white/15 bg-black/85 px-2.5 py-2 text-xs leading-relaxed text-room-ink/90 backdrop-blur-sm group-hover:block group-focus-within:block',
+              barAtBottom ? 'bottom-full mb-2' : 'top-full mt-2',
+            )}
+          >
+            Drag on the wallpaper to add a hotspot. Paste (Ctrl+V) an image or video to make it the
+            wallpaper. Drag this bar up or down (or click the arrows) to move it to the other edge.
+          </span>
+        </span>
+        <button
+          type="button"
+          aria-label="Move this bar to the other edge"
+          title="Move this bar to the other edge"
+          onClick={() => setBarAtBottom((value) => !value)}
+          className="flex size-7 items-center justify-center rounded-md text-room-ink/50 hover:bg-white/10 hover:text-room-ink"
+        >
+          <ArrowUpDown className="size-3.5" />
+        </button>
       </div>
 
       <input
