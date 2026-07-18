@@ -421,6 +421,25 @@ default); retire live cards; basic mobile; asked about no-database sync.
   cards, clock), editor options minus Sunny, sunny→rain clamp, thunder
   flash, 3 clouds, mobile redirect + hidden Room button
 
+## Completed: Wi-Fi sharing toggle in Settings + fullscreen rebuild (2026-07-18)
+
+Owner wanted LAN sync without commands, and fullscreen still looked
+stretched (the extension bundle carries its own UI copy — rebuilt).
+
+- Companion API `/api/lan`: GET state+urls, POST toggles, persists to
+  `%APPDATA%\MyRoom\companion.json`, and live-rebinds the Node server
+  (close → closeAllConnections → listen on the new host). CLI `--lan`
+  is now a per-run force; `companion:install -Lan` writes the config
+  (launcher stays plain so the UI toggle survives restarts)
+- Settings → Your data → "Share on this Wi-Fi": toggle + the exact
+  addresses another device opens + trusted-network warning. Desktop app
+  (Rust) reads the same config at startup and serves /api/lan with
+  `restart: true` (tiny_http binds once); UI shows the restart note
+- Verified: off→on rebind reachable at the real LAN IP, UI toggle off
+  → LAN dark, localhost uninterrupted, settings row rendered
+- Real companion restarted on the new server; extension + wallpaper
+  packages rebuilt (fullscreen center fix included)
+
 ## Active Task Template
 
 ### Task

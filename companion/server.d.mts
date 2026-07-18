@@ -14,4 +14,6 @@ export declare function createCompanionServer(options?: {
   host?: string
   dataFile?: string
   staticDir?: string
+  /** Force LAN sharing for this run; unset reads companion.json. */
+  lan?: boolean
 }): CompanionServer

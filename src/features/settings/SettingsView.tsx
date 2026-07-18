@@ -1,9 +1,10 @@
-import { AlertTriangle, Download, ShieldCheck, Upload } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { AlertTriangle, Download, ShieldCheck, Upload, Wifi } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { createSettingsService } from '@/core/settings/settingsService'
+import { getCompanionUrl } from '@/core/storage/companionDetect'
 import { formatBytes, getStorageStatus } from '@/core/storage/persistence'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { Button, Input, Panel, SectionHeader, Select } from '@/design/components'
@@ -13,6 +14,92 @@ import type { AppSettings, ExportBundle } from '@/core/types'
 import { DEFAULT_APP_SETTINGS } from '@/core/types'
 
 const CONFIRM_WORD = 'erase'
+
+interface LanState {
+  lan: boolean
+  urls: string[]
+  /** Set by the desktop app, which applies the change on next launch. */
+  restart?: boolean
+}
+
+/**
+ * Wi-Fi sharing for the companion: off = localhost only; on = other
+ * devices on the same network open the shown address and work against
+ * this same dataset. Persisted by the companion (companion.json).
+ */
+function LanSharingRow() {
+  const [state, setState] = useState<LanState | undefined>()
+  const base = getCompanionUrl() ?? ''
+
+  useEffect(() => {
+    let cancelled = false
+    void fetch(`${base}/api/lan`)
+      .then((response) => response.json())
+      .then((body: LanState) => {
+        if (!cancelled) setState(body)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [base])
+
+  async function toggle(next: boolean) {
+    setState((prev) => (prev ? { ...prev, lan: next } : prev))
+    try {
+      const response = await fetch(`${base}/api/lan`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ lan: next }),
+      })
+      setState((await response.json()) as LanState)
+    } catch {
+      // The server rebinds right after answering; refresh the state shortly.
+      setTimeout(() => {
+        void fetch(`${base}/api/lan`)
+          .then((r) => r.json())
+          .then(setState)
+          .catch(() => {})
+      }, 600)
+    }
+  }
+
+  if (state === undefined) return null
+  return (
+    <div className="rounded-control bg-surface-2/50 px-3 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
+        <div>
+          <span className="flex items-center gap-1.5 text-sm">
+            <Wifi className="size-3.5" /> Share on this Wi-Fi
+          </span>
+          <span className="block text-xs text-ink-soft">
+            Other devices on your network use this same data. No password — trusted networks only.
+          </span>
+        </div>
+        <input
+          type="checkbox"
+          checked={state.lan}
+          onChange={(event) => void toggle(event.target.checked)}
+          aria-label="Share on this Wi-Fi"
+          className="size-4 accent-[var(--color-ink)]"
+        />
+      </div>
+      {state.lan && state.urls.length > 0 && (
+        <p className="mt-1.5 text-xs text-ink-soft">
+          On your phone or another device, open{' '}
+          {state.urls.map((url) => (
+            <code key={url} className="mr-2 rounded bg-surface-2 px-1.5 py-0.5 tabular-nums">
+              {url}
+            </code>
+          ))}
+        </p>
+      )}
+      {state.lan && state.restart && (
+        <p className="mt-1.5 text-xs text-ink-soft">Restart the MyRoom desktop app to apply.</p>
+      )}
+    </div>
+  )
+}
 
 /** The hub settings surface: app-level settings plus every module's. */
 export function SettingsView() {
@@ -131,10 +218,13 @@ export function SettingsView() {
       <Panel className="space-y-3">
         <h3 className="text-sm font-semibold">Your data</h3>
         {storage.kind === 'companion' ? (
-          <p className="flex items-center gap-1.5 text-xs text-ink-soft">
-            <ShieldCheck className="size-3.5 shrink-0" style={{ color: 'var(--color-habits)' }} />
-            Connected to the companion — data lives in files on this PC, shared by every MyRoom surface.
-          </p>
+          <>
+            <p className="flex items-center gap-1.5 text-xs text-ink-soft">
+              <ShieldCheck className="size-3.5 shrink-0" style={{ color: 'var(--color-habits)' }} />
+              Connected to the companion — data lives in files on this PC, shared by every MyRoom surface.
+            </p>
+            <LanSharingRow />
+          </>
         ) : (
           <p className="text-xs text-ink-soft">
             Everything lives locally in this browser (or wallpaper). Backups carry all modules, links, and settings in

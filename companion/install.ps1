@@ -25,9 +25,13 @@ if ($existing) {
 
 # Hidden launcher: wscript runs node with no window at all.
 $launcher = Join-Path ([Environment]::GetFolderPath('Startup')) 'MyRoom Companion.vbs'
-$lanArg = ''
-if ($Lan) { $lanArg = ' --lan' }
-$vbs = 'CreateObject("WScript.Shell").Run """' + $node + '"" ""' + $serverPath + '""' + $lanArg + '", 0, False'
+# LAN preference lives in companion.json (the app's settings toggle it
+# too); the launcher itself stays plain so the toggle survives restarts.
+if ($Lan) {
+  New-Item -ItemType Directory -Force "$env:APPDATA\MyRoom" | Out-Null
+  Set-Content -Path "$env:APPDATA\MyRoom\companion.json" -Value '{"lan":true}' -Encoding ASCII
+}
+$vbs = 'CreateObject("WScript.Shell").Run """' + $node + '"" ""' + $serverPath + '""", 0, False'
 Set-Content -Path $launcher -Value $vbs -Encoding ASCII
 
 # Start it now, the same hidden way login will.

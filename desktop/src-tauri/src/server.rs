@@ -28,6 +28,10 @@ pub struct Store {
     data: Mutex<HashMap<String, Map<String, Value>>>,
     dirty: AtomicBool,
     path: PathBuf,
+    /// companion.json next to the data file; shared with the Node server.
+    config_file: PathBuf,
+    /// LAN sharing as loaded at startup (this server binds once).
+    lan: AtomicBool,
 }
 
 impl Store {
@@ -50,7 +54,13 @@ impl Store {
                 }
             }
         }
-        Store { data: Mutex::new(data), dirty: AtomicBool::new(false), path }
+        let config_file = path.parent().map(|p| p.join("companion.json")).unwrap_or_else(|| PathBuf::from("companion.json"));
+        let lan = fs::read_to_string(&config_file)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .and_then(|cfg| cfg.get("lan").and_then(Value::as_bool))
+            .unwrap_or(false);
+        Store { data: Mutex::new(data), dirty: AtomicBool::new(false), path, config_file, lan: AtomicBool::new(lan) }
     }
 
     fn save(&self) {
@@ -92,7 +102,8 @@ pub fn start(dist: PathBuf, data_file: PathBuf) -> Arc<Store> {
         saver.flush();
     });
 
-    match Server::http(HOST) {
+    let bind = if store.lan.load(Ordering::SeqCst) { "0.0.0.0:13180" } else { HOST };
+    match Server::http(bind) {
         Ok(server) => {
             let handler = store.clone();
             thread::spawn(move || {
@@ -107,6 +118,20 @@ pub fn start(dist: PathBuf, data_file: PathBuf) -> Arc<Store> {
         }
     }
     store
+}
+
+/// The machine's primary LAN address, via the UDP-connect trick (no
+/// packets are sent). Std-only; Rust has no interface enumeration.
+fn lan_urls() -> Vec<String> {
+    use std::net::UdpSocket;
+    let Ok(socket) = UdpSocket::bind("0.0.0.0:0") else { return vec![] };
+    if socket.connect("8.8.8.8:80").is_err() {
+        return vec![];
+    }
+    match socket.local_addr() {
+        Ok(addr) => vec![format!("http://{}:13180", addr.ip())],
+        Err(_) => vec![],
+    }
 }
 
 fn valid_name(name: &str) -> bool {
@@ -184,6 +209,22 @@ fn handle_api(mut request: Request, store: &Store, pathname: &str) {
 
     if pathname == "/api/ping" && method == Method::Get {
         return send_json(request, 200, json!({ "ok": true, "app": "myroom-companion", "version": 1 }));
+    }
+    if pathname == "/api/lan" && method == Method::Get {
+        let lan = store.lan.load(Ordering::SeqCst);
+        return send_json(request, 200, json!({ "lan": lan, "urls": if lan { lan_urls() } else { vec![] } }));
+    }
+    if pathname == "/api/lan" && method == Method::Post {
+        // Persist for both servers; this one binds at startup, so the
+        // change applies when the app next launches (restart: true).
+        let next = read_body(&mut request).and_then(|b| b.get("lan").and_then(Value::as_bool)) == Some(true);
+        store.lan.store(next, Ordering::SeqCst);
+        let _ = fs::write(&store.config_file, json!({ "lan": next }).to_string());
+        return send_json(
+            request,
+            200,
+            json!({ "lan": next, "urls": if next { lan_urls() } else { vec![] }, "restart": true }),
+        );
     }
     if pathname == "/api/data" && method == Method::Get {
         let data = store.data.lock().unwrap();

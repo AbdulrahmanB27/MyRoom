@@ -5,6 +5,7 @@
 // adapters can never drift. See docs/COMPANION.md.
 import { createServer } from 'node:http'
 import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs'
+import { networkInterfaces } from 'node:os'
 import { dirname, extname, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -27,7 +28,36 @@ const MIME = {
 
 const COLLECTION_NAME = /^[\w.-]+$/
 
-export function createCompanionServer({ port = DEFAULT_PORT, host = '127.0.0.1', dataFile, staticDir } = {}) {
+export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, staticDir, lan } = {}) {
+  // ---- LAN sharing -------------------------------------------------------
+  // Off = localhost only (nothing on the network can see the server).
+  // On = bound to 0.0.0.0 so devices on the same Wi-Fi share this data.
+  // Persisted in companion.json next to the data file; the settings UI
+  // toggles it live via /api/lan. An explicit `host` option (tests)
+  // pins the bind address and disables the whole mechanism.
+  const configFile = join(dirname(dataFile), 'companion.json')
+  function readConfig() {
+    try {
+      return JSON.parse(readFileSync(configFile, 'utf8'))
+    } catch {
+      return {}
+    }
+  }
+  let lanEnabled = lan ?? readConfig().lan === true
+  const bindHost = () => host ?? (lanEnabled ? '0.0.0.0' : '127.0.0.1')
+  function saveConfig() {
+    mkdirSync(dirname(configFile), { recursive: true })
+    writeFileSync(configFile, JSON.stringify({ ...readConfig(), lan: lanEnabled }))
+  }
+  function lanUrls() {
+    if (!lanEnabled) return []
+    const activePort = server.address()?.port ?? port
+    return Object.values(networkInterfaces())
+      .flat()
+      .filter((net) => net && net.family === 'IPv4' && !net.internal)
+      .map((net) => `http://${net.address}:${activePort}`)
+  }
+
   // ---- file-backed store -------------------------------------------------
   /** @type {{ collections: Record<string, Record<string, object>> }} */
   let data = { collections: {} }
@@ -80,6 +110,23 @@ export function createCompanionServer({ port = DEFAULT_PORT, host = '127.0.0.1',
     const parts = pathname.split('/').filter(Boolean) // ['api', ...]
     if (pathname === '/api/ping' && req.method === 'GET') {
       return json(res, 200, { ok: true, app: 'myroom-companion', version: 1 })
+    }
+    if (pathname === '/api/lan' && req.method === 'GET') {
+      return json(res, 200, { lan: lanEnabled, urls: lanUrls() })
+    }
+    if (pathname === '/api/lan' && req.method === 'POST') {
+      const body = await readBody(req)
+      const next = body?.lan === true
+      if (next !== lanEnabled) {
+        lanEnabled = next
+        saveConfig()
+        // Respond first, then rebind on the new address.
+        setTimeout(() => {
+          server.close(() => server.listen(port, bindHost()))
+          server.closeAllConnections?.()
+        }, 120)
+      }
+      return json(res, 200, { lan: lanEnabled, urls: lanUrls() })
     }
     if (pathname === '/api/data' && req.method === 'GET') {
       const collections = Object.fromEntries(
@@ -168,7 +215,7 @@ export function createCompanionServer({ port = DEFAULT_PORT, host = '127.0.0.1',
     start: () =>
       new Promise((resolvePromise, reject) => {
         server.once('error', reject)
-        server.listen(port, host, () => resolvePromise({ port: server.address().port }))
+        server.listen(port, bindHost(), () => resolvePromise({ port: server.address().port }))
       }),
     stop: () =>
       new Promise((resolvePromise) => {
@@ -186,13 +233,11 @@ if (isMain) {
     return index !== -1 ? process.argv[index + 1] : undefined
   }
   const appData = process.env.APPDATA ?? join(process.env.HOME ?? '.', '.config')
-  // --lan exposes the companion to the local network (phone/tablet on the
-  // same Wi-Fi browse to http://<pc-ip>:13180 and share this dataset).
-  // Unauthenticated by design — only use it on networks you trust.
-  const lan = process.argv.includes('--lan')
+  // LAN sharing normally lives in companion.json (toggled from the app's
+  // settings). --lan forces it on for this run — trusted networks only.
   const companion = createCompanionServer({
     port: Number(arg('--port') ?? process.env.COMPANION_PORT ?? DEFAULT_PORT),
-    host: lan ? '0.0.0.0' : '127.0.0.1',
+    lan: process.argv.includes('--lan') ? true : undefined,
     dataFile: arg('--data') ?? join(appData, 'MyRoom', 'data.json'),
     staticDir: arg('--dir') ?? resolve(dirname(fileURLToPath(import.meta.url)), '..', 'dist'),
   })

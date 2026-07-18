@@ -44,12 +44,21 @@ npm run companion    # http://localhost:13180, data in %APPDATA%\MyRoom
 
 Options: `node companion/server.mjs --port 13180 --data <file> --dir <dist> [--lan]`.
 
-`--lan` binds 0.0.0.0 instead of localhost: a phone or tablet **on the
-same Wi-Fi** can browse to `http://<pc-ip>:13180` (find the IP with
-`ipconfig`) and work against this same dataset — multi-device sync with
-no cloud and no account, whenever the PC is on. The API has no auth, so
-only use it on networks you trust; Windows will ask once to allow
-Node through the firewall.
+## Sharing on the local network (Wi-Fi sync)
+
+Settings → Your data → **"Share on this Wi-Fi"** — a toggle that flips
+the running server between localhost-only (default: invisible to the
+network) and LAN-wide, and shows the address other devices open (e.g.
+`http://192.168.1.x:13180`). Devices that open that address work
+against this same dataset live; devices that don't share nothing.
+The preference persists in `%APPDATA%\MyRoom\companion.json` (shared by
+the Node server and the desktop app — the app applies it on next
+launch). The API has no auth, so trusted networks only; Windows asks
+once to allow Node through the firewall.
+
+Equivalents: `npm run companion -- --lan` (force for one run) and
+`npm run companion:install -- -Lan` (write the preference during
+install).
 
 ## Running it in the background (recommended)
 
