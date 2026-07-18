@@ -209,6 +209,12 @@ export function RoomShell() {
     return <Navigate to="/simple" replace />
   }
 
+  // Hold a calm blank until the stored room arrives — never flash the
+  // default wallpaper (or its clock) before the real one on a new tab.
+  if (config === null) {
+    return <div className="h-full bg-room-bg" />
+  }
+
   if (editing && config) {
     return <RoomEditor config={config} onSave={saveConfig} onCancel={() => setEditing(false)} />
   }

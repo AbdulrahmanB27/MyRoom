@@ -1,5 +1,5 @@
-import { Check, Clock3, ImagePlus, RotateCcw, SunMoon, Trash2, X } from 'lucide-react'
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { ArrowUpDown, Check, Clock3, ImagePlus, RotateCcw, SunMoon, Trash2, X } from 'lucide-react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { dayPhase, type DayPhase } from '@/core/theme/daylight'
 import { Button, Select } from '@/design/components'
 import { cn } from '@/design/cn'
@@ -182,6 +182,27 @@ export function RoomEditor({ config, onSave, onCancel }: {
     reader.readAsDataURL(file)
   }
 
+  // Ctrl+V anywhere in the editor: a pasted image (or video) becomes
+  // the wallpaper — no file dialog needed.
+  useEffect(() => {
+    function onPaste(event: ClipboardEvent) {
+      const item = Array.from(event.clipboardData?.items ?? []).find(
+        (entry) => entry.type.startsWith('image/') || entry.type.startsWith('video/'),
+      )
+      const file = item?.getAsFile()
+      if (!file) return
+      event.preventDefault()
+      uploadTarget.current = 'base'
+      handleUpload(file)
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // The floating bar can cover hotspots near an edge — let it swap ends.
+  const [barAtBottom, setBarAtBottom] = useState(false)
+
   const activePreset = getPreset(draft.wallpaperId)
 
   return (
@@ -271,7 +292,12 @@ export function RoomEditor({ config, onSave, onCancel }: {
       </div>
 
       {/* Toolbar */}
-      <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-panel border border-white/15 bg-black/60 px-3 py-2 backdrop-blur-sm">
+      <div
+        className={cn(
+          'absolute left-1/2 z-10 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-panel border border-white/15 bg-black/60 px-3 py-2 backdrop-blur-sm',
+          barAtBottom ? 'bottom-3' : 'top-3',
+        )}
+      >
         <Select
           value={draft.wallpaperId}
           onChange={(event) => selectWallpaper(event.target.value)}
@@ -436,7 +462,18 @@ export function RoomEditor({ config, onSave, onCancel }: {
             <RotateCcw className="size-4" /> Reset spots
           </Button>
         )}
-        <span className="px-1 text-xs text-room-ink/60">Drag on the wallpaper to add a hotspot</span>
+        <span className="px-1 text-xs text-room-ink/60">
+          Drag on the wallpaper to add a hotspot · paste (Ctrl+V) an image to make it the wallpaper
+        </span>
+        <Button
+          size="sm"
+          variant="ghost"
+          title="Move this bar to the other edge"
+          className="text-room-ink hover:bg-white/10 hover:text-room-ink"
+          onClick={() => setBarAtBottom((value) => !value)}
+        >
+          <ArrowUpDown className="size-4" />
+        </Button>
         <Button size="sm" variant="ghost" className="text-room-ink hover:bg-white/10 hover:text-room-ink" onClick={onCancel}>
           <X className="size-4" /> Cancel
         </Button>

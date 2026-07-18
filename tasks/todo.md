@@ -440,6 +440,21 @@ stretched (the extension bundle carries its own UI copy — rebuilt).
 - Real companion restarted on the new server; extension + wallpaper
   packages rebuilt (fullscreen center fix included)
 
+## Completed: Paste wallpapers, movable editor bar, no boot flash (2026-07-18)
+
+- Room editor accepts Ctrl+V: a pasted image/video becomes the custom
+  wallpaper through the same handleUpload path (aspect measured, video
+  size cap); hint text mentions it
+- Editor toolbar can flip top ↔ bottom (ArrowUpDown button) so it never
+  blocks hotspots near an edge
+- RoomShell paints a calm blank until the stored config arrives —
+  killed the new-tab flash of the default preset artwork and of the
+  clock when it's disabled
+- Verified via CDP: synthetic ClipboardEvent paste applied a PNG as
+  the wallpaper; bar measured near-bottom after flip; throttled fresh
+  document load with stored custom+no-clock config → preset never
+  painted, clock never painted, custom arrived
+
 ## Active Task Template
 
 ### Task
