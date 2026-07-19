@@ -58,13 +58,22 @@ The manifest carries `browser_specific_settings.gecko.id`
 key. Two ways to run it:
 
 - **Temporary (instant):** `about:debugging#/runtime/this-firefox` →
-  **Load Temporary Add-on…** → pick `dist-extension/manifest.json`.
-  Removed when Firefox restarts.
-- **Permanent:** Firefox only installs signed add-ons. Zip
-  `dist-extension`, submit it on addons.mozilla.org as **self-distributed
-  / unlisted** (free), and install the signed `.xpi` it returns.
-  (Firefox Developer Edition/Nightly can instead set
-  `xpinstall.signatures.required = false` in `about:config`.)
+  **Load Temporary Add-on…** → pick the file
+  `dist-extension/manifest.json` — no zip involved. Removed when
+  Firefox restarts.
+- **Permanent:** Firefox only installs signed add-ons. Submit
+  `dist-extension.zip` (written by `npm run build:extension`) on
+  addons.mozilla.org as **self-distributed / unlisted** (free), and
+  install the signed `.xpi` it returns. (Firefox Developer
+  Edition/Nightly can instead set `xpinstall.signatures.required =
+  false` in `about:config`.)
+
+Zip structure matters: `manifest.json` must sit at the **root of the
+archive**. Right-clicking the folder and "Compress to ZIP" nests it one
+level down — Firefox then reports *"does not contain a valid
+manifest"*. The build writes a correctly-structured zip for you; if you
+ever zip by hand, zip the folder's *contents* (`dist-extension\*`), not
+the folder.
 
 Edge and other Chromium browsers load the unpacked folder exactly like
 Chrome.
