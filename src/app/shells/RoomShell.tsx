@@ -12,6 +12,7 @@ import { overlayOriginFrom, RoomDashboardOverlay, RoomModuleOverlay, RoomSetting
 import { RoomClock } from '@/features/room/RoomClock'
 import { RoomEditor } from '@/features/room/RoomEditor'
 import { defaultRoomConfig, phaseScrims, resolveWallpaper } from '@/features/room/presets'
+import { quadClipPath, quadSvgPoints } from '@/features/room/quad'
 import { createRoomConfigService, DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
 import { getRoomTarget, type RoomTarget } from '@/features/room/targets'
 import { useAutoWeather } from '@/features/room/useAutoWeather'
@@ -73,6 +74,75 @@ function HotspotCard({ card, target }: { card: RoomCardContent; target: RoomTarg
   )
 }
 
+/**
+ * A freeform hotspot: the click area is the quad itself (clip-path on
+ * the button clips hit-testing too), and the hover glow is an SVG
+ * polygon that hugs the angled surface — no rectangle in sight.
+ */
+function QuadHotspotButton({ hotspot, showHint, glow, onOpen }: {
+  hotspot: RoomHotspot
+  showHint: boolean
+  glow?: string
+  onOpen: (origin: OverlayOrigin) => void
+}) {
+  const target = getRoomTarget(hotspot.target)
+  if (!target) return null
+  const accent = glow ?? target.accent
+  return (
+    <span
+      className="group pointer-events-none absolute"
+      style={{
+        left: `${hotspot.x}%`,
+        top: `${hotspot.y}%`,
+        width: `${hotspot.w}%`,
+        height: `${hotspot.h}%`,
+      }}
+    >
+      <button
+        type="button"
+        onClick={(event) => onOpen(overlayOriginFrom(event.currentTarget))}
+        aria-label={`Open ${target.name}`}
+        className="pointer-events-auto absolute inset-0 outline-none"
+        style={{ clipPath: quadClipPath(hotspot) }}
+      />
+      <svg
+        aria-hidden
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        className={cn(
+          'absolute inset-0 h-full w-full overflow-visible transition-opacity duration-300',
+          'group-hover:opacity-100 group-focus-within:opacity-100',
+          glow
+            ? 'room-glow-pulse opacity-50 group-hover:animate-none group-focus-within:animate-none'
+            : showHint
+              ? 'opacity-35'
+              : 'opacity-0',
+        )}
+      >
+        <polygon
+          points={quadSvgPoints(hotspot)}
+          fill={accent}
+          fillOpacity={0.08}
+          stroke={accent}
+          strokeWidth={2}
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+          style={{ filter: `drop-shadow(0 0 9px color-mix(in srgb, ${accent} 55%, transparent))` }}
+        />
+      </svg>
+      <span
+        className={cn(
+          'absolute -bottom-8 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-2.5 py-1',
+          'text-[11px] font-medium tracking-wide whitespace-nowrap text-room-ink',
+          'opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100',
+        )}
+      >
+        {target.name}
+      </span>
+    </span>
+  )
+}
+
 function HotspotButton({ hotspot, showHint, glow, card, onOpen }: {
   hotspot: RoomHotspot
   showHint: boolean
@@ -84,6 +154,9 @@ function HotspotButton({ hotspot, showHint, glow, card, onOpen }: {
 }) {
   const target = getRoomTarget(hotspot.target)
   if (!target) return null
+  if (hotspot.quad) {
+    return <QuadHotspotButton hotspot={hotspot} showHint={showHint} glow={glow} onOpen={onOpen} />
+  }
   const accent = glow ?? target.accent
   return (
     <button

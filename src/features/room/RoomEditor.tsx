@@ -1,4 +1,4 @@
-import { ArrowUpDown, Check, Clock3, HelpCircle, ImagePlus, RotateCcw, SunMoon, Trash2, X } from 'lucide-react'
+import { ArrowUpDown, Check, Clock3, HelpCircle, ImagePlus, RotateCcw, Scan, SunMoon, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { dayPhase, type DayPhase } from '@/core/theme/daylight'
@@ -6,7 +6,8 @@ import { Button, Select } from '@/design/components'
 import { cn } from '@/design/cn'
 import { getPreset, phaseScrims, resolveWallpaper, wallpaperPresets } from './presets'
 import { FULL_SCENE_KINDS, type WeatherKind } from './WeatherLayer'
-import { newHotspotId, type RoomConfig, type RoomHotspot } from './roomConfig'
+import { quadBounds, quadClipPath, quadSvgPoints, quadWithinBounds, rectQuad } from './quad'
+import { newHotspotId, type Quad, type RoomConfig, type RoomHotspot } from './roomConfig'
 import { getRoomTarget, getRoomTargets } from './targets'
 import { useRoomStage } from './useRoomStage'
 
@@ -24,6 +25,7 @@ type Drag =
   | { kind: 'draw'; startX: number; startY: number; x: number; y: number; w: number; h: number }
   | { kind: 'move'; id: string; grabX: number; grabY: number }
   | { kind: 'resize'; id: string }
+  | { kind: 'corner'; id: string; corner: number }
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
 
@@ -91,6 +93,17 @@ export function RoomEditor({ config, onSave, onCancel }: {
     setDrag({ kind: 'resize', id: hotspot.id })
   }
 
+  function handleCornerDown(event: ReactPointerEvent, hotspot: RoomHotspot, corner: number) {
+    event.stopPropagation()
+    stageRef.current?.setPointerCapture(event.pointerId)
+    setDrag({ kind: 'corner', id: hotspot.id, corner })
+  }
+
+  /** Rect ↔ freeform: corners start on the rectangle; leaving freeform keeps the bounding box. */
+  function toggleFreeform(hotspot: RoomHotspot) {
+    updateHotspot(hotspot.id, { quad: hotspot.quad ? undefined : rectQuad(hotspot) })
+  }
+
   function handleMove(event: ReactPointerEvent) {
     if (!drag) return
     const { px, py } = toPercent(event)
@@ -105,10 +118,26 @@ export function RoomEditor({ config, onSave, onCancel }: {
     } else if (drag.kind === 'move') {
       const hotspot = draft.hotspots.find((h) => h.id === drag.id)
       if (!hotspot) return
-      updateHotspot(drag.id, {
-        x: clamp(px - drag.grabX, 0, 100 - hotspot.w),
-        y: clamp(py - drag.grabY, 0, 100 - hotspot.h),
-      })
+      const x = clamp(px - drag.grabX, 0, 100 - hotspot.w)
+      const y = clamp(py - drag.grabY, 0, 100 - hotspot.h)
+      if (hotspot.quad) {
+        const dx = x - hotspot.x
+        const dy = y - hotspot.y
+        updateHotspot(drag.id, {
+          x,
+          y,
+          quad: hotspot.quad.map((point) => ({ x: point.x + dx, y: point.y + dy })) as Quad,
+        })
+      } else {
+        updateHotspot(drag.id, { x, y })
+      }
+    } else if (drag.kind === 'corner') {
+      const hotspot = draft.hotspots.find((h) => h.id === drag.id)
+      if (!hotspot?.quad) return
+      const quad = hotspot.quad.map((point, index) =>
+        index === drag.corner ? { x: clamp(px, 0, 100), y: clamp(py, 0, 100) } : point,
+      ) as Quad
+      updateHotspot(drag.id, { quad, ...quadBounds(quad) })
     } else {
       const hotspot = draft.hotspots.find((h) => h.id === drag.id)
       if (!hotspot) return
@@ -256,6 +285,102 @@ export function RoomEditor({ config, onSave, onCancel }: {
         >
           {draft.hotspots.map((hotspot) => {
             const target = getRoomTarget(hotspot.target)
+            const accent = target?.accent ?? '#fff'
+            const chipRow = (
+              <div
+                className="pointer-events-auto absolute -top-9 left-0 flex items-center gap-1"
+                onPointerDown={(event) => event.stopPropagation()}
+              >
+                <Select
+                  value={hotspot.target}
+                  onChange={(event) => updateHotspot(hotspot.id, { target: event.target.value })}
+                  tone="dark"
+                  className="h-7 px-1.5 py-0 text-xs"
+                  aria-label="Hotspot opens"
+                >
+                  {targets.map((candidate) => (
+                    <option key={candidate.id} value={candidate.id}>
+                      {candidate.name}
+                    </option>
+                  ))}
+                </Select>
+                <button
+                  type="button"
+                  aria-label="Free corners"
+                  title={
+                    hotspot.quad
+                      ? 'Back to a simple rectangle'
+                      : 'Free corners - drag each corner onto an angled surface'
+                  }
+                  onClick={() => toggleFreeform(hotspot)}
+                  className={cn(
+                    'flex size-7 items-center justify-center rounded-md bg-black/60 hover:text-room-ink',
+                    hotspot.quad ? 'text-room-glow' : 'text-room-ink/80',
+                  )}
+                >
+                  <Scan className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Delete hotspot"
+                  title="Delete hotspot"
+                  onClick={() =>
+                    setDraft((prev) => ({ ...prev, hotspots: prev.hotspots.filter((h) => h.id !== hotspot.id) }))
+                  }
+                  className="flex size-7 items-center justify-center rounded-md bg-black/60 text-room-ink/80 hover:text-room-ink"
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              </div>
+            )
+            if (hotspot.quad) {
+              // Freeform: shaped fill moves the quad, SVG draws it, one
+              // handle per corner. Empty bounding-box corners stay
+              // click-through so the stage underneath can still draw.
+              return (
+                <div
+                  key={hotspot.id}
+                  className="pointer-events-none absolute"
+                  style={{
+                    left: `${hotspot.x}%`,
+                    top: `${hotspot.y}%`,
+                    width: `${hotspot.w}%`,
+                    height: `${hotspot.h}%`,
+                  }}
+                >
+                  <div
+                    className="pointer-events-auto absolute inset-0 cursor-move bg-black/10"
+                    style={{ clipPath: quadClipPath(hotspot) }}
+                    onPointerDown={(event) => handleHotspotDown(event, hotspot)}
+                  />
+                  <svg
+                    aria-hidden
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+                  >
+                    <polygon
+                      points={quadSvgPoints(hotspot)}
+                      fill="none"
+                      stroke={accent}
+                      strokeWidth={2}
+                      strokeLinejoin="round"
+                      vectorEffect="non-scaling-stroke"
+                      style={{ filter: `drop-shadow(0 0 9px color-mix(in srgb, ${accent} 40%, transparent))` }}
+                    />
+                  </svg>
+                  {chipRow}
+                  {quadWithinBounds(hotspot).map((point, index) => (
+                    <span
+                      key={index}
+                      className="pointer-events-auto absolute size-3.5 -translate-x-1/2 -translate-y-1/2 cursor-move rounded-full border border-black/40"
+                      style={{ left: `${point.x}%`, top: `${point.y}%`, backgroundColor: accent }}
+                      onPointerDown={(event) => handleCornerDown(event, hotspot, index)}
+                    />
+                  ))}
+                </div>
+              )
+            }
             return (
               <div
                 key={hotspot.id}
@@ -265,43 +390,15 @@ export function RoomEditor({ config, onSave, onCancel }: {
                   top: `${hotspot.y}%`,
                   width: `${hotspot.w}%`,
                   height: `${hotspot.h}%`,
-                  borderColor: target?.accent ?? '#fff',
-                  boxShadow: `0 0 18px color-mix(in srgb, ${target?.accent ?? '#fff'} 40%, transparent)`,
+                  borderColor: accent,
+                  boxShadow: `0 0 18px color-mix(in srgb, ${accent} 40%, transparent)`,
                 }}
                 onPointerDown={(event) => handleHotspotDown(event, hotspot)}
               >
-                <div
-                  className="absolute -top-9 left-0 flex items-center gap-1"
-                  onPointerDown={(event) => event.stopPropagation()}
-                >
-                  <Select
-                    value={hotspot.target}
-                    onChange={(event) => updateHotspot(hotspot.id, { target: event.target.value })}
-                    tone="dark"
-                    className="h-7 px-1.5 py-0 text-xs"
-                    aria-label="Hotspot opens"
-                  >
-                    {targets.map((candidate) => (
-                      <option key={candidate.id} value={candidate.id}>
-                        {candidate.name}
-                      </option>
-                    ))}
-                  </Select>
-                  <button
-                    type="button"
-                    aria-label="Delete hotspot"
-                    title="Delete hotspot"
-                    onClick={() =>
-                      setDraft((prev) => ({ ...prev, hotspots: prev.hotspots.filter((h) => h.id !== hotspot.id) }))
-                    }
-                    className="flex size-7 items-center justify-center rounded-md bg-black/60 text-room-ink/80 hover:text-room-ink"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
-                </div>
+                {chipRow}
                 <span
                   className="absolute right-0 bottom-0 size-3.5 translate-x-1/2 translate-y-1/2 cursor-nwse-resize rounded-sm border border-black/40"
-                  style={{ backgroundColor: target?.accent ?? '#fff' }}
+                  style={{ backgroundColor: accent }}
                   onPointerDown={(event) => handleResizeDown(event, hotspot)}
                 />
               </div>

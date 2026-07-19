@@ -4,6 +4,15 @@ import type { StorageInterface } from '@/core/types'
 /** What a hotspot opens: a module overlay or the widget dashboard. */
 export type HotspotTarget = string
 
+/** One corner of a freeform hotspot, in percent of the room area. */
+export interface QuadPoint {
+  x: number
+  y: number
+}
+
+/** Corners in TL, TR, BR, BL order. */
+export type Quad = [QuadPoint, QuadPoint, QuadPoint, QuadPoint]
+
 /** Region on the wallpaper, in percent of the room area (0–100). */
 export interface RoomHotspot {
   id: string
@@ -12,6 +21,15 @@ export interface RoomHotspot {
   y: number
   w: number
   h: number
+  /**
+   * Freeform corners for surfaces drawn at an angle (posters, frames) —
+   * the scanner-app idea: drag each corner onto the artwork. When set,
+   * the region IS this quadrilateral and x/y/w/h always hold its
+   * bounding box (kept in sync on every edit) so rect consumers — the
+   * clock, overlay origins, editor chrome — keep working unchanged.
+   * Absent = plain rectangle, exactly as before.
+   */
+  quad?: Quad
 }
 
 export interface RoomConfig {
