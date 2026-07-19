@@ -7,12 +7,11 @@ import { Button, EmptyState, Panel, SectionHeader, Textarea } from '@/design/com
 import { useHabitsService } from '../hooks/useHabitsService'
 import { DayColorPicker } from './DayColorPicker'
 import { HabitToggleRow } from './HabitToggleRow'
-import { SleepInput } from './SleepInput'
 
 /**
  * Everything about one day in one place: habit check-offs, day color,
- * sleep, note. Today and past days share this — editing history is a
- * first-class flow.
+ * note. Today and past days share this — editing history is a
+ * first-class flow. (Sleep lives in the Schedule module.)
  */
 export function DayEditor({ date }: { date: string }) {
   const service = useHabitsService()
@@ -76,16 +75,6 @@ export function DayEditor({ date }: { date: string }) {
             value={overview.dayLog?.dayColor}
             onChange={async (color) => {
               await service.setDayColor(date, color)
-              refresh()
-            }}
-          />
-        </div>
-        <div>
-          <span className="mb-1.5 block text-xs font-medium text-ink-soft">Sleep</span>
-          <SleepInput
-            dayLog={overview.dayLog}
-            onSave={async (sleep) => {
-              await service.setSleep(date, sleep)
               refresh()
             }}
           />

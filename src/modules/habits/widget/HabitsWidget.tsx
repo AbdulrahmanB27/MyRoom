@@ -1,4 +1,3 @@
-import { MoonStar } from 'lucide-react'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { createHabitsService } from '../services/habits.service'
@@ -18,11 +17,6 @@ export function HabitsWidget() {
           <span className="flex items-center gap-1">
             <span className="size-2 rounded-full" style={{ backgroundColor: DAY_COLOR_ACCENT[overview.dayColor] }} />
             {overview.dayColor} day
-          </span>
-        )}
-        {overview?.sleepLogged && (
-          <span className="flex items-center gap-1">
-            <MoonStar className="size-3" /> sleep logged
           </span>
         )}
       </span>

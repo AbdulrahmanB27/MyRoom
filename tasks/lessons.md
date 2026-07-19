@@ -108,3 +108,31 @@ prefix from the location, and modules build absolute paths from it.
 ### Rule
 Modules always build internal navigation from `useModuleBasePath`, never
 from relative route paths.
+
+## Service worker cached live /api data, freezing reads and duplicating records (2026-07-19)
+
+### Problem
+When the app is served by the companion (localhost:13180 or the desktop
+app), every page load after the first read frozen data: settings toggles
+"didn't stick" across reloads, and every upsert created a duplicate
+record (the read-before-write never saw existing rows). Caught by the
+Schedule module's CDP verification, which reloads mid-run.
+
+### Root Cause
+The PWA service worker did cache-first for every same-origin GET. Its
+comment claimed "user data never passes through here — it lives in
+IndexedDB" — true when written, falsified later when the companion
+adapter arrived: served-by-companion pages fetch live data over
+same-origin /api/ GETs, which the SW then served from a snapshot taken
+in the first session.
+
+### Correct Solution
+sw.js skips /api/ requests entirely (and the cache name bump to v2
+purges poisoned caches on the next SW update); both companion servers
+(Node + Rust) send `cache-control: no-store` on API responses.
+
+### Rule
+An offline cache must allowlist what it caches (shell + hashed assets),
+never blanket-cache same-origin GETs — and any comment of the form
+"X can never happen here" is an invariant to re-verify whenever a new
+adapter or transport is added.

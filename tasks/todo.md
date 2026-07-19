@@ -455,6 +455,78 @@ stretched (the extension bundle carries its own UI copy — rebuilt).
   document load with stored custom+no-clock config → preset never
   painted, clock never painted, custom arrived
 
+## Active: Schedule module (time log + ideal day), sleep moves in (2026-07-19)
+
+### Task
+Sixth module: Schedule — track where every hour actually went, define an
+ideal day, see the gap. Sleep tracking moves out of Habits into it.
+Owner decisions: off by default (less confident) but built with full
+feature respect; sleep leaves Habits entirely.
+
+### Goal
+A time *log*, not a calendar: paint hours with category brushes, per
+day-type ideal templates, actual-vs-ideal balance. Zero reminders,
+events, or imports. Entry must stay under a minute per day (paint +
+copy-yesterday + fill-from-ideal + incompleteness is fine).
+
+### Design
+- Data: `schedule.categories` (name, color, `system: 'sleep'` marker),
+  `schedule.days` (date, `slots: (categoryId|null)[24]`, sleepStart/
+  End/Quality — times preserved from Habits), `schedule.templates`
+  (dayType weekday|weekend, slots). Seeded on first use: Sleep (system)
+  + Deep work + Leisure.
+- Sleep rule: times are stored + auto-painted into the day column
+  (majority-of-hour cells, literal clock hours of that calendar date);
+  explicit paint wins over sleep fill; re-setting sleep clears only its
+  own previous cells. Fill helpers (copy yesterday / fill from ideal)
+  fill empty cells only.
+- Views: Day (paint column + sleep panel + fill helpers + coverage),
+  Week (7×24 read-only, click day → Day), Ideal (paint the two
+  templates), Balance (actual vs ideal hours per category, last 7
+  days + avg sleep), Categories (manage).
+- Off by default: `ModuleManifest.defaultEnabled?: boolean` +
+  `AppSettings.shownModules` opt-in list; effective hidden = stored
+  hidden ∪ (default-off not opted in). Store consumers unchanged;
+  Settings toggle writes both lists. Standalone /schedule unaffected.
+- Migration (core, one-time, flag in settings scope 'migrations'):
+  copy sleep fields from `habits.day-logs` → `schedule.days` + paint;
+  collection names pinned as strings (core never imports modules).
+  Legacy sleep values stay dormant on old day-log records.
+- Habits after: DayLog loses sleep fields; SleepInput deleted; trends
+  avg-sleep stat, calendar hasSleep, widget sleepLogged, notes moon
+  chip all removed; sleep tests move to schedule.
+
+### Files
+- New: `src/modules/schedule/**` (schema, repository, service, hooks,
+  5 views + layout, PaintColumn/CategoryPalette/SleepPanel, widget,
+  settings, manifest, service tests), `src/core/storage/migrations.ts`,
+  `docs/modules/SCHEDULE_MODULE_SPEC.md`.
+- Changed: core types (manifest, settings), moduleVisibility, registry
+  test, SettingsView, RuntimeProvider, RoomEditor targets, modules
+  index, habits (schema/service/views/widget/tests), index.css tokens,
+  CLAUDE.md/MASTER_INDEX/ROADMAP/VISION_AUDIT/HABITS_MODULE_SPEC.
+
+### Verification
+- [x] npm test — 142/142 (18 new: schedule service, migration,
+      visibility)
+- [x] Lint (0 errors) + build clean
+- [x] CDP, 18/18 checks: default-off nav, settings opt-in + reload
+      persistence, standalone while hidden, category seeding, drag
+      paint, sleep auto-paint (8 cells + tail rule), ideal templates,
+      fill-from-ideal, week grid, balance math + avg sleep, dashboard
+      widget, room editor target, Habits stripped of sleep, migration
+      on seeded legacy data
+
+### Outcome (2026-07-19)
+Shipped as designed. Two extra finds during verification:
+- **Service worker was caching /api data** (pre-existing, serious):
+  cache-first on every same-origin GET froze companion reads after the
+  first session and duplicated records on writes. Fixed (sw skips
+  /api/, cache bumped to v2, `cache-control: no-store` on both
+  servers). Recorded in lessons.md.
+- Headless CDP input outside the ~800px viewport is silently dropped —
+  scroll targets into view before dispatching drags (test-side only).
+
 ## Active Task Template
 
 ### Task

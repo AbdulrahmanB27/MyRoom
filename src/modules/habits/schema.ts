@@ -21,15 +21,14 @@ export interface HabitEntry extends BaseEntity {
 
 export type DayColor = 'green' | 'red'
 
-/** The overall state of one day: color, sleep, note. */
+/**
+ * The overall state of one day: color and note. Sleep moved to the
+ * Schedule module (2026-07-19); a core boot migration copied it over,
+ * and records from before then may still carry dormant sleep fields.
+ */
 export interface DayLog extends BaseEntity {
   date: string
   dayColor?: DayColor
-  /** 'HH:MM' local clock times; sleep may cross midnight. */
-  sleepStart?: string
-  sleepEnd?: string
-  /** 1–5. */
-  sleepQuality?: number
   note?: string
 }
 

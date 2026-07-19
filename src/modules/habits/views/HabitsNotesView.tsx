@@ -1,4 +1,4 @@
-import { Moon, NotebookPen } from 'lucide-react'
+import { NotebookPen } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
@@ -6,7 +6,6 @@ import { formatDayLabel } from '@/core/utils/dates'
 import { Card, EmptyState, SectionHeader } from '@/design/components'
 import { useHabitsService } from '../hooks/useHabitsService'
 import { DAY_COLOR_ACCENT } from '../schema'
-import { formatHours, sleepMinutes } from '../utils/time'
 
 /** The notes timeline: day notes as their own reviewable history. */
 export function HabitsNotesView() {
@@ -33,7 +32,6 @@ export function HabitsNotesView() {
       <SectionHeader title="Notes" description="Every day you wrote something, newest first." />
       <div className="space-y-2.5">
         {days.map((log) => {
-          const minutes = log.sleepStart && log.sleepEnd ? sleepMinutes(log.sleepStart, log.sleepEnd) : undefined
           return (
             <Card
               key={log.id}
@@ -55,11 +53,6 @@ export function HabitsNotesView() {
                   />
                 )}
                 <span className="font-medium text-ink">{formatDayLabel(log.date)}</span>
-                {minutes !== undefined && minutes > 0 && (
-                  <span className="flex items-center gap-1 text-ink-soft/80">
-                    <Moon className="size-3" /> {formatHours(minutes)}
-                  </span>
-                )}
               </div>
               <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap">{log.note}</p>
             </Card>

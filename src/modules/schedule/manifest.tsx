@@ -1,0 +1,61 @@
+import { CalendarClock } from 'lucide-react'
+import type { ModuleManifest } from '@/core/types'
+import { createScheduleService } from './services/schedule.service'
+import { scheduleSettings } from './settings'
+import {
+  SCHEDULE_CATEGORIES_COLLECTION,
+  SCHEDULE_DAYS_COLLECTION,
+  SCHEDULE_TEMPLATES_COLLECTION,
+} from './schema'
+import { ScheduleModule } from './views/ScheduleModule'
+import { ScheduleWidget } from './widget/ScheduleWidget'
+
+export const scheduleManifest: ModuleManifest = {
+  id: 'schedule',
+  name: 'Schedule',
+  version: '0.1.0',
+  description: 'Where the hours actually go, against how you want them to.',
+  icon: CalendarClock,
+  accentColor: 'var(--color-schedule)',
+  category: 'tracking',
+  supportsStandalone: true,
+  supportsHub: true,
+  // Off until the owner opts in from Settings — the module is young.
+  defaultEnabled: false,
+  basePath: 'schedule',
+  collections: [SCHEDULE_CATEGORIES_COLLECTION, SCHEDULE_DAYS_COLLECTION, SCHEDULE_TEMPLATES_COLLECTION],
+  navItems: [
+    { id: 'day', label: 'Day', path: '' },
+    { id: 'week', label: 'Week', path: 'week' },
+    { id: 'ideal', label: 'Ideal', path: 'ideal' },
+    { id: 'balance', label: 'Balance', path: 'balance' },
+  ],
+  View: ScheduleModule,
+  widget: {
+    title: 'Schedule',
+    size: 'medium',
+    roomSlot: 'wall-planner',
+    Component: ScheduleWidget,
+  },
+  settings: scheduleSettings,
+  capabilities: {
+    async search(storage, text) {
+      const needle = text.trim().toLowerCase()
+      const categories = await createScheduleService(storage).listCategories()
+      return categories
+        .filter((category) => category.name.toLowerCase().includes(needle))
+        .map((category) => ({
+          id: category.id,
+          type: 'schedule-category',
+          title: category.name,
+          subtitle: 'Schedule category',
+          path: 'categories',
+        }))
+    },
+    /** Today's dominant awake color — the planner tints with the day. */
+    async roomGlow(storage) {
+      const { dominantColor } = await createScheduleService(storage).getWidgetOverview()
+      return dominantColor
+    },
+  },
+}

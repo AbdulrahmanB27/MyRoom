@@ -1,23 +1,26 @@
 import { useEffect, useState } from 'react'
 import { Input, Select } from '@/design/components'
-import { formatHours } from '../utils/time'
-import { sleepMinutes } from '../utils/time'
-import type { DayLog } from '../schema'
+import { formatHours, sleepMinutes } from '../utils/time'
 
-/** Manual sleep entry: bedtime, wake time, optional quality. */
-export function SleepInput({ dayLog, onSave }: {
-  dayLog?: DayLog
+/**
+ * Last night's sleep: bedtime, wake time, optional quality. Saving also
+ * auto-paints the sleep category into the day's empty hour cells.
+ */
+export function SleepPanel({ sleepStart, sleepEnd, sleepQuality, onSave }: {
+  sleepStart?: string
+  sleepEnd?: string
+  sleepQuality?: number
   onSave: (sleep: { sleepStart?: string; sleepEnd?: string; sleepQuality?: number }) => void
 }) {
-  const [start, setStart] = useState(dayLog?.sleepStart ?? '')
-  const [end, setEnd] = useState(dayLog?.sleepEnd ?? '')
-  const [quality, setQuality] = useState(dayLog?.sleepQuality ?? 0)
+  const [start, setStart] = useState(sleepStart ?? '')
+  const [end, setEnd] = useState(sleepEnd ?? '')
+  const [quality, setQuality] = useState(sleepQuality ?? 0)
 
   useEffect(() => {
-    setStart(dayLog?.sleepStart ?? '')
-    setEnd(dayLog?.sleepEnd ?? '')
-    setQuality(dayLog?.sleepQuality ?? 0)
-  }, [dayLog?.sleepStart, dayLog?.sleepEnd, dayLog?.sleepQuality])
+    setStart(sleepStart ?? '')
+    setEnd(sleepEnd ?? '')
+    setQuality(sleepQuality ?? 0)
+  }, [sleepStart, sleepEnd, sleepQuality])
 
   function save(nextStart = start, nextEnd = end, nextQuality = quality) {
     onSave({

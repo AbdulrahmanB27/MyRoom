@@ -6,7 +6,6 @@ import { MonthMatrix } from '../components/MonthMatrix'
 import { DAY_COLOR_ACCENT } from '../schema'
 import { TrendStat } from '../components/TrendStat'
 import { useHabitsService } from '../hooks/useHabitsService'
-import { formatHours } from '../utils/time'
 
 const show = (value: number | undefined) => (value === undefined ? '—' : `${value}%`)
 
@@ -56,11 +55,6 @@ export function HabitsTrendsView() {
         />
         <TrendStat label="Green days" value={`${trends.greenDays30}`} hint="last 30 days" />
         <TrendStat label="Red days" value={`${trends.redDays30}`} hint="last 30 days" />
-        <TrendStat
-          label="Avg sleep"
-          value={trends.avgSleepMinutes === undefined ? '—' : formatHours(trends.avgSleepMinutes)}
-          hint={trends.avgSleepMinutes === undefined ? 'log sleep to see this' : 'last 30 days'}
-        />
       </div>
 
       <div className="flex items-center gap-1">

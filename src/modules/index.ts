@@ -4,6 +4,7 @@ import { habitsManifest } from './habits/manifest'
 import { tasksManifest } from './tasks/manifest'
 import { goalsManifest } from './goals/manifest'
 import { quotesManifest } from './quotes/manifest'
+import { scheduleManifest } from './schedule/manifest'
 
 /**
  * The only place modules meet the platform. Shells discover everything
@@ -14,3 +15,4 @@ registry.register(habitsManifest)
 registry.register(tasksManifest)
 registry.register(goalsManifest)
 registry.register(quotesManifest)
+registry.register(scheduleManifest)

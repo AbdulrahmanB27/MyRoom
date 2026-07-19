@@ -221,7 +221,10 @@ router, relative base) [x], lower-FPS tolerance [x], WE properties panel [x]
 ## §11 Optional / Future Modules
 
 - [ ] Gym planner — future, unstarted (roadmap "later phase").
-- [ ] Schedule manager — future; the need itself was never confirmed.
+- [x] Schedule — **built 2026-07-19**, as a time log + ideal-day
+  comparison rather than the calendar-shaped "schedule manager" once
+  sketched (see docs/modules/SCHEDULE_MODULE_SPEC.md). Ships off by
+  default; sleep tracking moved here from Habits.
 - [ ] Review & reports — future; **the most valuable unbuilt thing** (weekly
   report combining tasks/habits/sleep/goals/ideas — all the data it needs is
   already stored locally).
@@ -384,5 +387,6 @@ enable/disable — are done, and the daily bars now carry day-quality colors.)*
    of the Habits vision (day-color-tinted daily bars now cover the basic
    quality↔completion read).
 4. **Quotes personal-notes field** — small schema + editor addition.
-5. Notifications, gym, schedule, journal depth, custom modules, module
-   builder, cloud sync — deferred by explicit decision, in the docs.
+5. Notifications, gym, journal depth, custom modules, module builder,
+   cloud sync — deferred by explicit decision, in the docs. (Schedule
+   left this list on 2026-07-19 — it shipped.)

@@ -17,6 +17,11 @@ export interface AppSettings {
    * quick add). Presentation only — data and standalone pages stay.
    */
   hiddenModules?: string[]
+  /**
+   * Explicit opt-ins for modules that ship `defaultEnabled: false`.
+   * A default-off module is hidden until its id lands here.
+   */
+  shownModules?: string[]
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {

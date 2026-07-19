@@ -1,5 +1,6 @@
 import { ArrowUpDown, Check, Clock3, HelpCircle, ImagePlus, RotateCcw, SunMoon, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { dayPhase, type DayPhase } from '@/core/theme/daylight'
 import { Button, Select } from '@/design/components'
 import { cn } from '@/design/cn'
@@ -50,7 +51,10 @@ export function RoomEditor({ config, onSave, onCancel }: {
   const weatherSupported = wallpaper.weather?.supported ?? FULL_SCENE_KINDS
   const weatherDefault = wallpaper.weather?.default
   const { containerRef, stageStyle } = useRoomStage(wallpaper.aspect)
-  const targets = getRoomTargets()
+  // Hidden modules can't be picked for new hotspots (existing ones keep
+  // resolving through getRoomTarget so nothing breaks on re-edit).
+  const hiddenModules = useModuleVisibility((state) => state.hiddenModules)
+  const targets = getRoomTargets().filter((target) => !hiddenModules.includes(target.id))
 
   function toPercent(event: ReactPointerEvent): { px: number; py: number } {
     const rect = stageRef.current!.getBoundingClientRect()

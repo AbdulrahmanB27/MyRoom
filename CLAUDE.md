@@ -2,7 +2,7 @@
 
 Read this before making changes. It frames everything else in the repo.
 
-MyRoom is a modular personal operating system: five deep modules (Ideas, Habits & Day Tracker, Tasks, Goals, Quotes) wrapped by three shells — a warm illustrated **room** dashboard, a fast **simple** mode, and a real **standalone** mode where any module works entirely on its own. It is built for the owner's daily life first, with future potential to become a product.
+MyRoom is a modular personal operating system: six deep modules (Ideas, Habits & Day Tracker, Tasks, Goals, Quotes, Schedule) wrapped by three shells — a warm illustrated **room** dashboard, a fast **simple** mode, and a real **standalone** mode where any module works entirely on its own. It is built for the owner's daily life first, with future potential to become a product.
 
 ## The North Star
 
@@ -81,7 +81,7 @@ One codebase, strict internal boundaries (details in [docs/ARCHITECTURE.md](docs
 src/app/       shells and shell routing (room, simple, standalone)
 src/core/      runtime modes, module registry, storage interface, links, settings, shared types
 src/design/    tokens, shared components, layout patterns, motion
-src/modules/   ideas/ habits/ tasks/ goals/ quotes/ — each self-contained, same internal structure
+src/modules/   ideas/ habits/ tasks/ goals/ quotes/ schedule/ — each self-contained, same internal structure
 src/features/  cross-module features that aren't modules (dashboard, search, quick add)
 src/adapters/  local (IndexedDB), mock cloud, future real cloud
 ```

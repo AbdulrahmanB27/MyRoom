@@ -1,7 +1,6 @@
 import { addDays, todayKey } from '@/core/utils/dates'
 import type { StorageInterface } from '@/core/types'
 import { createHabitsRepository } from '../storage/habits.repository'
-import { sleepMinutes } from '../utils/time'
 import { HABIT_COLORS, type DayColor, type DayLog, type Habit } from '../schema'
 
 export interface DayOverview {
@@ -18,7 +17,6 @@ export interface CalendarDay {
   doneCount: number
   totalCount: number
   hasNote: boolean
-  hasSleep: boolean
   /** Set when the calendar is focused on one habit. */
   focusedDone?: boolean
 }
@@ -30,7 +28,6 @@ export interface TrendsSummary {
   perfectStreak: number
   greenDays30: number
   redDays30: number
-  avgSleepMinutes: number | undefined
   perHabit30: { habit: Habit; pct: number }[]
 }
 
@@ -62,7 +59,6 @@ export interface HabitsWidgetOverview {
   doneCount: number
   totalCount: number
   dayColor?: DayColor
-  sleepLogged: boolean
 }
 
 function pct(done: number, total: number): number | undefined {
@@ -148,8 +144,6 @@ export function createHabitsService(storage: StorageInterface) {
     },
 
     setDayColor: (date: string, dayColor?: DayColor) => upsertDayLog(date, { dayColor }),
-    setSleep: (date: string, sleep: { sleepStart?: string; sleepEnd?: string; sleepQuality?: number }) =>
-      upsertDayLog(date, sleep),
     setNote: (date: string, note: string) => upsertDayLog(date, { note }),
 
     /**
@@ -181,7 +175,6 @@ export function createHabitsService(storage: StorageInterface) {
           doneCount: done.size,
           totalCount: habits.length,
           hasNote: Boolean(log?.note?.trim()),
-          hasSleep: Boolean(log?.sleepStart && log?.sleepEnd),
           focusedDone: habitId ? done.has(habitId) : undefined,
         }
       })
@@ -269,14 +262,6 @@ export function createHabitsService(storage: StorageInterface) {
       const greenDays30 = logs.filter((log) => log.dayColor === 'green').length
       const redDays30 = logs.filter((log) => log.dayColor === 'red').length
 
-      const sleepDurations = logs
-        .map((log) => (log.sleepStart && log.sleepEnd ? sleepMinutes(log.sleepStart, log.sleepEnd) : undefined))
-        .filter((minutes): minutes is number => minutes !== undefined && minutes > 0)
-      const avgSleepMinutes =
-        sleepDurations.length > 0
-          ? Math.round(sleepDurations.reduce((sum, m) => sum + m, 0) / sleepDurations.length)
-          : undefined
-
       const perHabit30 = habits.map((habit) => {
         let done = 0
         for (let i = 0; i < 30; i++) {
@@ -292,7 +277,6 @@ export function createHabitsService(storage: StorageInterface) {
         perfectStreak,
         greenDays30,
         redDays30,
-        avgSleepMinutes,
         perHabit30,
       }
     },
@@ -303,7 +287,6 @@ export function createHabitsService(storage: StorageInterface) {
         doneCount: overview.doneCount,
         totalCount: overview.totalCount,
         dayColor: overview.dayLog?.dayColor,
-        sleepLogged: Boolean(overview.dayLog?.sleepStart && overview.dayLog?.sleepEnd),
       }
     },
   }

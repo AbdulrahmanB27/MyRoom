@@ -5,7 +5,7 @@ import { formatDayLabel } from '@/core/utils/dates'
 import { SectionHeader } from '@/design/components'
 import { DayEditor } from '../components/DayEditor'
 
-/** Review or edit any past day: outcomes, color, sleep, note. */
+/** Review or edit any past day: outcomes, color, note. */
 export function HabitDayDetailView() {
   const { date = '' } = useParams()
   const base = useModuleBasePath('habits')

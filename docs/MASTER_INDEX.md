@@ -212,6 +212,11 @@ Reference spec for the Goals module.
 ### `docs/modules/QUOTES_MODULE_SPEC.md`
 Reference spec for the Quotes module.
 
+### `docs/modules/SCHEDULE_MODULE_SPEC.md`
+As-built spec for the Schedule module (time log + ideal day, sixth
+module, shipped 2026-07-19; ships off by default). Sleep tracking
+lives here now, not in Habits.
+
 These docs define:
 - V1 scope
 - internal views
@@ -424,6 +429,7 @@ Modules should live in:
 - `src/modules/tasks/`
 - `src/modules/goals/`
 - `src/modules/quotes/`
+- `src/modules/schedule/`
 
 The hub should not own module business logic.
 

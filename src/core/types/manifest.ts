@@ -103,6 +103,13 @@ export interface ModuleManifest {
   category: string
   supportsStandalone: boolean
   supportsHub: boolean
+  /**
+   * When false, the hub hides this module until the user opts in from
+   * Settings (recorded in `AppSettings.shownModules`). Presentation
+   * only — routes, data, and standalone pages are unaffected.
+   * Undefined means enabled.
+   */
+  defaultEnabled?: boolean
   /** URL segment: /{basePath} standalone, /simple/{basePath} in the hub. */
   basePath: string
   /** Storage collections this module owns, namespaced: 'ideas.ideas'. */

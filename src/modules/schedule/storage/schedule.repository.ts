@@ -1,0 +1,44 @@
+import type { CreateInput, StorageInterface } from '@/core/types'
+import {
+  SCHEDULE_CATEGORIES_COLLECTION,
+  SCHEDULE_DAYS_COLLECTION,
+  SCHEDULE_TEMPLATES_COLLECTION,
+  type ScheduleCategory,
+  type ScheduleDay,
+  type ScheduleDayType,
+  type ScheduleTemplate,
+} from '../schema'
+
+/** Translates Schedule needs into shared storage calls. No business rules. */
+export function createScheduleRepository(storage: StorageInterface) {
+  const categories = storage.store<ScheduleCategory>(SCHEDULE_CATEGORIES_COLLECTION)
+  const days = storage.store<ScheduleDay>(SCHEDULE_DAYS_COLLECTION)
+  const templates = storage.store<ScheduleTemplate>(SCHEDULE_TEMPLATES_COLLECTION)
+
+  return {
+    listCategories: (includeArchived = false) => categories.list({ includeArchived }),
+    createCategory: (input: CreateInput<ScheduleCategory>) => categories.create(input),
+    updateCategory: (id: string, patch: Partial<Pick<ScheduleCategory, 'name' | 'color'>>) =>
+      categories.update(id, patch),
+    archiveCategory: (id: string, archived = true) => categories.archive(id, archived),
+
+    async getDay(date: string): Promise<ScheduleDay | undefined> {
+      return (await days.list({ filter: { date } }))[0]
+    },
+    async listDaysInRange(start: string, end: string): Promise<ScheduleDay[]> {
+      return (await days.list({})).filter((day) => day.date >= start && day.date <= end)
+    },
+    createDay: (input: CreateInput<ScheduleDay>) => days.create(input),
+    updateDay: (id: string, patch: Partial<Omit<ScheduleDay, 'id' | 'userId' | 'createdAt' | 'date'>>) =>
+      days.update(id, patch),
+
+    async getTemplate(dayType: ScheduleDayType): Promise<ScheduleTemplate | undefined> {
+      return (await templates.list({ filter: { dayType } }))[0]
+    },
+    listTemplates: () => templates.list({}),
+    createTemplate: (input: CreateInput<ScheduleTemplate>) => templates.create(input),
+    updateTemplate: (id: string, patch: Partial<Pick<ScheduleTemplate, 'slots'>>) => templates.update(id, patch),
+  }
+}
+
+export type ScheduleRepository = ReturnType<typeof createScheduleRepository>

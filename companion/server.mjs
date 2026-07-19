@@ -88,7 +88,11 @@ export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, sta
 
   // ---- http --------------------------------------------------------------
   function json(res, status, body) {
-    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
+    // Live data: no browser or service worker may ever serve it stale.
+    res.writeHead(status, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+    })
     res.end(body === undefined ? '' : JSON.stringify(body))
   }
   function readBody(req) {

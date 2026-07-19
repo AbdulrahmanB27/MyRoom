@@ -1,5 +1,11 @@
 # HABITS_MODULE_SPEC.md
 
+> **2026-07-19:** Sleep tracking moved out of Habits into the Schedule
+> module (bed/wake/quality now live on schedule days and auto-paint the
+> hour grid — see docs/modules/SCHEDULE_MODULE_SPEC.md). Every sleep
+> mention below is the original planning spec, kept for history; the
+> shipped Habits module tracks habits, day color, and notes only.
+
 ## Purpose
 
 The Habits module is a **binary-first daily tracking system** designed to be fast enough for everyday use while still producing rich visual history and useful review data.

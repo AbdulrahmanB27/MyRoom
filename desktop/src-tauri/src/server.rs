@@ -171,9 +171,11 @@ fn cors<R: Read>(mut response: Response<R>) -> Response<R> {
 }
 
 fn send_json(request: Request, status: u16, body: Value) {
+    // Live data: no browser or service worker may ever serve it stale.
     let response = Response::from_string(body.to_string())
         .with_status_code(status)
-        .with_header(Header::from_bytes(&b"content-type"[..], &b"application/json; charset=utf-8"[..]).unwrap());
+        .with_header(Header::from_bytes(&b"content-type"[..], &b"application/json; charset=utf-8"[..]).unwrap())
+        .with_header(Header::from_bytes(&b"cache-control"[..], &b"no-store"[..]).unwrap());
     let _ = request.respond(cors(response));
 }
 

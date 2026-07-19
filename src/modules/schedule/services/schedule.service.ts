@@ -1,0 +1,346 @@
+import { addDays, parseDateKey, todayKey } from '@/core/utils/dates'
+import { createSettingsService } from '@/core/settings/settingsService'
+import type { StorageInterface } from '@/core/types'
+import { createScheduleRepository } from '../storage/schedule.repository'
+import { scheduleSettingsDefaults, type ScheduleSettings, type WeekendKind } from '../settings'
+import { sleepHoursOnDate, sleepMinutes } from '../utils/time'
+import {
+  HOURS_PER_DAY,
+  SCHEDULE_COLORS,
+  SLEEP_COLOR,
+  emptySlots,
+  type ScheduleCategory,
+  type ScheduleDay,
+  type ScheduleDayType,
+  type ScheduleTemplate,
+} from '../schema'
+
+/** A day as views consume it: always 24 slots, persisted or not. */
+export interface DayLog {
+  date: string
+  slots: (string | null)[]
+  sleepStart?: string
+  sleepEnd?: string
+  sleepQuality?: number
+}
+
+export interface BalanceRow {
+  category: ScheduleCategory
+  actualHours: number
+  idealHours: number
+}
+
+export interface BalanceSummary {
+  rangeDays: number
+  rows: BalanceRow[]
+  /** Painted slots over all possible slots in the range, 0–100. */
+  coveragePct: number
+  avgSleepMinutes: number | undefined
+}
+
+export interface ScheduleWidgetOverview {
+  slots: (string | null)[]
+  /** Colors for the painted slots, resolved for direct rendering. */
+  colors: (string | null)[]
+  loggedHours: number
+  sleepMinutes: number | undefined
+  /** Most-painted non-sleep category color today, if anything's painted. */
+  dominantColor: string | undefined
+}
+
+const normalizeSlots = (slots: (string | null)[] | undefined): (string | null)[] => {
+  const next = emptySlots()
+  for (let h = 0; h < HOURS_PER_DAY; h++) next[h] = slots?.[h] ?? null
+  return next
+}
+
+function weekendDaysOf(kind: WeekendKind): number[] {
+  return kind === 'fri-sat' ? [5, 6] : [6, 0]
+}
+
+/**
+ * Schedule business logic: category seeding, hour painting, the sleep
+ * auto-paint contract, ideal templates, and the actual-vs-ideal read.
+ * Painting is always explicit-wins: fill helpers (sleep, copy yesterday,
+ * apply ideal) only ever land on empty cells.
+ */
+export function createScheduleService(storage: StorageInterface) {
+  const repository = createScheduleRepository(storage)
+  const settings = createSettingsService(storage)
+
+  let seeded = false
+  async function ensureSeeded(): Promise<void> {
+    if (seeded) return
+    const existing = await repository.listCategories(true)
+    if (existing.length === 0) {
+      await repository.createCategory({ name: 'Sleep', color: SLEEP_COLOR, system: 'sleep' })
+      await repository.createCategory({ name: 'Deep work', color: SCHEDULE_COLORS[0] })
+      await repository.createCategory({ name: 'Leisure', color: SCHEDULE_COLORS[1] })
+    }
+    seeded = true
+  }
+
+  async function sleepCategory(): Promise<ScheduleCategory> {
+    await ensureSeeded()
+    const all = await repository.listCategories(true)
+    const found = all.find((category) => category.system === 'sleep')
+    if (found) return found
+    // Data predating the seed (e.g. partial imports) heals itself.
+    return repository.createCategory({ name: 'Sleep', color: SLEEP_COLOR, system: 'sleep' })
+  }
+
+  async function getDayRecord(date: string): Promise<ScheduleDay | undefined> {
+    return repository.getDay(date)
+  }
+
+  async function upsertSlots(date: string, mutate: (slots: (string | null)[]) => void): Promise<DayLog> {
+    const existing = await getDayRecord(date)
+    const slots = normalizeSlots(existing?.slots)
+    mutate(slots)
+    if (existing) return toDayLog(await repository.updateDay(existing.id, { slots }))
+    return toDayLog(await repository.createDay({ date, slots }))
+  }
+
+  const toDayLog = (day: ScheduleDay | undefined, date?: string): DayLog =>
+    day
+      ? {
+          date: day.date,
+          slots: normalizeSlots(day.slots),
+          sleepStart: day.sleepStart,
+          sleepEnd: day.sleepEnd,
+          sleepQuality: day.sleepQuality,
+        }
+      : { date: date!, slots: emptySlots() }
+
+  async function weekendKind(): Promise<WeekendKind> {
+    const values = (await settings.getModuleSettings('schedule', scheduleSettingsDefaults)) as ScheduleSettings
+    return values.weekend
+  }
+
+  async function templateFor(dayType: ScheduleDayType): Promise<ScheduleTemplate> {
+    const existing = await repository.getTemplate(dayType)
+    if (existing) return existing
+    return repository.createTemplate({ dayType, slots: emptySlots() })
+  }
+
+  return {
+    /** Weekday/weekend for a date under the user's weekend setting. */
+    async dayTypeOf(date: string): Promise<ScheduleDayType> {
+      const weekend = weekendDaysOf(await weekendKind())
+      return weekend.includes(parseDateKey(date).getDay()) ? 'weekend' : 'weekday'
+    },
+
+    async listCategories(includeArchived = false): Promise<ScheduleCategory[]> {
+      await ensureSeeded()
+      const all = await repository.listCategories(includeArchived)
+      // Sleep first, then user categories oldest-first — stable palette order.
+      return all.sort((a, b) =>
+        a.system === 'sleep' ? -1 : b.system === 'sleep' ? 1 : a.createdAt.localeCompare(b.createdAt),
+      )
+    },
+
+    async createCategory(input: { name: string; color?: string }): Promise<ScheduleCategory> {
+      const name = input.name.trim()
+      if (!name) throw new Error('a category needs a name')
+      await ensureSeeded()
+      const count = (await repository.listCategories(true)).length
+      return repository.createCategory({
+        name,
+        color: input.color ?? SCHEDULE_COLORS[count % SCHEDULE_COLORS.length],
+      })
+    },
+
+    async updateCategory(id: string, patch: Partial<Pick<ScheduleCategory, 'name' | 'color'>>) {
+      if (patch.name !== undefined) {
+        const name = patch.name.trim()
+        if (!name) throw new Error('a category needs a name')
+        patch = { ...patch, name }
+      }
+      return repository.updateCategory(id, patch)
+    },
+
+    async archiveCategory(id: string) {
+      const all = await repository.listCategories(true)
+      if (all.find((category) => category.id === id)?.system === 'sleep') {
+        throw new Error('the sleep category is built in')
+      }
+      return repository.archiveCategory(id, true)
+    },
+    restoreCategory: (id: string) => repository.archiveCategory(id, false),
+
+    async getDay(date: string): Promise<DayLog> {
+      return toDayLog(await getDayRecord(date), date)
+    },
+
+    /** Paint (or erase, categoryId null) the given hours of a date. */
+    async paintSlots(date: string, hours: number[], categoryId: string | null): Promise<DayLog> {
+      if (categoryId !== null) {
+        const known = await this.listCategories(true)
+        if (!known.some((category) => category.id === categoryId)) throw new Error('unknown category')
+      }
+      return upsertSlots(date, (slots) => {
+        for (const hour of hours) {
+          if (hour >= 0 && hour < HOURS_PER_DAY) slots[hour] = categoryId
+        }
+      })
+    },
+
+    /**
+     * Store last night's sleep times and repaint the sleep fill: the
+     * category's previous cells clear, the new range lands on empty
+     * cells only — hand-painted activities always win.
+     */
+    async setSleep(
+      date: string,
+      sleep: { sleepStart?: string; sleepEnd?: string; sleepQuality?: number },
+    ): Promise<DayLog> {
+      const sleepCat = await sleepCategory()
+      const existing = await getDayRecord(date)
+      const slots = normalizeSlots(existing?.slots)
+      for (let h = 0; h < HOURS_PER_DAY; h++) {
+        if (slots[h] === sleepCat.id) slots[h] = null
+      }
+      if (sleep.sleepStart && sleep.sleepEnd) {
+        for (const hour of sleepHoursOnDate(sleep.sleepStart, sleep.sleepEnd)) {
+          if (slots[hour] === null) slots[hour] = sleepCat.id
+        }
+      }
+      const patch = { ...sleep, slots }
+      if (existing) return toDayLog(await repository.updateDay(existing.id, patch))
+      return toDayLog(await repository.createDay({ date, ...patch }))
+    },
+
+    /** Copy the previous day's paint into this date's empty cells. */
+    async copyPreviousDay(date: string): Promise<DayLog> {
+      const previous = await getDayRecord(addDays(date, -1))
+      const source = normalizeSlots(previous?.slots)
+      return upsertSlots(date, (slots) => {
+        for (let h = 0; h < HOURS_PER_DAY; h++) {
+          if (slots[h] === null) slots[h] = source[h]
+        }
+      })
+    },
+
+    /** Fill this date's empty cells from its day type's ideal template. */
+    async applyIdeal(date: string): Promise<DayLog> {
+      const template = await templateFor(await this.dayTypeOf(date))
+      const source = normalizeSlots(template.slots)
+      return upsertSlots(date, (slots) => {
+        for (let h = 0; h < HOURS_PER_DAY; h++) {
+          if (slots[h] === null) slots[h] = source[h]
+        }
+      })
+    },
+
+    /** Seven day logs starting at startDate (virtual empties included). */
+    async getWeek(startDate: string): Promise<DayLog[]> {
+      const end = addDays(startDate, 6)
+      const records = await repository.listDaysInRange(startDate, end)
+      const byDate = new Map(records.map((day) => [day.date, day]))
+      return Array.from({ length: 7 }, (_, i) => {
+        const date = addDays(startDate, i)
+        return toDayLog(byDate.get(date), date)
+      })
+    },
+
+    async getTemplates(): Promise<Record<ScheduleDayType, ScheduleTemplate>> {
+      return {
+        weekday: await templateFor('weekday'),
+        weekend: await templateFor('weekend'),
+      }
+    },
+
+    async paintTemplateSlots(
+      dayType: ScheduleDayType,
+      hours: number[],
+      categoryId: string | null,
+    ): Promise<ScheduleTemplate> {
+      const template = await templateFor(dayType)
+      const slots = normalizeSlots(template.slots)
+      for (const hour of hours) {
+        if (hour >= 0 && hour < HOURS_PER_DAY) slots[hour] = categoryId
+      }
+      return repository.updateTemplate(template.id, { slots })
+    },
+
+    /**
+     * Actual vs ideal hours per category over the last `rangeDays` days
+     * ending today — the module's reason to exist.
+     */
+    async getBalance(rangeDays = 7): Promise<BalanceSummary> {
+      const today = todayKey()
+      const start = addDays(today, -(rangeDays - 1))
+      const [categories, records, templates, weekend] = await Promise.all([
+        this.listCategories(true),
+        repository.listDaysInRange(start, today),
+        this.getTemplates(),
+        weekendKind(),
+      ])
+      const weekendDays = weekendDaysOf(weekend)
+      const byDate = new Map(records.map((day) => [day.date, day]))
+
+      const actual = new Map<string, number>()
+      const ideal = new Map<string, number>()
+      let painted = 0
+      const sleepDurations: number[] = []
+      for (let i = 0; i < rangeDays; i++) {
+        const date = addDays(today, -i)
+        const record = byDate.get(date)
+        for (const slot of normalizeSlots(record?.slots)) {
+          if (slot !== null) {
+            painted++
+            actual.set(slot, (actual.get(slot) ?? 0) + 1)
+          }
+        }
+        const dayType = weekendDays.includes(parseDateKey(date).getDay()) ? 'weekend' : 'weekday'
+        for (const slot of normalizeSlots(templates[dayType].slots)) {
+          if (slot !== null) ideal.set(slot, (ideal.get(slot) ?? 0) + 1)
+        }
+        if (record?.sleepStart && record?.sleepEnd) {
+          const minutes = sleepMinutes(record.sleepStart, record.sleepEnd)
+          if (minutes !== undefined && minutes > 0) sleepDurations.push(minutes)
+        }
+      }
+
+      const rows = categories
+        .map((category) => ({
+          category,
+          actualHours: actual.get(category.id) ?? 0,
+          idealHours: ideal.get(category.id) ?? 0,
+        }))
+        .filter((row) => row.actualHours > 0 || row.idealHours > 0 || !row.category.archived)
+        .sort((a, b) => b.idealHours + b.actualHours - (a.idealHours + a.actualHours))
+
+      return {
+        rangeDays,
+        rows,
+        coveragePct: Math.round((painted / (rangeDays * HOURS_PER_DAY)) * 100),
+        avgSleepMinutes:
+          sleepDurations.length > 0
+            ? Math.round(sleepDurations.reduce((sum, m) => sum + m, 0) / sleepDurations.length)
+            : undefined,
+      }
+    },
+
+    async getWidgetOverview(): Promise<ScheduleWidgetOverview> {
+      const [day, categories] = await Promise.all([this.getDay(todayKey()), this.listCategories(true)])
+      const colorById = new Map(categories.map((category) => [category.id, category.color]))
+      const sleepId = categories.find((category) => category.system === 'sleep')?.id
+      const counts = new Map<string, number>()
+      for (const slot of day.slots) {
+        if (slot !== null && slot !== sleepId) counts.set(slot, (counts.get(slot) ?? 0) + 1)
+      }
+      const dominant = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+      return {
+        slots: day.slots,
+        colors: day.slots.map((slot) => (slot === null ? null : (colorById.get(slot) ?? null))),
+        loggedHours: day.slots.filter((slot) => slot !== null).length,
+        sleepMinutes:
+          day.sleepStart && day.sleepEnd ? sleepMinutes(day.sleepStart, day.sleepEnd) : undefined,
+        dominantColor: dominant ? colorById.get(dominant) : undefined,
+      }
+    },
+  }
+}
+
+export type ScheduleService = ReturnType<typeof createScheduleService>

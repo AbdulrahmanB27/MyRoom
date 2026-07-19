@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
 import { addDays, todayKey } from '@/core/utils/dates'
 import { createHabitsService } from './services/habits.service'
-import { sleepMinutes } from './utils/time'
 
 function service() {
   return createHabitsService(createMemoryStorage())
@@ -46,15 +45,13 @@ describe('daily logging', () => {
     expect(overview.doneCount).toBe(0)
   })
 
-  it('day log merges color, sleep, and note without clobbering', async () => {
+  it('day log merges color and note without clobbering', async () => {
     const habits = service()
     const today = todayKey()
     await habits.setDayColor(today, 'green')
-    await habits.setSleep(today, { sleepStart: '23:30', sleepEnd: '07:00', sleepQuality: 4 })
     await habits.setNote(today, 'Good deep-work day.')
     const overview = await habits.getDayOverview(today)
     expect(overview.dayLog?.dayColor).toBe('green')
-    expect(overview.dayLog?.sleepStart).toBe('23:30')
     expect(overview.dayLog?.note).toBe('Good deep-work day.')
     await habits.setDayColor(today, undefined)
     expect((await habits.getDayOverview(today)).dayLog?.dayColor).toBeUndefined()
@@ -135,7 +132,7 @@ describe('calendar month data', () => {
 })
 
 describe('trends', () => {
-  it('computes completion percentages, streaks, day colors, sleep average', async () => {
+  it('computes completion percentages, streaks, day colors', async () => {
     const habits = service()
     const habit = await habits.createHabit({ name: 'Meditate' })
     const today = todayKey()
@@ -144,8 +141,6 @@ describe('trends', () => {
     await habits.setDayColor(today, 'green')
     await habits.setDayColor(addDays(today, -1), 'green')
     await habits.setDayColor(addDays(today, -2), 'red')
-    await habits.setSleep(today, { sleepStart: '23:00', sleepEnd: '07:00' })
-    await habits.setSleep(addDays(today, -1), { sleepStart: '01:00', sleepEnd: '08:00' })
 
     const trends = await habits.getTrends()
     expect(trends.todayPct).toBe(100)
@@ -153,8 +148,6 @@ describe('trends', () => {
     expect(trends.perfectStreak).toBe(3)
     expect(trends.greenDays30).toBe(2)
     expect(trends.redDays30).toBe(1)
-    // (8h + 7h) / 2 = 7.5h
-    expect(trends.avgSleepMinutes).toBe(450)
     expect(trends.perHabit30[0].pct).toBe(10)
   })
 
@@ -176,12 +169,3 @@ describe('trends', () => {
   })
 })
 
-describe('sleep math', () => {
-  it('handles overnight and same-day ranges and bad input', () => {
-    expect(sleepMinutes('23:30', '07:00')).toBe(450)
-    expect(sleepMinutes('01:00', '09:00')).toBe(480)
-    expect(sleepMinutes('22:00', '22:00')).toBe(0)
-    expect(sleepMinutes('25:00', '07:00')).toBeUndefined()
-    expect(sleepMinutes('nope', '07:00')).toBeUndefined()
-  })
-})

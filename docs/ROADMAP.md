@@ -148,7 +148,6 @@ Do not prioritize these before the core platform and core modules are stable:
 - public custom module support
 - module-builder product
 - gym module
-- schedule manager
 - advanced reporting engine
 - full weekly review module
 - built-in AI generation
@@ -162,9 +161,12 @@ Once V1 is stable, potential next modules or product layers include:
 - dashboard and review module
 - weekly progress reports
 - gym planner module
-- schedule manager module
 - custom module support
 - separate module-builder app
+
+(The schedule module shipped post-V1 on 2026-07-19 — as a time log +
+ideal-day comparison, not the calendar-shaped manager once listed here;
+see docs/modules/SCHEDULE_MODULE_SPEC.md.)
 
 ## Definition of Done Per Phase
 

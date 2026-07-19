@@ -2,7 +2,7 @@ import { AlertTriangle, Download, ShieldCheck, Upload, Wifi } from 'lucide-react
 import { useEffect, useRef, useState } from 'react'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
-import { useModuleVisibility } from '@/core/settings/moduleVisibility'
+import { effectiveHiddenModules, useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { createSettingsService } from '@/core/settings/settingsService'
 import { getCompanionUrl } from '@/core/storage/companionDetect'
 import { formatBytes, getStorageStatus } from '@/core/storage/persistence'
@@ -121,10 +121,21 @@ export function SettingsView() {
   }
 
   async function toggleModule(moduleId: string, hide: boolean) {
-    const current = appSettings?.hiddenModules ?? []
-    const hiddenModules = hide ? [...new Set([...current, moduleId])] : current.filter((id) => id !== moduleId)
-    useModuleVisibility.getState().setHiddenModules(hiddenModules)
-    await updateApp({ hiddenModules })
+    const currentHidden = appSettings?.hiddenModules ?? []
+    const currentShown = appSettings?.shownModules ?? []
+    // Both lists move together: hiding always lands in hiddenModules,
+    // showing always records an opt-in — so default-off modules stay
+    // shown once the user has chosen them.
+    const hiddenModules = hide
+      ? [...new Set([...currentHidden, moduleId])]
+      : currentHidden.filter((id) => id !== moduleId)
+    const shownModules = hide
+      ? currentShown.filter((id) => id !== moduleId)
+      : [...new Set([...currentShown, moduleId])]
+    useModuleVisibility.getState().setHiddenModules(
+      effectiveHiddenModules({ hiddenModules, shownModules }, registry.getAll()),
+    )
+    await updateApp({ hiddenModules, shownModules })
   }
 
   async function exportEverything() {
@@ -195,7 +206,9 @@ export function SettingsView() {
         {modules
           .filter((module) => module.supportsHub)
           .map((module) => {
-            const hidden = (appSettings?.hiddenModules ?? []).includes(module.id)
+            const hidden = appSettings
+              ? effectiveHiddenModules(appSettings, [module]).includes(module.id)
+              : false
             return (
               <div key={module.id} className="flex items-center justify-between gap-6 py-2">
                 <span className="flex items-center gap-2 text-sm">

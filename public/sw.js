@@ -2,9 +2,12 @@
  * MyRoom offline cache. Hash routing means every navigation is the same
  * index.html: navigations go network-first (deploys land immediately) with
  * the cached shell as the offline fallback; hashed assets are cache-first.
- * User data never passes through here — it lives in IndexedDB.
+ * User data never passes through here: IndexedDB is invisible to fetch,
+ * and companion /api/ requests are explicitly skipped below — caching
+ * those froze reads and duplicated records when the app is served by
+ * the companion itself.
  */
-const CACHE = 'myroom-shell-v1'
+const CACHE = 'myroom-shell-v2'
 
 self.addEventListener('install', (event) => {
   // Precache is best-effort: a failed fetch must never break the install —
@@ -30,6 +33,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'GET' || !request.url.startsWith(self.location.origin)) return
+  // Live companion data — always straight to the network, never cached.
+  if (new URL(request.url).pathname.startsWith('/api/')) return
 
   // Cache writes/reads are best-effort: a broken CacheStorage must degrade
   // to plain network, never to failed requests.

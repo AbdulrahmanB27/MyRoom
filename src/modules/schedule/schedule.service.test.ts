@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest'
+import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
+import { addDays, parseDateKey, todayKey } from '@/core/utils/dates'
+import { createScheduleService } from './services/schedule.service'
+import { formatHour, sleepHoursOnDate, sleepMinutes } from './utils/time'
+
+function service() {
+  return createScheduleService(createMemoryStorage())
+}
+
+/** A weekday near today (templates differ by day type). */
+function someWeekday(): string {
+  let date = todayKey()
+  while ([0, 6].includes(parseDateKey(date).getDay())) date = addDays(date, -1)
+  return date
+}
+
+describe('categories', () => {
+  it('seeds sleep + starters once, sleep first', async () => {
+    const schedule = service()
+    const categories = await schedule.listCategories()
+    expect(categories.map((c) => c.name)).toEqual(['Sleep', 'Deep work', 'Leisure'])
+    expect(categories[0].system).toBe('sleep')
+    // A second read never re-seeds.
+    expect((await schedule.listCategories()).length).toBe(3)
+  })
+
+  it('creates, renames, archives — but never archives sleep', async () => {
+    const schedule = service()
+    const gym = await schedule.createCategory({ name: '  Gym  ' })
+    expect(gym.name).toBe('Gym')
+    await schedule.updateCategory(gym.id, { name: 'Training' })
+    await schedule.archiveCategory(gym.id)
+    expect((await schedule.listCategories()).some((c) => c.id === gym.id)).toBe(false)
+    expect((await schedule.listCategories(true)).find((c) => c.id === gym.id)?.name).toBe('Training')
+    const sleep = (await schedule.listCategories())[0]
+    await expect(schedule.archiveCategory(sleep.id)).rejects.toThrow(/built in/)
+    await expect(schedule.createCategory({ name: '   ' })).rejects.toThrow(/name/)
+  })
+})
+
+describe('painting', () => {
+  it('paints, erases, and rejects unknown categories', async () => {
+    const schedule = service()
+    const [, work] = await schedule.listCategories()
+    const date = todayKey()
+    let day = await schedule.paintSlots(date, [9, 10, 11], work.id)
+    expect(day.slots[9]).toBe(work.id)
+    expect(day.slots[8]).toBeNull()
+    day = await schedule.paintSlots(date, [10], null)
+    expect(day.slots[10]).toBeNull()
+    expect(day.slots[11]).toBe(work.id)
+    await expect(schedule.paintSlots(date, [5], 'nope')).rejects.toThrow(/unknown/)
+  })
+
+  it('getDay returns a virtual empty day without persisting', async () => {
+    const schedule = service()
+    const day = await schedule.getDay('2026-01-05')
+    expect(day.slots).toHaveLength(24)
+    expect(day.slots.every((slot) => slot === null)).toBe(true)
+  })
+})
+
+describe('sleep', () => {
+  it('stores times and paints the covered hours of that date', async () => {
+    const schedule = service()
+    const date = todayKey()
+    const day = await schedule.setSleep(date, { sleepStart: '23:00', sleepEnd: '07:00', sleepQuality: 4 })
+    const sleep = (await schedule.listCategories())[0]
+    expect(day.sleepStart).toBe('23:00')
+    expect(day.sleepQuality).toBe(4)
+    // Morning head 0–6 and the bedtime tail hour 23 on the same column.
+    for (const hour of [0, 3, 6, 23]) expect(day.slots[hour]).toBe(sleep.id)
+    expect(day.slots[7]).toBeNull()
+  })
+
+  it('re-setting sleep clears only its own cells; explicit paint wins', async () => {
+    const schedule = service()
+    const [sleep, work] = await schedule.listCategories()
+    const date = todayKey()
+    await schedule.paintSlots(date, [6], work.id)
+    await schedule.setSleep(date, { sleepStart: '23:00', sleepEnd: '07:00' })
+    let day = await schedule.getDay(date)
+    expect(day.slots[6]).toBe(work.id) // hand-painted survives the fill
+    expect(day.slots[5]).toBe(sleep.id)
+    await schedule.setSleep(date, { sleepStart: '01:00', sleepEnd: '05:00' })
+    day = await schedule.getDay(date)
+    expect(day.slots[23]).toBeNull() // old tail cleared
+    expect(day.slots[2]).toBe(sleep.id)
+    expect(day.slots[6]).toBe(work.id)
+  })
+})
+
+describe('fill helpers', () => {
+  it('copy yesterday and apply ideal fill empty cells only', async () => {
+    const schedule = service()
+    const [, work, leisure] = await schedule.listCategories()
+    const date = someWeekday()
+    const yesterday = addDays(date, -1)
+    await schedule.paintSlots(yesterday, [9, 10], work.id)
+    await schedule.paintSlots(date, [9], leisure.id)
+    let day = await schedule.copyPreviousDay(date)
+    expect(day.slots[9]).toBe(leisure.id) // existing paint wins
+    expect(day.slots[10]).toBe(work.id)
+
+    await schedule.paintTemplateSlots('weekday', [10, 11], leisure.id)
+    day = await schedule.applyIdeal(date)
+    expect(day.slots[10]).toBe(work.id) // copied cell wins over ideal
+    expect(day.slots[11]).toBe(leisure.id)
+  })
+})
+
+describe('balance', () => {
+  it('compares actual against the day-type ideal over the range', async () => {
+    const schedule = service()
+    const [, work] = await schedule.listCategories()
+    const today = todayKey()
+    await schedule.paintSlots(today, [9, 10, 11], work.id)
+    await schedule.setSleep(today, { sleepStart: '23:00', sleepEnd: '07:00' })
+    // Ideal: 2h work on both day types → 7 days × 2h = 14h ideal.
+    await schedule.paintTemplateSlots('weekday', [9, 10], work.id)
+    await schedule.paintTemplateSlots('weekend', [9, 10], work.id)
+
+    const balance = await schedule.getBalance(7)
+    const workRow = balance.rows.find((row) => row.category.id === work.id)!
+    expect(workRow.actualHours).toBe(3)
+    expect(workRow.idealHours).toBe(14)
+    expect(balance.avgSleepMinutes).toBe(480)
+    expect(balance.coveragePct).toBeGreaterThan(0)
+  })
+})
+
+describe('widget overview', () => {
+  it('counts logged hours and finds the dominant awake color', async () => {
+    const schedule = service()
+    const [, work, leisure] = await schedule.listCategories()
+    const today = todayKey()
+    await schedule.setSleep(today, { sleepStart: '23:00', sleepEnd: '07:00' })
+    await schedule.paintSlots(today, [9, 10, 11], work.id)
+    await schedule.paintSlots(today, [20], leisure.id)
+    const overview = await schedule.getWidgetOverview()
+    expect(overview.loggedHours).toBe(12) // 8 sleep cells + 4 painted
+    expect(overview.sleepMinutes).toBe(480)
+    expect(overview.dominantColor).toBe(work.color) // sleep never dominates
+  })
+})
+
+describe('time math', () => {
+  it('handles overnight and same-day ranges and bad input', () => {
+    expect(sleepMinutes('23:30', '07:00')).toBe(450)
+    expect(sleepMinutes('01:00', '09:00')).toBe(480)
+    expect(sleepMinutes('22:00', '22:00')).toBe(0)
+    expect(sleepMinutes('25:00', '07:00')).toBeUndefined()
+    expect(sleepMinutes('nope', '07:00')).toBeUndefined()
+  })
+
+  it('majority-of-hour coverage, both sides of midnight', () => {
+    expect(sleepHoursOnDate('23:00', '07:00')).toEqual([0, 1, 2, 3, 4, 5, 6, 23])
+    // 23:30 covers only half of hour 23 — not a majority.
+    expect(sleepHoursOnDate('23:30', '07:00')).toEqual([0, 1, 2, 3, 4, 5, 6])
+    expect(sleepHoursOnDate('13:00', '14:00')).toEqual([13])
+    expect(sleepHoursOnDate('bad', '07:00')).toEqual([])
+  })
+
+  it('labels hours as clock time', () => {
+    expect(formatHour(0)).toBe('12 AM')
+    expect(formatHour(9)).toBe('9 AM')
+    expect(formatHour(12)).toBe('12 PM')
+    expect(formatHour(23)).toBe('11 PM')
+  })
+})

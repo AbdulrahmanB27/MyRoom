@@ -17,7 +17,7 @@ import { HabitsWidget } from './widget/HabitsWidget'
 export const habitsManifest: ModuleManifest = {
   id: 'habits',
   name: 'Habits',
-  version: '0.2.0',
+  version: '0.3.0',
   description: 'Track habits and how each day went.',
   icon: CalendarCheck,
   accentColor: 'var(--color-habits)',
