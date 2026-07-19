@@ -1,0 +1,426 @@
+/**
+ * MyRoom MCP server — hands the app to an AI agent as a set of typed
+ * tools (Model Context Protocol, stdio transport).
+ *
+ * A headless fourth shell: every tool goes through the SAME module
+ * services as the UI, over the companion storage adapter — same
+ * validation, same entity shapes, same data file. Nothing here may
+ * bypass the service layer (docs/AGENT_ACCESS.md).
+ *
+ * Zero dependencies, like the companion itself: the protocol surface an
+ * agent needs (initialize / tools/list / tools/call, newline-delimited
+ * JSON-RPC 2.0) is small enough to speak directly.
+ *
+ * Build: npm run build:mcp   Run: node dist-mcp/myroom-mcp.mjs
+ * Options: --url http://127.0.0.1:13180 (a different companion port)
+ */
+import { createInterface } from 'node:readline'
+import { createCompanionStorage } from '@/adapters/companion/companionStorage'
+import { todayKey } from '@/core/utils/dates'
+import { createIdeasService } from '@/modules/ideas/services/ideas.service'
+import { createTasksService } from '@/modules/tasks/services/tasks.service'
+import { createHabitsService } from '@/modules/habits/services/habits.service'
+import { createGoalsService } from '@/modules/goals/services/goals.service'
+import { createQuotesService } from '@/modules/quotes/services/quotes.service'
+import { createScheduleService } from '@/modules/schedule/services/schedule.service'
+import { formatHours, sleepMinutes } from '@/modules/schedule/utils/time'
+import type { IdeasView } from '@/modules/ideas/services/ideas.service'
+import type { TasksView } from '@/modules/tasks/services/tasks.service'
+import type { TaskPriority } from '@/modules/tasks/schema'
+
+const argValue = (flag: string) => {
+  const index = process.argv.indexOf(flag)
+  return index !== -1 ? process.argv[index + 1] : undefined
+}
+const COMPANION_URL = argValue('--url') ?? process.env.MYROOM_URL ?? 'http://127.0.0.1:13180'
+
+const storage = createCompanionStorage(COMPANION_URL)
+const ideas = createIdeasService(storage)
+const tasks = createTasksService(storage)
+const habits = createHabitsService(storage)
+const goals = createGoalsService(storage)
+const quotes = createQuotesService(storage)
+const schedule = createScheduleService(storage)
+
+type Args = Record<string, unknown>
+const str = (args: Args, key: string): string | undefined =>
+  typeof args[key] === 'string' && (args[key] as string).trim() !== '' ? (args[key] as string) : undefined
+const num = (args: Args, key: string): number | undefined =>
+  typeof args[key] === 'number' && Number.isFinite(args[key]) ? (args[key] as number) : undefined
+
+const DATE_HINT = "Local date 'YYYY-MM-DD'; omit for today."
+
+interface Tool {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+  run: (args: Args) => Promise<string>
+}
+
+const schema = (properties: Record<string, unknown>, required: string[] = []) => ({
+  type: 'object',
+  properties,
+  required,
+})
+
+const tools: Tool[] = [
+  {
+    name: 'capture_idea',
+    description: "Capture an idea into MyRoom's Ideas inbox. One thought per call; the first line becomes the title.",
+    inputSchema: schema(
+      {
+        text: { type: 'string', description: 'The idea itself.' },
+        category: { type: 'string', description: 'Optional category label.' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Optional tags.' },
+      },
+      ['text'],
+    ),
+    async run(args) {
+      const idea = await ideas.captureIdea({
+        text: str(args, 'text') ?? '',
+        category: str(args, 'category'),
+        tags: Array.isArray(args.tags) ? (args.tags as string[]) : undefined,
+      })
+      return `Captured idea ${idea.id}: "${idea.title}" (inbox)`
+    },
+  },
+  {
+    name: 'list_ideas',
+    description: 'List ideas. Views: inbox (default), all, favorites, completed, archived.',
+    inputSchema: schema({
+      view: { type: 'string', enum: ['inbox', 'all', 'favorites', 'completed', 'archived'] },
+      search: { type: 'string' },
+      limit: { type: 'number', description: 'Max results (default 20).' },
+    }),
+    async run(args) {
+      const list = await ideas.listIdeas({
+        view: (str(args, 'view') ?? 'inbox') as IdeasView,
+        search: str(args, 'search'),
+        sort: 'newest',
+      })
+      const limit = num(args, 'limit') ?? 20
+      if (list.length === 0) return 'No ideas match.'
+      return list
+        .slice(0, limit)
+        .map((idea) => `${idea.id} | ${idea.title} | ${idea.status}${idea.tags.length ? ` | #${idea.tags.join(' #')}` : ''}`)
+        .join('\n')
+    },
+  },
+  {
+    name: 'add_task',
+    description: 'Add a task (lands in the inbox). Priority 1 = highest, 5 = lowest, default 3.',
+    inputSchema: schema(
+      {
+        title: { type: 'string' },
+        priority: { type: 'number', description: '1–5.' },
+        due: { type: 'string', description: DATE_HINT.replace('; omit for today.', '; omit for no due date.') },
+      },
+      ['title'],
+    ),
+    async run(args) {
+      let task = await tasks.captureTask({
+        title: str(args, 'title') ?? '',
+        priority: num(args, 'priority') as TaskPriority | undefined,
+      })
+      const due = str(args, 'due')
+      if (due) task = await tasks.updateTask(task.id, { dueDate: due })
+      return `Added task ${task.id}: "${task.title}"${task.dueDate ? ` due ${task.dueDate}` : ''} (priority ${task.priority})`
+    },
+  },
+  {
+    name: 'list_tasks',
+    description: 'List tasks. Views: today (default — due, overdue, active, high-priority), inbox, all, completed.',
+    inputSchema: schema({
+      view: { type: 'string', enum: ['today', 'inbox', 'all', 'completed'] },
+      search: { type: 'string' },
+    }),
+    async run(args) {
+      const list = await tasks.listTasks({
+        view: (str(args, 'view') ?? 'today') as TasksView,
+        search: str(args, 'search'),
+      })
+      if (list.length === 0) return 'No tasks match.'
+      return list
+        .map(
+          (task) =>
+            `${task.id} | ${task.title} | ${task.status} | p${task.priority}${task.dueDate ? ` | due ${task.dueDate}` : ''}`,
+        )
+        .join('\n')
+    },
+  },
+  {
+    name: 'complete_task',
+    description: 'Mark a task completed (or reopen a completed one) by id.',
+    inputSchema: schema({ id: { type: 'string' } }, ['id']),
+    async run(args) {
+      const task = await tasks.toggleComplete(str(args, 'id') ?? '')
+      return `"${task.title}" is now ${task.status}.`
+    },
+  },
+  {
+    name: 'add_quote',
+    description: 'Save a quote worth keeping.',
+    inputSchema: schema({ text: { type: 'string' }, author: { type: 'string' } }, ['text']),
+    async run(args) {
+      const quote = await quotes.captureQuote({ text: str(args, 'text') ?? '', author: str(args, 'author') })
+      return `Saved quote ${quote.id}${quote.author ? ` — ${quote.author}` : ''}.`
+    },
+  },
+  {
+    name: 'log_habit',
+    description: 'Mark a habit done (or not done) for a date, by habit name.',
+    inputSchema: schema(
+      {
+        name: { type: 'string', description: 'Habit name, case-insensitive.' },
+        date: { type: 'string', description: DATE_HINT },
+        done: { type: 'boolean', description: 'Default true.' },
+      },
+      ['name'],
+    ),
+    async run(args) {
+      const name = (str(args, 'name') ?? '').toLowerCase()
+      const date = str(args, 'date') ?? todayKey()
+      const roster = (await habits.listHabits(false)).filter((habit) => habit.active)
+      const habit = roster.find((candidate) => candidate.name.toLowerCase() === name)
+      if (!habit) {
+        return `No habit named "${str(args, 'name')}". Active habits: ${roster.map((h) => h.name).join(', ') || '(none)'}`
+      }
+      const desired = args.done !== false
+      const overview = await habits.getDayOverview(date)
+      const current = overview.habits.find((row) => row.habit.id === habit.id)?.done ?? false
+      if (current !== desired) await habits.toggleHabit(habit.id, date)
+      return `"${habit.name}" is ${desired ? 'done' : 'not done'} for ${date}.`
+    },
+  },
+  {
+    name: 'log_day',
+    description: "Write the Habits day log: a one-line note and/or the day's color (green = good day, red = rough day).",
+    inputSchema: schema({
+      note: { type: 'string' },
+      color: { type: 'string', enum: ['green', 'red'] },
+      date: { type: 'string', description: DATE_HINT },
+    }),
+    async run(args) {
+      const date = str(args, 'date') ?? todayKey()
+      const note = str(args, 'note')
+      const color = str(args, 'color')
+      if (!note && !color) return 'Nothing to log — pass a note and/or a color.'
+      if (note) await habits.setNote(date, note)
+      if (color === 'green' || color === 'red') await habits.setDayColor(date, color)
+      return `Day log updated for ${date}.`
+    },
+  },
+  {
+    name: 'paint_hours',
+    description:
+      "Log where the hours went on the Schedule: paint clock hours [from..to] (0–23, inclusive) with a category. Existing paint on those hours is overwritten.",
+    inputSchema: schema(
+      {
+        category: { type: 'string', description: 'Category name, case-insensitive.' },
+        from: { type: 'number', description: 'First clock hour, 0–23.' },
+        to: { type: 'number', description: 'Last clock hour, 0–23 (inclusive). Defaults to from.' },
+        date: { type: 'string', description: DATE_HINT },
+      },
+      ['category', 'from'],
+    ),
+    async run(args) {
+      const date = str(args, 'date') ?? todayKey()
+      const wanted = (str(args, 'category') ?? '').toLowerCase()
+      const categories = await schedule.listCategories()
+      const category = categories.find((candidate) => candidate.name.toLowerCase() === wanted)
+      if (!category) {
+        return `No category named "${str(args, 'category')}". Categories: ${categories.map((c) => c.name).join(', ')}`
+      }
+      const from = num(args, 'from') ?? 0
+      const to = num(args, 'to') ?? from
+      const hours = []
+      for (let hour = Math.min(from, to); hour <= Math.max(from, to); hour++) hours.push(hour)
+      await schedule.paintSlots(date, hours, category.id)
+      return `Painted ${hours.length}h of "${category.name}" on ${date} (hours ${Math.min(from, to)}–${Math.max(from, to)}).`
+    },
+  },
+  {
+    name: 'set_sleep',
+    description: "Log last night's sleep on the Schedule ('HH:MM' clock times; the hours auto-paint).",
+    inputSchema: schema(
+      {
+        start: { type: 'string', description: "Bedtime, e.g. '23:30'." },
+        end: { type: 'string', description: "Wake time, e.g. '07:00'." },
+        quality: { type: 'number', description: '1–5, optional.' },
+        date: { type: 'string', description: DATE_HINT },
+      },
+      ['start', 'end'],
+    ),
+    async run(args) {
+      const date = str(args, 'date') ?? todayKey()
+      await schedule.setSleep(date, {
+        sleepStart: str(args, 'start'),
+        sleepEnd: str(args, 'end'),
+        sleepQuality: num(args, 'quality'),
+      })
+      const minutes = sleepMinutes(str(args, 'start') ?? '', str(args, 'end') ?? '')
+      return `Sleep logged for ${date}${minutes ? ` (${formatHours(minutes)})` : ''}.`
+    },
+  },
+  {
+    name: 'get_schedule_day',
+    description: "One day's schedule: painted hours by category, coverage, sleep.",
+    inputSchema: schema({ date: { type: 'string', description: DATE_HINT } }),
+    async run(args) {
+      const date = str(args, 'date') ?? todayKey()
+      const [day, categories] = await Promise.all([schedule.getDay(date), schedule.listCategories(true)])
+      const nameById = new Map(categories.map((category) => [category.id, category.name]))
+      const runs: string[] = []
+      for (let hour = 0; hour < 24; hour++) {
+        const slot = day.slots[hour]
+        if (slot === null) continue
+        let end = hour
+        while (end + 1 < 24 && day.slots[end + 1] === slot) end++
+        runs.push(`${hour}:00–${end + 1}:00 ${nameById.get(slot) ?? '?'}`)
+        hour = end
+      }
+      const logged = day.slots.filter((slot) => slot !== null).length
+      const sleep =
+        day.sleepStart && day.sleepEnd
+          ? ` Sleep ${day.sleepStart}–${day.sleepEnd}${day.sleepQuality ? ` q${day.sleepQuality}/5` : ''}.`
+          : ''
+      return `${date}: ${logged}h logged.${sleep}\n${runs.join('\n') || '(nothing painted)'}`
+    },
+  },
+  {
+    name: 'today_overview',
+    description: "Digest of today across modules: tasks due, habits state, schedule coverage. The agent's morning read.",
+    inputSchema: schema({}),
+    async run() {
+      const today = todayKey()
+      const [dueTasks, dayOverview, scheduleDay, goalRows] = await Promise.all([
+        tasks.listTasks({ view: 'today' }),
+        habits.getDayOverview(today),
+        schedule.getDay(today),
+        goals.goalSummaries('active'),
+      ])
+      const habitLine =
+        dayOverview.totalCount === 0
+          ? 'no habits tracked'
+          : `${dayOverview.doneCount}/${dayOverview.totalCount} habits done (open: ${
+              dayOverview.habits
+                .filter((row) => !row.done)
+                .map((row) => row.habit.name)
+                .join(', ') || 'none'
+            })`
+      const logged = scheduleDay.slots.filter((slot) => slot !== null).length
+      return [
+        `Today ${today}:`,
+        `Tasks (${dueTasks.length}): ${dueTasks.map((task) => task.title).join('; ') || 'nothing due'}`,
+        `Habits: ${habitLine}`,
+        `Schedule: ${logged}h painted${scheduleDay.sleepStart ? `, sleep logged` : ''}`,
+        `Active goals: ${goalRows.map((row) => `${row.goal.title} (${row.doneCount}/${row.totalCount})`).join('; ') || 'none'}`,
+      ].join('\n')
+    },
+  },
+  {
+    name: 'list_goals',
+    description: 'Active goals with milestone progress and the next milestone.',
+    inputSchema: schema({}),
+    async run() {
+      const rows = await goals.goalSummaries('active')
+      if (rows.length === 0) return 'No active goals.'
+      return rows
+        .map(
+          (row) =>
+            `${row.goal.id} | ${row.goal.title} | ${row.doneCount}/${row.totalCount} milestones${row.nextMilestone ? ` | next: ${row.nextMilestone.title}` : ''}`,
+        )
+        .join('\n')
+    },
+  },
+  {
+    name: 'search',
+    description: 'Search ideas, tasks, and quotes at once.',
+    inputSchema: schema({ text: { type: 'string' } }, ['text']),
+    async run(args) {
+      const text = str(args, 'text') ?? ''
+      const [ideaHits, taskHits, doneHits, quoteHits] = await Promise.all([
+        ideas.listIdeas({ view: 'all', search: text, sort: 'newest' }),
+        tasks.listTasks({ view: 'all', search: text }),
+        tasks.listTasks({ view: 'completed', search: text }),
+        quotes.listQuotes({ view: 'library', search: text }),
+      ])
+      const lines = [
+        ...ideaHits.slice(0, 8).map((idea) => `idea ${idea.id} | ${idea.title}`),
+        ...[...taskHits, ...doneHits].slice(0, 8).map((task) => `task ${task.id} | ${task.title} | ${task.status}`),
+        ...quoteHits.slice(0, 8).map((quote) => `quote ${quote.id} | ${quote.text.slice(0, 70)}`),
+      ]
+      return lines.join('\n') || 'No matches.'
+    },
+  },
+]
+
+// ---- MCP over stdio (newline-delimited JSON-RPC 2.0) -----------------------
+
+interface RpcMessage {
+  jsonrpc: '2.0'
+  id?: number | string | null
+  method?: string
+  params?: Record<string, unknown>
+}
+
+function send(message: Record<string, unknown>) {
+  process.stdout.write(`${JSON.stringify(message)}\n`)
+}
+
+const reply = (id: RpcMessage['id'], result: Record<string, unknown>) => send({ jsonrpc: '2.0', id, result })
+const fail = (id: RpcMessage['id'], code: number, message: string) =>
+  send({ jsonrpc: '2.0', id, error: { code, message } })
+
+async function handle(message: RpcMessage) {
+  const { id, method, params } = message
+  if (!method) return
+  if (method === 'initialize') {
+    reply(id, {
+      protocolVersion: (params?.protocolVersion as string) ?? '2025-06-18',
+      capabilities: { tools: {} },
+      serverInfo: { name: 'myroom', version: '1.0.0' },
+    })
+    return
+  }
+  if (method.startsWith('notifications/')) return
+  if (method === 'ping') return reply(id, {})
+  if (method === 'tools/list') {
+    return reply(id, {
+      tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+    })
+  }
+  if (method === 'tools/call') {
+    const name = params?.name as string
+    const tool = tools.find((candidate) => candidate.name === name)
+    if (!tool) return fail(id, -32602, `unknown tool: ${name}`)
+    try {
+      const text = await tool.run((params?.arguments as Args) ?? {})
+      return reply(id, { content: [{ type: 'text', text }] })
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error)
+      const hint = detail.includes('fetch failed')
+        ? ` — is the MyRoom companion running at ${COMPANION_URL}? Start the desktop app or 'npm run companion'.`
+        : ''
+      return reply(id, { content: [{ type: 'text', text: `Error: ${detail}${hint}` }], isError: true })
+    }
+  }
+  if (id !== undefined) fail(id, -32601, `method not found: ${method}`)
+}
+
+const lines = createInterface({ input: process.stdin, crlfDelay: Infinity })
+let chain = Promise.resolve()
+lines.on('line', (line) => {
+  if (!line.trim()) return
+  let message: RpcMessage
+  try {
+    message = JSON.parse(line) as RpcMessage
+  } catch {
+    return
+  }
+  // One at a time, in order — tool calls may depend on earlier writes.
+  chain = chain.then(() => handle(message)).catch((error) => console.error('mcp handler error', error))
+})
+lines.on('close', () => process.exit(0))
+
+console.error(`myroom mcp: serving ${tools.length} tools over ${COMPANION_URL} (stdio)`)

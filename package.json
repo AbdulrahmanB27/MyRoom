@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "build:wallpaper": "tsc -b && vite build --mode wallpaper && node scripts/make-wallpaper.mjs",
     "build:extension": "tsc -b && vite build --outDir dist-extension && node scripts/make-extension.mjs",
+    "build:mcp": "vite build --config vite.mcp.config.ts",
     "companion": "node companion/server.mjs",
     "companion:install": "powershell -NoProfile -ExecutionPolicy Bypass -File companion/install.ps1",
     "companion:uninstall": "powershell -NoProfile -ExecutionPolicy Bypass -File companion/uninstall.ps1",

@@ -109,6 +109,8 @@ Node server; the Rust server must stay a faithful mirror.
   for the full experience including keyboard (with desktop icons
   hidden). The imported `dist` wallpaper also detects the companion for
   live data — it just still can't type (WE policy).
+- **AI agents**: the MCP server turns the same dataset into typed agent
+  tools through the real module services — see docs/AGENT_ACCESS.md.
 
 ## Moving existing data in
 

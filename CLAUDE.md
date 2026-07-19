@@ -71,6 +71,7 @@ npm run lint     # eslint
 npm run preview  # serve the production build
 npm run companion       # local data server (node companion/server.mjs, port 13180)
 npm run desktop:build   # Tauri tray app + NSIS installer wrapping the companion
+npm run build:mcp       # MCP server for AI agents (docs/AGENT_ACCESS.md)
 ```
 
 ## Expected Shape
