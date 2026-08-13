@@ -1,5 +1,5 @@
 import { ArrowUpDown, Check, Clock3, HelpCircle, ImagePlus, RotateCcw, Scan, SunMoon, Trash2, X } from 'lucide-react'
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { dayPhase, type DayPhase } from '@/core/theme/daylight'
 import { Button, Select } from '@/design/components'
@@ -9,7 +9,7 @@ import { FULL_SCENE_KINDS, type WeatherKind } from './WeatherLayer'
 import { quadBounds, quadClipPath, quadSvgPoints, quadWithinBounds, rectQuad } from './quad'
 import { newHotspotId, type Quad, type RoomConfig, type RoomHotspot } from './roomConfig'
 import { getRoomTarget, getRoomTargets } from './targets'
-import { useRoomStage } from './useRoomStage'
+import { useRoomStage, type StageBox } from './useRoomStage'
 
 const PHASES: DayPhase[] = ['day', 'dusk', 'night']
 
@@ -28,6 +28,36 @@ type Drag =
   | { kind: 'corner'; id: string; corner: number }
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
+
+/** Roughly the widest chip row (target select + two icon buttons). */
+const CHIP_ROW_WIDTH = 200
+const CHIP_ROW_HEIGHT = 28
+const CHIP_GAP = 8
+const EDGE = 6
+
+/**
+ * Places a hotspot's chip row so it stays reachable: above the region by
+ * default, flipped below when the top would leave the screen, and shifted
+ * along the edges so it never runs off. Clamped against the VISIBLE room,
+ * not the stage — the wallpaper is sized to cover, so its left/top are
+ * negative whenever the artwork is cropped by the window.
+ */
+function chipRowStyle(hotspot: RoomHotspot, stage: StageBox | null): CSSProperties {
+  if (!stage) return { left: `${hotspot.x}%`, top: `calc(${hotspot.y}% - ${CHIP_ROW_HEIGHT + CHIP_GAP}px)` }
+  const viewLeft = -stage.left
+  const viewTop = -stage.top
+  const viewRight = stage.width + stage.left
+  const viewBottom = stage.height + stage.top
+  const x = (hotspot.x / 100) * stage.width
+  const top = (hotspot.y / 100) * stage.height
+  const bottom = ((hotspot.y + hotspot.h) / 100) * stage.height
+  const above = top - CHIP_ROW_HEIGHT - CHIP_GAP
+  const y = above >= viewTop + EDGE ? above : bottom + CHIP_GAP
+  return {
+    left: clamp(x, viewLeft + EDGE, Math.max(viewLeft + EDGE, viewRight - CHIP_ROW_WIDTH - EDGE)),
+    top: clamp(y, viewTop + EDGE, Math.max(viewTop + EDGE, viewBottom - CHIP_ROW_HEIGHT - EDGE)),
+  }
+}
 
 /**
  * Edit mode for the room: pick a wallpaper (preset or your own image),
@@ -52,7 +82,7 @@ export function RoomEditor({ config, onSave, onCancel }: {
   // Only conditions this artwork can host (customs: the particle kinds).
   const weatherSupported = wallpaper.weather?.supported ?? FULL_SCENE_KINDS
   const weatherDefault = wallpaper.weather?.default
-  const { containerRef, stageStyle } = useRoomStage(wallpaper.aspect)
+  const { containerRef, stage, stageStyle } = useRoomStage(wallpaper.aspect)
   // Hidden modules can't be picked for new hotspots (existing ones keep
   // resolving through getRoomTarget so nothing breaks on re-edit).
   const hiddenModules = useModuleVisibility((state) => state.hiddenModules)
@@ -286,53 +316,6 @@ export function RoomEditor({ config, onSave, onCancel }: {
           {draft.hotspots.map((hotspot) => {
             const target = getRoomTarget(hotspot.target)
             const accent = target?.accent ?? '#fff'
-            const chipRow = (
-              <div
-                className="pointer-events-auto absolute -top-9 left-0 flex items-center gap-1"
-                onPointerDown={(event) => event.stopPropagation()}
-              >
-                <Select
-                  value={hotspot.target}
-                  onChange={(event) => updateHotspot(hotspot.id, { target: event.target.value })}
-                  tone="dark"
-                  className="h-7 px-1.5 py-0 text-xs"
-                  aria-label="Hotspot opens"
-                >
-                  {targets.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {candidate.name}
-                    </option>
-                  ))}
-                </Select>
-                <button
-                  type="button"
-                  aria-label="Free corners"
-                  title={
-                    hotspot.quad
-                      ? 'Back to a simple rectangle'
-                      : 'Free corners - drag each corner onto an angled surface'
-                  }
-                  onClick={() => toggleFreeform(hotspot)}
-                  className={cn(
-                    'flex size-7 items-center justify-center rounded-md bg-black/60 hover:text-room-ink',
-                    hotspot.quad ? 'text-room-glow' : 'text-room-ink/80',
-                  )}
-                >
-                  <Scan className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Delete hotspot"
-                  title="Delete hotspot"
-                  onClick={() =>
-                    setDraft((prev) => ({ ...prev, hotspots: prev.hotspots.filter((h) => h.id !== hotspot.id) }))
-                  }
-                  className="flex size-7 items-center justify-center rounded-md bg-black/60 text-room-ink/80 hover:text-room-ink"
-                >
-                  <Trash2 className="size-3.5" />
-                </button>
-              </div>
-            )
             if (hotspot.quad) {
               // Freeform: shaped fill moves the quad, SVG draws it, one
               // handle per corner. Empty bounding-box corners stay
@@ -369,7 +352,6 @@ export function RoomEditor({ config, onSave, onCancel }: {
                       style={{ filter: `drop-shadow(0 0 9px color-mix(in srgb, ${accent} 40%, transparent))` }}
                     />
                   </svg>
-                  {chipRow}
                   {quadWithinBounds(hotspot).map((point, index) => (
                     <span
                       key={index}
@@ -395,7 +377,6 @@ export function RoomEditor({ config, onSave, onCancel }: {
                 }}
                 onPointerDown={(event) => handleHotspotDown(event, hotspot)}
               >
-                {chipRow}
                 <span
                   className="absolute right-0 bottom-0 size-3.5 translate-x-1/2 translate-y-1/2 cursor-nwse-resize rounded-sm border border-black/40"
                   style={{ backgroundColor: accent }}
@@ -404,6 +385,55 @@ export function RoomEditor({ config, onSave, onCancel }: {
               </div>
             )
           })}
+          {/* Chip rows live at stage level: their placement is clamped to
+              the visible room, which a hotspot's own box can't express. */}
+          {draft.hotspots.map((hotspot) => (
+            <div
+              key={`${hotspot.id}-controls`}
+              className="absolute z-10 flex items-center gap-1"
+              style={chipRowStyle(hotspot, stage)}
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              <Select
+                value={hotspot.target}
+                onChange={(event) => updateHotspot(hotspot.id, { target: event.target.value })}
+                tone="dark"
+                className="h-7 px-1.5 py-0 text-xs"
+                aria-label="Hotspot opens"
+              >
+                {targets.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.name}
+                  </option>
+                ))}
+              </Select>
+              <button
+                type="button"
+                aria-label="Free corners"
+                title={
+                  hotspot.quad ? 'Back to a simple rectangle' : 'Free corners - drag each corner onto an angled surface'
+                }
+                onClick={() => toggleFreeform(hotspot)}
+                className={cn(
+                  'flex size-7 items-center justify-center rounded-md bg-black/60 hover:text-room-ink',
+                  hotspot.quad ? 'text-room-glow' : 'text-room-ink/80',
+                )}
+              >
+                <Scan className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Delete hotspot"
+                title="Delete hotspot"
+                onClick={() =>
+                  setDraft((prev) => ({ ...prev, hotspots: prev.hotspots.filter((h) => h.id !== hotspot.id) }))
+                }
+                className="flex size-7 items-center justify-center rounded-md bg-black/60 text-room-ink/80 hover:text-room-ink"
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            </div>
+          ))}
           {drag?.kind === 'draw' && drag.w > 0.5 && (
             <div
               className="pointer-events-none absolute rounded-xl border-2 border-dashed border-white/80 bg-white/10"
