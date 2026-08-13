@@ -2,6 +2,7 @@ import { AlertTriangle, Download, ShieldCheck, Upload, Wifi } from 'lucide-react
 import { useEffect, useRef, useState } from 'react'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
+import { useCelebrations } from '@/core/settings/celebrations'
 import { effectiveHiddenModules, useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { createSettingsService } from '@/core/settings/settingsService'
 import { getCompanionUrl } from '@/core/storage/companionDetect'
@@ -194,6 +195,25 @@ export function SettingsView() {
             <option value="room">Room</option>
             <option value="simple">Simple</option>
           </Select>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-2.5">
+          <div>
+            <span className="block text-sm">Celebrations</span>
+            <span className="block text-xs text-ink-soft">
+              A burst of confetti when you complete a task or check off a habit.
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            checked={appSettings?.celebrations !== false}
+            disabled={appSettings === undefined}
+            onChange={(event) => {
+              useCelebrations.getState().setEnabled(event.target.checked)
+              void updateApp({ celebrations: event.target.checked })
+            }}
+            aria-label="Celebrations"
+            className="size-4 accent-[var(--color-ink)]"
+          />
         </div>
       </Panel>
 

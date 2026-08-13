@@ -22,11 +22,14 @@ export interface AppSettings {
    * A default-off module is hidden until its id lands here.
    */
   shownModules?: string[]
+  /** Confetti when a task is completed or a habit checked off. Default on. */
+  celebrations?: boolean
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultShell: 'room',
   theme: 'light',
+  celebrations: true,
 }
 
 /** One settings record per scope: 'app' or 'module:<moduleId>'. */

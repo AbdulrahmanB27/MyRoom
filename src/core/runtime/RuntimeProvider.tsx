@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
+import { useCelebrationsController } from '../settings/celebrations'
 import { useModuleVisibilityController } from '../settings/moduleVisibility'
 import { getStorage } from '../storage/createStorage'
 import { useBootMigrations } from '../storage/migrations'
@@ -21,6 +22,7 @@ export function RuntimeProvider({ shell, children }: { shell: ShellKind; childre
   useThemeController(value.storage)
   useWallpaperEngineBridge(value.storage)
   useModuleVisibilityController(value.storage)
+  useCelebrationsController(value.storage)
   useBootMigrations(value.storage)
   return <Context.Provider value={value}>{children}</Context.Provider>
 }

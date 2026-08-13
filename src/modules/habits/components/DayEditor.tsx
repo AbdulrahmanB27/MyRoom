@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { celebrate } from '@/core/settings/celebrations'
 import { Button, EmptyState, Panel, SectionHeader, Textarea } from '@/design/components'
 import { useHabitsService } from '../hooks/useHabitsService'
 import { DayColorPicker } from './DayColorPicker'
@@ -58,8 +59,9 @@ export function DayEditor({ date }: { date: string }) {
                 key={habit.id}
                 habit={habit}
                 done={done}
-                onToggle={async () => {
-                  await service.toggleHabit(habit.id, date)
+                onToggle={async (origin) => {
+                  const nowDone = await service.toggleHabit(habit.id, date)
+                  if (nowDone) celebrate(origin)
                   refresh()
                 }}
               />

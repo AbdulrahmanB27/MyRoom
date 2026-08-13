@@ -527,6 +527,35 @@ Shipped as designed. Two extra finds during verification:
 - Headless CDP input outside the ~800px viewport is silently dropped —
   scroll targets into view before dispatching drags (test-side only).
 
+## Completed: Freeform hotspots, agent access, celebrations (2026-07-19)
+
+Post-Schedule batch, all owner-requested:
+
+- **Quad hotspots** — per-hotspot "free corners" toggle turns a region
+  into a draggable quadrilateral so angled posters stop needing a tacky
+  box. `RoomHotspot.quad?` is optional with x/y/w/h kept as its bounding
+  box, so presets and saved rooms are untouched; the room clips hit
+  testing to the quad and draws an SVG polygon glow.
+- **MCP server** (`tools/mcp/server.ts`, `npm run build:mcp`) — MyRoom
+  as 14 typed tools for an AI agent, running the real module services
+  over the companion adapter. See docs/AGENT_ACCESS.md.
+- **Firefox-valid extension zip** — the build writes
+  `dist-extension.zip` itself (manifest at the archive root, forward
+  slash entries); hand-made zips failed both ways.
+- **Editor chrome stays on screen** — hotspot chip rows moved to a
+  stage-level layer clamped to the VISIBLE room (the stage overflows
+  when the wallpaper is cropped), flipping below when there's no room
+  above.
+- **Celebrations** — a confetti burst on completing a task or checking
+  off a habit, from the control you clicked, in module accent colors.
+  `src/design/motion/confetti.ts` (canvas, self-removing, no
+  dependency); `AppSettings.celebrations` defaults on with one switch
+  in Settings; silent on un-completing, when off, and under
+  prefers-reduced-motion.
+
+Verified live for each: 9 checks (quads), 18 (MCP), 6 (chip clamping,
+three aspect ratios), 10 (confetti, incl. room overlays).
+
 ## Active Task Template
 
 ### Task

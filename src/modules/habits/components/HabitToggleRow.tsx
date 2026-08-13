@@ -1,4 +1,5 @@
 import { Check } from 'lucide-react'
+import { useRef } from 'react'
 import { cn } from '@/design/cn'
 import type { Habit } from '../schema'
 
@@ -6,12 +7,14 @@ import type { Habit } from '../schema'
 export function HabitToggleRow({ habit, done, onToggle }: {
   habit: Habit
   done: boolean
-  onToggle: () => void
+  /** Receives the check circle so a celebration can burst from it. */
+  onToggle: (origin: Element | null) => void
 }) {
+  const check = useRef<HTMLSpanElement>(null)
   return (
     <button
       type="button"
-      onClick={onToggle}
+      onClick={() => onToggle(check.current)}
       className={cn(
         'flex w-full items-center gap-3 rounded-control border px-4 py-3 text-left transition-colors duration-150',
         done ? 'border-line bg-surface-2/70' : 'border-line bg-surface hover:bg-surface-2/40',
@@ -23,6 +26,7 @@ export function HabitToggleRow({ habit, done, onToggle }: {
       </span>
       {habit.category && <span className="text-xs text-ink-soft/70">{habit.category}</span>}
       <span
+        ref={check}
         className={cn(
           'flex size-6 shrink-0 items-center justify-center rounded-full border-2 transition-colors duration-150',
         )}

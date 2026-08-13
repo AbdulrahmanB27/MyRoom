@@ -2,6 +2,7 @@ import { CalendarClock, Check } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { celebrate } from '@/core/settings/celebrations'
 import { formatShortDate, todayKey } from '@/core/utils/dates'
 import { Card, Tag } from '@/design/components'
 import { cn } from '@/design/cn'
@@ -49,7 +50,10 @@ export function TaskCard({ task, onChanged, projectTitle, showStatus = false, ac
         title={done ? 'Reopen' : 'Complete'}
         onClick={async (event) => {
           event.stopPropagation()
-          await service.toggleComplete(task.id)
+          // Captured before awaiting: currentTarget is only valid during dispatch.
+          const checkbox = event.currentTarget
+          const updated = await service.toggleComplete(task.id)
+          if (updated.status === 'completed') celebrate(checkbox)
           onChanged()
         }}
         className={cn(

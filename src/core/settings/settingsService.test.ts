@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
+import { DEFAULT_APP_SETTINGS } from '@/core/types'
 import { createSettingsService } from './settingsService'
 
 describe('settings service', () => {
   it('returns defaults when nothing is stored', async () => {
     const service = createSettingsService(createMemoryStorage())
-    expect(await service.getAppSettings()).toEqual({ defaultShell: 'room', theme: 'light' })
+    // Compared against the source of truth: adding a default is not a
+    // behavior change, and shouldn't need this test edited.
+    expect(await service.getAppSettings()).toEqual(DEFAULT_APP_SETTINGS)
     expect(await service.getModuleSettings('ideas', { defaultView: 'inbox' })).toEqual({
       defaultView: 'inbox',
     })
