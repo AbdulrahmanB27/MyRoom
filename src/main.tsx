@@ -2,8 +2,9 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router-dom'
 import '@/styles/index.css'
-import { detectCompanion } from '@/core/storage/companionDetect'
+import { detectCompanion, getLockedCompanion } from '@/core/storage/companionDetect'
 import { requestPersistentStorage } from '@/core/storage/persistence'
+import { CompanionUnlock } from '@/features/companion/CompanionUnlock'
 import { createAppRouter } from './app/router'
 
 // Ask the browser to shield local data from automatic eviction (silent, no prompt).
@@ -22,10 +23,21 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && /^https?:$/.test(win
 
 // Storage is chosen once at boot, so companion discovery gates the first
 // render (bounded to ~a second; instant when none is running locally).
-void detectCompanion().finally(() => {
-  createRoot(document.getElementById('root')!).render(
+// A companion shared over the Wi-Fi asks for its sync password first.
+const root = createRoot(document.getElementById('root')!)
+function renderApp() {
+  root.render(
     <StrictMode>
       <RouterProvider router={createAppRouter()} />
+    </StrictMode>,
+  )
+}
+void detectCompanion().finally(() => {
+  const locked = getLockedCompanion()
+  if (locked === undefined) return renderApp()
+  root.render(
+    <StrictMode>
+      <CompanionUnlock locked={locked} onDone={renderApp} />
     </StrictMode>,
   )
 })

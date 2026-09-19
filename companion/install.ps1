@@ -4,7 +4,9 @@
 #  - starts it now
 # Re-run any time (e.g. after `npm run build`) - it restarts the server.
 # -Lan opens it to the local network (phone on the same Wi-Fi syncs via
-# http://<pc-ip>:13180). Undo with companion/uninstall.ps1.
+# http://<pc-ip>:13180 after entering the sync password the server
+# generates - shown below and under Settings > Your data). Undo with
+# companion/uninstall.ps1.
 param([switch]$Lan)
 $ErrorActionPreference = 'Stop'
 
@@ -27,9 +29,19 @@ if ($existing) {
 $launcher = Join-Path ([Environment]::GetFolderPath('Startup')) 'MyRoom Companion.vbs'
 # LAN preference lives in companion.json (the app's settings toggle it
 # too); the launcher itself stays plain so the toggle survives restarts.
+# Merge, never overwrite: the sync password in that file must survive.
 if ($Lan) {
-  New-Item -ItemType Directory -Force "$env:APPDATA\MyRoom" | Out-Null
-  Set-Content -Path "$env:APPDATA\MyRoom\companion.json" -Value '{"lan":true}' -Encoding ASCII
+  $configDir = Join-Path $env:APPDATA 'MyRoom'
+  $configPath = Join-Path $configDir 'companion.json'
+  New-Item -ItemType Directory -Force $configDir | Out-Null
+  $config = @{}
+  if (Test-Path $configPath) {
+    try {
+      (Get-Content $configPath -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $config[$_.Name] = $_.Value }
+    } catch {}
+  }
+  $config['lan'] = $true
+  Set-Content -Path $configPath -Value ($config | ConvertTo-Json -Compress) -Encoding ASCII
 }
 $vbs = 'CreateObject("WScript.Shell").Run """' + $node + '"" ""' + $serverPath + '""", 0, False'
 Set-Content -Path $launcher -Value $vbs -Encoding ASCII
@@ -47,6 +59,11 @@ try {
     if ($Lan) {
       $ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.PrefixOrigin -eq 'Dhcp' } | Select-Object -First 1).IPAddress
       Write-Host "LAN mode: other devices on this network can use http://$($ip):13180"
+      try {
+        $password = (Get-Content "$env:APPDATA\MyRoom\companion.json" -Raw | ConvertFrom-Json).password
+        if ($password) { Write-Host "Sync password (type it once on each device): $password" }
+      } catch {}
+      Write-Host 'The password is also under Settings > Your data in the app.'
     }
   } else {
     Write-Warning 'Port 13180 answered but not as the companion - is something else using it?'

@@ -95,7 +95,11 @@ Responsible for:
 Responsible for:
 
 - local IndexedDB storage adapter
-- cloud API adapter
+- companion adapter — the local file-backed HTTP record store
+  (`src/adapters/companion/`, server in `companion/server.mjs`, mirrored
+  in Rust by the desktop app; docs/COMPANION.md), which is also how
+  other devices share one dataset over the Wi-Fi behind a sync password
+- cloud API adapter (mock only in V1)
 - future hybrid sync adapter
 
 ## Separation Rules

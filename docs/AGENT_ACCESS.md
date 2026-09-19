@@ -66,8 +66,10 @@ self-correct without a second guess.
   deliberately out of reach. Add tools consciously, never a generic
   "write record" escape hatch.
 - **Trust model is the companion's:** anything on localhost can talk to
-  it; Wi-Fi sharing widens that to the network. The MCP server adds no
-  auth because the transport (stdio, spawned by your agent) needs none.
+  it; Wi-Fi sharing widens that to devices holding the sync password.
+  The MCP server runs on the same PC, so it needs no password, and adds
+  no auth of its own because the transport (stdio, spawned by your
+  agent) needs none.
 - **No live push:** agent writes appear in open views on their next
   load (overlays refetch when opened).
 - The server starts fine without the companion; tool calls then return

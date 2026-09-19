@@ -366,8 +366,9 @@ router, relative base) [x], lower-FPS tolerance [x], WE properties panel [x]
 
 - [x] Every caution held. Hub owns no module logic; the room never became a
   game; daily tracking stayed light; there is no backend at all — the
-  Companion is narrower than even the cautious backend scope (no auth, no
-  sync protocol, a dumb record store with all logic client-side).
+  Companion is narrower than even the cautious backend scope (one shared
+  sync password for Wi-Fi sharing, no accounts, no sync protocol, a dumb
+  record store with all logic client-side).
 
 ---
 

@@ -1,6 +1,19 @@
 import { applyArchive, applyPatch, applyQuery, matchesSearch, newEntity } from '@/core/storage/entityOps'
 import type { BaseEntity, EntityStore, ExportBundle, StorageInterface } from '@/core/types'
 
+export interface CompanionStorageOptions {
+  /**
+   * The sync password, sent as a bearer token. Only devices reaching the
+   * companion over the network need it; callers on the same PC are
+   * trusted without one (docs/COMPANION.md).
+   */
+  key?: string
+  /** Fired when the companion rejects the key (it changed on the host PC). */
+  onUnauthorized?: () => void
+  /** Fired after a write lands, with the collection ('*' for import/clear). */
+  onWrite?: (collection: string) => void
+}
+
 /**
  * Companion adapter: same entity semantics as every other adapter (all
  * logic lives in the shared entityOps), persisted through the local
@@ -8,19 +21,23 @@ import type { BaseEntity, EntityStore, ExportBundle, StorageInterface } from '@/
  * is what lets the browser, extension, and wallpaper share one dataset
  * on disk. See docs/COMPANION.md.
  */
-export function createCompanionStorage(baseUrl: string): StorageInterface {
+export function createCompanionStorage(baseUrl: string, options: CompanionStorageOptions = {}): StorageInterface {
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
-    const response = await fetch(`${baseUrl}${path}`, {
-      ...init,
-      headers: init?.body ? { 'content-type': 'application/json' } : undefined,
-    })
+    const headers: Record<string, string> = {}
+    if (init?.body) headers['content-type'] = 'application/json'
+    if (options.key) headers.authorization = `Bearer ${options.key}`
+    const response = await fetch(`${baseUrl}${path}`, { ...init, headers })
+    if (response.status === 401) options.onUnauthorized?.()
     if (!response.ok) throw new Error(`companion ${path}: HTTP ${response.status}`)
     return response.status === 204 ? (undefined as T) : ((await response.json()) as T)
   }
   const rows = <T extends BaseEntity>(collection: string) =>
     request<T[]>(`/api/collection/${collection}`)
-  const put = <T extends BaseEntity>(collection: string, entity: T) =>
-    request<T>(`/api/collection/${collection}/${entity.id}`, { method: 'PUT', body: JSON.stringify(entity) })
+  const put = async <T extends BaseEntity>(collection: string, entity: T) => {
+    const saved = await request<T>(`/api/collection/${collection}/${entity.id}`, { method: 'PUT', body: JSON.stringify(entity) })
+    options.onWrite?.(collection)
+    return saved
+  }
 
   function store<T extends BaseEntity>(collection: string): EntityStore<T> {
     const mustGet = async (id: string): Promise<T> => {
@@ -44,6 +61,7 @@ export function createCompanionStorage(baseUrl: string): StorageInterface {
       },
       async delete(id) {
         await request(`/api/collection/${collection}/${id}`, { method: 'DELETE' })
+        options.onWrite?.(collection)
       },
       async archive(id, archived = true) {
         return put(collection, applyArchive(await mustGet(id), archived))
@@ -71,9 +89,11 @@ export function createCompanionStorage(baseUrl: string): StorageInterface {
     },
     async importData(bundle, mode = 'merge') {
       await request('/api/import', { method: 'POST', body: JSON.stringify({ collections: bundle.collections, mode }) })
+      options.onWrite?.('*')
     },
     async clear() {
       await request('/api/clear', { method: 'POST' })
+      options.onWrite?.('*')
     },
   }
 }

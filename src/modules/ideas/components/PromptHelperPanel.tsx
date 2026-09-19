@@ -1,5 +1,6 @@
 import { Check, Copy, Sparkles } from 'lucide-react'
 import { useState } from 'react'
+import { copyText } from '@/core/utils/clipboard'
 import { Button, Panel, SectionHeader } from '@/design/components'
 import { cn } from '@/design/cn'
 import { promptTemplates } from '../utils/promptTemplates'
@@ -16,8 +17,7 @@ export function PromptHelperPanel({ idea }: { idea: Idea }) {
   const promptText = active?.build(idea)
 
   async function copy() {
-    if (!promptText) return
-    await navigator.clipboard.writeText(promptText)
+    if (!promptText || !(await copyText(promptText))) return
     setCopied(true)
     setTimeout(() => setCopied(false), 1500)
   }

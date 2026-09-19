@@ -1,8 +1,8 @@
 import { useEffect } from 'react'
-import { createSettingsService } from '../settings/settingsService'
+import { createSettingsService, useAppSettingsMirror } from '../settings/settingsService'
 import { daylightTheme } from './daylight'
 import { useThemeStore, type AppliedTheme } from './themeStore'
-import type { StorageInterface, ThemeMode } from '../types'
+import type { AppSettings, StorageInterface, ThemeMode } from '../types'
 
 export function resolveThemeMode(mode: ThemeMode, now: Date = new Date()): AppliedTheme {
   if (mode === 'light' || mode === 'dark') return mode
@@ -17,6 +17,8 @@ export function resolveThemeMode(mode: ThemeMode, now: Date = new Date()): Appli
  * result to localStorage purely as a boot hint against theme flash —
  * the setting itself lives in real storage.
  */
+const applyTheme = (settings: AppSettings) => useThemeStore.getState().setMode(settings.theme)
+
 export function useThemeController(storage: StorageInterface): void {
   const mode = useThemeStore((state) => state.mode)
 
@@ -26,6 +28,10 @@ export function useThemeController(storage: StorageInterface): void {
       .getAppSettings()
       .then((settings) => useThemeStore.getState().setMode(settings.theme))
   }, [storage])
+  // Follow a theme picked in a sibling window (the desktop app's window
+  // while this is the wallpaper). Changes only: a Wallpaper Engine
+  // property push may already own the mode at boot.
+  useAppSettingsMirror(storage, applyTheme, { changesOnly: true })
 
   useEffect(() => {
     if (!mode) return

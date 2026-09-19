@@ -2,7 +2,8 @@ import { createCompanionStorage } from '@/adapters/companion/companionStorage'
 import { createIndexedDbStorage } from '@/adapters/local/indexedDbStorage'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
 import { storageKindFor } from '../runtime/runtime'
-import { getCompanionUrl } from './companionDetect'
+import { announceDataChange } from './changeFeed'
+import { getCompanionKey, getCompanionUrl, handleCompanionUnauthorized } from './companionDetect'
 import type { RuntimeMode, StorageInterface, StorageKind } from '../types'
 
 const instances = new Map<StorageKind, StorageInterface>()
@@ -22,7 +23,13 @@ export function getStorage(mode: RuntimeMode): StorageInterface {
     storage =
       kind === 'local'
         ? companionUrl !== undefined
-          ? createCompanionStorage(companionUrl)
+          ? // Only network callers carry a sync password (docs/COMPANION.md).
+            createCompanionStorage(companionUrl, {
+              key: getCompanionKey(),
+              onUnauthorized: handleCompanionUnauthorized,
+              // Sibling windows (the wallpaper behind the desktop window) refresh on this.
+              onWrite: announceDataChange,
+            })
           : createIndexedDbStorage()
         : createMemoryStorage()
     instances.set(kind, storage)

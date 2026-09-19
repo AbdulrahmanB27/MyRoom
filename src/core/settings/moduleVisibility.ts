@@ -1,7 +1,6 @@
-import { useEffect } from 'react'
 import { create } from 'zustand'
 import { registry } from '../registry/registry'
-import { createSettingsService } from './settingsService'
+import { useAppSettingsMirror } from './settingsService'
 import type { AppSettings, StorageInterface } from '../types'
 
 /**
@@ -38,18 +37,10 @@ export function effectiveHiddenModules(
   return [...hidden]
 }
 
-/** Loads the persisted list once storage is up; mounted by RuntimeProvider. */
+const applyVisibility = (settings: AppSettings) =>
+  useModuleVisibility.getState().setHiddenModules(effectiveHiddenModules(settings, registry.getAll()))
+
+/** Mirrors the persisted list (and follows changes from sibling windows); mounted by RuntimeProvider. */
 export function useModuleVisibilityController(storage: StorageInterface): void {
-  useEffect(() => {
-    let cancelled = false
-    void createSettingsService(storage)
-      .getAppSettings()
-      .then((settings) => {
-        if (cancelled) return
-        useModuleVisibility.getState().setHiddenModules(effectiveHiddenModules(settings, registry.getAll()))
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [storage])
+  useAppSettingsMirror(storage, applyVisibility)
 }

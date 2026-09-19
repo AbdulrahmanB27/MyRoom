@@ -24,8 +24,12 @@ Edge, and other Chromium browsers; Firefox also supports
 The extension runs on its own `chrome-extension://` origin with its own
 IndexedDB:
 
-- It does **not** share data with the website/PWA or the wallpaper — move
-  data between homes with Settings → Your data → Export/Import.
+- On its own it does **not** share data with the website/PWA or the
+  wallpaper — move data between homes with Settings → Your data →
+  Export/Import. To share live instead, run the companion
+  (docs/COMPANION.md): the new tab pings `localhost:13180` at boot and
+  uses that dataset whenever it's running — same PC, so no sync
+  password is involved.
 - Its data survives "clear browsing data" by default (extension storage
   is only removed when the extension is uninstalled), which makes the
   new-tab copy one of the most durable homes for local data.

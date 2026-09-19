@@ -1,6 +1,36 @@
+import { useEffect, useRef } from 'react'
+import { announceSettingsChange, useRemoteChanges } from '../storage/changeFeed'
 import { DEFAULT_APP_SETTINGS, type AppSettings, type SettingsRecord, type StorageInterface } from '../types'
 
 export const SETTINGS_COLLECTION = 'core.settings'
+
+/**
+ * Keep a store in step with app settings: `apply` runs once storage is
+ * up and again whenever another window on this origin saves settings
+ * (see changeFeed.ts). `apply` must be a stable, module-level function.
+ */
+export function useAppSettingsMirror(
+  storage: StorageInterface,
+  apply: (settings: AppSettings) => void,
+  { changesOnly = false } = {},
+): void {
+  const revision = useRemoteChanges((state) => state.settings)
+  const seen = useRef(revision)
+  useEffect(() => {
+    // changesOnly: skip the mount, react only to a revision that moved.
+    if (changesOnly && seen.current === revision) return
+    seen.current = revision
+    let cancelled = false
+    void createSettingsService(storage)
+      .getAppSettings()
+      .then((settings) => {
+        if (!cancelled) apply(settings)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [storage, apply, changesOnly, revision])
+}
 
 /**
  * One record per scope ('app' or 'module:<id>'), merged over defaults on
@@ -26,6 +56,9 @@ export function createSettingsService(storage: StorageInterface) {
     } else {
       await records.create({ scope, values })
     }
+    // Every scope: the room's config and module settings matter to the
+    // wallpaper as much as app settings do.
+    announceSettingsChange()
   }
 
   return {

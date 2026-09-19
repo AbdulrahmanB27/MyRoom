@@ -1,4 +1,5 @@
 import { createSettingsService } from '@/core/settings/settingsService'
+import { randomUUID } from '@/core/utils/uuid'
 import type { StorageInterface } from '@/core/types'
 
 /** What a hotspot opens: a module overlay or the widget dashboard. */
@@ -70,7 +71,7 @@ export const DASHBOARD_TARGET = 'dashboard'
 const ROOM_SCOPE = 'room'
 
 export function newHotspotId(): string {
-  return crypto.randomUUID()
+  return randomUUID()
 }
 
 export function createRoomConfigService(storage: StorageInterface, defaults: RoomConfig) {

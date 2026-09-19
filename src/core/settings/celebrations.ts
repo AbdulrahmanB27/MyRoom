@@ -1,8 +1,7 @@
-import { useEffect } from 'react'
 import { create } from 'zustand'
 import { burstConfettiFrom } from '@/design/motion/confetti'
-import { createSettingsService } from './settingsService'
-import type { StorageInterface } from '../types'
+import { useAppSettingsMirror } from './settingsService'
+import type { AppSettings, StorageInterface } from '../types'
 
 /**
  * Whether finishing something celebrates. Mirrors the persisted
@@ -19,19 +18,11 @@ export const useCelebrations = create<CelebrationsState>((set) => ({
   setEnabled: (enabled) => set({ enabled }),
 }))
 
-/** Loads the persisted preference once storage is up; mounted by RuntimeProvider. */
+const applyCelebrations = (settings: AppSettings) => useCelebrations.getState().setEnabled(settings.celebrations !== false)
+
+/** Mirrors the persisted preference (and follows changes from sibling windows); mounted by RuntimeProvider. */
 export function useCelebrationsController(storage: StorageInterface): void {
-  useEffect(() => {
-    let cancelled = false
-    void createSettingsService(storage)
-      .getAppSettings()
-      .then((settings) => {
-        if (!cancelled) useCelebrations.getState().setEnabled(settings.celebrations !== false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [storage])
+  useAppSettingsMirror(storage, applyCelebrations)
 }
 
 /**

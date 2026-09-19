@@ -1,45 +1,153 @@
+import { pingCompanion, type PingAuth } from '@/adapters/companion/companionApi'
+
 /**
  * Boot-time companion discovery. The companion (docs/COMPANION.md) is a
  * local file-backed server; when it's running, every surface prefers it
  * over IndexedDB so browser, extension, and wallpaper share one dataset.
  * Production builds only — dev keeps its own IndexedDB sandbox.
+ *
+ * Over the Wi-Fi the companion asks for its sync password: this device
+ * keeps it in localStorage (per origin, so the phone's saved key never
+ * mixes with a wallpaper's) and sends it as a bearer token. Same-PC
+ * callers are trusted without one.
  */
 
 const COMPANION_PORT = 13180
-const PROBE_TIMEOUT_MS = 400
+const LOCALHOST_PROBE_MS = 400
+// The page was just served by this origin, so an answer is coming —
+// a sleepy phone radio on Wi-Fi deserves more patience than localhost.
+const SAME_ORIGIN_PROBE_MS = 3000
+const KEY_STORAGE = 'myroom.companion.key'
+// The same rule the servers apply; anything else can't even be sent in a header.
+const PASSWORD_SHAPE = /^[\x20-\x7e]{8,64}$/
+
+/** Whether this device reached the companion on the same PC or over the network. */
+export type CompanionAuth = 'local' | 'remote'
+
+/** A live companion that won't serve this device until it presents the password. */
+export interface LockedCompanion {
+  /** '' = this page's origin. */
+  base: string
+  /** The device had a saved password and it no longer matches — it was changed on the host. */
+  staleKey: boolean
+  /** The host has sharing switched off (only a desktop-app companion still answers then). */
+  sharingOff: boolean
+}
+
+export type UnlockResult = 'ok' | 'wrong' | 'unreachable' | 'off'
 
 let companionUrl: string | undefined
+let companionAuth: CompanionAuth | undefined
+// The password this session sends. Kept here as well as in localStorage,
+// which some browsers block — a just-accepted password must still work.
+let companionKey: string | undefined
+let locked: LockedCompanion | undefined
 
 /** Set when detectCompanion found a live companion; '' = same origin. */
 export function getCompanionUrl(): string | undefined {
   return companionUrl
 }
 
-async function ping(base: string): Promise<boolean> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
+export function getCompanionAuth(): CompanionAuth | undefined {
+  return companionAuth
+}
+
+/** The password to send with data requests; only set for a remote companion. */
+export function getCompanionKey(): string | undefined {
+  return companionAuth === 'remote' ? companionKey : undefined
+}
+
+/** A companion still waiting for its sync password, if any. */
+export function getLockedCompanion(): LockedCompanion | undefined {
+  return locked
+}
+
+function readStoredKey(): string | undefined {
   try {
-    const response = await fetch(`${base}/api/ping`, { signal: controller.signal })
-    if (!response.ok) return false
-    const body = (await response.json()) as { app?: string }
-    return body.app === 'myroom-companion'
+    return localStorage.getItem(KEY_STORAGE) ?? undefined
   } catch {
-    return false
-  } finally {
-    clearTimeout(timer)
+    return undefined
   }
+}
+
+function storeKey(key: string): void {
+  try {
+    localStorage.setItem(KEY_STORAGE, key)
+  } catch {
+    // Storage blocked: companionKey still carries it for this session.
+  }
+}
+
+/** Drop the saved password; the next boot asks for it again. */
+export function forgetCompanionKey(): void {
+  companionKey = undefined
+  try {
+    localStorage.removeItem(KEY_STORAGE)
+  } catch {
+    // nothing to forget
+  }
+}
+
+/**
+ * Called by the adapter when a request comes back 401: the password was
+ * changed (or sharing switched off) on the host PC. Reboot — discovery
+ * will find the saved password stale and say so on the unlock screen.
+ */
+export function handleCompanionUnauthorized(): void {
+  window.location.reload()
+}
+
+function connect(base: string, auth: PingAuth): void {
+  companionUrl = base
+  companionAuth = auth === 'local' ? 'local' : 'remote'
+  locked = undefined
+  console.info(
+    `MyRoom: connected to companion${base ? ` at ${base}` : ' (same origin)'}${
+      companionAuth === 'remote' ? ' over the network' : ''
+    } — data lives on disk.`,
+  )
 }
 
 export async function detectCompanion(): Promise<void> {
   if (!import.meta.env.PROD) return
-  const candidates: string[] = []
-  if (/^https?:$/.test(window.location.protocol)) candidates.push('') // served by the companion itself?
-  candidates.push(`http://127.0.0.1:${COMPANION_PORT}`)
-  for (const base of candidates) {
-    if (await ping(base)) {
-      companionUrl = base
-      console.info(`MyRoom: connected to companion${base ? ` at ${base}` : ' (same origin)'} — data lives on disk.`)
+  companionKey = readStoredKey()
+  const candidates: Array<[base: string, timeoutMs: number]> = []
+  if (/^https?:$/.test(window.location.protocol)) candidates.push(['', SAME_ORIGIN_PROBE_MS]) // served by the companion itself?
+  candidates.push([`http://127.0.0.1:${COMPANION_PORT}`, LOCALHOST_PROBE_MS])
+  for (const [base, timeoutMs] of candidates) {
+    const auth = await pingCompanion(base, companionKey, timeoutMs)
+    if (auth === undefined) continue
+    if (auth === 'required' || auth === 'off') {
+      // Deliberately opened a shared room: ask for its password rather
+      // than silently falling back to whatever lives on this device.
+      locked = { base, staleKey: auth === 'required' && companionKey !== undefined, sharingOff: auth === 'off' }
       return
     }
+    connect(base, auth)
+    return
   }
+}
+
+/** Try a password against the locked companion; on 'ok' it becomes this boot's storage. */
+export async function unlockCompanion(password: string): Promise<UnlockResult> {
+  if (locked === undefined) return 'unreachable'
+  if (!PASSWORD_SHAPE.test(password)) return 'wrong'
+  const auth = await pingCompanion(locked.base, password, SAME_ORIGIN_PROBE_MS)
+  if (auth === undefined) return 'unreachable'
+  if (auth === 'off') return 'off'
+  if (auth === 'required') return 'wrong'
+  companionKey = password
+  storeKey(password)
+  connect(locked.base, auth)
+  return 'ok'
+}
+
+/**
+ * Boot without the locked companion, for this session, on this browser's
+ * own storage. (Not this device's own companion, if it has one: a page
+ * served by another PC's companion may not talk to the local one — the
+ * origin gate that keeps every other website out applies to it too.)
+ */
+export function skipLockedCompanion(): void {
+  locked = undefined
 }

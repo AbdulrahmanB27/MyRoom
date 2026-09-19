@@ -2031,12 +2031,17 @@ dependencies = [
 name = "myroom-desktop"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.3.4",
+ "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
  "tauri-plugin-single-instance",
  "tiny_http",
+ "webview2-com",
+ "windows-core 0.61.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

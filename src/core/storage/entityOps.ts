@@ -1,4 +1,5 @@
 import { LOCAL_USER_ID } from '../user'
+import { randomUUID } from '../utils/uuid'
 import type { BaseEntity, CreateInput, ListQuery } from '../types'
 
 /**
@@ -19,7 +20,7 @@ export function newEntity<T extends BaseEntity>(input: CreateInput<T>): T {
   const now = nextCreationTimestamp()
   return {
     ...input,
-    id: crypto.randomUUID(),
+    id: randomUUID(),
     userId: LOCAL_USER_ID,
     createdAt: now,
     updatedAt: now,

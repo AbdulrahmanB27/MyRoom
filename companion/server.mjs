@@ -3,6 +3,8 @@
 // It is deliberately a dumb record store — all entity logic (ids,
 // timestamps, queries) lives in the shared client-side entityOps, so
 // adapters can never drift. See docs/COMPANION.md.
+import { randomInt, timingSafeEqual } from 'node:crypto'
+import { lookup } from 'node:dns/promises'
 import { createServer } from 'node:http'
 import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
@@ -28,13 +30,122 @@ const MIME = {
 
 const COLLECTION_NAME = /^[\w.-]+$/
 
+// ---- sync password ---------------------------------------------------------
+// Sharing on the Wi-Fi is gated by one shared secret, so only devices that
+// were given it can read or write the dataset. It is a pairing code, not an
+// account: the PC that holds the data shows it in Settings, every other
+// device types it once. Callers on this PC (loopback) never need it — the
+// Wallpaper Engine wallpaper cannot type, and same PC means same person.
+const PASSWORD_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789' // no 0/o/1/l/i lookalikes
+export const PASSWORD_MIN_LENGTH = 8
+export const PASSWORD_MAX_LENGTH = 64
+// Printable ASCII only: browsers refuse anything else in a header value,
+// and it keeps "length" meaning the same thing in both servers.
+const PASSWORD_SHAPE = /^[\x20-\x7e]+$/
+export const PASSWORD_RULE = `${PASSWORD_MIN_LENGTH}-${PASSWORD_MAX_LENGTH} plain characters (letters, digits, punctuation)`
+// Guessing is free until here; after this many wrong passwords from one
+// address every answer to it waits a second.
+const FREE_GUESSES = 5
+const THROTTLE_MS = 1000
+
+/** A readable pairing code like `k7mq-x2pd`. */
+export function generatePassword() {
+  const group = () =>
+    Array.from({ length: 4 }, () => PASSWORD_ALPHABET[randomInt(PASSWORD_ALPHABET.length)]).join('')
+  return `${group()}-${group()}`
+}
+
+/** True for the loopback peer addresses Node reports (IPv4, IPv6, mapped). */
+export function isLoopbackAddress(address) {
+  if (typeof address !== 'string') return false
+  const ip = address.startsWith('::ffff:') ? address.slice(7) : address
+  return ip === '::1' || ip.startsWith('127.')
+}
+
+/** Trim + shape check; returns the password to store or undefined if unusable. */
+export function normalizePassword(value) {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (trimmed.length < PASSWORD_MIN_LENGTH || trimmed.length > PASSWORD_MAX_LENGTH) return undefined
+  if (!PASSWORD_SHAPE.test(trimmed)) return undefined
+  return trimmed
+}
+
+function bearerToken(req) {
+  const header = req.headers.authorization
+  return typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : undefined
+}
+
+// ---- following another PC --------------------------------------------------
+// Two PCs each running a companion have two datasets. "Follow" turns this
+// one into a relay: every data request is forwarded to the other PC's
+// companion with its sync password, so everything on this PC — wallpaper,
+// extension, browser, MCP — shows that room. Nothing is copied; the data
+// stays on the PC being followed.
+const FOLLOW_TIMEOUT_MS = 8000
+/** Data routes that a follower relays; ping, sharing and follow itself stay local. */
+const RELAYED = /^\/api\/(data|import|clear|collection(\/|$))/
+// Stamped on every relayed request. A companion that follows someone and
+// receives a stamped request refuses instead of relaying again — the
+// guard that stops A→B→A (or a PC following itself by name) from looping.
+const RELAY_HEADER = 'x-myroom-relay'
+
+/** `http://host:port` from whatever the user typed, or undefined. */
+export function normalizeFollowUrl(value) {
+  if (typeof value !== 'string') return undefined
+  const text = value.trim()
+  if (!text) return undefined
+  try {
+    const url = new URL(/^https?:\/\//i.test(text) ? text : `http://${text}`)
+    if (!/^https?:$/.test(url.protocol) || !url.hostname) return undefined
+    if (!url.port) url.port = String(DEFAULT_PORT)
+    return url.origin
+  } catch {
+    return undefined
+  }
+}
+
+// ---- browser origin gate ---------------------------------------------------
+// Loopback trust means any web page open on this PC could otherwise read
+// and rewrite the dataset (CORS `*` lets it see the answers). So browser
+// requests must come from the companion's own pages: the app it serves
+// (Origin matches Host), the file:// wallpaper (Origin "null") or a browser
+// extension. Non-browser callers (the MCP server, curl) send no Origin.
+const EXTENSION_ORIGIN = /^(chrome|moz|safari-web)-extension:\/\//
+
+/** The Host header's name part: localhost, an IP literal, `name.local` or a bare machine name. */
+export function isTrustedHost(hostHeader) {
+  if (typeof hostHeader !== 'string') return false
+  const name = hostHeader.startsWith('[')
+    ? hostHeader.slice(0, hostHeader.indexOf(']') + 1) // [::1]:13180
+    : hostHeader.replace(/:\d+$/, '')
+  if (name === 'localhost' || name.startsWith('[')) return true
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(name)) return true
+  // A public DNS name could be rebound to 127.0.0.1 by an attacker's page;
+  // mDNS `.local` and bare LAN names cannot, so those stay usable.
+  return !name.includes('.') || name.endsWith('.local')
+}
+
+/** Whether a request's Origin (if any) is one of the companion's own pages. */
+export function isAllowedOrigin(origin, hostHeader) {
+  if (origin === undefined) return true
+  if (typeof origin !== 'string') return false
+  if (origin === 'null' || EXTENSION_ORIGIN.test(origin)) return true
+  try {
+    return new URL(origin).host === hostHeader
+  } catch {
+    return false
+  }
+}
+
 export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, staticDir, lan } = {}) {
   // ---- LAN sharing -------------------------------------------------------
   // Off = localhost only (nothing on the network can see the server).
-  // On = bound to 0.0.0.0 so devices on the same Wi-Fi share this data.
-  // Persisted in companion.json next to the data file; the settings UI
-  // toggles it live via /api/lan. An explicit `host` option (tests)
-  // pins the bind address and disables the whole mechanism.
+  // On = bound to 0.0.0.0 so devices on the same Wi-Fi share this data,
+  // each one authenticating with the sync password. Both persist in
+  // companion.json next to the data file; the settings UI drives them
+  // live via /api/lan. An explicit `host` option (tests) pins the bind
+  // address and disables the rebinding mechanism.
   const configFile = join(dirname(dataFile), 'companion.json')
   function readConfig() {
     try {
@@ -43,12 +154,55 @@ export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, sta
       return {}
     }
   }
-  let lanEnabled = lan ?? readConfig().lan === true
+  const config = readConfig()
+  // The saved preference and the effective flag differ only under --lan,
+  // which forces sharing for this run without changing the preference.
+  let savedLan = config.lan === true
+  let lanEnabled = lan ?? savedLan
+  let password = normalizePassword(config.password)
+  /** The PC this one relays to: `{ url, password }`, or undefined for its own data. */
+  let follow =
+    normalizeFollowUrl(config.follow?.url) && normalizePassword(config.follow?.password)
+      ? { url: normalizeFollowUrl(config.follow.url), password: normalizePassword(config.follow.password) }
+      : undefined
   const bindHost = () => host ?? (lanEnabled ? '0.0.0.0' : '127.0.0.1')
   function saveConfig() {
     mkdirSync(dirname(configFile), { recursive: true })
-    writeFileSync(configFile, JSON.stringify({ ...readConfig(), lan: lanEnabled }))
+    writeFileSync(configFile, JSON.stringify({ ...readConfig(), lan: savedLan, password, follow }))
   }
+  // Sharing never runs open: a missing password is generated on the spot
+  // (and kept across on/off toggles so paired devices stay paired).
+  if (lanEnabled && !password) {
+    password = generatePassword()
+    saveConfig()
+  }
+
+  const callerIsLocal = (req) => isLoopbackAddress(req.socket.remoteAddress)
+  function callerHasPassword(req) {
+    const given = bearerToken(req)
+    if (!password || given === undefined) return false
+    const a = Buffer.from(given)
+    const b = Buffer.from(password)
+    return a.length === b.length && timingSafeEqual(a, b)
+  }
+  // Wrong guesses per remote address; cleared by a right one.
+  const failures = new Map()
+  /** 'local' | 'ok' | 'required' | 'off' — and slows a guesser down. */
+  async function authorize(req) {
+    if (callerIsLocal(req)) return 'local'
+    if (!lanEnabled) return 'off'
+    const peer = req.socket.remoteAddress
+    if (callerHasPassword(req)) {
+      failures.delete(peer)
+      return 'ok'
+    }
+    const count = (failures.get(peer) ?? 0) + 1
+    failures.set(peer, count)
+    if (count === FREE_GUESSES + 1) console.warn(`[companion] repeated wrong sync passwords from ${peer}`)
+    if (count > FREE_GUESSES) await new Promise((wake) => setTimeout(wake, THROTTLE_MS))
+    return 'required'
+  }
+  const lanState = () => ({ lan: lanEnabled, urls: lanUrls(), password })
   function lanUrls() {
     if (!lanEnabled) return []
     const activePort = server.address()?.port ?? port
@@ -95,42 +249,170 @@ export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, sta
     })
     res.end(body === undefined ? '' : JSON.stringify(body))
   }
-  function readBody(req) {
+  function readRawBody(req) {
     return new Promise((resolvePromise, reject) => {
       const chunks = []
       req.on('data', (chunk) => chunks.push(chunk))
-      req.on('end', () => {
-        try {
-          resolvePromise(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : undefined)
-        } catch (error) {
-          reject(error)
-        }
-      })
+      req.on('end', () => resolvePromise(Buffer.concat(chunks)))
       req.on('error', reject)
     })
+  }
+  async function readBody(req) {
+    const raw = await readRawBody(req)
+    return raw.length ? JSON.parse(raw.toString('utf8')) : undefined
+  }
+
+  /** Ask a companion who we are to it, with a password: `{ auth, following }`, or an error string. */
+  async function probeUpstream(url, key) {
+    try {
+      const response = await fetch(`${url}/api/ping`, {
+        headers: { authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(FOLLOW_TIMEOUT_MS),
+      })
+      const body = await response.json().catch(() => ({}))
+      if (response.status === 403 && body.error === 'unexpected host') {
+        return { error: `${url} only answers to its IP address or .local name — enter one of those` }
+      }
+      if (!response.ok || body.app !== 'myroom-companion') return { error: `${url} is not a MyRoom companion` }
+      return { auth: body.auth ?? 'local', following: body.following === true }
+    } catch {
+      return { error: `couldn't reach ${url} — is that PC awake, on this network, and sharing?` }
+    }
+  }
+
+  /** Whether a follow target is this very companion (by any of its addresses). */
+  async function isSelf(url) {
+    const target = new URL(url)
+    if (Number(target.port) !== (server.address()?.port ?? port)) return false
+    const own = new Set([
+      '127.0.0.1',
+      '::1',
+      ...Object.values(networkInterfaces())
+        .flat()
+        .filter(Boolean)
+        .map((net) => net.address),
+    ])
+    const host = target.hostname.replace(/^\[|\]$/g, '')
+    if (host === 'localhost' || own.has(host)) return true
+    try {
+      const resolved = await lookup(host, { all: true })
+      return resolved.some((entry) => own.has(entry.address))
+    } catch {
+      return false
+    }
+  }
+
+  /** Forward a data request to the followed PC and relay its answer. */
+  async function relay(req, res, pathname) {
+    const search = new URL(req.url, 'http://localhost').search
+    const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readRawBody(req)
+    let response
+    try {
+      response = await fetch(`${follow.url}${pathname}${search}`, {
+        method: req.method,
+        headers: {
+          authorization: `Bearer ${follow.password}`,
+          [RELAY_HEADER]: '1',
+          ...(body && body.length ? { 'content-type': 'application/json' } : {}),
+        },
+        body: body && body.length ? body : undefined,
+        signal: AbortSignal.timeout(FOLLOW_TIMEOUT_MS),
+      })
+    } catch {
+      return json(res, 502, { error: `couldn't reach the room on ${follow.url}` })
+    }
+    // Never relay a 401: the client would treat it as its own password
+    // going stale. The follower's Settings shows the real reason instead.
+    if (response.status === 401 || response.status === 403) {
+      return json(res, 502, { error: `the room on ${follow.url} refused the sync password — check it under Settings` })
+    }
+    if (response.status === 508) {
+      return json(res, 502, { error: `the room on ${follow.url} follows another PC — follow that one instead` })
+    }
+    const text = await response.text()
+    res.writeHead(response.status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+    res.end(text)
   }
 
   async function handleApi(req, res, pathname) {
     const parts = pathname.split('/').filter(Boolean) // ['api', ...]
+    if (!isTrustedHost(req.headers.host)) return json(res, 403, { error: 'unexpected host' })
+    if (!isAllowedOrigin(req.headers.origin, req.headers.host)) {
+      return json(res, 403, { error: 'origin not allowed' })
+    }
+    const auth = await authorize(req)
+    const local = auth === 'local'
+    // Discovery stays open: it tells a device whether it still owes the
+    // password, and reveals nothing but "a MyRoom companion lives here".
     if (pathname === '/api/ping' && req.method === 'GET') {
-      return json(res, 200, { ok: true, app: 'myroom-companion', version: 1 })
+      return json(res, 200, { ok: true, app: 'myroom-companion', version: 1, auth, following: follow !== undefined })
+    }
+    // Sharing and the password are managed on the PC that holds the data.
+    if (pathname === '/api/lan' && !local) {
+      return json(res, 403, { error: 'sharing is managed on the PC that holds the data' })
     }
     if (pathname === '/api/lan' && req.method === 'GET') {
-      return json(res, 200, { lan: lanEnabled, urls: lanUrls() })
+      return json(res, 200, lanState())
+    }
+    if (pathname === '/api/follow' && !local) {
+      return json(res, 403, { error: 'following is managed on this PC' })
+    }
+    if (pathname === '/api/follow' && req.method === 'GET') {
+      return json(res, 200, { url: follow?.url ?? null })
+    }
+    if (pathname === '/api/follow' && req.method === 'POST') {
+      const body = await readBody(req)
+      if (body?.url === null) {
+        follow = undefined
+        saveConfig()
+        return json(res, 200, { url: null })
+      }
+      const url = normalizeFollowUrl(body?.url)
+      const key = normalizePassword(body?.password)
+      if (!url) return json(res, 400, { error: 'enter the other PC\'s address, like 192.168.1.20:13180' })
+      if (!key) return json(res, 400, { error: `password must be ${PASSWORD_RULE}` })
+      if (await isSelf(url)) return json(res, 400, { error: "that's this PC — enter the other one's address" })
+      const probe = await probeUpstream(url, key)
+      if (probe.error) return json(res, 502, { error: probe.error })
+      if (probe.auth === 'required') return json(res, 401, { error: "that room's sync password didn't match" })
+      if (probe.auth === 'off') return json(res, 409, { error: 'sharing is switched off on that PC' })
+      if (probe.following) return json(res, 409, { error: 'that PC follows another room itself — follow that one instead' })
+      follow = { url, password: key }
+      saveConfig()
+      return json(res, 200, { url })
     }
     if (pathname === '/api/lan' && req.method === 'POST') {
       const body = await readBody(req)
-      const next = body?.lan === true
-      if (next !== lanEnabled) {
-        lanEnabled = next
-        saveConfig()
+      if (body?.password !== undefined) {
+        const next = normalizePassword(body.password)
+        if (!next) return json(res, 400, { error: `password must be ${PASSWORD_RULE}` })
+        password = next
+      }
+      if (body?.regenerate === true) password = generatePassword()
+      const nextLan = typeof body?.lan === 'boolean' ? body.lan : lanEnabled
+      if (nextLan && !password) password = generatePassword()
+      // A pinned host (tests) never rebinds — the flag is only persisted.
+      const rebind = host === undefined && nextLan !== lanEnabled
+      lanEnabled = nextLan
+      savedLan = nextLan
+      saveConfig()
+      if (rebind) {
         // Respond first, then rebind on the new address.
         setTimeout(() => {
           server.close(() => server.listen(port, bindHost()))
           server.closeAllConnections?.()
         }, 120)
       }
-      return json(res, 200, { lan: lanEnabled, urls: lanUrls() })
+      return json(res, 200, lanState())
+    }
+    if (auth === 'off') return json(res, 401, { error: 'sharing is switched off' })
+    if (auth === 'required') return json(res, 401, { error: 'sync password required' })
+    if (follow && RELAYED.test(pathname)) {
+      // A follower has nothing of its own to hand out: devices that paired
+      // with it must pair with the PC it follows instead.
+      if (!local) return json(res, 409, { error: 'this PC follows another room — pair with that PC instead' })
+      if (req.headers[RELAY_HEADER]) return json(res, 508, { error: 'relay loop: this PC follows another PC' })
+      return relay(req, res, pathname)
     }
     if (pathname === '/api/data' && req.method === 'GET') {
       const collections = Object.fromEntries(
@@ -198,10 +480,11 @@ export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, sta
   }
 
   const server = createServer((req, res) => {
-    // Local-only server; open CORS lets the extension and file:// wallpaper in.
+    // Open CORS lets the extension and file:// wallpaper in; the sync
+    // password (not the origin) is what gates remote callers.
     res.setHeader('access-control-allow-origin', '*')
     res.setHeader('access-control-allow-methods', 'GET,PUT,POST,DELETE,OPTIONS')
-    res.setHeader('access-control-allow-headers', 'content-type')
+    res.setHeader('access-control-allow-headers', 'content-type, authorization')
     if (req.method === 'OPTIONS') {
       res.writeHead(204)
       return res.end()
@@ -209,7 +492,8 @@ export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, sta
     const pathname = new URL(req.url, 'http://localhost').pathname
     const handle = pathname.startsWith('/api/') ? handleApi : handleStatic
     Promise.resolve(handle(req, res, pathname)).catch((error) => {
-      json(res, 500, { error: String(error?.message ?? error) })
+      const status = error instanceof SyntaxError ? 400 : 500 // unparseable body vs our bug
+      json(res, status, { error: String(error?.message ?? error) })
     })
   })
 
