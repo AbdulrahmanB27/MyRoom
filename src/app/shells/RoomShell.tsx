@@ -5,6 +5,7 @@ import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { useDayPhase } from '@/core/theme/useDayPhase'
+import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { useWeOverrides } from '@/core/we/weOverrides'
 import { cn } from '@/design/cn'
 import { QuickAddDialog } from '@/features/quickadd/QuickAddDialog'
@@ -218,15 +219,16 @@ export function RoomShell() {
   const glows = useRoomGlows(storage)
   const cards = useRoomCards(storage, LIVE_CARDS)
 
+  // The room's config, reloaded when another window (the desktop app's
+  // window, where editing is comfortable) saves it.
+  const settingsRevision = useRemoteChanges((state) => state.settings)
   useEffect(() => {
     void configService.load().then(setConfig)
-  }, [configService])
+  }, [configService, settingsRevision])
 
   // Presentation overrides from Wallpaper Engine's properties panel.
   const weHidden = useWeOverrides((state) => state.hiddenModules)
   const weWallpaperId = useWeOverrides((state) => state.wallpaperId)
-  const insetTop = useWeOverrides((state) => state.insetTop)
-  const insetBottom = useWeOverrides((state) => state.insetBottom)
   const weShowClock = useWeOverrides((state) => state.showClock)
   const weWeatherMode = useWeOverrides((state) => state.weatherMode)
   const weWeatherLat = useWeOverrides((state) => state.weatherLat)
@@ -293,11 +295,7 @@ export function RoomShell() {
   }
 
   return (
-    // Outer band: safe-area strips for desktop bars/taskbar (WE insets).
-    <div
-      className="h-full bg-room-bg"
-      style={{ paddingTop: insetTop || undefined, paddingBottom: insetBottom || undefined }}
-    >
+    // Safe-area strips for desktop bars come from the WallpaperFrame around every shell.
     <div ref={containerRef} className="relative h-full overflow-hidden bg-room-bg text-room-ink">
       <div style={stageStyle}>
         {wallpaper.kind === 'video' ? (
@@ -406,7 +404,6 @@ export function RoomShell() {
       </Routes>
 
       <QuickAddDialog open={quickAddOpen} onClose={() => setQuickAddOpen(false)} onAdded={() => {}} />
-    </div>
     </div>
   )
 }

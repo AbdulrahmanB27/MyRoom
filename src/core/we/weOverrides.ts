@@ -8,32 +8,41 @@ import { create } from 'zustand'
  * for every other context.
  */
 interface WeOverridesState {
+  /** A wallpaper host (Wallpaper Engine, the desktop app) has pushed properties to this page. */
+  hosted: boolean
   /** Module ids whose hotspots/widgets the wallpaper hides. */
   hiddenModules: string[]
   /** Preset id forced by the WE panel; undefined = app setting. */
   wallpaperId?: string
   /** Safe-area strips (px) covered by desktop bars/taskbar. */
   insetTop: number
+  insetRight: number
   insetBottom: number
+  insetLeft: number
   /** Monitor clock forced by the WE panel; undefined = app setting. */
   showClock?: boolean
   /** Weather forced by the WE panel; undefined = app setting. */
   weatherMode?: 'off' | 'rain' | 'snow' | 'thunder' | 'cloudy' | 'sunny' | 'auto'
   weatherLat?: number
   weatherLon?: number
+  setHosted: () => void
   setModuleHidden: (moduleId: string, hidden: boolean) => void
   setWallpaperId: (wallpaperId?: string) => void
-  setInsets: (insets: { top?: number; bottom?: number }) => void
+  setInsets: (insets: { top?: number; right?: number; bottom?: number; left?: number }) => void
   setShowClock: (showClock?: boolean) => void
   setWeatherMode: (weatherMode?: 'off' | 'rain' | 'snow' | 'thunder' | 'cloudy' | 'sunny' | 'auto') => void
   setWeatherCoords: (coords: { lat?: number; lon?: number }) => void
 }
 
 export const useWeOverrides = create<WeOverridesState>((set) => ({
+  hosted: false,
   hiddenModules: [],
   wallpaperId: undefined,
   insetTop: 0,
+  insetRight: 0,
   insetBottom: 0,
+  insetLeft: 0,
+  setHosted: () => set({ hosted: true }),
   setModuleHidden: (moduleId, hidden) =>
     set((state) => ({
       hiddenModules: hidden
@@ -53,6 +62,8 @@ export const useWeOverrides = create<WeOverridesState>((set) => ({
   setInsets: (insets) =>
     set((state) => ({
       insetTop: insets.top ?? state.insetTop,
+      insetRight: insets.right ?? state.insetRight,
       insetBottom: insets.bottom ?? state.insetBottom,
+      insetLeft: insets.left ?? state.insetLeft,
     })),
 }))

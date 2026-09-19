@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
+import { useRemoteChanges } from '@/core/storage/changeFeed'
 import type { RoomCardContent, StorageInterface } from '@/core/types'
 
 /**
@@ -13,6 +14,8 @@ export function useRoomCards(storage: StorageInterface, enabled = true): Record<
   const location = useLocation()
   const wallpaperInFront = location.pathname === '/room'
   const [cards, setCards] = useState<Record<string, RoomCardContent>>({})
+  // …and whenever another window (the desktop app's window) wrote data.
+  const dataRevision = useRemoteChanges((state) => state.data)
 
   useEffect(() => {
     if (!enabled || !wallpaperInFront) return
@@ -30,7 +33,7 @@ export function useRoomCards(storage: StorageInterface, enabled = true): Record<
     return () => {
       cancelled = true
     }
-  }, [storage, wallpaperInFront, enabled])
+  }, [storage, wallpaperInFront, enabled, dataRevision])
 
   return cards
 }

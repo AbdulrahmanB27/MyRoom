@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
+import { useRemoteChanges } from '@/core/storage/changeFeed'
 import type { StorageInterface } from '@/core/types'
 
 /**
@@ -13,6 +14,8 @@ export function useRoomGlows(storage: StorageInterface): Record<string, string> 
   const location = useLocation()
   const wallpaperInFront = location.pathname === '/room'
   const [glows, setGlows] = useState<Record<string, string>>({})
+  // …and whenever another window (the desktop app's window) wrote data.
+  const dataRevision = useRemoteChanges((state) => state.data)
 
   useEffect(() => {
     if (!wallpaperInFront) return
@@ -30,7 +33,7 @@ export function useRoomGlows(storage: StorageInterface): Record<string, string> 
     return () => {
       cancelled = true
     }
-  }, [storage, wallpaperInFront])
+  }, [storage, wallpaperInFront, dataRevision])
 
   return glows
 }

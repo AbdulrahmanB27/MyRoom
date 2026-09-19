@@ -28,6 +28,7 @@ const THEME_MODES: ThemeMode[] = ['light', 'dark', 'auto', 'daylight']
 export function useWallpaperEngineBridge(storage: StorageInterface): void {
   useEffect(() => {
     function apply(properties: WeProperties) {
+      useWeOverrides.getState().setHosted()
       const theme = properties.thememode?.value
       if (typeof theme === 'string') {
         if (THEME_MODES.includes(theme as ThemeMode)) {
@@ -75,14 +76,19 @@ export function useWallpaperEngineBridge(storage: StorageInterface): void {
         useWeOverrides.getState().setWeatherCoords({ lon: weatherLon.trim() === '' || Number.isNaN(parsed) ? undefined : parsed })
       }
 
-      const insetTop = properties.insettop?.value
-      const insetBottom = properties.insetbottom?.value
-      if (typeof insetTop === 'number' || typeof insetBottom === 'number') {
-        useWeOverrides.getState().setInsets({
-          top: typeof insetTop === 'number' ? insetTop : undefined,
-          bottom: typeof insetBottom === 'number' ? insetBottom : undefined,
-        })
+      // 'reduced' (the desktop app on battery) quiets weather and glows,
+      // exactly like the OS reduced-motion preference; 'full' restores.
+      const performance = properties.performance?.value
+      if (performance === 'reduced') document.documentElement.dataset.motion = 'reduced'
+      else if (performance === 'full') delete document.documentElement.dataset.motion
+
+      // WE's panel offers top/bottom; the desktop app pushes all four sides.
+      const inset = (name: string) => {
+        const value = properties[name]?.value
+        return typeof value === 'number' ? value : undefined
       }
+      const insets = { top: inset('insettop'), right: inset('insetright'), bottom: inset('insetbottom'), left: inset('insetleft') }
+      if (Object.values(insets).some((value) => value !== undefined)) useWeOverrides.getState().setInsets(insets)
     }
 
     // Catch up on everything WE pushed before the app booted, then listen.

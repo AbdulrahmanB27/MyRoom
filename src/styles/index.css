@@ -126,23 +126,26 @@
   }
 }
 
-/* Weather particles: `top` runs the full region height regardless of
-   particle size; drops carry a static rotate, flakes sway sideways. */
+/* Weather particles animate `transform` only, so the compositor moves
+   them without layout or paint — a wallpaper runs all day. Each particle
+   rides in a track the full height (or width) of its region, so the
+   percentages below measure the region: drops fall from above it to
+   below it, flakes sway inside their track, clouds cross it. */
 @keyframes room-fall {
   from {
-    top: -14%;
+    transform: translateY(-14%);
   }
   to {
-    top: 112%;
+    transform: translateY(112%);
   }
 }
 @keyframes room-sway {
   0%,
   100% {
-    margin-left: 0;
+    transform: translateX(0);
   }
   50% {
-    margin-left: 9px;
+    transform: translateX(9px);
   }
 }
 /* Lightning: dark for seconds, then a double flash. */
@@ -161,13 +164,13 @@
     opacity: 0.15;
   }
 }
-/* Clouds cross the whole region; left % tracks the region width. */
+/* Clouds cross the whole region (the track is as wide as the region). */
 @keyframes room-drift {
   from {
-    left: -45%;
+    transform: translateX(-45%);
   }
   to {
-    left: 110%;
+    transform: translateX(110%);
   }
 }
 @keyframes room-sunny {
@@ -184,6 +187,14 @@
     display: none;
   }
 }
+/* Reduced motion asked for by the host (the desktop app on battery, a
+   Wallpaper Engine property): the same quiet room as the OS preference. */
+:root[data-motion='reduced'] .room-weather {
+  display: none;
+}
+:root[data-motion='reduced'] .room-glow-pulse {
+  animation: none;
+}
 
 /* Hide scrollbars where swiping is the natural gesture (mobile nav rail). */
 .scrollbar-none {
@@ -196,6 +207,9 @@
 @layer base {
   html {
     height: 100%;
+    /* A wallpaper must never rubber-band: no overscroll glow or bounce
+       (touchpads and the wheel alike), nothing to pull past the edge. */
+    overscroll-behavior: none;
   }
   body {
     height: 100%;

@@ -1,0 +1,47 @@
+import { useEffect, type ReactNode } from 'react'
+import { useWallpaperMargins } from '../settings/wallpaperMargins'
+import { useWeOverrides } from '../we/weOverrides'
+import type { ShellKind } from '../types'
+
+/**
+ * The band around every shell when the app is a wallpaper: the host's
+ * insets (Wallpaper Engine properties, or the desktop app's work-area
+ * strips for the taskbar and app bars) plus the user's own margins keep
+ * the interface out from under whatever covers the screen edges. Only a
+ * hosted page (one a wallpaper host has pushed properties to) gets the
+ * margins, so browser tabs, the extension and the desktop app's window
+ * never shrink. The band is also published as CSS variables for fixed
+ * layers (dialogs) that don't inherit padding.
+ */
+export function WallpaperFrame({ shell, children }: { shell: ShellKind; children: ReactNode }) {
+  const hosted = useWeOverrides((state) => state.hosted)
+  const insetTop = useWeOverrides((state) => state.insetTop)
+  const insetRight = useWeOverrides((state) => state.insetRight)
+  const insetBottom = useWeOverrides((state) => state.insetBottom)
+  const insetLeft = useWeOverrides((state) => state.insetLeft)
+  const margins = useWallpaperMargins((state) => state.margins)
+  const top = insetTop + (hosted ? margins.top : 0)
+  const right = insetRight + (hosted ? margins.right : 0)
+  const bottom = insetBottom + (hosted ? margins.bottom : 0)
+  const left = insetLeft + (hosted ? margins.left : 0)
+
+  useEffect(() => {
+    const root = document.documentElement.style
+    root.setProperty('--frame-top', `${top}px`)
+    root.setProperty('--frame-right', `${right}px`)
+    root.setProperty('--frame-bottom', `${bottom}px`)
+    root.setProperty('--frame-left', `${left}px`)
+  }, [top, right, bottom, left])
+
+  // Always the same element: switching wrappers would remount every shell.
+  // The band matches the room's own dark tone in room mode — a bar that
+  // isn't there should reveal night, not a white strip.
+  return (
+    <div
+      className={shell === 'room' ? 'h-full bg-room-bg' : 'h-full bg-canvas'}
+      style={{ paddingTop: top || undefined, paddingRight: right || undefined, paddingBottom: bottom || undefined, paddingLeft: left || undefined }}
+    >
+      {children}
+    </div>
+  )
+}

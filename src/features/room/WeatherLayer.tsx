@@ -54,6 +54,12 @@ function makeClouds(count: number): Cloud[] {
   }))
 }
 
+// Every particle rides in a "track" spanning its region, and only the
+// track's transform animates (see room-fall/room-drift in index.css):
+// the compositor moves pre-painted layers, the main thread stays idle.
+// Chromium promotes an animated transform to its own layer by itself, so
+// no `will-change` — that would pin a hundred tall layers in GPU memory.
+
 function FallingParticles({ falling, count }: { falling: 'rain' | 'snow'; count: number }) {
   const particles = useMemo(() => makeParticles(count, falling), [falling, count])
   return (
@@ -62,34 +68,45 @@ function FallingParticles({ falling, count }: { falling: 'rain' | 'snow'; count:
         falling === 'rain' ? (
           <span
             key={index}
-            className="absolute"
+            className="absolute top-0 h-full"
             style={{
               left: `${particle.left}%`,
-              top: '-14%',
               width: 1.5,
-              height: '13%',
-              background: 'linear-gradient(to bottom, rgb(205 225 255 / 0), rgb(205 225 255 / 0.55))',
-              transform: 'rotate(13deg)',
-              opacity: particle.opacity,
               animation: `room-fall ${particle.duration}s linear infinite`,
               animationDelay: `${particle.delay}s`,
             }}
-          />
+          >
+            <span
+              className="block w-full"
+              style={{
+                height: '13%',
+                background: 'linear-gradient(to bottom, rgb(205 225 255 / 0), rgb(205 225 255 / 0.55))',
+                transform: 'rotate(13deg)',
+                opacity: particle.opacity,
+              }}
+            />
+          </span>
         ) : (
           <span
             key={index}
-            className="absolute rounded-full"
+            className="absolute top-0 h-full"
             style={{
               left: `${particle.left}%`,
-              top: '-14%',
               width: 5,
-              height: 5,
-              background: 'rgb(255 255 255 / 0.9)',
-              opacity: particle.opacity,
-              animation: `room-fall ${particle.duration}s linear infinite, room-sway ${particle.sway}s ease-in-out infinite`,
-              animationDelay: `${particle.delay}s, ${particle.delay}s`,
+              animation: `room-fall ${particle.duration}s linear infinite`,
+              animationDelay: `${particle.delay}s`,
             }}
-          />
+          >
+            <span
+              className="block size-full"
+              style={{ animation: `room-sway ${particle.sway}s ease-in-out infinite`, animationDelay: `${particle.delay}s` }}
+            >
+              <span
+                className="block rounded-full"
+                style={{ width: 5, height: 5, background: 'rgb(255 255 255 / 0.9)', opacity: particle.opacity }}
+              />
+            </span>
+          </span>
         ),
       )}
     </>
@@ -103,19 +120,24 @@ function DriftingClouds({ count }: { count: number }) {
       {clouds.map((cloud, index) => (
         <span
           key={index}
-          className="absolute rounded-full"
+          className="absolute left-0 w-full"
           style={{
-            left: '-45%',
             top: `${cloud.top}%`,
-            width: `${cloud.width}%`,
             height: `${cloud.height}%`,
-            background: 'rgb(222 230 240 / 0.9)',
-            filter: 'blur(9px)',
-            opacity: cloud.opacity,
             animation: `room-drift ${cloud.duration}s linear infinite`,
             animationDelay: `${cloud.delay}s`,
           }}
-        />
+        >
+          <span
+            className="block h-full rounded-full"
+            style={{
+              width: `${cloud.width}%`,
+              background: 'rgb(222 230 240 / 0.9)',
+              filter: 'blur(9px)',
+              opacity: cloud.opacity,
+            }}
+          />
+        </span>
       ))}
     </>
   )

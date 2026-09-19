@@ -63,6 +63,96 @@ Verified by loading dist/index.html directly in the browser.
 Any change to the build pipeline must keep `npm run build:wallpaper`
 bootable straight from file:// — test by opening dist/index.html.
 
+## Touchpad gestures never reach a low-level mouse hook (2026-09-19)
+
+### Problem
+Mouse-wheel scrolling on the live wallpaper worked; two-finger scrolling
+on the precision touchpad did nothing, and the hook's own diagnostic
+showed it never saw those events at all.
+
+### Root Cause
+Precision-touchpad scrolling is delivered by Windows straight to the
+window under the pointer (pointer/DirectManipulation messages, with
+legacy wheel messages synthesised per window) — it is not injected into
+the input stream, so WH_MOUSE_LL never sees it.
+
+### Correct Solution
+Be the window under the pointer: with desktop icons hidden, the layer is
+raised above Explorer's empty icon host and gets all input natively.
+Forwarding remains only for the icons-shown case, where the wheel is
+what a hook can offer.
+
+### Rule
+A low-level hook is not the whole input stream. Anything that must see
+touchpad gestures has to own the window they land on.
+
+## A low-level hook that swallows modifier keys blanks the system's key state (2026-09-18)
+
+### Problem
+On the live wallpaper, Ctrl+A typed a plain "a", Shift did nothing and
+Caps Lock never toggled — its LED didn't even change.
+
+### Root Cause
+While a wallpaper text field had focus the WH_KEYBOARD_LL hook returned
+1 for *every* key so Explorer's desktop wouldn't act on them. A key
+blocked in a low-level hook never reaches the input system, so
+`GetAsyncKeyState(VK_CONTROL)` reported "up" while Ctrl was held, and
+Windows never flipped Caps Lock.
+
+### Correct Solution
+Never swallow modifier or lock keys (Shift/Ctrl/Alt/Win, Caps/Num/
+Scroll); they are harmless to Explorer. Track Caps Lock from the hook
+itself, since a thread that receives no key messages has a stale view of
+the toggle.
+
+### Rule
+A low-level hook that blocks keys must let modifiers through, and must
+not rely on `GetKeyState` for toggles it never receives messages for.
+
+## Posted window messages never reach a WebView2 page (2026-09-18)
+
+### Problem
+Forwarding desktop mouse input to the wallpaper with `PostMessage
+(WM_LBUTTONDOWN…)` to any of WebView2's three Chromium windows produced
+nothing — verified with page-side listeners over a DevTools port.
+
+### Root Cause
+Chromium only acts on input it reads from the real input queue;
+synthesized window messages are ignored.
+
+### Correct Solution
+WebView2's in-process DevTools protocol (`CallDevToolsProtocolMethod`
+→ `Input.dispatchMouseEvent` / `Input.dispatchKeyEvent`) injects fully
+trusted input — hover, focus and typed characters included.
+
+### Rule
+To drive a WebView2 page programmatically, use the DevTools protocol,
+not window messages; and confirm delivery from inside the page before
+building on a transport.
+
+## `crypto.randomUUID` is missing on plain-HTTP origins (2026-09-17)
+
+### Problem
+A phone opening the companion over the Wi-Fi at `http://192.168.x.x`
+could read everything but create nothing: "crypto.randomUUID is not a
+function" at boot migration and on every create.
+
+### Root Cause
+`crypto.randomUUID` is only exposed in secure contexts (https:// and
+localhost). Every earlier surface was one — localhost, file://, the
+extension origin — so the gap never showed until LAN sharing put the
+app on a bare http://IP origin.
+
+### Correct Solution
+`src/core/utils/uuid.ts` builds a v4 UUID from `crypto.getRandomValues`
+(available everywhere) when `randomUUID` is absent; `entityOps` and the
+room editor use it. Covered by a test that removes `randomUUID`.
+
+### Rule
+Any Web API gated on a secure context (`randomUUID`, `subtle`,
+`navigator.share`, service workers…) must have a fallback or a guard —
+the companion serves the app over plain HTTP to other devices.
+
 ## Native `<select>` hard-crashes Wallpaper Engine's browser (2026-07-16)
 
 ### Problem

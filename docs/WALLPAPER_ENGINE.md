@@ -5,15 +5,28 @@ interface, and hotspot regions mapped onto it open the modules as
 floating overlays. This document covers packaging it for
 [Wallpaper Engine](https://www.wallpaperengine.io/).
 
+**No Wallpaper Engine?** The MyRoom desktop app does this itself: it
+draws the room behind your desktop icons, forwards mouse *and keyboard*
+(so text fields work — the one thing Wallpaper Engine refuses), and
+shares the companion's data. See docs/COMPANION.md → "Wallpaper mode".
+The rest of this page is for people who already run Wallpaper Engine.
+
 ## How it works
 
 - The build uses a **relative base** (`base: './'` in vite.config.ts) and
   **hash routing** (`createHashRouter`), so the same output runs from a
   web server or straight off `file://` — which is how Wallpaper Engine's
   web wallpapers load.
-- Data is stored in IndexedDB per origin. The wallpaper instance keeps
-  its own local data; it does not share data with a copy of the app
-  running in your browser.
+- Data is stored in IndexedDB per origin. On its own the wallpaper
+  instance keeps its own local data and does not share it with a copy
+  of the app running in your browser. Run the companion
+  (docs/COMPANION.md) and every surface — wallpaper, browser, extension,
+  other devices on the Wi-Fi — shares one dataset.
+- `npm run build:wallpaper` and `npm run build` both write to `dist/`.
+  Import the wallpaper into Wallpaper Engine right after the wallpaper
+  build (WE copies the folder); a later `npm run build` for the
+  companion overwrites `dist/` with the multi-file build, which is
+  expected.
 
 ## Packaging steps
 
@@ -58,7 +71,9 @@ overwrites the app's own stored settings.
   follows the actual conditions at the given coordinates (Open-Meteo,
   keyless); Off renders nothing at all.
 - **Top/Bottom inset (px)**: letterbox the room into the visible band
-  when desktop bars or the taskbar cover the screen edges.
+  when desktop bars or the taskbar cover the screen edges. The app's own
+  **Settings → App → Wallpaper margins** (four edges) adds to these and
+  is remembered with your data.
 
 ## Typing (keyboard input)
 

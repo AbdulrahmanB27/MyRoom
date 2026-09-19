@@ -24,12 +24,26 @@ export interface AppSettings {
   shownModules?: string[]
   /** Confetti when a task is completed or a habit checked off. Default on. */
   celebrations?: boolean
+  /**
+   * Extra edge space (CSS px) kept clear when the app is a wallpaper, on
+   * top of the bars the host already reports — for docks and info strips
+   * Windows doesn't know about. Zero everywhere by default.
+   */
+  wallpaperMargins?: WallpaperMargins
+}
+
+export interface WallpaperMargins {
+  top: number
+  right: number
+  bottom: number
+  left: number
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultShell: 'room',
   theme: 'light',
   celebrations: true,
+  wallpaperMargins: { top: 0, right: 0, bottom: 0, left: 0 },
 }
 
 /** One settings record per scope: 'app' or 'module:<moduleId>'. */

@@ -13,9 +13,16 @@ function useMinuteTime(): string {
       tick()
       interval = setInterval(tick, 60_000)
     }, (60 - new Date().getSeconds()) * 1000)
+    // A paused wallpaper (desktop app behind a fullscreen app) wakes with
+    // a stale minute; catch up the moment it is visible again.
+    const wake = () => {
+      if (document.visibilityState === 'visible') tick()
+    }
+    document.addEventListener('visibilitychange', wake)
     return () => {
       clearTimeout(align)
       if (interval) clearInterval(interval)
+      document.removeEventListener('visibilitychange', wake)
     }
   }, [])
   return now

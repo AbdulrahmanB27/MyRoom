@@ -12,8 +12,15 @@ export interface ModalProps {
 export function Modal({ open, title, onClose, children }: ModalProps) {
   if (!open) return null
   return (
+    // Fixed layers ignore the wallpaper band's padding; follow it by its CSS variables.
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed z-50 flex items-center justify-center bg-black/40 p-4"
+      style={{
+        top: 'var(--frame-top, 0px)',
+        right: 'var(--frame-right, 0px)',
+        bottom: 'var(--frame-bottom, 0px)',
+        left: 'var(--frame-left, 0px)',
+      }}
       onClick={onClose}
     >
       <div

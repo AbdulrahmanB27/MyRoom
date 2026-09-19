@@ -1,11 +1,13 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import { useCelebrationsController } from '../settings/celebrations'
 import { useModuleVisibilityController } from '../settings/moduleVisibility'
+import { useWallpaperMarginsController } from '../settings/wallpaperMargins'
 import { getStorage } from '../storage/createStorage'
 import { useBootMigrations } from '../storage/migrations'
 import { useThemeController } from '../theme/useThemeController'
 import { useWallpaperEngineBridge } from '../we/useWallpaperEngineBridge'
 import { resolveRuntime } from './runtime'
+import { WallpaperFrame } from './WallpaperFrame'
 import type { RuntimeContext, ShellKind, StorageInterface } from '../types'
 
 interface RuntimeValue extends RuntimeContext {
@@ -23,8 +25,13 @@ export function RuntimeProvider({ shell, children }: { shell: ShellKind; childre
   useWallpaperEngineBridge(value.storage)
   useModuleVisibilityController(value.storage)
   useCelebrationsController(value.storage)
+  useWallpaperMarginsController(value.storage)
   useBootMigrations(value.storage)
-  return <Context.Provider value={value}>{children}</Context.Provider>
+  return (
+    <Context.Provider value={value}>
+      <WallpaperFrame shell={shell}>{children}</WallpaperFrame>
+    </Context.Provider>
+  )
 }
 
 export function useRuntime(): RuntimeValue {

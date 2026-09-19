@@ -556,6 +556,119 @@ Post-Schedule batch, all owner-requested:
 Verified live for each: 9 checks (quads), 18 (MCP), 6 (chip clamping,
 three aspect ratios), 10 (confetti, incl. room overlays).
 
+## Completed: Sync password for Wi-Fi sharing (2026-09-18)
+
+Owner-requested: "not an account, just something so it knows which
+devices to sync to." One shared secret gates the companion's LAN API;
+same-PC callers (wallpaper, extension, local tab, MCP) stay exempt
+because the WE wallpaper can't type. See docs/COMPANION.md → "The sync
+password".
+
+- **Servers** — `companion/server.mjs` and its Rust mirror gained the
+  same contract: bearer password on every remote `/api/*` call (401),
+  `/api/ping` reports `auth: local|ok|required|off`, `/api/lan` is
+  host-only (403), generated `xxxx-xxxx` codes (8–64 printable ASCII if
+  chosen), per-address throttle after five wrong guesses, sharing-off
+  shuts paired devices out at once, malformed JSON → 400. Also an
+  Origin/Host gate closing a pre-existing hole: any website open on the
+  host could read and rewrite the dataset through CORS `*` + loopback
+  trust; now only the companion's own pages, `file://`, and extensions
+  may talk to it, and rebindable DNS names are refused.
+- **Client** — `companionDetect` keeps the password in memory + local
+  storage, boots into `features/companion/CompanionUnlock` when a
+  companion answers `required`/`off`, distinguishes wrong / unreachable
+  / sharing-off, and says "password changed" when a saved one goes
+  stale; Settings shows password + New on the host and a "Forget
+  password" row on remote devices. `/api/lan` and ping live in
+  `adapters/companion/companionApi.ts` so the adapter dir holds the
+  whole wire contract.
+- **Fixed on the way** — `crypto.randomUUID` and `navigator.clipboard`
+  don't exist on plain-http origins (a phone at `http://192.168…`):
+  shared `core/utils/uuid.ts` and `clipboard.ts` fallbacks. `--lan`
+  no longer persists itself; `install.ps1 -Lan` merges config and
+  prints the password.
+
+Verified live: 33 auth tests (Node, incl. real LAN-interface remote
+suite), 6 Rust unit tests, 18 contract checks against the desktop
+exe, and the phone flow in the browser (wrong → right → write an idea
+→ rotate → "changed" prompt), wallpaper from `file://` through the
+gate. Rejected reviewer asks: a test-only `isLocal` seam, a
+"use local companion instead" fallback (the origin gate forbids it by
+design).
+
+## Completed: Desktop app runs the room as a live wallpaper (2026-09-18)
+
+Owner-requested: "running in the background as a wallpaper, almost
+exactly like Wallpaper Engine, desktop icons over it." The Tauri app
+was a popup window; now `desktop/src-tauri/src/wallpaper.rs` puts one
+borderless window per monitor into the `WorkerW` layer Explorer spawns
+behind its icon view (message 0x052C; on 24H2+ the WorkerW is a child
+of Progman and appears a beat after the message — the lookup retries),
+passes the taskbar strip as the room's insets, and forwards input.
+
+Two dead ends worth remembering: posted `WM_MOUSE*`/`WM_KEY*` messages
+reach none of WebView2's three Chromium windows (verified with page
+listeners over a DevTools port — nothing arrives), and a page served by
+another PC's companion can't probe the local one (the origin gate). The
+working route is WebView2's in-process DevTools protocol
+(`CallDevToolsProtocolMethod` → `Input.dispatchMouseEvent` /
+`Input.dispatchKeyEvent`), which is trusted input. Low-level hooks
+decide what to forward: bare desktop only (Explorer's list view asked
+via LVM_HITTEST cross-process), left button/moves/wheel, keys while the
+desktop is foreground — withheld from Explorer while a room text field
+has focus. Tray gets "Run as wallpaper" (default on, `companion.json`
+`wallpaper`); the window waits in the tray.
+
+Follow-ups the same day: icons hidden left everything dead (Explorer
+hides only the icon list; its host `SHELLDLL_DefView` still covers the
+desktop — now counts as bare desktop). A PowerDock strip covered the top
+of simple mode: the inset band moved from RoomShell to a
+`WallpaperFrame` around every shell, insets grew to four sides, and
+Settings gained **Wallpaper margins** (per edge, on top of what the
+host reports). App settings now nudge sibling windows of the same
+origin (`storage` event) so a margin set in the desktop window lands on
+the wallpaper live. Tray → **Wallpaper on** picks monitors, so others
+can stay with Wallpaper Engine.
+
+Second round (owner feedback): Caps Lock/Ctrl+A were broken by the
+hook swallowing modifier keys (see lessons.md); monitor toggling fell
+back to the window because re-attach reused labels of windows still
+closing (labels now carry a generation, hot-plug refreshes the list);
+two PCs "with the same password" did not sync because a password is
+the key to one room — a companion can now *follow* another PC's room
+(relay with the password; both servers, `companionFollow.test.ts`).
+Power, Wallpaper-Engine style: pause behind fullscreen/maximized/lock
+via WebView2 hide + TrySuspend (0 ms CPU, renderer ~1 MB), reduced
+motion on battery, weather rewritten to transform-only animations, the
+typing window created on demand instead of kept warm. Tray gained
+"Performance". A review pass (three lenses) then fixed: relay loops
+(A↔B / self-by-name — stamped requests, ping's `following`, chains
+refused), the Rust relay holding its mutex across the exchange, IPv6-first
+resolution, remote callers of a follower (409), helper-thread leaks on
+re-attach (generation-scoped), the icon hit-test blocking the hook
+(SendMessageTimeout), AltGr and dead keys, Caps Lock tracked before the
+foreground check, maximized-on-a-taskbarless-monitor classed as
+fullscreen, battery state lost on reload, phantom drags from a missed
+release (buttons read from the system), margins padding non-wallpaper
+windows (host-only), the margin fields disabling mid-save, the frame
+remounting shells, dialogs ignoring the band (CSS vars), will-change on
+every particle, and room config / data changes not reaching the
+wallpaper (a cross-window change feed). The wheel mystery resolved as
+touchpad gestures bypassing low-level hooks entirely: with icons hidden
+the layer now sits above Explorer's icon host and takes input natively
+(see lessons.md). Same round: no overscroll bounce, a room-toned band,
+insets tracked live, monitor shape changes re-attach, freeze-first
+pausing (deep suspend after 5 min), autostart on first run and
+crash-restart via the Windows restart manager.
+
+Verified live: layer parented under Progman's WorkerW behind
+SHELLDLL_DefView at 2880×1800 with insets 38/48; PrintWindow capture
+shows the room with icons over it; icon hit-test right for icons and
+bare room; a probe through the real forwarding code clicked the Ideas
+hotspot, focused its capture field (typing=true) and typed "hi⏎" — the
+idea landed in the companion. Real-mouse/keyboard hook path left for
+the owner to try (their window covered the desktop).
+
 ## Active Task Template
 
 ### Task
