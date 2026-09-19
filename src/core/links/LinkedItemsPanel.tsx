@@ -87,7 +87,7 @@ export function LinkedItemsPanel({ module, type, id }: { module: string; type: s
                 )}
                 <button
                   type="button"
-                  title="Remove link"
+                  data-tip="Remove link"
                   aria-label="Remove link"
                   onClick={async () => {
                     await links.remove(link.id)

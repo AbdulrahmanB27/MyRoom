@@ -281,8 +281,10 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
     stays, so it is there the instant you come back. Covered for five
     minutes, it goes on to the deep pause — controller hidden, page
     suspended (0 ms CPU, renderer trimmed to ~1 MB) — which repaints from
-    scratch on waking, so that one is reserved for long sessions. The
-    clock catches up the moment it is visible again.
+    scratch on waking, so that one is reserved for long sessions (the
+    wake resumes and shows the page *before* thawing it; the other order
+    leaves a frozen, blank page). The clock catches up the moment it is
+    visible again.
   - *Reduce motion on battery* (on): unplugged, the weather and hotspot
     glows stop (the same `data-motion="reduced"` the OS reduced-motion
     preference triggers); plugged back in, they return.
@@ -298,9 +300,12 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
 Limits worth knowing: the room keeps running under fullscreen games
 (no auto-pause yet); hovering over an icon doesn't reach the room; each
 monitor shows its own copy of the room. Troubleshooting:
-`%APPDATA%\MyRoom\desktop.log` says what was attached where, and
-starting the app with `MYROOM_DEVTOOLS_PORT=9223` set opens Chrome
-DevTools for the wallpaper pages at `http://127.0.0.1:9223`.
+`%APPDATA%\MyRoom\desktop.log` says what was attached where (and every
+freeze, suspend and wake), starting the app with
+`MYROOM_DEVTOOLS_PORT=9223` set opens Chrome DevTools for the wallpaper
+pages at `http://127.0.0.1:9223` (and logs input decisions), and
+`MYROOM_DEEP_AFTER_SECS=5` shortens the deep-suspend delay to watch the
+whole pause cycle.
 
 If the API contract ever changes, change it in BOTH servers and in
 `src/adapters/companion/` (`companionStorage.ts` for records,

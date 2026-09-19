@@ -146,6 +146,12 @@ const WATCHDOG: Duration = Duration::from_secs(3);
 const POWER_CHECK: Duration = Duration::from_secs(1);
 /// Covered this long, a frozen page is suspended outright (hidden, memory trimmed).
 const DEEP_SUSPEND_AFTER: Duration = Duration::from_secs(300);
+
+/// MYROOM_DEEP_AFTER_SECS overrides the deep-suspend delay — a diagnostic,
+/// like MYROOM_DEVTOOLS_PORT, for watching the whole pause cycle quickly.
+fn deep_suspend_after() -> Duration {
+    std::env::var("MYROOM_DEEP_AFTER_SECS").ok().and_then(|v| v.parse().ok()).map(Duration::from_secs).unwrap_or(DEEP_SUSPEND_AFTER)
+}
 const WM_CONTEXTMENU: u32 = 0x007B;
 const WM_RBUTTONUP: u32 = 0x0205;
 
@@ -454,14 +460,20 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
                 layer.paused = pause;
                 layer.paused_since = pause.then(Instant::now);
                 log(&format!("{}: {}", layer.window.label(), if pause { format!("frozen ({cover:?}{})", if locked { ", locked" } else { "" }) } else { "resumed".into() }));
-                set_frozen(&layer.window, pause);
-                if !pause && layer.deep {
-                    layer.deep = false;
-                    set_suspended(&layer.window, false);
+                if pause {
+                    set_frozen(&layer.window, true);
+                } else {
+                    // Wake in the reverse order: a suspended page cannot take
+                    // the thaw, so it must be resumed and visible first.
+                    if layer.deep {
+                        layer.deep = false;
+                        set_suspended(&layer.window, false);
+                    }
+                    set_frozen(&layer.window, false);
                 }
-            } else if pause && !layer.deep && layer.paused_since.is_some_and(|since| since.elapsed() >= DEEP_SUSPEND_AFTER) {
+            } else if pause && !layer.deep && layer.paused_since.is_some_and(|since| since.elapsed() >= deep_suspend_after()) {
                 layer.deep = true;
-                log(&format!("{}: suspended (covered for {} s)", layer.window.label(), DEEP_SUSPEND_AFTER.as_secs()));
+                log(&format!("{}: suspended (covered for {} s)", layer.window.label(), deep_suspend_after().as_secs()));
                 set_suspended(&layer.window, true);
             }
         }

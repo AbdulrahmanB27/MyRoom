@@ -424,7 +424,7 @@ export function RoomEditor({ config, onSave, onCancel }: {
               <button
                 type="button"
                 aria-label="Delete hotspot"
-                title="Delete hotspot"
+                data-tip="Delete hotspot"
                 onClick={() =>
                   setDraft((prev) => ({ ...prev, hotspots: prev.hotspots.filter((h) => h.id !== hotspot.id) }))
                 }
@@ -478,7 +478,7 @@ export function RoomEditor({ config, onSave, onCancel }: {
         <Button
           size="sm"
           variant="ghost"
-          title="Wallpaper follows the time of day"
+          data-tip="Wallpaper follows the time of day"
           className={cn(
             'text-room-ink hover:bg-white/10 hover:text-room-ink',
             draft.followDaylight && 'bg-white/15',
@@ -490,7 +490,7 @@ export function RoomEditor({ config, onSave, onCancel }: {
         <Button
           size="sm"
           variant="ghost"
-          title="Live clock on the monitor hotspot"
+          data-tip="Live clock on the monitor hotspot"
           className={cn(
             'text-room-ink hover:bg-white/10 hover:text-room-ink',
             (draft.showClock ?? true) && 'bg-white/15',
@@ -607,7 +607,7 @@ export function RoomEditor({ config, onSave, onCancel }: {
             size="sm"
             variant="ghost"
             className="text-room-ink hover:bg-white/10 hover:text-room-ink"
-            title="Restore this preset's default hotspots"
+            data-tip="Restore this preset's default hotspots"
             onClick={() =>
               setDraft((prev) => ({ ...prev, hotspots: activePreset.defaultHotspots.map((h) => ({ ...h })) }))
             }
@@ -642,7 +642,7 @@ export function RoomEditor({ config, onSave, onCancel }: {
         <button
           type="button"
           aria-label="Move this bar to the other edge"
-          title="Move this bar to the other edge"
+          data-tip="Move this bar to the other edge"
           onClick={() => setBarAtBottom((value) => !value)}
           className="flex size-7 items-center justify-center rounded-md text-room-ink/50 hover:bg-white/10 hover:text-room-ink"
         >

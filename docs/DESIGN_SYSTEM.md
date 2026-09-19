@@ -172,6 +172,11 @@ All modules should prefer shared components for:
 - charts
 - calendar cells
 - empty states
+- tooltips: any icon-only control says what it does on hover or focus
+  through `data-tip="…"` (`IconButton` does this from its label). The
+  tooltip is drawn in the page (`[data-tip]` in `src/styles/index.css`),
+  never with the `title` attribute — native tooltips are separate windows
+  that don't surface inside the desktop wallpaper layer.
 
 ## Widget Design Rules
 

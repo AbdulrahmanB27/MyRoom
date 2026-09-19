@@ -347,7 +347,7 @@ export function RoomShell() {
       <div className="absolute top-3 right-3 z-10 flex gap-1.5 opacity-40 transition-opacity duration-300 hover:opacity-100">
         <button
           type="button"
-          title="Quick add"
+          data-tip="Quick add — capture an idea, task, or quote"
           aria-label="Quick add"
           onClick={() => setQuickAddOpen(true)}
           className="flex size-9 items-center justify-center rounded-control border border-white/15 bg-black/35 transition-colors duration-150 hover:bg-black/55"
@@ -356,7 +356,7 @@ export function RoomShell() {
         </button>
         <button
           type="button"
-          title="Edit room — wallpaper and hotspots"
+          data-tip="Edit room — wallpaper and hotspots"
           aria-label="Edit room"
           onClick={() => setEditing(true)}
           className="flex size-9 items-center justify-center rounded-control border border-white/15 bg-black/35 transition-colors duration-150 hover:bg-black/55"
@@ -365,7 +365,7 @@ export function RoomShell() {
         </button>
         <button
           type="button"
-          title={config?.showHints ? 'Hide hotspot hints' : 'Show hotspot hints'}
+          data-tip={config?.showHints ? 'Hide hotspot outlines' : 'Show hotspot outlines'}
           aria-label="Toggle hotspot hints"
           onClick={toggleHints}
           className="flex size-9 items-center justify-center rounded-control border border-white/15 bg-black/35 transition-colors duration-150 hover:bg-black/55"
@@ -374,7 +374,8 @@ export function RoomShell() {
         </button>
         <button
           type="button"
-          title="Settings"
+          data-tip="Settings"
+          data-tip-align="end"
           aria-label="Open settings"
           onClick={() => navigate('/room/settings')}
           className="flex size-9 items-center justify-center rounded-control border border-white/15 bg-black/35 transition-colors duration-150 hover:bg-black/55"
@@ -383,7 +384,8 @@ export function RoomShell() {
         </button>
         <button
           type="button"
-          title="Simple mode"
+          data-tip="Simple mode — the same modules as a fast list"
+          data-tip-align="end"
           aria-label="Open simple mode"
           onClick={() => navigate('/simple')}
           className="flex size-9 items-center justify-center rounded-control border border-white/15 bg-black/35 transition-colors duration-150 hover:bg-black/55"

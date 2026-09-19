@@ -137,7 +137,7 @@ function LanSharingRow() {
               setDraft(undefined)
               void post({ regenerate: true })
             }}
-            title="Generate a new password"
+            data-tip="Generate a new password"
           >
             <RefreshCw className="size-3.5" /> New
           </Button>
