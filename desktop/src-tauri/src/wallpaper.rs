@@ -16,10 +16,18 @@
 //! host instead — so that Windows delivers input to it directly — does
 //! not work: WebView2 drops real mouse input once its window is parented
 //! into the desktop, even when that window is in the foreground and the
-//! page has focus (nothing arrives, not so much as a `mousemove`). The
-//! cost is that precision-touchpad scrolling, which Windows hands to the
-//! window under the pointer instead of injecting it, never reaches a
-//! hook and so never reaches the room; a wheel does.
+//! page has focus (nothing arrives, not so much as a `mousemove`).
+//!
+//! One thing a hook cannot see: precision-touchpad scrolling. Windows
+//! does not inject those gestures into the input stream — it hands the
+//! window under the pointer a synthesised wheel message. So each layer
+//! also gets a *catcher*: an empty, fully transparent window of our own
+//! above the icon view, whose window procedure we control (and which,
+//! not being WebView2, keeps what it is sent). It answers `WM_NCHITTEST`
+//! with "not here" whenever a mouse button is down or the pointer is
+//! over an icon, so clicks, drags, the desktop menu and the icons
+//! themselves carry on exactly as before — the catcher only ever takes
+//! the wheel.
 //!
 //! Power: like Wallpaper Engine, the room pauses when nobody can see it —
 //! a fullscreen app or a maximized window over that monitor, the lock
@@ -61,7 +69,7 @@ use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{
         Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
-        Gdi::{GetMonitorInfoW, MonitorFromWindow, ScreenToClient, MONITORINFO, MONITOR_DEFAULTTONEAREST},
+        Gdi::{GetMonitorInfoW, GetStockObject, MonitorFromWindow, ScreenToClient, BLACK_BRUSH, MONITORINFO, MONITOR_DEFAULTTONEAREST},
     },
     System::{
         Diagnostics::Debug::WriteProcessMemory,
@@ -69,18 +77,21 @@ use windows_sys::Win32::{
         Memory::{VirtualAllocEx, VirtualFreeEx, MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE},
         Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
         StationsAndDesktops::{CloseDesktop, OpenInputDesktop, DESKTOP_READOBJECTS},
-        Threading::{OpenProcess, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE},
+        Threading::{GetCurrentThreadId, OpenProcess, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE},
     },
     UI::{
         Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, ToUnicode},
         WindowsAndMessaging::{
-            CallNextHookEx, EnumWindows, FindWindowExW, FindWindowW, GetAncestor, GetClassNameW, GetForegroundWindow,
-            GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow,
-            IsWindowVisible, IsZoomed, SendMessageTimeoutW, SetParent, SetWindowPos, SetWindowsHookExW,
-            ShowWindow, SystemParametersInfoW, UnhookWindowsHookEx, WindowFromPoint, GA_ROOT, GWL_EXSTYLE, GW_HWNDNEXT,
-            HHOOK, KBDLLHOOKSTRUCT, MSLLHOOKSTRUCT, SMTO_ABORTIFHUNG, SMTO_NORMAL, SPIF_SENDCHANGE, SPI_GETDESKWALLPAPER,
-            SPI_SETDESKWALLPAPER, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WH_KEYBOARD_LL,
-            WH_MOUSE_LL, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+            CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows,
+            FindWindowExW, FindWindowW, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW, GetParent,
+            GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow,
+            IsWindowVisible, IsZoomed, LoadCursorW, PostThreadMessageW, RegisterClassW, SendMessageTimeoutW, SetCursor,
+            SetLayeredWindowAttributes, SetParent, SetWindowPos, SetWindowsHookExW, ShowWindow, SystemParametersInfoW,
+            TranslateMessage, UnhookWindowsHookEx, WindowFromPoint, GA_ROOT, GWL_EXSTYLE, GW_HWNDNEXT, HHOOK,
+            IDC_ARROW, KBDLLHOOKSTRUCT, LWA_ALPHA, MSG, MSLLHOOKSTRUCT, SMTO_ABORTIFHUNG, SMTO_NORMAL, SPIF_SENDCHANGE,
+            SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+            SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WH_KEYBOARD_LL, WH_MOUSE_LL, WNDCLASSW, WS_EX_LAYERED,
+            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
         },
     },
 };
@@ -96,9 +107,17 @@ const WM_MOUSEMOVE: u32 = 0x0200;
 const WM_LBUTTONDOWN: u32 = 0x0201;
 const WM_LBUTTONUP: u32 = 0x0202;
 const WM_RBUTTONDOWN: u32 = 0x0204;
+const WM_RBUTTONUP: u32 = 0x0205;
 const WM_MBUTTONDOWN: u32 = 0x0207;
+const WM_MBUTTONUP: u32 = 0x0208;
 const WM_MOUSEWHEEL: u32 = 0x020A;
 const WM_MOUSEHWHEEL: u32 = 0x020E;
+const WM_SETCURSOR: u32 = 0x0020;
+const WM_NCHITTEST: u32 = 0x0084;
+const WM_QUIT: u32 = 0x0012;
+/// `WM_NCHITTEST` answers: mine, or "I am not here — keep looking beneath".
+const HTTRANSPARENT: LRESULT = -1;
+const HTCLIENT: LRESULT = 1;
 const VK_LBUTTON: u32 = 0x01;
 const VK_RBUTTON: u32 = 0x02;
 const VK_MBUTTON: u32 = 0x04;
@@ -248,6 +267,8 @@ impl Drop for Explorer {
 struct State {
     worker: isize,
     layers: Vec<Layer>,
+    /// The last icon hit-test: where, when, and what it said.
+    icon_probe: Option<(POINT, Instant, bool)>,
     policy: PowerPolicy,
     generation: u32,
     mouse_hook: HHOOK,
@@ -285,6 +306,27 @@ pub static NEEDS_REATTACH: AtomicBool = AtomicBool::new(false);
 /// after a detach must not reuse labels of windows still being torn down),
 /// and the helper threads of an older generation stop themselves.
 static GENERATION: AtomicU32 = AtomicU32::new(0);
+
+/// Class of the transparent scroll catchers (see the module docs).
+const CATCHER_CLASS: &str = "MyRoomWheelCatcher";
+/// A wheel the hook saw this recently came from a real mouse and is
+/// already on its way to the page; the catcher lets that one go by.
+const HOOK_WHEEL_ECHO: Duration = Duration::from_millis(150);
+/// An icon hit-test is a cross-process call; a hover holds still long
+/// enough that repeating it for every pixel of a drift is waste.
+const ICON_PROBE_REUSE: Duration = Duration::from_millis(120);
+static LAST_HOOK_WHEEL: Mutex<Option<Instant>> = Mutex::new(None);
+/// Which buttons are down, as the hook saw them. The catcher cannot ask
+/// the system this: the hook runs while the press is still being routed,
+/// and `GetAsyncKeyState` does not know about it yet when the hit-test
+/// arrives — the catcher would answer "I am here" and swallow the click.
+static BUTTONS: AtomicU32 = AtomicU32::new(0);
+/// The catcher windows, and the thread whose message loop owns them.
+static CATCHERS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+static CATCHER_THREAD: AtomicU32 = AtomicU32::new(0);
+/// The attach a catcher thread belongs to, so one that was still starting
+/// up when the wallpaper came down finds out and closes itself.
+static CATCHER_GEN: AtomicU32 = AtomicU32::new(u32::MAX);
 
 unsafe impl Send for State {}
 
@@ -394,6 +436,7 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
             deep: false,
         });
     }
+    let catcher_rects: Vec<RECT> = layers.iter().map(|layer| layer.rect).collect();
     // No monitor chosen is a valid choice: wallpaper mode stays on, idle,
     // and picks up again the moment a monitor is ticked or plugged in.
 
@@ -409,6 +452,7 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
     *STATE.lock().unwrap() = Some(State {
         worker,
         layers,
+        icon_probe: None,
         policy,
         generation,
         mouse_hook,
@@ -418,6 +462,9 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
         last_press: None,
         explorer: None,
     });
+
+    CATCHER_GEN.store(generation, Ordering::SeqCst);
+    start_catchers(catcher_rects, generation);
 
     // Pause what nobody can see; quiet the room on battery. Threads of an
     // earlier attach notice the generation moved on and stop.
@@ -465,6 +512,9 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
                 set_suspended(&layer.window, true);
             }
         }
+        // Explorer raises its icon view from time to time; a catcher under
+        // it would stop seeing the scrolls it exists for.
+        unsafe { raise_catchers() };
         let reduced = state.policy.battery_reduces_motion && unsafe { on_battery() };
         if reduced != REDUCED.swap(reduced, Ordering::SeqCst) {
             log(&format!("motion: {}", if reduced { "reduced (battery)" } else { "full" }));
@@ -502,6 +552,8 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
 
 /// Take the room off the desktop and let the static wallpaper show again.
 pub fn detach() {
+    CATCHER_GEN.store(u32::MAX, Ordering::SeqCst);
+    stop_catchers();
     let Some(state) = STATE.lock().ok().and_then(|mut guard| guard.take()) else { return };
     unsafe {
         UnhookWindowsHookEx(state.mouse_hook);
@@ -517,6 +569,172 @@ pub fn detach() {
         SystemParametersInfoW(SPI_GETDESKWALLPAPER, path.len() as u32, path.as_mut_ptr() as *mut c_void, 0);
         SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, path.as_mut_ptr() as *mut c_void, SPIF_SENDCHANGE);
     }
+}
+
+/// Put one transparent catcher over each layer, above Explorer's icon
+/// view, on a thread of its own: the windows belong to whichever thread
+/// creates them, and a message loop here keeps them out of Tauri's.
+fn start_catchers(rects: Vec<RECT>, generation: u32) {
+    if rects.is_empty() {
+        return;
+    }
+    thread::spawn(move || unsafe {
+        let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
+        if progman.is_null() {
+            log("no Progman: touchpad scrolling stays with Explorer");
+            return;
+        }
+        let instance = GetModuleHandleW(ptr::null());
+        let class = wide(CATCHER_CLASS);
+        let mut template: WNDCLASSW = mem::zeroed();
+        template.lpfnWndProc = Some(catcher_proc);
+        template.hInstance = instance;
+        template.lpszClassName = class.as_ptr();
+        // Painted black, then composited at 1/255: what shows is the room.
+        template.hbrBackground = GetStockObject(BLACK_BRUSH) as _;
+        RegisterClassW(&template); // already registered on a re-attach: fine
+
+        let mut created = Vec::new();
+        for rect in &rects {
+            let hwnd = CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                class.as_ptr(),
+                ptr::null(),
+                WS_POPUP,
+                rect.left,
+                rect.top,
+                rect.right - rect.left,
+                rect.bottom - rect.top,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                instance,
+                ptr::null(),
+            );
+            if hwnd.is_null() {
+                continue;
+            }
+            // As close to invisible as a window may be and still be there:
+            // at alpha 0 Windows hit-tests straight through a layered window,
+            // and the catcher would never be asked about anything.
+            SetLayeredWindowAttributes(hwnd, 0, 1, LWA_ALPHA);
+            SetParent(hwnd, progman);
+            place(hwnd as isize, progman as isize, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            SetWindowPos(hwnd, ptr::null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            created.push(hwnd as isize);
+        }
+        log(&format!("{} scroll catcher(s) over the icon view", created.len()));
+        *CATCHERS.lock().unwrap() = created.clone();
+        CATCHER_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
+
+        // Detaching while this thread was still starting up would have had
+        // no one to tell; the generation says whether that happened.
+        if CATCHER_GEN.load(Ordering::SeqCst) == generation {
+            let mut message: MSG = mem::zeroed();
+            while GetMessageW(&mut message, ptr::null_mut(), 0, 0) > 0 {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+        }
+
+        for hwnd in created {
+            DestroyWindow(hwnd as HWND);
+        }
+        CATCHERS.lock().unwrap().clear();
+        CATCHER_THREAD.store(0, Ordering::SeqCst);
+    });
+}
+
+/// Ask the catcher thread to close its windows and finish.
+fn stop_catchers() {
+    let thread = CATCHER_THREAD.swap(0, Ordering::SeqCst);
+    if thread != 0 {
+        unsafe { PostThreadMessageW(thread, WM_QUIT, 0, 0) };
+    }
+}
+
+/// Back to the top of Progman's children — above `SHELLDLL_DefView`.
+unsafe fn raise_catchers() {
+    let Ok(catchers) = CATCHERS.try_lock() else { return };
+    for &hwnd in catchers.iter() {
+        SetWindowPos(hwnd as HWND, ptr::null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+
+/// Screen coordinates out of a message's `lParam`.
+fn point_of(lparam: LPARAM) -> POINT {
+    POINT { x: (lparam & 0xFFFF) as u16 as i16 as i32, y: ((lparam >> 16) & 0xFFFF) as u16 as i16 as i32 }
+}
+
+unsafe extern "system" fn catcher_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match msg {
+        // The whole point: present for a scroll, absent for everything else.
+        WM_NCHITTEST => {
+            if catcher_wants(point_of(lparam)) {
+                HTCLIENT
+            } else {
+                HTTRANSPARENT
+            }
+        }
+        WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+            let delta = ((wparam >> 16) & 0xFFFF) as u16 as i16;
+            catcher_wheel(point_of(lparam), delta, msg == WM_MOUSEHWHEEL);
+            0
+        }
+        WM_SETCURSOR => {
+            SetCursor(LoadCursorW(ptr::null_mut(), IDC_ARROW));
+            1
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+/// Whether the catcher should take the point at all. It steps aside for
+/// anything held down (clicks belong to Explorer and to the hook that
+/// forwards them), for an icon, and for a room nobody can see.
+unsafe fn catcher_wants(pt: POINT) -> bool {
+    if BUTTONS.load(Ordering::SeqCst) != 0 {
+        return false;
+    }
+    let Ok(mut guard) = STATE.try_lock() else { return false };
+    let Some(state) = guard.as_mut() else { return false };
+    let Some(index) = state.layers.iter().position(|layer| contains(&layer.rect, pt)) else { return false };
+    !state.layers[index].paused && !state.over_icon(pt)
+}
+
+/// A scroll the hook never saw: a touchpad gesture. Replay it into the
+/// layer under the pointer, exactly as the hook replays a mouse wheel.
+unsafe fn catcher_wheel(pt: POINT, delta: i16, horizontal: bool) {
+    if LAST_HOOK_WHEEL.lock().ok().and_then(|last| *last).is_some_and(|last| last.elapsed() < HOOK_WHEEL_ECHO) {
+        return; // a real mouse wheel; the hook has it
+    }
+    let Ok(mut guard) = STATE.try_lock() else { return };
+    let Some(state) = guard.as_mut() else { return };
+    let Some(index) = state.layers.iter().position(|layer| contains(&layer.rect, pt)) else { return };
+    if state.layers[index].paused {
+        return;
+    }
+    state.last_layer = index;
+    let layer = &state.layers[index];
+    let (dx, dy) = if horizontal { (delta as f64, 0.0) } else { (0.0, -(delta as f64)) };
+    if DEBUG_INPUT.load(Ordering::SeqCst) {
+        log(&format!("touchpad scroll {dx},{dy} at ({},{})", pt.x, pt.y));
+    }
+    protocol(
+        &layer.window,
+        "Input.dispatchMouseEvent",
+        json!({
+            "type": "mouseWheel",
+            "x": (pt.x - layer.rect.left) as f64 / layer.scale,
+            "y": (pt.y - layer.rect.top) as f64 / layer.scale,
+            "button": "none",
+            "buttons": 0,
+            "clickCount": 0,
+            "modifiers": modifiers(),
+            "deltaX": dx,
+            "deltaY": dy,
+        }),
+    );
 }
 
 /// The monitor a layer lives on: its full rectangle and its work area.
@@ -889,9 +1107,30 @@ impl State {
                 let parent = GetParent(hit);
                 !parent.is_null() && class_name(parent) == "SHELLDLL_DefView" && !self.icon_at(hit, pt)
             }
-            "SHELLDLL_DefView" | "WorkerW" | "Progman" => true,
+            // A catcher answers the hit-test only where the desktop is bare
+            // (see `catcher_wants`), so finding one there says so too.
+            "SHELLDLL_DefView" | "WorkerW" | "Progman" | CATCHER_CLASS => true,
             _ => false,
         }
+    }
+
+    /// Whether a desktop icon is under the point — false when the icons
+    /// are hidden. Answers from the last probe while the pointer has
+    /// barely moved: each real one is a call into Explorer.
+    unsafe fn over_icon(&mut self, pt: POINT) -> bool {
+        if let Some((at, when, hit)) = self.icon_probe {
+            if at.x == pt.x && at.y == pt.y && when.elapsed() < ICON_PROBE_REUSE {
+                return hit;
+            }
+        }
+        let list_view = Self::icon_list_window();
+        let shown = !list_view.is_null() && IsWindowVisible(list_view) != 0;
+        let hit = shown && self.icon_at(list_view, pt);
+        if DEBUG_INPUT.load(Ordering::SeqCst) {
+            log(&format!("icon probe ({},{}): icons {} hit={hit}", pt.x, pt.y, if shown { "shown" } else { "hidden" }));
+        }
+        self.icon_probe = Some((pt, Instant::now(), hit));
+        hit
     }
 
     /// Stop swallowing keys and drop the page's focus; the pointer went elsewhere.
@@ -903,7 +1142,21 @@ impl State {
         }
     }
 
-    /// Ask the desktop list view (cross-process) whether an icon is at the point.
+    /// Explorer's icon list (`Progman` → `SHELLDLL_DefView` → `SysListView32`),
+/// or null while the desktop has no icon view at all.
+unsafe fn icon_list_window() -> HWND {
+    let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
+    if progman.is_null() {
+        return ptr::null_mut();
+    }
+    let def_view = FindWindowExW(progman, ptr::null_mut(), wide("SHELLDLL_DefView").as_ptr(), ptr::null());
+    if def_view.is_null() {
+        return ptr::null_mut();
+    }
+    FindWindowExW(def_view, ptr::null_mut(), wide("SysListView32").as_ptr(), ptr::null())
+}
+
+/// Ask the desktop list view (cross-process) whether an icon is at the point.
     unsafe fn icon_at(&mut self, list_view: HWND, pt: POINT) -> bool {
         let mut pid = 0u32;
         GetWindowThreadProcessId(list_view, &mut pid);
@@ -949,6 +1202,16 @@ impl State {
 
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
+        // Before anything that might bail out: the catcher reads this.
+        match wparam as u32 {
+            WM_LBUTTONDOWN => BUTTONS.fetch_or(1, Ordering::SeqCst),
+            WM_LBUTTONUP => BUTTONS.fetch_and(!1, Ordering::SeqCst),
+            WM_RBUTTONDOWN => BUTTONS.fetch_or(2, Ordering::SeqCst),
+            WM_RBUTTONUP => BUTTONS.fetch_and(!2, Ordering::SeqCst),
+            WM_MBUTTONDOWN => BUTTONS.fetch_or(4, Ordering::SeqCst),
+            WM_MBUTTONUP => BUTTONS.fetch_and(!4, Ordering::SeqCst),
+            _ => 0,
+        };
         forward_mouse(wparam as u32, &*(lparam as *const MSLLHOOKSTRUCT));
     }
     CallNextHookEx(ptr::null_mut(), code, wparam, lparam)
@@ -984,6 +1247,13 @@ unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) {
     }
     let over_layer = state.layers.iter().position(|layer| contains(&layer.rect, pt));
     let forwarded = over_layer.is_some() && state.over_bare_desktop(pt);
+    if kind == "mouseWheel" {
+        // Tells the catcher this one came from a mouse: whatever Windows
+        // sends its window for the same scroll is the echo, not a gesture.
+        if let Ok(mut last) = LAST_HOOK_WHEEL.lock() {
+            *last = Some(now);
+        }
+    }
     if kind == "mouseWheel" && DEBUG_INPUT.load(Ordering::SeqCst) {
         log(&format!("wheel data={:#x} at ({},{}) forwarded={forwarded}", info.mouseData, pt.x, pt.y));
     }

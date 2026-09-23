@@ -173,22 +173,34 @@ window under the pointer (pointer/DirectManipulation messages, with
 legacy wheel messages synthesised per window) — it is not injected into
 the input stream, so WH_MOUSE_LL never sees it.
 
-### Attempted Solution (wrong — see the next lesson)
-Be the window under the pointer: with desktop icons hidden, raise the
-layer above Explorer's empty icon host so input arrives natively. It
-cannot work, because a WebView2 parented into the desktop ignores real
-input altogether.
+### Attempted Solution (wrong — see the WebView2 lesson above)
+Raise the layer itself above Explorer's icon host so the gestures land
+on it. They do land on it, and WebView2 throws them away.
 
-### Where it stands
-Unsolved. The wheel is forwarded; touchpad gestures are not available
-to any hook, and the window that does receive them (Explorer's) is not
-ours. Getting them would mean raw HID input from the touchpad, or
-hosting the page through `ICoreWebView2CompositionController` (visual
-hosting), which is the API meant for input you feed yourself.
+### Correct Solution
+Be the window under the pointer with a window that is *ours*: a small
+empty Win32 window per monitor, above the icon view, whose window
+procedure we write. It gets the synthesised wheel and replays it into
+the page through the same protocol call the hook uses. Two details
+decide whether it works at all:
+
+- **Alpha 0 is not a window.** Made invisible with
+  `SetLayeredWindowAttributes(.., 0, LWA_ALPHA)`, it is hit-tested
+  straight through — `WM_NCHITTEST` never even arrives. Alpha 1 over a
+  black brush is hit-tested normally and changes no pixel on screen
+  (verified by comparing a screen capture against the layer's own).
+- **`GetAsyncKeyState` answers too late.** To stay out of the way of
+  clicks the catcher reports "not here" while a button is down — but at
+  hit-test time the system does not yet know the button went down, so
+  it took the click, Explorer never got it, the desktop never became
+  the foreground window, and typing on the wallpaper stopped working.
+  The low-level hook sees the press first; it keeps the button mask the
+  catcher reads.
 
 ### Rule
-A low-level hook is not the whole input stream — and "own the window
-they land on" is only a solution if that window can act on them.
+A low-level hook is not the whole input stream. To receive what it
+cannot see, own the window the input lands on — and it has to be a
+window you can answer for, not someone else's engine.
 
 ## A low-level hook that swallows modifier keys blanks the system's key state (2026-09-18)
 

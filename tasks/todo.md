@@ -688,6 +688,19 @@ click opens Ideas, wheel scrolls, typing lands in the capture field).
 Touchpad two-finger scrolling stays unavailable and is documented as
 such.
 
+Touchpad scrolling then came back the other way round: instead of
+giving the room the window under the pointer, give that window to a
+catcher of our own — an empty, all-but-invisible Win32 window per
+monitor above the icon view, which replays what it catches into the
+page. Verified: the exact message a gesture produces scrolls the room;
+a mouse notch still scrolls once, not twice; hovering an icon or
+pressing any button makes the catcher report "not here", so icons,
+drags, the desktop menu, clicks and typing all behave as before
+(injected click opened Ideas, injected keys typed into the capture
+field). Two traps on the way, both in lessons.md: a layered window at
+alpha 0 is not hit-tested at all, and `GetAsyncKeyState` does not know
+about a press at hit-test time — the hook's own button mask does.
+
 ## Active Task Template
 
 ### Task

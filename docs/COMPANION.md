@@ -248,11 +248,17 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   and clicks behave as if the pointer were really there. Right and
   middle clicks stay with Explorer, so the desktop menu is its usual
   self. This is the same whether the icons are shown or hidden.
-- **Two-finger touchpad scrolling does not reach the room** — Windows
-  hands precision-touchpad gestures straight to the window under the
-  pointer instead of injecting them into the input stream, so no hook
-  can see them, and the window that does get them is Explorer's. A
-  mouse wheel works; so does dragging a scrollbar or a list.
+- **Scrolling**, including two fingers on a precision touchpad. Windows
+  hands those gestures to the window under the pointer instead of
+  injecting them into the input stream, so no hook can see them — which
+  is why each monitor also gets a *catcher*: an empty window of ours,
+  one pixel of alpha short of invisible, sitting above the icon view
+  purely to be that window. What it receives it replays into the page
+  like any other scroll. It answers Windows' hit-test with "not here"
+  whenever a mouse button is down or the pointer is over an icon, so
+  clicks, drags, icons and the desktop menu never touch it; and a wheel
+  the hook has just forwarded is ignored, so a mouse notch scrolls once,
+  not twice.
 - **Keyboard.** While the desktop is the foreground window (you clicked
   bare desktop), keystrokes are replayed the same way
   (`Input.dispatchKeyEvent`, characters from the current layout — Shift,
