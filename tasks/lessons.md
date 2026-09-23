@@ -125,6 +125,41 @@ A config file the user may touch by hand must survive the encodings
 their editors produce, and a merge-and-save must never be built on a
 read that failed: set the unreadable file aside first.
 
+## WebView2 ignores real input once its window is parented into the desktop (2026-09-20)
+
+### Problem
+Nothing on the wallpaper could be clicked or typed into. The room was
+drawn, its page was live (timers, rAF, protocol clicks all worked), and
+the layer window was the one Windows reported under the cursor — yet a
+real click produced no page event at all.
+
+### Root Cause
+The layer had been raised above Explorer's icon host and reparented to
+Progman so that Windows would deliver input to it directly ("native
+input"). Windows does deliver it — `WindowFromPoint` returns WebView2's
+own `Chrome_RenderWidgetHostHWND` and the click goes there — but
+Chromium drops it. Proved by elimination: with the desktop exposed, the
+layer made the foreground window and `document.hasFocus()` true, a
+`mouse_event` click and a cursor move over the page produced an empty
+event log, while `Input.dispatchMouseEvent` at the same coordinates
+opened the module. The low-level hook was innocent (it always calls
+`CallNextHookEx`); the native path had simply never been verified with
+real input, because every test ran with the desktop covered.
+
+### Correct Solution
+Drop native input. Every layer stays under Explorer's icon view and
+every event — mouse and keyboard — is replayed through the DevTools
+protocol, the path that was already proven. Verified with real
+`mouse_event`/`keybd_event` input on the exposed desktop: the click
+opened Ideas, the wheel scrolled, and "hi test" typed into the capture
+field.
+
+### Rule
+Input needs an end-to-end test with *real* input (injected at the
+system level, with the target actually visible), not a probe through
+the forwarding code. "The window is under the cursor" is not evidence
+that the page will see the click.
+
 ## Touchpad gestures never reach a low-level mouse hook (2026-09-19)
 
 ### Problem
@@ -138,15 +173,22 @@ window under the pointer (pointer/DirectManipulation messages, with
 legacy wheel messages synthesised per window) — it is not injected into
 the input stream, so WH_MOUSE_LL never sees it.
 
-### Correct Solution
-Be the window under the pointer: with desktop icons hidden, the layer is
-raised above Explorer's empty icon host and gets all input natively.
-Forwarding remains only for the icons-shown case, where the wheel is
-what a hook can offer.
+### Attempted Solution (wrong — see the next lesson)
+Be the window under the pointer: with desktop icons hidden, raise the
+layer above Explorer's empty icon host so input arrives natively. It
+cannot work, because a WebView2 parented into the desktop ignores real
+input altogether.
+
+### Where it stands
+Unsolved. The wheel is forwarded; touchpad gestures are not available
+to any hook, and the window that does receive them (Explorer's) is not
+ours. Getting them would mean raw HID input from the touchpad, or
+hosting the page through `ICoreWebView2CompositionController` (visual
+hosting), which is the API meant for input you feed yourself.
 
 ### Rule
-A low-level hook is not the whole input stream. Anything that must see
-touchpad gestures has to own the window they land on.
+A low-level hook is not the whole input stream — and "own the window
+they land on" is only a solution if that window can act on them.
 
 ## A low-level hook that swallows modifier keys blanks the system's key state (2026-09-18)
 

@@ -678,6 +678,16 @@ Performance → *Free its memory after 5 minutes covered*), and both
 companions tolerate a BOM in `companion.json` — a hand edit had wiped
 the sync password through the read-fails-then-save path.
 
+Then nothing on the wallpaper could be clicked: native input never
+worked at all — WebView2 discards real input once its window is
+parented into the desktop (lessons.md), and the earlier "verification"
+had only exercised the forwarding code, never a real click. Native mode
+is gone; everything goes through the hooks again, verified with
+injected mouse and keyboard input against the exposed desktop (hotspot
+click opens Ideas, wheel scrolls, typing lands in the capture field).
+Touchpad two-finger scrolling stays unavailable and is documented as
+such.
+
 ## Active Task Template
 
 ### Task

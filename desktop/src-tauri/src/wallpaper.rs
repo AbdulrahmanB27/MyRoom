@@ -11,12 +11,15 @@
 //! forwards keystrokes while the desktop is the foreground window, so
 //! text fields on the wallpaper work — the thing Wallpaper Engine refuses.
 //!
-//! Two ways to reach the room. With the desktop icons *hidden*, Explorer's
-//! icon host is empty, so the layer is raised above it and receives every
-//! input natively — hover, clicks, the wheel, touchpad gestures (which
-//! never pass through a low-level hook), keyboard focus — while
-//! right-clicks are handed back to Explorer for its desktop menu. With
-//! icons *shown*, the layer sits behind them and the hooks forward input.
+//! Every layer is reached the same way, whether the icons are shown or
+//! hidden: through the hooks. Raising the layer above Explorer's icon
+//! host instead — so that Windows delivers input to it directly — does
+//! not work: WebView2 drops real mouse input once its window is parented
+//! into the desktop, even when that window is in the foreground and the
+//! page has focus (nothing arrives, not so much as a `mousemove`). The
+//! cost is that precision-touchpad scrolling, which Windows hands to the
+//! window under the pointer instead of injecting it, never reaches a
+//! hook and so never reaches the room; a wheel does.
 //!
 //! Power: like Wallpaper Engine, the room pauses when nobody can see it —
 //! a fullscreen app or a maximized window over that monitor, the lock
@@ -73,10 +76,10 @@ use windows_sys::Win32::{
         WindowsAndMessaging::{
             CallNextHookEx, EnumWindows, FindWindowExW, FindWindowW, GetAncestor, GetClassNameW, GetForegroundWindow,
             GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow,
-            IsWindowVisible, IsZoomed, PostMessageW, SendMessageTimeoutW, SetParent, SetWindowPos, SetWindowsHookExW,
+            IsWindowVisible, IsZoomed, SendMessageTimeoutW, SetParent, SetWindowPos, SetWindowsHookExW,
             ShowWindow, SystemParametersInfoW, UnhookWindowsHookEx, WindowFromPoint, GA_ROOT, GWL_EXSTYLE, GW_HWNDNEXT,
             HHOOK, KBDLLHOOKSTRUCT, MSLLHOOKSTRUCT, SMTO_ABORTIFHUNG, SMTO_NORMAL, SPIF_SENDCHANGE, SPI_GETDESKWALLPAPER,
-            SPI_SETDESKWALLPAPER, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WH_KEYBOARD_LL,
+            SPI_SETDESKWALLPAPER, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WH_KEYBOARD_LL,
             WH_MOUSE_LL, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
         },
     },
@@ -154,8 +157,6 @@ const DEEP_SUSPEND_AFTER: Duration = Duration::from_secs(300);
 fn deep_suspend_after() -> Duration {
     std::env::var("MYROOM_DEEP_AFTER_SECS").ok().and_then(|v| v.parse().ok()).map(Duration::from_secs).unwrap_or(DEEP_SUSPEND_AFTER)
 }
-const WM_CONTEXTMENU: u32 = 0x007B;
-const WM_RBUTTONUP: u32 = 0x0205;
 
 /// What the user chose under tray → Performance (companion.json `wallpaperPower`).
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -225,8 +226,6 @@ struct Layer {
     paused: bool,
     paused_since: Option<Instant>,
     deep: bool,
-    /// Raised above Explorer's (empty) icon host: input arrives natively.
-    native: bool,
 }
 
 /// Explorer's process, opened once so icon hit-tests don't reopen it per mouse move.
@@ -248,10 +247,6 @@ impl Drop for Explorer {
 
 struct State {
     worker: isize,
-    progman: isize,
-    /// Explorer's icon host and list, for the icons-hidden switch and the desktop menu.
-    def_view: isize,
-    icon_list: isize,
     layers: Vec<Layer>,
     policy: PowerPolicy,
     generation: u32,
@@ -314,7 +309,6 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
         return Ok(());
     }
     let worker = unsafe { find_worker_w() }.ok_or("could not find the desktop's WorkerW layer")?;
-    let (progman, def_view, icon_list) = unsafe { desktop_windows() };
     let monitors = app.available_monitors().map_err(|error| error.to_string())?;
     let wanted = |monitor: &tauri::Monitor| match chosen {
         None => true,
@@ -398,7 +392,6 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
             paused: false,
             paused_since: None,
             deep: false,
-            native: false,
         });
     }
     // No monitor chosen is a valid choice: wallpaper mode stays on, idle,
@@ -415,9 +408,6 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
     };
     *STATE.lock().unwrap() = Some(State {
         worker,
-        progman,
-        def_view,
-        icon_list,
         layers,
         policy,
         generation,
@@ -436,16 +426,7 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
         let Ok(mut guard) = STATE.lock() else { return };
         let Some(state) = guard.as_mut().filter(|state| state.generation == generation) else { return };
         let locked = unsafe { session_locked() };
-        // Icons hidden → the layer goes above the empty icon host and takes
-        // input natively; shown again → back behind them, hooks forward.
-        let icons_hidden = state.icon_list != 0 && unsafe { IsWindowVisible(state.icon_list as HWND) } == 0;
-        let (worker, progman) = (state.worker, state.progman);
         for layer in &mut state.layers {
-            if icons_hidden != layer.native && progman != 0 {
-                layer.native = icons_hidden;
-                unsafe { set_native(layer, worker, progman) };
-                log(&format!("{}: input {}", layer.window.label(), if layer.native { "native (icons hidden)" } else { "forwarded (icons shown)" }));
-            }
             // Bars come and go (a dock that isn't running yet, an auto-hide
             // taskbar): keep the insets true to the current work area.
             if let Some((rect, work)) = unsafe { monitor_of(layer.hwnd) } {
@@ -505,11 +486,8 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
         }
         let Some(worker) = (unsafe { find_worker_w() }) else { continue };
         state.worker = worker;
-        let (progman, _, _) = unsafe { desktop_windows() };
-        state.progman = progman;
         for layer in &mut state.layers {
             let (hwnd, rect) = (layer.hwnd, layer.rect);
-            layer.native = false; // the power thread re-evaluates the icons on its next tick
             let _ = handle.run_on_main_thread(move || unsafe {
                 // Hidden while it moves: a window between parents flashes at
                 // its own coordinates over the desktop otherwise.
@@ -538,34 +516,6 @@ pub fn detach() {
         let mut path = [0u16; 260];
         SystemParametersInfoW(SPI_GETDESKWALLPAPER, path.len() as u32, path.as_mut_ptr() as *mut c_void, 0);
         SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, path.as_mut_ptr() as *mut c_void, SPIF_SENDCHANGE);
-    }
-}
-
-/// Progman and its icon host + list (0 when not found).
-unsafe fn desktop_windows() -> (isize, isize, isize) {
-    let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
-    if progman.is_null() {
-        return (0, 0, 0);
-    }
-    let def_view = FindWindowExW(progman, ptr::null_mut(), wide("SHELLDLL_DefView").as_ptr(), ptr::null());
-    let icon_list = if def_view.is_null() {
-        ptr::null_mut()
-    } else {
-        FindWindowExW(def_view, ptr::null_mut(), wide("SysListView32").as_ptr(), ptr::null())
-    };
-    (progman as isize, def_view as isize, icon_list as isize)
-}
-
-/// Move a layer above the icon host (native input) or back behind it.
-unsafe fn set_native(layer: &Layer, worker: isize, progman: isize) {
-    let (hwnd, rect) = (layer.hwnd, layer.rect);
-    let parent = if layer.native { progman } else { worker };
-    ShowWindow(hwnd as HWND, SW_HIDE);
-    SetParent(hwnd as HWND, parent as HWND);
-    place(hwnd, parent, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
-    if layer.native {
-        // Top of Progman's children: above SHELLDLL_DefView.
-        SetWindowPos(hwnd as HWND, ptr::null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 }
 
@@ -944,18 +894,6 @@ impl State {
         }
     }
 
-    /// The native (raised) layer under a screen point, if the window there is ours.
-    unsafe fn native_layer_at(&self, pt: POINT) -> Option<usize> {
-        let mut hwnd = WindowFromPoint(pt);
-        while !hwnd.is_null() {
-            if let Some(index) = self.layers.iter().position(|layer| layer.hwnd == hwnd as isize) {
-                return self.layers[index].native.then_some(index);
-            }
-            hwnd = GetParent(hwnd);
-        }
-        None
-    }
-
     /// Stop swallowing keys and drop the page's focus; the pointer went elsewhere.
     fn leave_field(&self) {
         if TYPING.swap(false, Ordering::SeqCst) {
@@ -1035,16 +973,6 @@ unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) {
     };
     let _ = bit;
     let pt = info.pt;
-    // A native layer (icons hidden) gets everything itself. Its right-click
-    // is the one thing handed back: Explorer's desktop menu.
-    if let Some(native) = state.native_layer_at(pt) {
-        if msg == WM_RBUTTONUP && state.def_view != 0 {
-            let lparam = (((pt.y as i16 as u16 as u32) << 16) | (pt.x as i16 as u16 as u32)) as LPARAM;
-            PostMessageW(state.def_view as HWND, WM_CONTEXTMENU, state.icon_list as WPARAM, lparam);
-        }
-        let _ = native;
-        return;
-    }
     let now = Instant::now();
     // Moves are throttled to a frame before the (cross-process) hit-test
     // below, so the hook stays cheap at any polling rate.
@@ -1148,8 +1076,8 @@ unsafe fn forward_key(msg: u32, info: &KBDLLHOOKSTRUCT) -> bool {
     let Ok(guard) = STATE.try_lock() else { return false };
     let Some(state) = guard.as_ref() else { return false };
     let Some(layer) = state.layers.get(state.last_layer) else { return false };
-    if layer.paused || layer.native {
-        return false; // nothing to see, or the page has real keyboard focus
+    if layer.paused {
+        return false; // covered or locked: nothing to see, nothing to type into
     }
     let modifiers = dispatch_key(&layer.window, down, info.vkCode, info.scanCode);
     if !down {

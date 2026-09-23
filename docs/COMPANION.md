@@ -234,22 +234,25 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   made in the desktop window reaches the wallpaper at once (windows of
   one origin nudge each other through a `storage` event when app
   settings are saved).
-- **Desktop icons hidden (recommended).** Explorer's icon host is then
-  empty, so the room is raised above it and receives everything
-  natively — hover, clicks, the wheel, two-finger touchpad scrolling
-  (which never passes through a low-level hook), keyboard focus. The one
-  thing handed back is the right-click: Explorer's desktop menu is asked
-  for instead of the browser's. Show the icons again and the room drops
-  back behind them within a second.
-- **Desktop icons shown.** The icon view sits over the room, so real
-  input never reaches it. A low-level mouse hook watches the pointer;
-  when it is over bare desktop — the icon view but not an icon
-  (Explorer's list view is asked, cross-process) — moves, left clicks,
-  drags and the mouse wheel are replayed into the page through WebView2's
-  DevTools protocol
+- **Mouse.** The room lives inside the desktop, under Explorer's icon
+  view, so real input never reaches it — and raising it above the icon
+  view doesn't help, because WebView2 drops real mouse input as soon as
+  its window is parented into the desktop (nothing arrives, not even a
+  `mousemove`, even with that window in the foreground and the page
+  focused). Instead a low-level mouse hook watches the pointer; when it
+  is over bare desktop — the icon view but not an icon (Explorer's list
+  view is asked, cross-process, so clicking an icon still opens it) —
+  moves, left clicks, drags and the mouse wheel are replayed into the
+  page through WebView2's DevTools protocol
   (`Input.dispatchMouseEvent`), which is trusted input: hover, focus
   and clicks behave as if the pointer were really there. Right and
-  middle clicks stay with Explorer.
+  middle clicks stay with Explorer, so the desktop menu is its usual
+  self. This is the same whether the icons are shown or hidden.
+- **Two-finger touchpad scrolling does not reach the room** — Windows
+  hands precision-touchpad gestures straight to the window under the
+  pointer instead of injecting them into the input stream, so no hook
+  can see them, and the window that does get them is Explorer's. A
+  mouse wheel works; so does dragging a scrollbar or a list.
 - **Keyboard.** While the desktop is the foreground window (you clicked
   bare desktop), keystrokes are replayed the same way
   (`Input.dispatchKeyEvent`, characters from the current layout — Shift,
