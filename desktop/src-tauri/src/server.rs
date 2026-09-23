@@ -332,8 +332,8 @@ impl Store {
                     }
                 }
                 _ => {
-                    // Corrupt file: keep it untouched on disk, start empty in memory.
-                    eprintln!("[companion] could not parse {} - starting empty (file left as-is)", path.display());
+                    // Corrupt file: set it aside (the first save would overwrite it), start empty.
+                    set_aside_unreadable(&path);
                 }
             }
         }
@@ -480,16 +480,37 @@ impl Store {
     }
 }
 
-/// companion.json as an object; missing or corrupt reads as empty.
+/// companion.json as an object; missing reads as empty. The file is
+/// hand-edited now and then: a byte-order mark (Notepad, PowerShell's
+/// `-Encoding utf8`) is not corruption, and a file that really cannot be
+/// read is set aside rather than treated as empty — every save merges
+/// onto what was read, and would overwrite the password with the rest.
 fn read_config(config_file: &Path) -> Map<String, Value> {
-    fs::read_to_string(config_file)
+    let parsed = fs::read_to_string(config_file)
         .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|text| serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok())
         .and_then(|value| match value {
             Value::Object(map) => Some(map),
             _ => None,
-        })
-        .unwrap_or_default()
+        });
+    match parsed {
+        Some(map) => map,
+        None => {
+            set_aside_unreadable(config_file);
+            Map::new()
+        }
+    }
+}
+
+/// Move a file that exists but cannot be parsed to `<name>.unreadable`,
+/// so the next save starts a fresh one without destroying what was there.
+fn set_aside_unreadable(path: &Path) {
+    if fs::metadata(path).map(|meta| meta.len() > 0).unwrap_or(false) {
+        let aside = path.with_file_name(format!("{}.unreadable", path.file_name().and_then(|name| name.to_str()).unwrap_or("file")));
+        if fs::rename(path, &aside).is_ok() {
+            eprintln!("[companion] could not parse {} - kept aside as {}, starting empty", path.display(), aside.display());
+        }
+    }
 }
 
 /// Load the store, start the debounced save loop, and (unless another
@@ -912,6 +933,33 @@ mod tests {
         assert!(!is_loopback_ip(ip("192.168.1.5")));
         assert!(!is_loopback_ip(ip("::ffff:192.168.1.5")));
         assert!(!is_loopback_ip(ip("10.0.0.1")));
+    }
+
+    #[test]
+    fn reads_a_config_that_starts_with_a_byte_order_mark() {
+        let dir = std::env::temp_dir().join(format!("myroom-bom-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("companion.json");
+        fs::write(&file, "\u{feff}{\"lan\":true,\"password\":\"k7mq-x2pd\"}").unwrap();
+        let config = read_config(&file);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(config.get("password").and_then(Value::as_str), Some("k7mq-x2pd"));
+        assert_eq!(config.get("lan"), Some(&Value::Bool(true)));
+    }
+
+    #[test]
+    fn sets_an_unreadable_config_aside_instead_of_overwriting_it() {
+        let dir = std::env::temp_dir().join(format!("myroom-unreadable-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("companion.json");
+        fs::write(&file, "{\"lan\":true,\"password\":\"k7mq-x2pd\",}").unwrap();
+        let config = read_config(&file);
+        let aside = fs::read_to_string(dir.join("companion.json.unreadable"));
+        let original = file.exists();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(config.is_empty());
+        assert!(!original);
+        assert_eq!(aside.unwrap(), "{\"lan\":true,\"password\":\"k7mq-x2pd\",}");
     }
 
     #[test]

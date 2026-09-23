@@ -6,7 +6,7 @@
 import { randomInt, timingSafeEqual } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { createServer } from 'node:http'
-import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync, existsSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { dirname, extname, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -47,6 +47,24 @@ export const PASSWORD_RULE = `${PASSWORD_MIN_LENGTH}-${PASSWORD_MAX_LENGTH} plai
 // address every answer to it waits a second.
 const FREE_GUESSES = 5
 const THROTTLE_MS = 1000
+
+/**
+ * Move a file that exists but cannot be parsed to `<name>.unreadable`, so
+ * the next save starts a fresh one without destroying what was there.
+ */
+function setAsideUnreadable(file) {
+  let size = 0
+  try {
+    size = statSync(file).size
+  } catch {
+    return
+  }
+  if (size === 0) return
+  try {
+    renameSync(file, `${file}.unreadable`)
+    console.error(`[companion] could not parse ${file} — kept aside as ${file}.unreadable, starting empty`)
+  } catch {}
+}
 
 /** A readable pairing code like `k7mq-x2pd`. */
 export function generatePassword() {
@@ -148,11 +166,23 @@ export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, sta
   // address and disables the rebinding mechanism.
   const configFile = join(dirname(dataFile), 'companion.json')
   function readConfig() {
+    let text = ''
     try {
-      return JSON.parse(readFileSync(configFile, 'utf8'))
+      text = readFileSync(configFile, 'utf8')
     } catch {
       return {}
     }
+    try {
+      // A byte-order mark (Notepad, PowerShell) is not corruption: the
+      // file is hand-edited now and then.
+      const parsed = JSON.parse(text.replace(/^\uFEFF/, ''))
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
+    } catch {}
+    // Unreadable: set it aside rather than merge onto nothing — every
+    // save writes back what was read, and would drop the password with
+    // the rest.
+    setAsideUnreadable(configFile)
+    return {}
   }
   const config = readConfig()
   // The saved preference and the effective flag differ only under --lan,
@@ -220,8 +250,8 @@ export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, sta
       data = JSON.parse(readFileSync(dataFile, 'utf8'))
       if (!data || typeof data.collections !== 'object') data = { collections: {} }
     } catch {
-      // Corrupt file: keep it untouched on disk, start empty in memory.
-      console.error(`[companion] could not parse ${dataFile} — starting empty (file left as-is)`)
+      // Corrupt file: set it aside (the first save would overwrite it), start empty.
+      setAsideUnreadable(dataFile)
       data = { collections: {} }
     }
   }

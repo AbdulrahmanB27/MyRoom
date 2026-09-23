@@ -276,18 +276,24 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
     windows* (on): once a second the app checks what covers each
     monitor — the foreground window filling it, or any maximized window
     on it (overlays, tool windows and other virtual desktops don't
-    count) — and the lock screen. A covered room is first *frozen* in
-    place: scripts, timers and every animation stop while the last frame
-    stays, so it is there the instant you come back. Covered for five
-    minutes, it goes on to the deep pause — controller hidden, page
-    suspended (0 ms CPU, renderer trimmed to ~1 MB) — which repaints from
-    scratch on waking, so that one is reserved for long sessions (the
-    wake resumes and shows the page *before* thawing it; the other order
-    leaves a frozen, blank page). The clock catches up the moment it is
-    visible again.
+    count) — and the lock screen. A covered room is *frozen* in place:
+    its script is parked at a debugger breakpoint and the animation
+    timeline stopped, so timers, scripts and every animation halt (0 ms
+    CPU) while the last frame stays on screen — it is there the instant
+    you come back, and the clock catches up on the spot. (Not the page
+    lifecycle's `frozen` state: that hides the page as a side effect and
+    thawing never shows it again — the room stayed a blank window after
+    its first cover.)
   - *Reduce motion on battery* (on): unplugged, the weather and hotspot
     glows stop (the same `data-motion="reduced"` the OS reduced-motion
     preference triggers); plugged back in, they return.
+  - *Free its memory after 5 minutes covered* (off): the deep pause —
+    controller hidden, page suspended, renderer trimmed to ~1 MB — for
+    machines short on memory. It repaints from scratch on waking (a
+    blink of the window's dark background), which is why it is opt-in:
+    the point of a pause is that the room is still there. (Should
+    WebView2 decline the suspend — a navigation in flight — the page is
+    shown again and stays at the plain pause.)
   - There is no audio in the room, so there is nothing to mute; a
     suspended page would be silent anyway.
 
@@ -297,15 +303,18 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   from the tray and destroyed on close rather than kept warm — an idle
   hidden window is a whole extra browser process.
 
-Limits worth knowing: the room keeps running under fullscreen games
-(no auto-pause yet); hovering over an icon doesn't reach the room; each
-monitor shows its own copy of the room. Troubleshooting:
+Limits worth knowing: hovering over an icon doesn't reach the room;
+each monitor shows its own copy of the room. Troubleshooting:
 `%APPDATA%\MyRoom\desktop.log` says what was attached where (and every
-freeze, suspend and wake), starting the app with
+freeze, suspend and wake); `companion.json` is plain JSON you may edit
+by hand — keep it UTF-8 (a UTF-8 byte-order mark is fine; PowerShell
+5's `>` writes UTF-16, which is not), because a file that cannot be
+read is moved to `companion.json.unreadable` and a fresh one started
+(the same goes for `data.json`); starting the app with
 `MYROOM_DEVTOOLS_PORT=9223` set opens Chrome DevTools for the wallpaper
 pages at `http://127.0.0.1:9223` (and logs input decisions), and
-`MYROOM_DEEP_AFTER_SECS=5` shortens the deep-suspend delay to watch the
-whole pause cycle.
+`MYROOM_DEEP_AFTER_SECS=5` shortens the deep-pause delay (with that
+option on) to watch the whole pause cycle.
 
 If the API contract ever changes, change it in BOTH servers and in
 `src/adapters/companion/` (`companionStorage.ts` for records,

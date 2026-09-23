@@ -20,11 +20,12 @@
 //!
 //! Power: like Wallpaper Engine, the room pauses when nobody can see it —
 //! a fullscreen app or a maximized window over that monitor, the lock
-//! screen. First the page is frozen in place (timers and animations
-//! stop, the last frame stays, so it is back the instant it is uncovered);
-//! covered for minutes, the controller is hidden and the page suspended
-//! (no rendering at all, memory trimmed). On battery the weather and
-//! glows stop. Tray → Performance sets the policy.
+//! screen. The page is frozen in place: its script parked at a debugger
+//! breakpoint and its animations stopped, the last frame stays, so it is
+//! back the instant it is uncovered. Opting in (tray → Performance), a
+//! cover of minutes goes on to hide the controller and suspend the page
+//! (no rendering at all, memory trimmed, a repaint on waking). On battery
+//! the weather and glows stop. Tray → Performance sets the policy.
 //!
 //! Forwarding goes through WebView2's DevTools protocol
 //! (`Input.dispatchMouseEvent` / `Input.dispatchKeyEvent`, the same calls
@@ -144,7 +145,8 @@ const DOUBLE_CLICK_SLOP: i32 = 6;
 const WATCHDOG: Duration = Duration::from_secs(3);
 /// How often to look at what covers each monitor, the lock screen and the power source.
 const POWER_CHECK: Duration = Duration::from_secs(1);
-/// Covered this long, a frozen page is suspended outright (hidden, memory trimmed).
+/// Covered this long, a frozen page is suspended outright (hidden, memory
+/// trimmed) — only with `PowerPolicy::unload_when_covered`.
 const DEEP_SUSPEND_AFTER: Duration = Duration::from_secs(300);
 
 /// MYROOM_DEEP_AFTER_SECS overrides the deep-suspend delay — a diagnostic,
@@ -157,6 +159,7 @@ const WM_RBUTTONUP: u32 = 0x0205;
 
 /// What the user chose under tray → Performance (companion.json `wallpaperPower`).
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct PowerPolicy {
     /// Pause a monitor's room while a fullscreen app is in front on it.
     pub pause_fullscreen: bool,
@@ -164,11 +167,15 @@ pub struct PowerPolicy {
     pub pause_maximized: bool,
     /// Drop weather and glow animations while on battery.
     pub battery_reduces_motion: bool,
+    /// Covered for `DEEP_SUSPEND_AFTER`, unload the page too (its memory
+    /// goes; the room repaints from scratch when uncovered). Off unless
+    /// asked for: the point of a pause is that the room is still there.
+    pub unload_when_covered: bool,
 }
 
 impl Default for PowerPolicy {
     fn default() -> Self {
-        PowerPolicy { pause_fullscreen: true, pause_maximized: true, battery_reduces_motion: true }
+        PowerPolicy { pause_fullscreen: true, pause_maximized: true, battery_reduces_motion: true, unload_when_covered: false }
     }
 }
 
@@ -463,15 +470,15 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
                 if pause {
                     set_frozen(&layer.window, true);
                 } else {
-                    // Wake in the reverse order: a suspended page cannot take
-                    // the thaw, so it must be resumed and visible first.
+                    // Wake in the reverse order: resumed and visible first,
+                    // then its animations set going again.
                     if layer.deep {
                         layer.deep = false;
                         set_suspended(&layer.window, false);
                     }
                     set_frozen(&layer.window, false);
                 }
-            } else if pause && !layer.deep && layer.paused_since.is_some_and(|since| since.elapsed() >= deep_suspend_after()) {
+            } else if pause && !layer.deep && state.policy.unload_when_covered && layer.paused_since.is_some_and(|since| since.elapsed() >= deep_suspend_after()) {
                 layer.deep = true;
                 log(&format!("{}: suspended (covered for {} s)", layer.window.label(), deep_suspend_after().as_secs()));
                 set_suspended(&layer.window, true);
@@ -675,13 +682,20 @@ fn encloses(outer: &RECT, inner: &RECT) -> bool {
 /// Freeze a layer's page in place or thaw it: timers, scripts and every
 /// animation stop while the last frame stays on screen, so the room is
 /// back the instant it is uncovered.
+///
+/// The page is parked at a debugger breakpoint, not put through the
+/// lifecycle's `frozen` state: that one hides the page as a side effect,
+/// and `active` never shows it again — the room stayed a blank window
+/// after the first cover. A paused script costs nothing, the compositor
+/// keeps the last frame, and `Debugger.disable` lets it run on.
 fn set_frozen(window: &WebviewWindow, frozen: bool) {
     if frozen {
         protocol(window, "Animation.enable", json!({}));
         protocol(window, "Animation.setPlaybackRate", json!({ "playbackRate": 0 }));
-        protocol(window, "Page.setWebLifecycleState", json!({ "state": "frozen" }));
+        protocol(window, "Debugger.enable", json!({}));
+        protocol(window, "Debugger.pause", json!({}));
     } else {
-        protocol(window, "Page.setWebLifecycleState", json!({ "state": "active" }));
+        protocol(window, "Debugger.disable", json!({}));
         protocol(window, "Animation.setPlaybackRate", json!({ "playbackRate": 1 }));
     }
 }
@@ -689,15 +703,31 @@ fn set_frozen(window: &WebviewWindow, frozen: bool) {
 /// The deep pause: hidden first, then suspended — WebView2 only suspends
 /// an invisible controller, and a suspended page renders nothing and
 /// trims its memory. Waking reverses the order (and repaints from scratch,
-/// which is why it is reserved for long covers).
+/// which is why it is opt-in and reserved for long covers). The script
+/// must be running for the page to take the suspend, so the breakpoint is
+/// lifted first.
 fn set_suspended(window: &WebviewWindow, paused: bool) {
+    if paused {
+        protocol(window, "Debugger.disable", json!({}));
+    }
+    let page = window.clone();
     let _ = window.with_webview(move |webview| unsafe {
         let controller = webview.controller();
         let Ok(core) = controller.CoreWebView2() else { return };
         let Ok(core3) = core.cast::<ICoreWebView2_3>() else { return };
         if paused {
             let _ = controller.SetIsVisible(false);
-            let _ = core3.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))));
+            let shown = controller.clone();
+            let _ = core3.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(move |result, suspended| {
+                // Declined (a navigation or dialog in flight): back to the
+                // plain pause rather than a hidden page left running.
+                if result.is_err() || !suspended {
+                    log(&format!("{}: suspend declined ({result:?}, {suspended}); staying frozen", page.label()));
+                    let _ = shown.SetIsVisible(true);
+                    set_frozen(&page, true);
+                }
+                Ok(())
+            })));
         } else {
             let _ = core3.Resume();
             let _ = controller.SetIsVisible(true);

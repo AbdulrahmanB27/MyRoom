@@ -179,6 +179,7 @@ fn main() {
                 .item(&CheckMenuItem::with_id(app, "power:fullscreen", "Pause behind fullscreen apps", true, policy.pause_fullscreen, None::<&str>)?)
                 .item(&CheckMenuItem::with_id(app, "power:maximized", "Pause behind maximized windows", true, policy.pause_maximized, None::<&str>)?)
                 .item(&CheckMenuItem::with_id(app, "power:battery", "Reduce motion on battery", true, policy.battery_reduces_motion, None::<&str>)?)
+                .item(&CheckMenuItem::with_id(app, "power:unload", "Free its memory after 5 minutes covered", true, policy.unload_when_covered, None::<&str>)?)
                 .build()?;
             let autostart =
                 CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, autostart_on, None::<&str>)?;
@@ -225,6 +226,7 @@ fn main() {
                             "power:fullscreen" => policy.pause_fullscreen = !policy.pause_fullscreen,
                             "power:maximized" => policy.pause_maximized = !policy.pause_maximized,
                             "power:battery" => policy.battery_reduces_motion = !policy.battery_reduces_motion,
+                            "power:unload" => policy.unload_when_covered = !policy.unload_when_covered,
                             _ => {}
                         }
                         store.set_setting(POWER_SETTING, serde_json::to_value(policy).unwrap_or_default());

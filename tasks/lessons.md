@@ -63,6 +63,68 @@ Verified by loading dist/index.html directly in the browser.
 Any change to the build pipeline must keep `npm run build:wallpaper`
 bootable straight from file:// — test by opening dist/index.html.
 
+## `Page.setWebLifecycleState frozen` hides the page, and `active` never shows it again (2026-09-19)
+
+### Problem
+The live wallpaper went blank (the window's own dark background) and
+stopped reacting after the first time a maximized window covered it —
+"unresponsive at first, then a blank screen". The page was alive and
+its DOM intact; it just never painted again.
+
+### Root Cause
+Chromium implements the DevTools `frozen` lifecycle state by first
+marking the WebContents hidden (`WasHidden`), then freezing it. The
+`active` state only unfreezes; nothing calls `WasShown`. A hidden page
+has no compositor frame (blank, not "last frame kept"), throttles its
+timers to once a second and stops `requestAnimationFrame`. WebView2
+does no occlusion tracking of its own, so the only thing that ever
+shows the page again is a `SetIsVisible(false→true)` round trip — which
+is why the five-minute deep pause (which toggles visibility) happened
+to recover while every short pause did not. The earlier fullscreen
+check verified the deep path only, and the freeze path only by timers,
+not by looking at the screen.
+
+### Correct Solution
+Freeze with `Debugger.enable` + `Debugger.pause` (script parked at a
+breakpoint, 0 ms CPU, compositor keeps the last frame) plus
+`Animation.setPlaybackRate 0`; thaw with `Debugger.disable`, which
+resumes. The deep pause lifts the breakpoint before hiding and
+suspending, and is opt-in now (tray → Performance → *Free its memory
+after 5 minutes covered*), since its wake repaints from scratch.
+
+### Rule
+A pause that claims to leave the picture in place is verified by
+capturing the window (`PrintWindow` with `PW_RENDERFULLCONTENT` sees
+WebView2's composited output), not by evaluating script in it — and
+`document.visibilityState` after every state change is the first thing
+to check. Lifecycle-state commands are not visibility-neutral.
+
+## A byte-order mark turned `companion.json` into "corrupt", and the next save dropped the password (2026-09-19)
+
+### Problem
+Editing `companion.json` from PowerShell 5 (`Set-Content -Encoding
+utf8` writes a BOM) made the desktop app read it as empty; its first
+save rewrote the file with only the key it was setting. LAN sharing
+and the sync password were gone.
+
+### Root Cause
+Both companions treated any parse failure as "no config" and then wrote
+the merged result of that empty config — a read failure silently became
+a destructive write. A UTF-8 BOM is the one failure hand editing
+produces routinely.
+
+### Correct Solution
+Both readers strip a leading U+FEFF before parsing, and a file that
+still cannot be read (UTF-16, a stray comma) is moved to
+`<name>.unreadable` — `data.json` too — so the fresh file the next
+save creates never buries it (tests in `companionAuth.test.ts` and
+`server.rs`).
+
+### Rule
+A config file the user may touch by hand must survive the encodings
+their editors produce, and a merge-and-save must never be built on a
+read that failed: set the unreadable file aside first.
+
 ## Touchpad gestures never reach a low-level mouse hook (2026-09-19)
 
 ### Problem

@@ -669,6 +669,15 @@ hotspot, focused its capture field (typing=true) and typed "hi⏎" — the
 idea landed in the companion. Real-mouse/keyboard hook path left for
 the owner to try (their window covered the desktop).
 
+Then the owner's desktop went blank after the first cover: the DevTools
+`frozen` lifecycle state hides the page and `active` never re-shows it
+(lessons.md). The freeze is a debugger breakpoint now (last frame
+stays, 0 ms CPU, verified by PrintWindow captures across covers, a
+covered reload and a 90 s pause), the deep unload is opt-in (tray →
+Performance → *Free its memory after 5 minutes covered*), and both
+companions tolerate a BOM in `companion.json` — a hand edit had wiped
+the sync password through the read-fails-then-save path.
+
 ## Active Task Template
 
 ### Task

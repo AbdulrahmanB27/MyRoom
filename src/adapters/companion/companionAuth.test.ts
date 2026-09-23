@@ -193,6 +193,41 @@ describe('--lan for one run', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('sets an unreadable config aside instead of overwriting it on the next save', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'myroom-companion-unreadable-'))
+    const dataFile = join(dir, 'data.json')
+    const broken = '{"lan":true,"password":"k7mq-x2pd",}'
+    writeFileSync(join(dir, 'companion.json'), broken)
+    const companion = createCompanionServer({ port: 0, host: '127.0.0.1', dataFile })
+    try {
+      const { port } = await companion.start()
+      await jsonPost(`http://127.0.0.1:${port}/api/lan`, { lan: true })
+      expect(readFileSync(join(dir, 'companion.json.unreadable'), 'utf8')).toBe(broken)
+      expect(JSON.parse(readFileSync(join(dir, 'companion.json'), 'utf8')).lan).toBe(true)
+    } finally {
+      await companion.stop()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps a hand-edited config that starts with a byte-order mark', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'myroom-companion-bom-'))
+    const dataFile = join(dir, 'data.json')
+    // Notepad and PowerShell write one; the password behind it must survive.
+    writeFileSync(join(dir, 'companion.json'), '\uFEFF{"lan":true,"password":"k7mq-x2pd","autostartConfigured":true}')
+    const companion = createCompanionServer({ port: 0, host: '127.0.0.1', dataFile })
+    try {
+      const { port } = await companion.start()
+      const state = await (await fetch(`http://127.0.0.1:${port}/api/lan`)).json()
+      expect(state).toMatchObject({ lan: true, password: 'k7mq-x2pd' })
+      await jsonPost(`http://127.0.0.1:${port}/api/lan`, { lan: false })
+      expect(JSON.parse(readFileSync(join(dir, 'companion.json'), 'utf8'))).toMatchObject({ lan: false, password: 'k7mq-x2pd', autostartConfigured: true })
+    } finally {
+      await companion.stop()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 // Remote-caller behaviour needs a non-loopback peer address, so the
