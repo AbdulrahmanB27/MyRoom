@@ -223,6 +223,14 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
 - **Which monitors.** Tray → **Wallpaper on** lists every monitor with a
   check; untick one to leave it to Wallpaper Engine or a plain picture
   (remembered in `companion.json` as `wallpaperMonitors`; absent = all).
+  A monitor is remembered by identity, not by the slot name Windows
+  happens to be using: `\.\DISPLAY2` is a slot: turn a monitor off and
+  on and the slots are handed out again, so a remembered "DISPLAY2"
+  could come back as the other screen — the room reappearing on the
+  wrong monitor and staying there. What is stored is the panel's own
+  device id, so the choice follows the monitor. (Lists saved by earlier
+  versions are slot names and still work; ticking that monitor again
+  writes its identity.)
 - **Screen edges.** The strips Windows reports as taken — taskbar, app
   bars — on all four sides are passed to the app as insets, the same
   mechanism as the Wallpaper Engine top/bottom properties, and the app
@@ -258,7 +266,10 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   whenever a mouse button is down or the pointer is over an icon, so
   clicks, drags, icons and the desktop menu never touch it; and a wheel
   the hook has just forwarded is ignored, so a mouse notch scrolls once,
-  not twice.
+  not twice. It is deliberately an ordinary, activatable window: one
+  marked no-activate swallows the activation a click on the desktop
+  carries, and then the desktop is never the foreground window — which
+  is what the keyboard below waits for.
 - **Keyboard.** While the desktop is the foreground window (you clicked
   bare desktop), keystrokes are replayed the same way
   (`Input.dispatchKeyEvent`, characters from the current layout — Shift,
@@ -296,6 +307,12 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   - *Reduce motion on battery* (on): unplugged, the weather and hotspot
     glows stop (the same `data-motion="reduced"` the OS reduced-motion
     preference triggers); plugged back in, they return.
+  - **If a room ever goes dark on its own** — a lost graphics surface, a
+    renderer that stopped — it is noticed and put right. Every five
+    seconds an uncovered room is asked whether it is still there; twelve
+    seconds of silence and it is woken, thirty and the page is reloaded
+    (the log says so each time). Verified by killing a layer's renderer
+    outright: the room came back by itself.
   - *Free its memory after 5 minutes covered* (off): the deep pause —
     controller hidden, page suspended, renderer trimmed to ~1 MB — for
     machines short on memory. It repaints from scratch on waking (a

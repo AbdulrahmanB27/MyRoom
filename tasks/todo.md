@@ -701,6 +701,16 @@ field). Two traps on the way, both in lessons.md: a layered window at
 alpha 0 is not hit-tested at all, and `GetAsyncKeyState` does not know
 about a press at hit-test time — the hook's own button mask does.
 
+Then three follow-ups from the owner: typing had stopped (the catcher
+was `WS_EX_NOACTIVATE` and swallowed the activation a desktop click
+carries, so the desktop never came to the front and the keyboard hook
+held its keys — lessons.md), the monitor choice did not survive a
+monitor being switched off and on (it was stored as `\\.\DISPLAYn`, a
+slot Windows re-hands-out; it is the panel's device id now), and rooms
+that went black stayed black (an uncovered room is now asked every 5 s
+whether it is there, woken after 12 s of silence and reloaded after 30
+— verified by killing a layer's renderer and watching it come back).
+
 ## Active Task Template
 
 ### Task

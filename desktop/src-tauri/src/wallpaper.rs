@@ -1,7 +1,7 @@
 //! Live-wallpaper mode: the room rendered behind the desktop icons, the
 //! way Wallpaper Engine and Lively do it on Windows.
 //!
-//! Explorer's desktop is `Progman` → `SHELLDLL_DefView` → `SysListView32`
+//! Explorer's desktop is `Progman` â†’ `SHELLDLL_DefView` â†’ `SysListView32`
 //! (the icons). Asking Progman for a second `WorkerW` (message 0x052C)
 //! makes it create one *behind* the icon view; our windows become
 //! children of that layer, one per monitor, so the icons draw on top of
@@ -33,10 +33,10 @@
 //! a fullscreen app or a maximized window over that monitor, the lock
 //! screen. The page is frozen in place: its script parked at a debugger
 //! breakpoint and its animations stopped, the last frame stays, so it is
-//! back the instant it is uncovered. Opting in (tray → Performance), a
+//! back the instant it is uncovered. Opting in (tray â†’ Performance), a
 //! cover of minutes goes on to hide the controller and suspend the page
 //! (no rendering at all, memory trimmed, a repaint on waking). On battery
-//! the weather and glows stop. Tray → Performance sets the policy.
+//! the weather and glows stop. Tray â†’ Performance sets the policy.
 //!
 //! Forwarding goes through WebView2's DevTools protocol
 //! (`Input.dispatchMouseEvent` / `Input.dispatchKeyEvent`, the same calls
@@ -69,7 +69,10 @@ use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{
         Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
-        Gdi::{GetMonitorInfoW, GetStockObject, MonitorFromWindow, ScreenToClient, BLACK_BRUSH, MONITORINFO, MONITOR_DEFAULTTONEAREST},
+        Gdi::{
+            EnumDisplayDevicesW, GetMonitorInfoW, GetStockObject, MonitorFromWindow, ScreenToClient, BLACK_BRUSH,
+            DISPLAY_DEVICEW, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        },
     },
     System::{
         Diagnostics::Debug::WriteProcessMemory,
@@ -85,13 +88,13 @@ use windows_sys::Win32::{
             CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows,
             FindWindowExW, FindWindowW, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW, GetParent,
             GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow,
-            IsWindowVisible, IsZoomed, LoadCursorW, PostThreadMessageW, RegisterClassW, SendMessageTimeoutW, SetCursor,
-            SetLayeredWindowAttributes, SetParent, SetWindowPos, SetWindowsHookExW, ShowWindow, SystemParametersInfoW,
-            TranslateMessage, UnhookWindowsHookEx, WindowFromPoint, GA_ROOT, GWL_EXSTYLE, GW_HWNDNEXT, HHOOK,
+            IsWindowVisible, IsZoomed, LoadCursorW, PostMessageW, PostThreadMessageW, RegisterClassW,
+            SendMessageTimeoutW, SetCursor, SetForegroundWindow, SetLayeredWindowAttributes, SetParent, SetWindowPos,
+            SetWindowsHookExW, ShowWindow, SystemParametersInfoW,
+            TranslateMessage, UnhookWindowsHookEx, WindowFromPoint, GA_ROOT, GWL_EXSTYLE, GW_HWNDNEXT,
             IDC_ARROW, KBDLLHOOKSTRUCT, LWA_ALPHA, MSG, MSLLHOOKSTRUCT, SMTO_ABORTIFHUNG, SMTO_NORMAL, SPIF_SENDCHANGE,
             SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-            SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WH_KEYBOARD_LL, WH_MOUSE_LL, WNDCLASSW, WS_EX_LAYERED,
-            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+            SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WH_KEYBOARD_LL, WH_MOUSE_LL, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
         },
     },
 };
@@ -113,6 +116,7 @@ const WM_MBUTTONUP: u32 = 0x0208;
 const WM_MOUSEWHEEL: u32 = 0x020A;
 const WM_MOUSEHWHEEL: u32 = 0x020E;
 const WM_SETCURSOR: u32 = 0x0020;
+const WM_CONTEXTMENU: u32 = 0x007B;
 const WM_NCHITTEST: u32 = 0x0084;
 const WM_QUIT: u32 = 0x0012;
 /// `WM_NCHITTEST` answers: mine, or "I am not here — keep looking beneath".
@@ -170,6 +174,11 @@ const POWER_CHECK: Duration = Duration::from_secs(1);
 /// Covered this long, a frozen page is suspended outright (hidden, memory
 /// trimmed) — only with `PowerPolicy::unload_when_covered`.
 const DEEP_SUSPEND_AFTER: Duration = Duration::from_secs(300);
+/// How often an uncovered room is asked whether it is still there.
+const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
+/// Quiet this long and it is woken; still quiet this long and it is reloaded.
+const QUIET_BEFORE_WAKE: Duration = Duration::from_secs(12);
+const QUIET_BEFORE_RELOAD: Duration = Duration::from_secs(30);
 
 /// MYROOM_DEEP_AFTER_SECS overrides the deep-suspend delay — a diagnostic,
 /// like MYROOM_DEVTOOLS_PORT, for watching the whole pause cycle quickly.
@@ -177,7 +186,7 @@ fn deep_suspend_after() -> Duration {
     std::env::var("MYROOM_DEEP_AFTER_SECS").ok().and_then(|v| v.parse().ok()).map(Duration::from_secs).unwrap_or(DEEP_SUSPEND_AFTER)
 }
 
-/// What the user chose under tray → Performance (companion.json `wallpaperPower`).
+/// What the user chose under tray â†’ Performance (companion.json `wallpaperPower`).
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct PowerPolicy {
@@ -271,8 +280,6 @@ struct State {
     icon_probe: Option<(POINT, Instant, bool)>,
     policy: PowerPolicy,
     generation: u32,
-    mouse_hook: HHOOK,
-    key_hook: HHOOK,
     /// The layer the pointer last touched; keystrokes go there.
     last_layer: usize,
     last_move: Option<Instant>,
@@ -321,6 +328,24 @@ static LAST_HOOK_WHEEL: Mutex<Option<Instant>> = Mutex::new(None);
 /// and `GetAsyncKeyState` does not know about it yet when the hit-test
 /// arrives — the catcher would answer "I am here" and swallow the click.
 static BUTTONS: AtomicU32 = AtomicU32::new(0);
+/// What each layer's page last said about itself. A room can go dark
+/// without anyone asking it to — a lost graphics surface, a renderer that
+/// stopped, a page left hidden by something outside this module — and the
+/// picture that stays on screen looks exactly like a frozen one. Asking
+/// is the only way to tell the difference.
+#[derive(Clone, Copy)]
+struct Heartbeat {
+    /// When the page last answered, and what it said about being visible.
+    answered: Instant,
+    visible: bool,
+    /// When it was last asked, and how far recovery has gone (0 none, 1
+    /// woken, 2 reloaded).
+    asked: Option<Instant>,
+    recovery: u8,
+}
+
+static HEARTBEATS: Mutex<Vec<Heartbeat>> = Mutex::new(Vec::new());
+
 /// The catcher windows, and the thread whose message loop owns them.
 static CATCHERS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 static CATCHER_THREAD: AtomicU32 = AtomicU32::new(0);
@@ -354,7 +379,7 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
     let monitors = app.available_monitors().map_err(|error| error.to_string())?;
     let wanted = |monitor: &tauri::Monitor| match chosen {
         None => true,
-        Some(names) => monitor.name().is_some_and(|name| names.iter().any(|wanted| wanted == name)),
+        Some(names) => monitor.name().is_some_and(|name| monitor_chosen(names, name)),
     };
     let monitors: Vec<_> = monitors.into_iter().filter(wanted).collect();
     log(&format!("attaching {} monitor(s) to WorkerW {worker:#x}", monitors.len()));
@@ -437,26 +462,19 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
         });
     }
     let catcher_rects: Vec<RECT> = layers.iter().map(|layer| layer.rect).collect();
+    *HEARTBEATS.lock().unwrap() =
+        vec![Heartbeat { answered: Instant::now(), visible: true, asked: None, recovery: 0 }; layers.len()];
     // No monitor chosen is a valid choice: wallpaper mode stays on, idle,
     // and picks up again the moment a monitor is ticked or plugged in.
 
     CAPS_LOCK.store(unsafe { GetKeyState(VK_CAPITAL as i32) } & 1 != 0, Ordering::SeqCst);
     DEBUG_INPUT.store(std::env::var_os("MYROOM_DEVTOOLS_PORT").is_some(), Ordering::SeqCst);
-    let (mouse_hook, key_hook) = unsafe {
-        let module = GetModuleHandleW(ptr::null());
-        (
-            SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), module, 0),
-            SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), module, 0),
-        )
-    };
     *STATE.lock().unwrap() = Some(State {
         worker,
         layers,
         icon_probe: None,
         policy,
         generation,
-        mouse_hook,
-        key_hook,
         last_layer: 0,
         last_move: None,
         last_press: None,
@@ -473,7 +491,8 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
         let Ok(mut guard) = STATE.lock() else { return };
         let Some(state) = guard.as_mut().filter(|state| state.generation == generation) else { return };
         let locked = unsafe { session_locked() };
-        for layer in &mut state.layers {
+        let mut beats = HEARTBEATS.lock().ok();
+        for (index, layer) in state.layers.iter_mut().enumerate() {
             // Bars come and go (a dock that isn't running yet, an auto-hide
             // taskbar): keep the insets true to the current work area.
             if let Some((rect, work)) = unsafe { monitor_of(layer.hwnd) } {
@@ -511,7 +530,17 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
                 log(&format!("{}: suspended (covered for {} s)", layer.window.label(), deep_suspend_after().as_secs()));
                 set_suspended(&layer.window, true);
             }
+            if let Some(beat) = beats.as_mut().and_then(|beats| beats.get_mut(index)) {
+                if pause {
+                    // A paused page cannot answer; its clock starts on waking.
+                    beat.answered = Instant::now();
+                    beat.asked = None;
+                } else {
+                    watch_alive(index, layer, beat);
+                }
+            }
         }
+        drop(beats);
         // Explorer raises its icon view from time to time; a catcher under
         // it would stop seeing the scrolls it exists for.
         unsafe { raise_catchers() };
@@ -555,10 +584,6 @@ pub fn detach() {
     CATCHER_GEN.store(u32::MAX, Ordering::SeqCst);
     stop_catchers();
     let Some(state) = STATE.lock().ok().and_then(|mut guard| guard.take()) else { return };
-    unsafe {
-        UnhookWindowsHookEx(state.mouse_hook);
-        UnhookWindowsHookEx(state.key_hook);
-    }
     for layer in &state.layers {
         let _ = layer.window.destroy();
     }
@@ -571,20 +596,29 @@ pub fn detach() {
     }
 }
 
-/// Put one transparent catcher over each layer, above Explorer's icon
-/// view, on a thread of its own: the windows belong to whichever thread
-/// creates them, and a message loop here keeps them out of Tauri's.
+/// The input thread: it owns the low-level hooks and the catcher windows,
+/// and does nothing else.
+///
+/// Both have to be here rather than on Tauri's thread. A low-level hook is
+/// called on the thread that installed it, and Windows quietly stops
+/// calling one whose thread does not answer within `LowLevelHooksTimeout`
+/// — on the main thread, between WebView2's work and the protocol calls
+/// the hooks themselves make, the keyboard hook stopped being called at
+/// all (the mouse hook, cheaper per event, kept going, so clicking the
+/// room worked while typing into it did nothing). A thread whose only job
+/// is to answer the system keeps both alive. The catcher windows belong
+/// to the thread that creates them, and want the same promptness.
 fn start_catchers(rects: Vec<RECT>, generation: u32) {
-    if rects.is_empty() {
-        return;
-    }
     thread::spawn(move || unsafe {
+        let module = GetModuleHandleW(ptr::null());
+        let mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), module, 0);
+        let key_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), module, 0);
+        log(&format!("hooks: mouse {mouse_hook:?} keyboard {key_hook:?}"));
         let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
         if progman.is_null() {
             log("no Progman: touchpad scrolling stays with Explorer");
-            return;
         }
-        let instance = GetModuleHandleW(ptr::null());
+        let instance = module;
         let class = wide(CATCHER_CLASS);
         let mut template: WNDCLASSW = mem::zeroed();
         template.lpfnWndProc = Some(catcher_proc);
@@ -595,9 +629,13 @@ fn start_catchers(rects: Vec<RECT>, generation: u32) {
         RegisterClassW(&template); // already registered on a re-attach: fine
 
         let mut created = Vec::new();
-        for rect in &rects {
+        for rect in rects.iter().filter(|_| !progman.is_null()) {
             let hwnd = CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                // Activatable on purpose: a no-activate window swallows the
+                // activation a click on the desktop would have carried, and
+                // the keyboard hook needs the desktop in front to let the
+                // room have its keys. This window's root *is* the desktop.
+                WS_EX_LAYERED | WS_EX_TOOLWINDOW,
                 class.as_ptr(),
                 ptr::null(),
                 WS_POPUP,
@@ -640,6 +678,8 @@ fn start_catchers(rects: Vec<RECT>, generation: u32) {
         for hwnd in created {
             DestroyWindow(hwnd as HWND);
         }
+        UnhookWindowsHookEx(mouse_hook);
+        UnhookWindowsHookEx(key_hook);
         CATCHERS.lock().unwrap().clear();
         CATCHER_THREAD.store(0, Ordering::SeqCst);
     });
@@ -658,6 +698,9 @@ unsafe fn raise_catchers() {
     let Ok(catchers) = CATCHERS.try_lock() else { return };
     for &hwnd in catchers.iter() {
         SetWindowPos(hwnd as HWND, ptr::null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        // Re-stated every tick: a catcher that lost its alpha would be a
+        // black sheet over the room, which is exactly what it must never be.
+        SetLayeredWindowAttributes(hwnd as HWND, 0, 1, LWA_ALPHA);
     }
 }
 
@@ -681,11 +724,43 @@ unsafe extern "system" fn catcher_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpa
             catcher_wheel(point_of(lparam), delta, msg == WM_MOUSEHWHEEL);
             0
         }
+        // Windows routes a press to whatever the pointer was last hit-tested
+        // over, which is sometimes this window however promptly it says "not
+        // here" — the hit-test for the press can be the one from the last
+        // move. The click itself is not lost (the hook forwards every click
+        // to the page), but the desktop never becomes the foreground window,
+        // and without that the keyboard hook holds its keys back: clicking
+        // the room worked and typing into it stopped. So hand the desktop
+        // the focus the click would have given it.
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
+            desktop_takes_focus(msg == WM_RBUTTONDOWN, point_of(lparam));
+            0
+        }
         WM_SETCURSOR => {
             SetCursor(LoadCursorW(ptr::null_mut(), IDC_ARROW));
             1
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+/// Give Explorer's desktop the focus and, for a right-click, its menu —
+/// what the press would have done had it been routed there.
+unsafe fn desktop_takes_focus(menu: bool, pt: POINT) {
+    let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
+    if progman.is_null() {
+        return;
+    }
+    SetForegroundWindow(progman);
+    if menu {
+        let def_view = FindWindowExW(progman, ptr::null_mut(), wide("SHELLDLL_DefView").as_ptr(), ptr::null());
+        if !def_view.is_null() {
+            let packed = (((pt.y as i16 as u16 as u32) << 16) | (pt.x as i16 as u16 as u32)) as LPARAM;
+            PostMessageW(def_view, WM_CONTEXTMENU, def_view as WPARAM, packed);
+        }
+    }
+    if DEBUG_INPUT.load(Ordering::SeqCst) {
+        log(&format!("catcher took a press at ({},{}); desktop given the focus", pt.x, pt.y));
     }
 }
 
@@ -735,6 +810,42 @@ unsafe fn catcher_wheel(pt: POINT, delta: i16, horizontal: bool) {
             "deltaY": dy,
         }),
     );
+}
+
+/// `EnumDisplayDevices` flag: give the monitor's interface name, which
+/// carries its hardware id.
+const EDD_GET_DEVICE_INTERFACE_NAME: u32 = 0x1;
+
+/// A monitor's identity, as opposed to its position in Windows' current
+/// numbering. `\\.\DISPLAY2` is a slot: turn a monitor off and on and the
+/// slots are handed out again, so a remembered `DISPLAY2` can come back
+/// as the other screen — the wallpaper appearing on the wrong monitor.
+/// The device id (`\\?\DISPLAY#DEL41A8#5&...`) belongs to the panel.
+pub fn monitor_id(device: &str) -> Option<String> {
+    unsafe {
+        let name = wide(device);
+        let mut display: DISPLAY_DEVICEW = mem::zeroed();
+        display.cb = mem::size_of::<DISPLAY_DEVICEW>() as u32;
+        if EnumDisplayDevicesW(name.as_ptr(), 0, &mut display, EDD_GET_DEVICE_INTERFACE_NAME) == 0 {
+            return None;
+        }
+        let end = display.DeviceID.iter().position(|&c| c == 0).unwrap_or(display.DeviceID.len());
+        let id = String::from_utf16_lossy(&display.DeviceID[..end]);
+        (!id.is_empty()).then_some(id)
+    }
+}
+
+/// How a monitor is written down: its identity when Windows offers one,
+/// otherwise the slot name (which is all older versions saved).
+pub fn monitor_key(device: &str) -> String {
+    monitor_id(device).unwrap_or_else(|| device.to_string())
+}
+
+/// Whether a remembered list names this monitor — by identity, or by the
+/// slot name that a list written before identities would hold.
+pub fn monitor_chosen(list: &[String], device: &str) -> bool {
+    let id = monitor_id(device);
+    list.iter().any(|item| item == device || Some(item.as_str()) == id.as_deref())
 }
 
 /// The monitor a layer lives on: its full rectangle and its work area.
@@ -857,15 +968,44 @@ fn encloses(outer: &RECT, inner: &RECT) -> bool {
 /// after the first cover. A paused script costs nothing, the compositor
 /// keeps the last frame, and `Debugger.disable` lets it run on.
 fn set_frozen(window: &WebviewWindow, frozen: bool) {
-    if frozen {
-        protocol(window, "Animation.enable", json!({}));
-        protocol(window, "Animation.setPlaybackRate", json!({ "playbackRate": 0 }));
-        protocol(window, "Debugger.enable", json!({}));
-        protocol(window, "Debugger.pause", json!({}));
-    } else {
-        protocol(window, "Debugger.disable", json!({}));
-        protocol(window, "Animation.setPlaybackRate", json!({ "playbackRate": 1 }));
-    }
+    protocol_chain(window, if frozen { FREEZE } else { THAW });
+}
+
+/// Each of these is refused unless the one before it has landed — a
+/// `Debugger.pause` sent alongside its `Debugger.enable` is answered
+/// "Debugger agent is not enabled" and the room keeps running while
+/// nobody is looking at it. They go one at a time.
+type ProtocolStep = (&'static str, &'static str);
+const FREEZE: &[ProtocolStep] = &[
+    ("Animation.enable", "{}"),
+    ("Animation.setPlaybackRate", r#"{"playbackRate":0}"#),
+    ("Debugger.enable", "{}"),
+    ("Debugger.pause", "{}"),
+];
+const THAW: &[ProtocolStep] = &[
+    // Disabling the debugger is what resumes the page.
+    ("Debugger.disable", "{}"),
+    ("Animation.setPlaybackRate", r#"{"playbackRate":1}"#),
+];
+
+/// Fire protocol calls in order, each from the answer to the one before.
+fn protocol_chain(window: &WebviewWindow, steps: &'static [ProtocolStep]) {
+    let Some(((method, params), rest)) = steps.split_first() else { return };
+    let (method, params) = (*method, *params);
+    let follow = window.clone();
+    let _ = window.with_webview(move |webview| unsafe {
+        let Ok(core) = webview.controller().CoreWebView2() else { return };
+        let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, answer| {
+            if result.is_err() || answer.contains("\"error\"") {
+                log(&format!("{method} failed: {result:?} {answer}"));
+            }
+            protocol_chain(&follow, rest);
+            Ok(())
+        }));
+        if let Err(error) = core.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(params), &done) {
+            log(&format!("{method}: {error}"));
+        }
+    });
 }
 
 /// The deep pause: hidden first, then suspended — WebView2 only suspends
@@ -901,6 +1041,65 @@ fn set_suspended(window: &WebviewWindow, paused: bool) {
             let _ = controller.SetIsVisible(true);
         }
     });
+}
+
+/// Keep one uncovered layer honest: ask whether it is still there, and if
+/// it stops answering, wake it, then reload it. A page that has gone dark
+/// answers nothing at all, so silence is the signal; a page that answers
+/// "hidden" while nothing covers it is shown again.
+fn watch_alive(index: usize, layer: &Layer, beat: &mut Heartbeat) {
+    if beat.asked.is_none_or(|asked| asked.elapsed() >= HEARTBEAT_EVERY) {
+        beat.asked = Some(Instant::now());
+        let _ = layer.window.eval_with_callback("document.visibilityState", move |answer| {
+            if let Ok(mut beats) = HEARTBEATS.lock() {
+                if let Some(beat) = beats.get_mut(index) {
+                    beat.answered = Instant::now();
+                    beat.visible = answer.contains("visible");
+                    if beat.visible {
+                        beat.recovery = 0;
+                    }
+                }
+            }
+        });
+    }
+    let quiet = beat.answered.elapsed();
+    if quiet < QUIET_BEFORE_WAKE {
+        // It answered recently; the only thing left to put right is a page
+        // that is hidden while nothing covers it.
+        if !beat.visible && beat.recovery == 0 {
+            beat.recovery = 1;
+            log(&format!("{}: hidden with nothing over it; showing it again", layer.window.label()));
+            set_suspended(&layer.window, false);
+            set_frozen(&layer.window, false);
+        }
+        return;
+    }
+    match beat.recovery {
+        0 => {
+            beat.recovery = 1;
+            log(&format!("{}: no answer for {} s; waking it", layer.window.label(), quiet.as_secs()));
+            set_suspended(&layer.window, false);
+            set_frozen(&layer.window, false);
+        }
+        1 if quiet >= QUIET_BEFORE_RELOAD => {
+            beat.recovery = 2;
+            log(&format!("{}: still nothing after {} s; reloading the room", layer.window.label(), quiet.as_secs()));
+            reload(&layer.window);
+        }
+        // Reloaded and still silent: try again, but not in a tight loop.
+        2 if quiet >= QUIET_BEFORE_RELOAD * 3 => {
+            beat.answered = Instant::now();
+            beat.recovery = 1;
+        }
+        _ => {}
+    }
+}
+
+/// Send a layer's page back to the room, whatever state it got into.
+fn reload(window: &WebviewWindow) {
+    if let Ok(url) = format!("{}/#/room", crate::APP_URL).parse() {
+        let _ = window.navigate(url);
+    }
 }
 
 /// The lock screen (or another secure desktop) is up: nobody sees the wallpaper.
@@ -1006,7 +1205,7 @@ fn key_held(vk: u32) -> bool {
 }
 
 /// AltGr is the right Alt; Windows models it as Ctrl+Alt held together.
-/// It types characters (@ € { [ ] } on most non-US layouts), it is not a shortcut.
+/// It types characters (@ â‚¬ { [ ] } on most non-US layouts), it is not a shortcut.
 fn altgr_held() -> bool {
     key_held(VK_RMENU) && key_held(VK_CONTROL)
 }
@@ -1126,9 +1325,6 @@ impl State {
         let list_view = Self::icon_list_window();
         let shown = !list_view.is_null() && IsWindowVisible(list_view) != 0;
         let hit = shown && self.icon_at(list_view, pt);
-        if DEBUG_INPUT.load(Ordering::SeqCst) {
-            log(&format!("icon probe ({},{}): icons {} hit={hit}", pt.x, pt.y, if shown { "shown" } else { "hidden" }));
-        }
         self.icon_probe = Some((pt, Instant::now(), hit));
         hit
     }
@@ -1142,7 +1338,7 @@ impl State {
         }
     }
 
-    /// Explorer's icon list (`Progman` → `SHELLDLL_DefView` → `SysListView32`),
+    /// Explorer's icon list (`Progman` â†’ `SHELLDLL_DefView` â†’ `SysListView32`),
 /// or null while the desktop has no icon view at all.
 unsafe fn icon_list_window() -> HWND {
     let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
@@ -1339,15 +1535,35 @@ unsafe fn forward_key(msg: u32, info: &KBDLLHOOKSTRUCT) -> bool {
             CAPS_KEY_DOWN.store(false, Ordering::SeqCst);
         }
     }
+    let debug = DEBUG_INPUT.load(Ordering::SeqCst) && down;
     let foreground = GetAncestor(GetForegroundWindow(), GA_ROOT);
     if foreground.is_null() || !matches!(class_name(foreground).as_str(), "Progman" | "WorkerW") {
+        if debug {
+            log(&format!("key {:#x} not forwarded: in front is {}", info.vkCode, class_name(foreground)));
+        }
         return false;
     }
-    let Ok(guard) = STATE.try_lock() else { return false };
+    let Ok(guard) = STATE.try_lock() else {
+        if debug {
+            log(&format!("key {:#x} not forwarded: state busy", info.vkCode));
+        }
+        return false;
+    };
     let Some(state) = guard.as_ref() else { return false };
-    let Some(layer) = state.layers.get(state.last_layer) else { return false };
+    let Some(layer) = state.layers.get(state.last_layer) else {
+        if debug {
+            log(&format!("key {:#x} not forwarded: no layer {}", info.vkCode, state.last_layer));
+        }
+        return false;
+    };
     if layer.paused {
+        if debug {
+            log(&format!("key {:#x} not forwarded: {} is paused", info.vkCode, layer.window.label()));
+        }
         return false; // covered or locked: nothing to see, nothing to type into
+    }
+    if debug {
+        log(&format!("key {:#x} -> {}", info.vkCode, layer.window.label()));
     }
     let modifiers = dispatch_key(&layer.window, down, info.vkCode, info.scanCode);
     if !down {

@@ -43,7 +43,7 @@ fn monitor_items(app: &tauri::AppHandle, chosen: Option<&[String]>) -> tauri::Re
     let mut items = Vec::new();
     for (index, monitor) in app.available_monitors()?.iter().enumerate() {
         let Some(name) = monitor.name() else { continue };
-        let checked = chosen.is_none_or(|list| list.iter().any(|item| item == name));
+        let checked = chosen.is_none_or(|list| wallpaper::monitor_chosen(list, name));
         let label = format!(
             "Monitor {} — {}×{}{}",
             index + 1,
@@ -56,9 +56,13 @@ fn monitor_items(app: &tauri::AppHandle, chosen: Option<&[String]>) -> tauri::Re
     Ok(items)
 }
 
-/// Every monitor's name, in the order Windows lists them.
-fn monitor_names(app: &tauri::AppHandle) -> Vec<String> {
-    app.available_monitors().unwrap_or_default().iter().filter_map(|monitor| monitor.name().cloned()).collect()
+/// Every monitor, written down the way the choice is remembered.
+fn monitor_keys(app: &tauri::AppHandle) -> Vec<String> {
+    app.available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|monitor| monitor.name().map(|name| wallpaper::monitor_key(name)))
+        .collect()
 }
 
 /// The monitors as a whole — names, places, sizes, scales — so a driver
@@ -236,11 +240,12 @@ fn main() {
                         let name = id.trim_start_matches("monitor:").to_string();
                         let Some(store) = app.try_state::<Arc<server::Store>>() else { return };
                         // Absent = every monitor; materialise the list before editing it.
-                        let mut list = chosen_monitors(&store).unwrap_or_else(|| monitor_names(app));
-                        if list.contains(&name) {
-                            list.retain(|item| item != &name);
+                        let mut list = chosen_monitors(&store).unwrap_or_else(|| monitor_keys(app));
+                        if wallpaper::monitor_chosen(&list, &name) {
+                            let id = wallpaper::monitor_id(&name);
+                            list.retain(|item| item != &name && Some(item.as_str()) != id.as_deref());
                         } else {
-                            list.push(name);
+                            list.push(wallpaper::monitor_key(&name));
                         }
                         store.set_setting(MONITORS_SETTING, serde_json::json!(list));
                         // Re-home the layers on the new set of monitors.

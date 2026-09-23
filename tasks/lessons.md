@@ -88,7 +88,10 @@ not by looking at the screen.
 Freeze with `Debugger.enable` + `Debugger.pause` (script parked at a
 breakpoint, 0 ms CPU, compositor keeps the last frame) plus
 `Animation.setPlaybackRate 0`; thaw with `Debugger.disable`, which
-resumes. The deep pause lifts the breakpoint before hiding and
+resumes. The calls must be *chained* — each sent from the answer to the
+one before — or `Debugger.pause` lands first and is refused with
+"Debugger agent is not enabled", leaving the room running behind
+whatever covers it. The deep pause lifts the breakpoint before hiding and
 suspending, and is opt-in now (tray → Performance → *Free its memory
 after 5 minutes covered*), since its wake repaints from scratch.
 
@@ -124,6 +127,60 @@ save creates never buries it (tests in `companionAuth.test.ts` and
 A config file the user may touch by hand must survive the encodings
 their editors produce, and a merge-and-save must never be built on a
 read that failed: set the unreadable file aside first.
+
+## A no-activate window over the desktop swallows the click's activation (2026-09-23)
+
+### Problem
+With the scroll catcher in place, clicking the room still worked —
+hotspots opened, fields focused — but typing into it did nothing.
+
+### Root Cause
+The catcher was created `WS_EX_NOACTIVATE` on the reasoning that it
+should never take focus from anything. A click on the desktop carries
+an activation as well as a button message; the no-activate window
+absorbed it, so Explorer's desktop never became the foreground window.
+The keyboard hook forwards keys only while it is, and that check is
+what keeps typing in other apps out of the room — so every key was
+held back. The click itself was never lost (the hook forwards clicks
+regardless of which window Windows routes them to), which is exactly
+why it looked like a keyboard problem.
+
+### Correct Solution
+Let the catcher be an ordinary activatable window. Its root *is*
+Progman, so activating it satisfies the same check, and clicking the
+room takes focus away from the previous app the way clicking the
+desktop always has.
+
+### Rule
+A transparent window laid over someone else's UI inherits
+responsibility for what a click there used to do — activation included,
+not just the message.
+
+## Verifying input needs a harness that mimics real input, not just any injection (2026-09-23)
+
+### Problem
+Hours went into a phantom: `keybd_event` from a plain script produced
+no events in our low-level keyboard hook, which read as "the hook is
+dead" and sent the hunt after hook eviction and thread affinity.
+
+### Root Cause
+Injected keys only travelled the full hook chain when the injecting
+process itself had a low-level keyboard hook installed and a message
+pump running. Without one, our hook was never called — an artefact of
+the harness, not of the product. Mouse injection had no such
+requirement, which made the two look inconsistent and the keyboard
+look broken.
+
+### Correct Solution
+The input harness installs a pass-through `WH_KEYBOARD_LL` hook and
+pumps messages while it injects (`realtype.ps1` / `finalall.ps1` in the
+session's scratch scripts). With that, injected keys behave like real
+ones end to end.
+
+### Rule
+When a test says a system-level mechanism is dead, verify the harness
+against a known-good path before believing it. An input test is only
+evidence if the input reaches the same place a person's would.
 
 ## WebView2 ignores real input once its window is parented into the desktop (2026-09-20)
 
