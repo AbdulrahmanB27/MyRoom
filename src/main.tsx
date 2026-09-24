@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router-dom'
 import '@/styles/index.css'
-import { detectCompanion, getLockedCompanion } from '@/core/storage/companionDetect'
+import { detectCompanion, getLockedCompanion, watchForCompanion } from '@/core/storage/companionDetect'
 import { requestPersistentStorage } from '@/core/storage/persistence'
 import { CompanionUnlock } from '@/features/companion/CompanionUnlock'
 import { createAppRouter } from './app/router'
@@ -34,7 +34,10 @@ function renderApp() {
 }
 void detectCompanion().finally(() => {
   const locked = getLockedCompanion()
-  if (locked === undefined) return renderApp()
+  if (locked === undefined) {
+    watchForCompanion()
+    return renderApp()
+  }
   root.render(
     <StrictMode>
       <CompanionUnlock locked={locked} onDone={renderApp} />

@@ -49,6 +49,10 @@ monitors get the wallpaper, turn the wallpaper off, performance options.
    `index.html` from the unzipped folder onto **Create Wallpaper**.
 3. In Wallpaper Engine's **Settings → Performance**, let wallpapers
    receive mouse input, or the room won't respond to clicks.
+4. If MyRoom for Windows is installed too, stop it drawing its own room
+   on the monitors Wallpaper Engine now has: tray icon → **Wallpaper on**
+   → untick those monitors (or untick **Run as wallpaper** for all of
+   them). Two wallpapers on one monitor get in each other's way.
 
 ## One room everywhere
 

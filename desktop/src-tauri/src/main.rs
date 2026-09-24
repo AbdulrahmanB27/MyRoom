@@ -125,6 +125,15 @@ fn show_main(app: &tauri::AppHandle) {
     let _ = window.set_focus();
 }
 
+/// What Windows passes when it starts the app itself — at login, or after
+/// a crash — as opposed to someone opening it from the Start menu.
+const QUIET_START: &str = "--autostart";
+
+/// Started by Windows rather than by a person: nobody is waiting for a window.
+fn started_quietly() -> bool {
+    std::env::args().any(|arg| arg == QUIET_START)
+}
+
 /// Run out of a cargo `target` directory: someone is working on the app,
 /// and this copy must not register itself to start with Windows.
 fn is_development_build() -> bool {
@@ -133,10 +142,16 @@ fn is_development_build() -> bool {
 
 fn main() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        // Opening MyRoom again brings the running copy's window forward —
+        // unless it was Windows starting it again, which wants nothing shown.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !args.iter().any(|arg| arg == QUIET_START) {
+                show_main(app);
+            }
+        }))
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
+            Some(vec![QUIET_START]),
         ))
         .setup(|app| {
             // The bundled web build; in dev, the repo's dist directly.
@@ -154,8 +169,11 @@ fn main() {
             app.manage(store);
 
             // The window is for typing-heavy moments; in wallpaper mode it
-            // isn't even created until asked for from the tray.
-            if !wallpaper_on {
+            // isn't even created until asked for from the tray. Without the
+            // wallpaper, opening the app shows it — but not when Windows
+            // starts the app at login: kept only to hold the data (for the
+            // extension or Wallpaper Engine), it should wait in the tray.
+            if !wallpaper_on && !started_quietly() {
                 show_main(app.handle());
             }
 
@@ -182,8 +200,9 @@ fn main() {
             }
             // Come back after a crash, a hang, or an update that restarts
             // the app (Windows' own restart manager; counts after 60 s up).
+            let restart_args: Vec<u16> = QUIET_START.encode_utf16().chain(std::iter::once(0)).collect();
             unsafe {
-                windows_sys::Win32::System::Recovery::RegisterApplicationRestart(std::ptr::null(), 0);
+                windows_sys::Win32::System::Recovery::RegisterApplicationRestart(restart_args.as_ptr(), 0);
             }
             let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
             let open = MenuItem::with_id(app, "open", "Open MyRoom", true, None::<&str>)?;

@@ -33,7 +33,12 @@ PWA        ───┘                  └────────────
 - **Detection** (production builds only): at boot the app pings
   `/api/ping` — same origin first, then `http://127.0.0.1:13180` — with
   a short timeout. Found → every shell uses the companion; not found →
-  IndexedDB exactly as before. No configuration.
+  IndexedDB exactly as before. No configuration. A page that booted
+  without one keeps asking `127.0.0.1` every ten seconds and reloads
+  onto the companion when it appears — at login Wallpaper Engine often
+  loads the room before the desktop app is up, and would otherwise keep
+  a separate room all session. The reload waits while someone is typing
+  in the page.
 
 ## Running it
 
@@ -303,7 +308,11 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   development build would otherwise launch *that* copy at login, and the
   single-instance guard would then turn the current one away. A
   development build (run from a cargo `target` directory) never touches
-  the entry.
+  the entry. Windows starts it with `--autostart` (at login, and after a
+  crash), which keeps the window closed even with the wallpaper off —
+  someone keeping the app only to hold the data wants it in the tray,
+  not in front of them at every sign-in. Opening MyRoom by hand still
+  shows the window.
 - **Power.** Tray → **Performance** holds the Wallpaper Engine knobs
   that matter for a web page, each remembered in `companion.json`
   (`wallpaperPower`):

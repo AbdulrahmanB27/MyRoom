@@ -17,6 +17,8 @@ const LOCALHOST_PROBE_MS = 400
 // The page was just served by this origin, so an answer is coming —
 // a sleepy phone radio on Wi-Fi deserves more patience than localhost.
 const SAME_ORIGIN_PROBE_MS = 3000
+// Booted without a companion: how often to look again for one starting up.
+const WATCH_EVERY_MS = 10_000
 const KEY_STORAGE = 'myroom.companion.key'
 // The same rule the servers apply; anything else can't even be sent in a header.
 const PASSWORD_SHAPE = /^[\x20-\x7e]{8,64}$/
@@ -126,6 +128,35 @@ export async function detectCompanion(): Promise<void> {
     connect(base, auth)
     return
   }
+}
+
+/**
+ * Booted on this device's own storage because no companion answered —
+ * keep listening for one on this PC. At login Wallpaper Engine can load
+ * the room before the desktop app is up; without this, that wallpaper
+ * would keep its own separate data for the whole session. When the
+ * companion appears, the page reloads into it (storage is chosen at boot)
+ * — straight away if nobody is looking or typing, otherwise at the next
+ * moment they aren't.
+ */
+export function watchForCompanion(): void {
+  if (!import.meta.env.PROD || companionUrl !== undefined || locked !== undefined) return
+  const base = `http://127.0.0.1:${COMPANION_PORT}`
+  const timer = window.setInterval(() => {
+    void pingCompanion(base, undefined, LOCALHOST_PROBE_MS).then((auth) => {
+      if (auth !== 'local' || isBusyHere()) return
+      window.clearInterval(timer)
+      console.info('MyRoom: the companion started — reloading onto its data.')
+      window.location.reload()
+    })
+  }, WATCH_EVERY_MS)
+}
+
+/** Someone is typing into this page — a reload now would throw their words away. */
+function isBusyHere(): boolean {
+  if (document.visibilityState === 'hidden') return false
+  const active = document.activeElement
+  return active instanceof HTMLElement && (active.matches('input, textarea, select') || active.isContentEditable)
 }
 
 /** Try a password against the locked companion; on 'ok' it becomes this boot's storage. */

@@ -128,6 +128,37 @@ A config file the user may touch by hand must survive the encodings
 their editors produce, and a merge-and-save must never be built on a
 read that failed: set the unreadable file aside first.
 
+## One PC, three MyRooms: the wallpaper ran whatever the leftovers served (2026-09-24)
+
+### Problem
+On the owner's laptop only, the wallpaper froze, ignored input and went
+to a blank brown screen; the same release on another PC was fine.
+
+### Root Cause
+Three leftovers from development, none of them the current app. The
+installed copy dated from Sep 19, before the input and freeze fixes.
+Windows' login entry pointed at the development build in
+`targetelease`, because first-run autostart registers whichever copy
+runs first and the flag that says "done" lives in the shared
+`companion.json`. And the Node companion script, installed during early
+setup, started at login and held port 13180 — so the desktop app, by
+design, rode on it, and every wallpaper page was served from the
+repository's `dist/`, which is rebuilt (and sometimes replaced by the
+Wallpaper Engine variant) during every working session.
+
+### Correct Solution
+Upgrade the install; the installed app re-points a live login entry at
+itself on every start, and a build run from a cargo `target` directory
+never touches it; retire the script with `npm run companion:uninstall`.
+Verified on the laptop: the entry now names the installed app, and the
+installed app serves its own bundled page.
+
+### Rule
+When a bug happens on one machine only, list every copy of the app on
+that machine — installed, built, and scripted — and what starts at
+login, before debugging the code. The owner's development machine is
+the one most likely to be running something else.
+
 ## A no-activate window over the desktop swallows the click's activation (2026-09-23)
 
 ### Problem

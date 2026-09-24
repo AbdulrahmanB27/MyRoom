@@ -721,6 +721,17 @@ install. The README leads with that link and says in plain words what the
 companion script and dev server are for. Verified the workflow's steps
 from a fresh clone (`npm ci` → `npm run desktop:build`).
 
+Round 0.1.1: the release publishes three downloads (MyRoom-setup.exe,
+MyRoom-extension.zip, MyRoom-wallpaper-engine.zip) under fixed names;
+the README is user-only (development material moved to
+docs/DEVELOPING.md; .gitattributes keeps dev files out of release source
+archives). The laptop's freezing/brown wallpaper was leftovers, not the
+release (lessons.md): an old install, a login entry on the dev build and
+the Node companion serving the repo's dist. Also: a page that booted
+without a companion now keeps listening and reloads onto it when it
+appears (Wallpaper Engine at login), and Windows starts the app with
+`--autostart` so it stays in the tray when the wallpaper is off.
+
 ## Active Task Template
 
 ### Task
