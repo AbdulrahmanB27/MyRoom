@@ -196,13 +196,22 @@ front, and the same record store — reimplemented in Rust
 interchangeable; run either (the app detects a busy port and rides on
 whatever companion is already serving).
 
+**To install it**, download `MyRoom-setup.exe` from the repository's
+latest release (the link is at the top of the README) — no toolchain
+needed. Pushing a `v*` tag has `.github/workflows/release.yml` build the
+installer on GitHub's Windows machines and publish it as that release.
+
+To build it yourself (needs Rust and the VS C++ Build Tools as well as
+Node — see the README):
+
 ```powershell
 npm run desktop:build   # web build + cargo build → NSIS installer
 npm run desktop:dev     # dev window against the repo's dist
 ```
 
 The installer lands in `desktop/src-tauri/target/release/bundle/nsis/`.
-Tray menu: Open MyRoom / Run as wallpaper / Start with Windows / Quit.
+Tray menu: Open MyRoom / Run as wallpaper / Wallpaper on / Performance /
+Start with Windows / Quit.
 Closing the window hides to the tray — the server keeps running.
 **Run one autostart, not both**: if you install the desktop app, run
 `npm run companion:uninstall` to retire the script launcher.

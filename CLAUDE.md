@@ -71,6 +71,7 @@ npm run lint     # eslint
 npm run preview  # serve the production build
 npm run companion       # local data server (node companion/server.mjs, port 13180)
 npm run desktop:build   # Tauri tray app + NSIS installer wrapping the companion
+git tag vX.Y.Z && git push origin vX.Y.Z  # CI builds the installer and publishes it as a release
 npm run build:mcp       # MCP server for AI agents (docs/AGENT_ACCESS.md)
 ```
 

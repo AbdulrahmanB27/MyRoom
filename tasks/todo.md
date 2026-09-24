@@ -711,6 +711,16 @@ that went black stayed black (an uncovered room is now asked every 5 s
 whether it is there, woken after 12 s of silence and reloaded after 30
 — verified by killing a layer's renderer and watching it come back).
 
+Installing on a second PC meant Node, Rust and the VS Build Tools
+(`npm run desktop:build` failed there with "cargo metadata … program not
+found"). Now `.github/workflows/release.yml` builds the installer on
+GitHub's Windows runners when a `v*` tag is pushed and publishes it as a
+release under one fixed name, so the README's
+`releases/latest/download/MyRoom-setup.exe` link is a permanent one-click
+install. The README leads with that link and says in plain words what the
+companion script and dev server are for. Verified the workflow's steps
+from a fresh clone (`npm ci` → `npm run desktop:build`).
+
 ## Active Task Template
 
 ### Task
