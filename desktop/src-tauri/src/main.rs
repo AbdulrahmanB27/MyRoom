@@ -125,6 +125,12 @@ fn show_main(app: &tauri::AppHandle) {
     let _ = window.set_focus();
 }
 
+/// Run out of a cargo `target` directory: someone is working on the app,
+/// and this copy must not register itself to start with Windows.
+fn is_development_build() -> bool {
+    std::env::current_exe().is_ok_and(|exe| exe.components().any(|part| part.as_os_str() == "target"))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
@@ -155,10 +161,23 @@ fn main() {
 
             // Start with Windows from the first run on; the tray item still
             // turns it off. Remembered so a later "off" stays off.
-            if let Some(store) = app.try_state::<Arc<server::Store>>() {
-                if store.setting("autostartConfigured").is_none() {
-                    let _ = app.autolaunch().enable();
-                    store.set_setting("autostartConfigured", serde_json::Value::Bool(true));
+            //
+            // The entry names one executable, and it must be *this* one: an
+            // entry left pointing at another copy (an older install, a
+            // development build) starts that copy at login instead — and the
+            // single-instance guard then turns this one away. So an installed
+            // copy re-points a live entry at itself on every start, and a
+            // development build (anything run out of a cargo `target`
+            // directory) never touches the entry at all.
+            if !is_development_build() {
+                if let Some(store) = app.try_state::<Arc<server::Store>>() {
+                    let manager = app.autolaunch();
+                    if store.setting("autostartConfigured").is_none() {
+                        let _ = manager.enable();
+                        store.set_setting("autostartConfigured", serde_json::Value::Bool(true));
+                    } else if manager.is_enabled().unwrap_or(false) {
+                        let _ = manager.enable();
+                    }
                 }
             }
             // Come back after a crash, a hang, or an update that restarts

@@ -1,92 +1,74 @@
 # MyRoom
 
-A personal wallpaper daily manager/planner: a warm illustrated room that
-is your desktop wallpaper, with your ideas, habits, tasks, goals, quotes
-and schedule behind the objects in it. The same app also runs as a
-browser tab, a new-tab extension, a Wallpaper Engine wallpaper, and a
-phone page over your Wi-Fi — all on one local dataset, no account, no
-cloud.
+A personal daily planner that lives in a warm illustrated room on your
+desktop. Your ideas, habits, tasks, goals, quotes and schedule sit behind
+the objects in it — click the monitor, the notebook, the calendar. No
+account, no cloud: everything stays on your own PC.
 
-## Install
+## Downloads
 
-**[Download MyRoom for Windows](https://github.com/AbdulrahmanB27/MyRoom/releases/latest/download/MyRoom-setup.exe)**,
-run it, and that's it. Nothing else to install — the installer carries
-everything the app needs.
+| Download | What it is |
+| --- | --- |
+| **[MyRoom for Windows](https://github.com/AbdulrahmanB27/MyRoom/releases/latest/download/MyRoom-setup.exe)** | The app. Your room as a live desktop wallpaper, with a tray icon. It also keeps your data, and shares it with the two below. **Most people only need this.** |
+| [New-tab extension](https://github.com/AbdulrahmanB27/MyRoom/releases/latest/download/MyRoom-extension.zip) | Your room on every new browser tab — Chrome, Edge or Firefox. |
+| [Wallpaper Engine](https://github.com/AbdulrahmanB27/MyRoom/releases/latest/download/MyRoom-wallpaper-engine.zip) | Your room as a Wallpaper Engine wallpaper, if you'd rather use Wallpaper Engine than the app's own. |
 
-- **"Windows protected your PC"** may appear the first time: the
-  installer isn't code-signed. Choose **More info → Run anyway**.
-- It installs for your user only (no admin prompt), starts with Windows,
-  sits in the tray, and puts the room on your desktop as a live
-  wallpaper. The tray icon's menu has everything else — which monitors,
-  performance, start with Windows.
-- **To update**, download and run the installer again. Your data stays:
-  it lives in `%APPDATA%\MyRoom`, not in the app.
-- While this repository is private, the download link works when you're
-  signed in to GitHub.
+While the repository is private, the links work when you're signed in
+to GitHub.
 
-### A second PC
+## Installing
 
-Each PC starts with its own, empty room. To see your first PC's room on
-the second one instead:
+### MyRoom for Windows
+
+1. Run **MyRoom-setup.exe**. Windows may say *"Windows protected your
+   PC"* — the installer isn't code-signed. Choose **More info → Run
+   anyway**.
+2. That's it. The room becomes your wallpaper, a MyRoom icon appears in
+   the tray (bottom-right, by the clock), and it starts with Windows from
+   now on.
+
+The tray icon's menu has the rest: open MyRoom in a window, choose which
+monitors get the wallpaper, turn the wallpaper off, performance options.
+**To update**, run a newer installer over the old one — your data stays.
+
+### New-tab extension
+
+1. Unzip **MyRoom-extension.zip** into a folder you'll keep (the browser
+   loads it from there).
+2. **Chrome or Edge:** open `chrome://extensions` (or `edge://extensions`),
+   switch on **Developer mode**, choose **Load unpacked**, and pick the
+   folder. Open a new tab, and keep the new page when the browser asks.
+3. **Firefox:** open `about:debugging#/runtime/this-firefox`, choose
+   **Load Temporary Add-on…**, and pick the zip itself. Firefox forgets it
+   when it restarts; keeping it for good needs Mozilla to sign it first.
+
+### Wallpaper Engine
+
+1. Unzip **MyRoom-wallpaper-engine.zip**.
+2. In Wallpaper Engine, open the **Wallpaper Editor** and drag
+   `index.html` from the unzipped folder onto **Create Wallpaper**.
+3. In Wallpaper Engine's **Settings → Performance**, let wallpapers
+   receive mouse input, or the room won't respond to clicks.
+
+## One room everywhere
+
+The Windows app holds your data. While it's running, the extension and
+the Wallpaper Engine wallpaper use that same data automatically — add a
+task in one and it's in all of them. Without the app, each keeps its own
+separate data.
+
+You can keep the app for that alone, without its live wallpaper: tray
+icon → untick **Run as wallpaper**.
+
+### Another PC, or your phone
+
+Each PC starts with its own, empty room. To show your first PC's room on
+a second one:
 
 1. On the first PC: **Settings → Your data → Share on this Wi-Fi**. It
-   shows that PC's address and its sync password.
+   shows the PC's address and a sync password.
 2. On the second PC: **Settings → Your data → Follow another PC's room**,
    and enter that address and password.
 
-Both PCs then read and write the same data. A phone can open the first
-PC's address in its browser the same way. Details in
-[docs/COMPANION.md](docs/COMPANION.md).
-
-## The other ways to run it
-
-Everything here is optional — the installer above is the whole app.
-
-| | What it is | When you'd want it |
-| --- | --- | --- |
-| **Companion script** | The same little data server the desktop app has built in, as a Node.js script instead (`npm run companion:install`). It serves MyRoom at `http://localhost:13180` and starts at login. | A PC where you want MyRoom in a browser tab, the new-tab extension or Wallpaper Engine, but not the desktop app — so no live wallpaper and no tray. |
-| **Wallpaper Engine** | The room as a Wallpaper Engine web wallpaper. [docs/WALLPAPER_ENGINE.md](docs/WALLPAPER_ENGINE.md) | You already use Wallpaper Engine and prefer it to the desktop app's own wallpaper. |
-| **New-tab extension** | The room as your browser's new-tab page. [docs/BROWSER_EXTENSION.md](docs/BROWSER_EXTENSION.md) | You'd like it every time you open a tab. |
-| **Dev server** | `npm run dev` — MyRoom at `http://localhost:5173`, reloading as the code changes, with its own throwaway data. | Only for working on MyRoom's code. |
-
-## Working on the code
-
-Prerequisites: [Git](https://git-scm.com) and [Node.js](https://nodejs.org)
-22 or newer. Building the **desktop app** yourself also needs Rust via
-[rustup](https://rustup.rs) plus Visual Studio Build Tools with the
-"Desktop development with C++" workload — without them,
-`npm run desktop:build` stops with *"failed to run 'cargo metadata' …
-program not found"* (cargo is Rust's build tool). You don't need any of
-this just to *use* MyRoom; that's what the installer is for.
-
-```powershell
-git clone https://github.com/AbdulrahmanB27/MyRoom.git
-cd MyRoom
-npm install
-npm run build              # the web app, into dist/
-npm test                   # platform core, companion, follow, sync password
-npm run desktop:build      # the installer, into desktop/src-tauri/target/release/bundle/nsis/
-```
-
-[CLAUDE.md](CLAUDE.md) frames the project; [docs/MASTER_INDEX.md](docs/MASTER_INDEX.md)
-maps the rest.
-
-### Publishing a new version
-
-1. Raise `version` in `package.json`, `desktop/src-tauri/tauri.conf.json`
-   and `desktop/src-tauri/Cargo.toml`, run `npm test`, and commit.
-2. Tag it and push the tag:
-
-   ```powershell
-   git tag v0.2.0
-   git push origin v0.2.0
-   ```
-
-GitHub then builds the installer on its own machines (about fifteen
-minutes; follow it in the **Actions** tab) and publishes it as a
-release — the download link at the top always points at the newest one.
-
-### Working from several machines
-
-Commit and `git push` when you stop, `git pull` before you start, on
-every machine. `npm install` again whenever `package.json` changed.
+A phone on the same Wi-Fi just opens the first PC's address in its
+browser, and asks for the sync password once.

@@ -297,7 +297,13 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   static wallpaper.
 - **Starts with Windows** from the first run (tray → Start with Windows
   turns it off), and comes back on its own after a crash or hang
-  (Windows' restart manager, once it has been up a minute).
+  (Windows' restart manager, once it has been up a minute). The login
+  entry names one executable, so an installed copy re-points it at
+  itself on every start — an entry left on an older install or a
+  development build would otherwise launch *that* copy at login, and the
+  single-instance guard would then turn the current one away. A
+  development build (run from a cargo `target` directory) never touches
+  the entry.
 - **Power.** Tray → **Performance** holds the Wallpaper Engine knobs
   that matter for a web page, each remembered in `companion.json`
   (`wallpaperPower`):

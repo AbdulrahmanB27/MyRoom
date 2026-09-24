@@ -62,6 +62,8 @@ Minimal dependencies, fast loads, local-first responsiveness. A new dependency m
 
 ## Commands
 
+Building, releasing and the companion script are explained in [docs/DEVELOPING.md](docs/DEVELOPING.md). The README is for people *using* MyRoom — keep it free of development material.
+
 ```powershell
 npm run dev      # Vite dev server (http://localhost:5173)
 npm run build    # typecheck (tsc -b) + production build
@@ -71,7 +73,7 @@ npm run lint     # eslint
 npm run preview  # serve the production build
 npm run companion       # local data server (node companion/server.mjs, port 13180)
 npm run desktop:build   # Tauri tray app + NSIS installer wrapping the companion
-git tag vX.Y.Z && git push origin vX.Y.Z  # CI builds the installer and publishes it as a release
+git tag vX.Y.Z && git push origin vX.Y.Z  # CI builds all three downloads and publishes a release
 npm run build:mcp       # MCP server for AI agents (docs/AGENT_ACCESS.md)
 ```
 

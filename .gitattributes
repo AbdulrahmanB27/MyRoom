@@ -1,0 +1,10 @@
+# Development-only files stay in the repository (they are how the project
+# is worked on from any machine) but are never published: `export-ignore`
+# keeps them out of `git archive`, which is what GitHub's automatic
+# "Source code" downloads on each release are made from.
+CLAUDE.md       export-ignore
+docs/           export-ignore
+tasks/          export-ignore
+.claude/        export-ignore
+.github/        export-ignore
+.gitattributes  export-ignore

@@ -118,6 +118,7 @@ Use this as the top-level operational guide.
 
 ### Surfaces and integrations
 The app runs in more places than a browser tab; each has its own guide:
+- `docs/DEVELOPING.md` — building from source, what each command gives you, the companion script explained, publishing a release (the README is user-facing only).
 - `docs/COMPANION.md` — the local companion server: one on-disk dataset for every surface, Wi-Fi sharing with a sync password, the Tauri desktop app.
 - `docs/WALLPAPER_ENGINE.md` — packaging room mode as a Wallpaper Engine web wallpaper.
 - `docs/BROWSER_EXTENSION.md` — the new-tab extension build.
