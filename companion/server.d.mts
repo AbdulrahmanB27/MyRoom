@@ -1,3 +1,4 @@
+import type { NetworkInterfaceInfo } from 'node:os'
 import type { Server } from 'node:http'
 
 export declare const DEFAULT_PORT: number
@@ -19,6 +20,28 @@ export declare function isAllowedOrigin(origin: unknown, hostHeader: unknown): b
 /** `http://host:port` for a typed companion address (port defaults to 13180), or undefined. */
 export declare function normalizeFollowUrl(value: unknown): string | undefined
 
+/** One of this PC's IPv4 addresses, the network (adapter) it is on, and its prefix length. */
+export interface OwnAddressInfo {
+  address: string
+  network: string
+  prefix: number
+}
+/**
+ * This PC's IPv4 addresses without loopback or 169.254, private LAN ranges
+ * first (192.168, 10, 172.16/12), then public, then Tailscale's 100.64/10,
+ * virtual switches last; ties in interface order. Defaults to `os.networkInterfaces()`.
+ */
+export declare function ownAddresses(interfaces?: Record<string, NetworkInterfaceInfo[] | undefined>): OwnAddressInfo[]
+/**
+ * IPs a discovery sweep probes: each private (RFC 1918) subnet's hosts, at
+ * most the /24 around the address; /31, /32, public networks, virtual
+ * switches (`network` like "vEthernet (WSL)") and own addresses excluded.
+ */
+export declare function sweepCandidates(addresses: { address: string; prefix: number; network?: string }[]): string[]
+
+/** The IPv4 address of each of this user's own online devices (not shared-in nodes) in `tailscale status --json` output. */
+export declare function tailscalePeerAddresses(status: unknown): string[]
+
 export interface CompanionServer {
   server: Server
   flush(): void
@@ -33,4 +56,10 @@ export declare function createCompanionServer(options?: {
   staticDir?: string
   /** Force LAN sharing for this run without changing the saved preference; unset reads companion.json. */
   lan?: boolean
+  /**
+   * Tests only: the base URLs (`http://127.0.0.1:54321`) GET /api/discover
+   * probes instead of sweeping this PC's subnets. This server itself is
+   * still left out of the results.
+   */
+  discoverCandidates?: () => string[]
 }): CompanionServer

@@ -8,12 +8,26 @@
 /** What `/api/ping` says about this caller: same PC, paired, still owes the password, or sharing is off. */
 export type PingAuth = 'local' | 'ok' | 'required' | 'off'
 
+/** One of this PC's own addresses, and the network it is on ("Wi-Fi", "Tailscale", …). */
+export interface OwnAddress {
+  address: string
+  network: string
+}
+
 export interface SharingState {
   lan: boolean
   urls: string[]
   /** Generated when sharing first turns on; kept across toggles. */
   password?: string
-  /** Set by the desktop app, which applies a bind change on next launch. */
+  /** This PC's name, as other devices will see it listed. */
+  name?: string
+  /** This PC's own IPv4 addresses — always, sharing or not — the one other devices usually need first. */
+  addresses?: OwnAddress[]
+  /** The port the companion serves on (13180). */
+  port?: number
+  /** The desktop app can ask Windows to let MyRoom through the firewall (POST /api/firewall). */
+  firewall?: boolean
+  /** Only from desktop apps before 0.1.2, which applied a sharing change on the next launch. */
   restart?: boolean
 }
 
@@ -23,12 +37,56 @@ export interface SharingUpdate {
   regenerate?: true
 }
 
-/** The companion refused a sharing change; `message` is its own wording (e.g. the password rule). */
-export class SharingError extends Error {}
+/**
+ * Why joining another PC's room failed — each has its own advice for the
+ * person at the keyboard (see the Sync settings).
+ */
+export type FollowFailure =
+  | 'bad-address'
+  | 'bad-password'
+  | 'self'
+  | 'unreachable'
+  | 'not-myroom'
+  | 'host-name'
+  | 'wrong-password'
+  | 'sharing-off'
+  | 'is-follower'
+
+/**
+ * The companion refused a sharing or following change. `message` is its
+ * own wording (e.g. the password rule); `reason`, when present, says which
+ * kind of refusal it was (a FollowFailure, or 'cancelled' / 'failed' from
+ * the firewall helper).
+ */
+export class SharingError extends Error {
+  constructor(
+    message: string,
+    readonly reason?: string,
+  ) {
+    super(message)
+  }
+}
 
 /** Which other PC's room this companion relays to; null = its own data. */
 export interface FollowState {
   url: string | null
+  /** The followed PC's name, from its answer. */
+  name?: string
+  /** Whether the followed PC answered just now, took the stored code, and shows its own room. */
+  reachable?: boolean
+  /** When it isn't: why (its code changed, sharing is off, it follows another PC, it's unreachable…). */
+  problem?: FollowFailure
+}
+
+/** A PC on this network that is sharing its room. */
+export interface DiscoveredRoom {
+  /** `http://<ip>:13180` — what joining it takes, with its sync password. */
+  url: string
+  name: string
+  /** It shows another PC's room itself, so it can't be joined. */
+  following: boolean
+  /** How it was reached: this PC's network ("Wi-Fi", …) or "Tailscale". Absent from older companions. */
+  network?: string
 }
 
 const bearer = (key: string | undefined): HeadersInit | undefined => (key ? { authorization: `Bearer ${key}` } : undefined)
@@ -89,7 +147,30 @@ export async function updateFollow(base: string, target: { url: string; password
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(target ?? { url: null }),
   })
-  const body = (await response.json()) as FollowState & { error?: string }
-  if (!response.ok) throw new SharingError(body.error ?? `companion /api/follow: HTTP ${response.status}`)
+  const body = (await response.json()) as FollowState & { error?: string; reason?: FollowFailure }
+  if (!response.ok) throw new SharingError(body.error ?? `companion /api/follow: HTTP ${response.status}`, body.reason)
   return body
+}
+
+/**
+ * Ask this PC's companion to look for other PCs sharing a room on the
+ * local network (it sweeps its own subnet; a second or so).
+ */
+export async function discoverRooms(base: string): Promise<DiscoveredRoom[]> {
+  // A sweep takes a second or two; never leave the card spinning forever.
+  const response = await fetch(`${base}/api/discover`, { signal: AbortSignal.timeout(20_000) })
+  if (!response.ok) throw new SharingError(`companion /api/discover: HTTP ${response.status}`)
+  return ((await response.json()) as { found: DiscoveredRoom[] }).found
+}
+
+/**
+ * Have the desktop app ask Windows (one administrator confirmation) to let
+ * other devices reach MyRoom through the firewall. Rejects with reason
+ * 'cancelled' when that confirmation is declined.
+ */
+export async function allowThroughFirewall(base: string): Promise<void> {
+  const response = await fetch(`${base}/api/firewall`, { method: 'POST' })
+  if (response.ok) return
+  const body = (await response.json().catch(() => ({}))) as { error?: string; reason?: string }
+  throw new SharingError(body.error ?? `companion /api/firewall: HTTP ${response.status}`, body.reason)
 }

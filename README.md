@@ -66,13 +66,29 @@ icon → untick **Run as wallpaper**.
 
 ### Another PC, or your phone
 
-Each PC starts with its own, empty room. To show your first PC's room on
-a second one:
+Each PC starts with its own, empty room. One PC shares its room and the
+others join it:
 
-1. On the first PC: **Settings → Your data → Share on this Wi-Fi**. It
-   shows the PC's address and a sync password.
-2. On the second PC: **Settings → Your data → Follow another PC's room**,
-   and enter that address and password.
+1. On the PC that has your room: **Settings → Sync → Share this room**.
+   It shows a sync code.
+2. On your other PC: **Settings → Sync → Join another PC's room**. It
+   finds the first PC on your Wi-Fi by name — pick it and enter its sync
+   code.
 
-A phone on the same Wi-Fi just opens the first PC's address in its
-browser, and asks for the sync password once.
+Both PCs now show the same room. (Typing the same code into both PCs'
+*Share* boxes doesn't link them — one shares, the other joins.)
+
+If the first PC doesn't show up in the list, press **Allow MyRoom
+through Windows Firewall** on it — Windows blocks other devices unless
+MyRoom is allowed, especially on a Wi-Fi marked *Public*.
+
+Not on the same Wi-Fi — a laptop on campus, the PC at home? Install
+[Tailscale](https://tailscale.com) on both and sign in with the same
+account; *Join another PC's room* then lists your PCs from anywhere.
+Campus and café networks are never searched.
+
+If the PC you joined changes its code, the other PC's Sync card says so
+and asks for the new one.
+
+A phone on the same Wi-Fi opens the address shown under *Share this
+room* in its browser, and enters the code once.

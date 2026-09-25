@@ -1,5 +1,5 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { networkInterfaces, tmpdir } from 'node:os'
+import { hostname, networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createCompanionServer, normalizeFollowUrl } from '../../../companion/server.mjs'
@@ -62,9 +62,9 @@ describe('one companion following another', () => {
     // Wi-Fi the password is what gets checked (see the remote suite below).
     const response = await jsonPost(`${followerBase}/api/follow`, { url: hostBase, password: 'k7mq-x2pd' })
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ url: hostBase })
+    expect(await response.json()).toEqual({ url: hostBase, name: hostname() })
     expect(followerConfig().follow).toEqual({ url: hostBase, password: 'k7mq-x2pd' })
-    expect(await (await fetch(`${followerBase}/api/follow`)).json()).toEqual({ url: hostBase })
+    expect(await (await fetch(`${followerBase}/api/follow`)).json()).toEqual({ url: hostBase, name: hostname(), reachable: true })
   })
 
   it("relays reads and writes, so the follower shows the host's room", async () => {
@@ -178,7 +178,7 @@ describe.skipIf(!lanAddress)('following over the Wi-Fi checks the password', () 
     const response = await jsonPost(`${followerBase}/api/follow`, { url: `http://study-pc.example.invalid:${new URL(hostBase).port}`, password: hostPassword() })
     expect(response.status).toBe(502)
     expect((await response.json()).error).toMatch(/couldn't reach/)
-    expect(await (await fetch(`${followerBase}/api/follow`)).json()).toEqual({ url: hostBase })
+    expect(await (await fetch(`${followerBase}/api/follow`)).json()).toMatchObject({ url: hostBase, reachable: true })
   })
 
   it('turns a password change on the host into a 502, never a 401, for the follower', async () => {

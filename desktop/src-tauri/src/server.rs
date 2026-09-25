@@ -8,23 +8,30 @@
 //! `src/adapters/companion/` too.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
-    io::{Read, Write},
-    net::{IpAddr, TcpStream, ToSocketAddrs},
+    io::{self, Read, Write},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs},
+    os::windows::{
+        io::{AsRawSocket, RawSocket},
+        process::CommandExt,
+    },
     path::{Component, Path, PathBuf},
+    process::{Command, Stdio},
+    ptr,
     sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc, Arc, Mutex,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde_json::{json, Map, Value};
 use tiny_http::{Header, Method, Request, Response, Server};
 
-pub const HOST: &str = "127.0.0.1:13180";
+/// The companion's port on every PC, in both servers.
+const PORT: u16 = 13180;
 
 // ---- sync password ---------------------------------------------------------
 // Sharing on the Wi-Fi is gated by one shared secret, so only devices that
@@ -133,6 +140,15 @@ fn is_trusted_host(host_header: Option<&str>) -> bool {
 // extension, browser, MCP — shows that room. Nothing is copied; the data
 // stays on the PC being followed.
 const FOLLOW_TIMEOUT: Duration = Duration::from_secs(8);
+/// A relayed request carries a whole room (megabytes, with uploaded
+/// wallpapers), maybe over a slow Tailscale route: the whole exchange gets
+/// this long, where a ping gets FOLLOW_TIMEOUT.
+const RELAY_TIMEOUT: Duration = Duration::from_secs(60);
+/// A ping's answer is a few hundred bytes; a relayed answer is a dataset.
+const PING_MAX_BYTES: usize = 64 * 1024;
+const RELAY_MAX_BYTES: usize = 512 * 1024 * 1024;
+/// GET /api/follow asks on every look, so Settings can say whether the room is really there.
+const FOLLOW_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
 /// Stamped on every relayed request. A companion that follows someone and
 /// receives a stamped request refuses instead of relaying again — the
 /// guard that stops A→B→A (or a PC following itself by name) from looping.
@@ -173,8 +189,20 @@ fn normalize_follow_url(value: &str) -> Option<String> {
 }
 
 /// One plain HTTP/1.1 exchange with another companion: (status, body).
-fn http_exchange(origin: &str, method: &str, path: &str, bearer: &str, body: Option<&[u8]>) -> Result<(u16, Vec<u8>), String> {
+/// `headers` are sent as given — nothing else, no password unless the
+/// caller adds one — and the whole exchange gives up after `timeout`.
+fn http_exchange(
+    origin: &str,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    timeout: Duration,
+    max_bytes: usize,
+) -> Result<(u16, Vec<u8>), String> {
     let host_port = origin.strip_prefix("http://").ok_or("only http:// companions can be followed")?;
+    let deadline = Instant::now() + timeout;
+    let left = || deadline.saturating_duration_since(Instant::now());
     // Windows lists IPv6 first for LAN names; companions listen on IPv4, so
     // try those first and fall through the rest.
     let mut addresses: Vec<_> = host_port.to_socket_addrs().map_err(|error| error.to_string())?.collect();
@@ -182,7 +210,11 @@ fn http_exchange(origin: &str, method: &str, path: &str, bearer: &str, body: Opt
     let mut stream = None;
     let mut last_error = format!("{host_port} does not resolve");
     for address in addresses {
-        match TcpStream::connect_timeout(&address, FOLLOW_TIMEOUT) {
+        if left().is_zero() {
+            last_error = format!("{host_port} did not answer in time");
+            break;
+        }
+        match TcpStream::connect_timeout(&address, left()) {
             Ok(connected) => {
                 stream = Some(connected);
                 break;
@@ -191,9 +223,13 @@ fn http_exchange(origin: &str, method: &str, path: &str, bearer: &str, body: Opt
         }
     }
     let mut stream = stream.ok_or(last_error)?;
-    stream.set_read_timeout(Some(FOLLOW_TIMEOUT)).ok();
-    stream.set_write_timeout(Some(FOLLOW_TIMEOUT)).ok();
-    let mut head = format!("{method} {path} HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\nAuthorization: Bearer {bearer}\r\n{RELAY_HEADER}: 1\r\n");
+    let io_timeout = left().max(Duration::from_millis(1));
+    stream.set_read_timeout(Some(io_timeout)).ok();
+    stream.set_write_timeout(Some(io_timeout)).ok();
+    let mut head = format!("{method} {path} HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\n");
+    for (name, value) in headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
     if let Some(body) = body {
         head.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n", body.len()));
     }
@@ -202,8 +238,29 @@ fn http_exchange(origin: &str, method: &str, path: &str, bearer: &str, body: Opt
     if let Some(body) = body {
         stream.write_all(body).map_err(|error| error.to_string())?;
     }
+    // Read against the one deadline and a size cap. Each read waiting at
+    // most what is left means a peer dripping a byte at a time can't stretch
+    // it (a per-read timeout alone would let it hold a discovery sweep
+    // forever), and the cap stops one that never stops sending.
     let mut raw = Vec::new();
-    stream.read_to_end(&mut raw).map_err(|error| error.to_string())?;
+    let mut chunk = [0u8; 16 * 1024];
+    loop {
+        let remaining = left();
+        if remaining.is_zero() {
+            return Err(format!("{host_port} took too long to answer"));
+        }
+        stream.set_read_timeout(Some(remaining)).ok();
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => {
+                raw.extend_from_slice(&chunk[..read]);
+                if raw.len() > max_bytes {
+                    return Err(format!("{host_port} sent more than a companion ever does"));
+                }
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    }
     let split = raw.windows(4).position(|window| window == b"\r\n\r\n").ok_or("malformed answer")?;
     let head = String::from_utf8_lossy(&raw[..split]).to_string();
     let status: u16 = head.split_whitespace().nth(1).and_then(|code| code.parse().ok()).ok_or("malformed status line")?;
@@ -227,39 +284,46 @@ fn dechunk(mut body: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Ask a companion who we are to it, with a password: `(auth, following)`, or an error.
-fn probe_upstream(url: &str, key: &str) -> Result<(String, bool), String> {
-    let (status, body) = http_exchange(url, "GET", "/api/ping", key, None)
-        .map_err(|_| format!("couldn't reach {url} — is that PC awake, on this network, and sharing?"))?;
+/// What another companion told us over `/api/ping`, asked with a password.
+struct Probe {
+    auth: String,
+    following: bool,
+    name: Option<String>,
+}
+
+/// Ask a companion who we are to it, with a password: its answer, or
+/// `(reason, error)` — the reason a FollowFailure — when no companion answered.
+fn probe_upstream(url: &str, key: &str, timeout: Duration) -> Result<Probe, (&'static str, String)> {
+    let authorization = format!("Bearer {key}");
+    let (status, body) = http_exchange(url, "GET", "/api/ping", &[("Authorization", &authorization)], None, timeout, PING_MAX_BYTES)
+        .map_err(|_| ("unreachable", format!("couldn't reach {url} — is that PC awake, on this network, and sharing?")))?;
     let answer: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     if status == 403 && answer.get("error").and_then(Value::as_str) == Some("unexpected host") {
-        return Err(format!("{url} only answers to its IP address or .local name — enter one of those"));
+        return Err(("host-name", format!("{url} won't answer to that name — use its IP address or plain PC name")));
     }
-    if status != 200 || answer.get("app").and_then(Value::as_str) != Some("myroom-companion") {
-        return Err(format!("{url} is not a MyRoom companion"));
+    if !(200..300).contains(&status) || answer.get("app").and_then(Value::as_str) != Some("myroom-companion") {
+        return Err(("not-myroom", format!("{url} is not a MyRoom companion")));
     }
-    Ok((
-        answer.get("auth").and_then(Value::as_str).unwrap_or("local").to_string(),
-        answer.get("following").and_then(Value::as_bool).unwrap_or(false),
-    ))
+    Ok(Probe {
+        auth: answer.get("auth").and_then(Value::as_str).unwrap_or("local").to_string(),
+        following: answer.get("following") == Some(&Value::Bool(true)),
+        name: answer.get("name").and_then(Value::as_str).filter(|name| !name.is_empty()).map(String::from),
+    })
 }
 
 /// Whether a follow target is this very companion (by any of its addresses).
 fn is_self(url: &str) -> bool {
-    let Some(host_port) = url.strip_prefix("http://") else { return false };
-    if !host_port.ends_with(":13180") {
+    let Some((host, port)) = url.strip_prefix("http://").and_then(|host_port| host_port.rsplit_once(':')) else { return false };
+    if port.parse::<u16>() != Ok(PORT) {
         return false;
     }
-    let host = host_port.rsplit_once(':').map(|(host, _)| host.trim_matches(|c| c == '[' || c == ']')).unwrap_or("");
-    if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let own = own_hosts();
+    if own.contains(host) {
         return true;
     }
-    let own: Vec<String> = lan_urls().iter().filter_map(|own| own.strip_prefix("http://")?.rsplit_once(':').map(|(h, _)| h.to_string())).collect();
-    if own.iter().any(|candidate| candidate == host) {
-        return true;
-    }
-    match host_port.to_socket_addrs() {
-        Ok(addresses) => addresses.into_iter().any(|address| address.ip().is_loopback() || own.iter().any(|o| o == &address.ip().to_string())),
+    match (host, PORT).to_socket_addrs() {
+        Ok(addresses) => addresses.into_iter().any(|address| address.ip().is_loopback() || own.contains(&address.ip().to_string())),
         Err(_) => false,
     }
 }
@@ -277,6 +341,382 @@ fn is_allowed_origin(origin: Option<&str>, host_header: Option<&str>) -> bool {
     }
 }
 
+// ---- this PC on the network ------------------------------------------------
+// Joining another PC takes its address, so Settings always shows this PC's
+// own, and can sweep the network for other PCs that are sharing — asking
+// each one only "are you a companion?", never with the sync password.
+const DISCOVER_TIMEOUT: Duration = Duration::from_millis(700);
+const DISCOVER_PARALLEL: usize = 128;
+const TAILSCALE_COMMANDS: [&str; 2] = ["tailscale", r"C:\Program Files\Tailscale\tailscale.exe"];
+const TAILSCALE_TIMEOUT: Duration = Duration::from_millis(1500);
+
+/// This PC's name, as other PCs list it: its DNS host name, the same one
+/// Node's `os.hostname()` gives and Tailscale shows — not `%COMPUTERNAME%`,
+/// the NetBIOS name, which is upper-cased and cut to 15 characters.
+fn computer_name() -> String {
+    use windows_sys::Win32::System::SystemInformation::{ComputerNameDnsHostname, GetComputerNameExW};
+    let mut buffer = [0u16; 256];
+    let mut length = buffer.len() as u32;
+    let found = unsafe { GetComputerNameExW(ComputerNameDnsHostname, buffer.as_mut_ptr(), &mut length) } != 0;
+    let name = if found { String::from_utf16_lossy(&buffer[..length as usize]) } else { String::new() };
+    if !name.is_empty() {
+        return name;
+    }
+    std::env::var("COMPUTERNAME").ok().filter(|name| !name.is_empty()).unwrap_or_else(|| "this PC".into())
+}
+
+/// One of this PC's IPv4 addresses, the network (adapter) it is on, and its prefix length.
+#[derive(Clone, Debug, PartialEq)]
+struct OwnAddress {
+    address: Ipv4Addr,
+    network: String,
+    prefix: u8,
+}
+
+/// Every address of every adapter that is up, as `(network, address,
+/// prefix)` in adapter order — what Node's `os.networkInterfaces()` lists
+/// on Windows (libuv asks the same API, with the same flags).
+fn adapter_addresses() -> Vec<(String, IpAddr, u8)> {
+    use windows_sys::Win32::{
+        Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS},
+        NetworkManagement::{
+            IpHelper::{GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH},
+            Ndis::IfOperStatusUp,
+        },
+        Networking::WinSock::{AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_IN, SOCKADDR_IN6},
+    };
+    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    // u64s keep the buffer aligned for the structs Windows writes into it;
+    // 16 KB is Microsoft's suggested start, and the answer says if it's short.
+    let mut buffer = vec![0u64; 2048];
+    let mut result = ERROR_BUFFER_OVERFLOW;
+    for _ in 0..3 {
+        let mut size = (buffer.len() * 8) as u32;
+        result = unsafe { GetAdaptersAddresses(AF_UNSPEC as u32, flags, ptr::null(), buffer.as_mut_ptr().cast(), &mut size) };
+        if result != ERROR_BUFFER_OVERFLOW {
+            break;
+        }
+        buffer = vec![0u64; (size as usize).div_ceil(8)];
+    }
+    if result != ERROR_SUCCESS {
+        return vec![];
+    }
+    let mut found = Vec::new();
+    // SAFETY: Windows filled `buffer` with a linked list of adapters, each
+    // with a linked list of addresses; every pointer points into it.
+    unsafe {
+        let mut adapter = buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+        while let Some(current) = adapter.as_ref() {
+            adapter = current.Next;
+            if current.OperStatus != IfOperStatusUp {
+                continue;
+            }
+            let network = wide_to_string(current.FriendlyName);
+            let mut unicast = current.FirstUnicastAddress;
+            while let Some(entry) = unicast.as_ref() {
+                unicast = entry.Next;
+                let sockaddr = entry.Address.lpSockaddr;
+                let address = match sockaddr.as_ref().map(|sockaddr| sockaddr.sa_family) {
+                    Some(AF_INET) => IpAddr::from((*sockaddr.cast::<SOCKADDR_IN>()).sin_addr.S_un.S_addr.to_ne_bytes()),
+                    Some(AF_INET6) => IpAddr::from(Ipv6Addr::from((*sockaddr.cast::<SOCKADDR_IN6>()).sin6_addr.u.Byte)),
+                    _ => continue,
+                };
+                found.push((network.clone(), address, entry.OnLinkPrefixLength));
+            }
+        }
+    }
+    found
+}
+
+/// A NUL-terminated UTF-16 string from Windows.
+unsafe fn wide_to_string(text: *const u16) -> String {
+    if text.is_null() {
+        return String::new();
+    }
+    let length = (0..).take_while(|&index| *text.add(index) != 0).count();
+    String::from_utf16_lossy(std::slice::from_raw_parts(text, length))
+}
+
+/// Home Wi-Fi ranges first (192.168/16, 10/8, 172.16/12), then anything
+/// else (a campus network's public address), then 100.64/10 — carrier NAT,
+/// where Tailscale lives — so the network the PC is plugged into leads.
+fn address_rank(ip: Ipv4Addr, network: &str) -> u8 {
+    if is_virtual_adapter(network) {
+        return 5;
+    }
+    match ip.octets() {
+        [192, 168, ..] => 0,
+        [10, ..] => 1,
+        [172, 16..=31, ..] => 2,
+        [100, 64..=127, ..] => 4,
+        _ => 3,
+    }
+}
+
+/// Best first by `address_rank`, ties in the order given.
+fn sorted_by_rank(mut addresses: Vec<OwnAddress>) -> Vec<OwnAddress> {
+    addresses.sort_by_key(|entry| address_rank(entry.address, &entry.network)); // stable
+    addresses
+}
+
+/// This PC's own IPv4 addresses (no loopback, no self-assigned 169.254) with
+/// the network each is on and its prefix length — the address another PC on
+/// the same Wi-Fi can use first, ties in adapter order.
+fn own_addresses() -> Vec<OwnAddress> {
+    sorted_by_rank(
+        adapter_addresses()
+            .into_iter()
+            .filter_map(|(network, address, prefix)| match address {
+                IpAddr::V4(address) if !address.is_loopback() && !address.is_link_local() => Some(OwnAddress { address, network, prefix }),
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
+/// Every address this PC answers to without asking DNS.
+fn own_hosts() -> HashSet<String> {
+    let mut hosts: HashSet<String> = ["localhost", "127.0.0.1", "::1"].into_iter().map(String::from).collect();
+    hosts.extend(adapter_addresses().into_iter().map(|(_, address, _)| address.to_string()));
+    hosts
+}
+
+/// The addresses a sweep tries: every host of each of this PC's subnets, a
+/// bigger one narrowed to the /24 around this PC, point-to-point links
+/// (/31, /32 — Tailscale) skipped, this PC's own addresses left out. Only
+/// private (RFC 1918) networks are swept: on a campus or café network with
+/// public addresses, knocking on 253 strangers' machines is a port scan.
+/// A switch inside this PC — Hyper-V, WSL and Docker ("vEthernet (…)"),
+/// VirtualBox, VMware — rather than a network other devices are on. Its
+/// private address would otherwise pass for this PC's own. Same rule as
+/// Node's isVirtualAdapter.
+fn is_virtual_adapter(network: &str) -> bool {
+    let name = network.to_ascii_lowercase();
+    name.starts_with("vethernet")
+        || ["virtualbox", "vmware", "hyper-v", "docker"].iter().any(|word| name.contains(word))
+        || name.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| word == "wsl")
+}
+
+fn sweep_candidates(addresses: &[OwnAddress]) -> Vec<Ipv4Addr> {
+    let own: HashSet<Ipv4Addr> = addresses.iter().map(|entry| entry.address).collect();
+    let mut seen = HashSet::new();
+    let mut candidates = Vec::new();
+    for entry in addresses {
+        if entry.prefix > 30 || !entry.address.is_private() || is_virtual_adapter(&entry.network) {
+            continue;
+        }
+        let size = 1u32 << (32 - entry.prefix.max(24));
+        let start = u32::from(entry.address) & !(size - 1);
+        for host in start + 1..start + size - 1 {
+            let ip = Ipv4Addr::from(host);
+            if !own.contains(&ip) && seen.insert(ip) {
+                candidates.push(ip);
+            }
+        }
+    }
+    candidates
+}
+
+/// The IPv4 address of every Tailscale device that is online, from
+/// `tailscale status --json` — PCs that aren't on the same Wi-Fi (a laptop
+/// on campus, the PC at home) but can still reach each other.
+fn tailscale_peer_addresses(status: &Value) -> Vec<Ipv4Addr> {
+    // Only this user's own devices: a company tailnet's colleagues, a node
+    // shared in by a friend and Mullvad exit nodes are never asked.
+    let Some(owner) = status.get("Self").and_then(|me| me.get("UserID")) else { return vec![] };
+    let Some(peers) = status.get("Peer").and_then(Value::as_object) else { return vec![] };
+    peers
+        .values()
+        .filter(|peer| peer.get("Online") == Some(&Value::Bool(true)))
+        .filter(|peer| peer.get("UserID") == Some(owner) && peer.get("ShareeNode") != Some(&Value::Bool(true)))
+        .filter_map(|peer| peer.get("TailscaleIPs")?.as_array()?.iter().filter_map(Value::as_str).find_map(|ip| ip.parse().ok()))
+        .collect()
+}
+
+/// This PC's Tailscale devices that are online — none when Tailscale isn't here or isn't up.
+fn tailscale_peers() -> Vec<Ipv4Addr> {
+    for command in TAILSCALE_COMMANDS {
+        let Some(stdout) = console_output(command, &["status", "--json"], TAILSCALE_TIMEOUT) else { continue };
+        return serde_json::from_slice(&stdout).map(|status| tailscale_peer_addresses(&status)).unwrap_or_default();
+    }
+    vec![]
+}
+
+/// What a console program prints, run without a window — None when it
+/// can't start, fails, or takes longer than `timeout`.
+fn console_output(program: &str, args: &[&str], timeout: Duration) -> Option<Vec<u8>> {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .ok()?;
+    // Read on the side: a long answer would otherwise fill the pipe and stall it.
+    let mut stdout = child.stdout.take()?;
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let mut output = Vec::new();
+        let _ = stdout.read_to_end(&mut output);
+        let _ = sender.send(output);
+    });
+    let output = receiver.recv_timeout(timeout);
+    if output.is_err() {
+        let _ = child.kill();
+    }
+    let status = child.wait().ok()?;
+    status.success().then_some(output.ok()?)
+}
+
+/// Whether a companion answers at `base`, asked without a password:
+/// `{ url, name, following, network }`, or None.
+fn ping_room(base: &str, network: &str) -> Option<Value> {
+    let (_, body) = http_exchange(base, "GET", "/api/ping", &[], None, DISCOVER_TIMEOUT, PING_MAX_BYTES).ok()?;
+    let answer: Value = serde_json::from_slice(&body).ok()?;
+    if answer.get("app").and_then(Value::as_str) != Some("myroom-companion") {
+        return None;
+    }
+    let host = base.strip_prefix("http://").and_then(|host_port| host_port.rsplit_once(':')).map_or(base, |(host, _)| host);
+    let name = answer.get("name").and_then(Value::as_str).filter(|name| !name.is_empty()).unwrap_or(host);
+    let mut room = json!({ "url": base, "name": name, "following": answer.get("following") == Some(&Value::Bool(true)) });
+    if !network.is_empty() {
+        room["network"] = json!(network);
+    }
+    Some(room)
+}
+
+/// `task` over every item, at most `limit` at a time; the answers it gave, in no particular order.
+fn in_parallel<T: Sync, R: Send>(items: &[T], limit: usize, task: impl Fn(&T) -> Option<R> + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let answers = Mutex::new(Vec::new());
+    thread::scope(|scope| {
+        for _ in 0..limit.min(items.len()) {
+            scope.spawn(|| {
+                while let Some(item) = items.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if let Some(answer) = task(item) {
+                        answers.lock().unwrap().push(answer);
+                    }
+                }
+            });
+        }
+    });
+    answers.into_inner().unwrap()
+}
+
+/// Other companions this PC can reach: its own private network(s), swept,
+/// and its Tailscale devices. `{ url, name, following, network }` by name, then url.
+fn discover() -> Vec<Value> {
+    let own = own_hosts();
+    let mut seen = HashSet::new();
+    let mut targets = Vec::new();
+    let mut add = |ip: Ipv4Addr, network: &str| {
+        if !own.contains(&ip.to_string()) && seen.insert(ip) {
+            targets.push((format!("http://{ip}:{PORT}"), network.to_string()));
+        }
+    };
+    for entry in own_addresses() {
+        for ip in sweep_candidates(std::slice::from_ref(&entry)) {
+            add(ip, &entry.network);
+        }
+    }
+    for ip in tailscale_peers() {
+        add(ip, "Tailscale");
+    }
+    let mut found = in_parallel(&targets, DISCOVER_PARALLEL, |(base, network)| ping_room(base, network));
+    let text = |room: &Value, key: &str| room.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    found.sort_by(|a, b| text(a, "name").cmp(&text(b, "name")).then_with(|| text(a, "url").cmp(&text(b, "url"))));
+    found
+}
+
+// ---- Windows Firewall --------------------------------------------------------
+// Windows blocks inbound connections to an app until it is allowed, and the
+// prompt it shows the first time pre-ticks only Private networks — on a
+// Wi-Fi marked Public, other devices stay locked out. The desktop app can
+// fix that from Settings: one elevated netsh, behind Windows' own
+// administrator confirmation (the Node script has no executable of its own
+// to allow, so its /api/lan says `firewall: false`).
+
+/// Why the firewall rule wasn't added.
+enum FirewallFailure {
+    /// The administrator confirmation was declined.
+    Cancelled,
+    Failed(String),
+}
+
+/// cmd.exe's arguments: drop any older "MyRoom" rule, then allow `program`
+/// in on TCP 13180 on Private and Public networks.
+fn firewall_command(program: &Path, system: &Path) -> String {
+    let netsh = system.join("netsh.exe");
+    format!(
+        "/c \"\"{netsh}\" advfirewall firewall delete rule name=\"MyRoom\" >nul 2>&1 & \"{netsh}\" advfirewall firewall add rule name=\"MyRoom\" dir=in action=allow program=\"{program}\" enable=yes profile=private,public protocol=TCP localport={PORT}\"",
+        netsh = netsh.display(),
+        program = program.display()
+    )
+}
+
+/// `C:\Windows\System32` — where cmd.exe and netsh.exe are run from, by full
+/// path. A bare "cmd.exe" is looked up in places this user can write to
+/// (the app's own folder among them), and whatever answers is what the
+/// administrator prompt would elevate.
+fn system_directory() -> Option<PathBuf> {
+    use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+    let mut buffer = [0u16; 260];
+    let length = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    (length > 0 && length < buffer.len()).then(|| PathBuf::from(String::from_utf16_lossy(&buffer[..length])))
+}
+
+/// Run `firewall_command` elevated and wait (up to a minute) for it. The
+/// request thread blocks while Windows asks — every request has its own.
+fn allow_through_firewall() -> Result<(), FirewallFailure> {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, GetLastError, ERROR_CANCELLED, WAIT_OBJECT_0},
+        System::Threading::{GetExitCodeProcess, WaitForSingleObject},
+        UI::{
+            Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW},
+            WindowsAndMessaging::SW_HIDE,
+        },
+    };
+    let program = std::env::current_exe().map_err(|error| FirewallFailure::Failed(error.to_string()))?;
+    let system = system_directory().ok_or_else(|| FirewallFailure::Failed("couldn't find the Windows system folder".into()))?;
+    let cmd = system.join("cmd.exe");
+    let (verb, file, parameters) = (wide("runas"), wide(&cmd.display().to_string()), wide(&firewall_command(&program, &system)));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: verb.as_ptr(),
+        lpFile: file.as_ptr(),
+        lpParameters: parameters.as_ptr(),
+        nShow: SW_HIDE,
+        ..Default::default()
+    };
+    if unsafe { ShellExecuteExW(&mut info) } == 0 {
+        let error = unsafe { GetLastError() };
+        return Err(if error == ERROR_CANCELLED {
+            FirewallFailure::Cancelled
+        } else {
+            FirewallFailure::Failed(format!("Windows couldn't start netsh (error {error})"))
+        });
+    }
+    if info.hProcess.is_null() {
+        return Err(FirewallFailure::Failed("Windows started netsh but gave no way to wait for it".into()));
+    }
+    let mut exit_code = 1u32;
+    let finished = unsafe { WaitForSingleObject(info.hProcess, 60_000) } == WAIT_OBJECT_0
+        && unsafe { GetExitCodeProcess(info.hProcess, &mut exit_code) } != 0;
+    unsafe { CloseHandle(info.hProcess) };
+    match (finished, exit_code) {
+        (true, 0) => Ok(()),
+        (true, code) => Err(FirewallFailure::Failed(format!("netsh couldn't add the firewall rule (exit code {code})"))),
+        (false, _) => Err(FirewallFailure::Failed("netsh didn't finish within a minute".into())),
+    }
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
 pub struct Store {
     /// collection name -> (entity id -> entity)
     data: Mutex<HashMap<String, Map<String, Value>>>,
@@ -284,10 +724,13 @@ pub struct Store {
     path: PathBuf,
     /// companion.json next to the data file; shared with the Node server.
     config_file: PathBuf,
-    /// LAN sharing as the settings UI sees it (toggled live via /api/lan).
+    /// The bundled web build the server hands out.
+    dist: PathBuf,
+    /// LAN sharing as the settings UI sees it (toggled live via /api/lan,
+    /// which moves the server to match: `rebind`).
     lan: AtomicBool,
-    /// The flag this process bound with; a different one needs a restart.
-    bound_lan: bool,
+    /// The listener answering right now; None when another companion owns the port.
+    listening: Mutex<Option<Listening>>,
     /// The sync password remote devices must present; None until sharing
     /// is first turned on (it is then kept across on/off toggles).
     password: Mutex<Option<String>>,
@@ -318,7 +761,7 @@ impl Auth {
 }
 
 impl Store {
-    fn load(path: PathBuf) -> Self {
+    fn load(path: PathBuf, dist: PathBuf) -> Self {
         let mut data = HashMap::new();
         if let Ok(text) = fs::read_to_string(&path) {
             match serde_json::from_str::<Value>(&text) {
@@ -357,8 +800,9 @@ impl Store {
             dirty: AtomicBool::new(false),
             path,
             config_file,
+            dist,
             lan: AtomicBool::new(lan),
-            bound_lan: lan,
+            listening: Mutex::new(None),
             password: Mutex::new(password),
             failures: Mutex::new(HashMap::new()),
             follow: Mutex::new(follow),
@@ -429,6 +873,11 @@ impl Store {
             failures.remove(&peer);
             return (Auth::Ok, None);
         }
+        // No password at all is not a guess: another PC's discovery sweep asks
+        // without one, and must still get its answer in time.
+        if bearer_token(request).is_none() {
+            return (Auth::Required, None);
+        }
         let count = failures.entry(peer).or_insert(0);
         *count += 1;
         if *count == FREE_GUESSES + 1 {
@@ -437,18 +886,26 @@ impl Store {
         (Auth::Required, (*count > FREE_GUESSES).then_some(THROTTLE))
     }
 
-    /// `{ lan, urls, password?, restart }` — the shape GET and POST /api/lan
-    /// answer with. `restart` is true while the live flag differs from the
-    /// one this process bound with (this server binds once).
+    /// `{ lan, urls, password?, name, addresses, port, firewall }` — the
+    /// shape GET and POST /api/lan answer with. `addresses` always, sharing
+    /// or not; `firewall` because this app can ask Windows (POST /api/firewall).
     fn lan_state(&self) -> Map<String, Value> {
         let lan = self.lan.load(Ordering::SeqCst);
+        let addresses = own_addresses();
+        let urls: Vec<String> = if lan { addresses.iter().map(|entry| format!("http://{}:{PORT}", entry.address)).collect() } else { vec![] };
         let mut state = Map::new();
         state.insert("lan".into(), Value::Bool(lan));
-        state.insert("urls".into(), json!(if lan { lan_urls() } else { vec![] }));
+        state.insert("urls".into(), json!(urls));
         if let Some(password) = self.password.lock().unwrap().as_deref() {
             state.insert("password".into(), Value::String(password.to_string()));
         }
-        state.insert("restart".into(), Value::Bool(lan != self.bound_lan));
+        state.insert("name".into(), Value::String(computer_name()));
+        state.insert(
+            "addresses".into(),
+            addresses.iter().map(|entry| json!({ "address": entry.address.to_string(), "network": entry.network })).collect(),
+        );
+        state.insert("port".into(), json!(PORT));
+        state.insert("firewall".into(), Value::Bool(true));
         state
     }
 
@@ -516,7 +973,7 @@ fn set_aside_unreadable(path: &Path) {
 /// Load the store, start the debounced save loop, and (unless another
 /// companion already owns the port) serve the API + static build.
 pub fn start(dist: PathBuf, data_file: PathBuf) -> Arc<Store> {
-    let store = Arc::new(Store::load(data_file));
+    let store = Arc::new(Store::load(data_file, dist));
 
     let saver = store.clone();
     thread::spawn(move || loop {
@@ -524,40 +981,128 @@ pub fn start(dist: PathBuf, data_file: PathBuf) -> Arc<Store> {
         saver.flush();
     });
 
-    let bind = if store.bound_lan { "0.0.0.0:13180" } else { HOST };
-    match Server::http(bind) {
-        Ok(server) => {
-            let handler = store.clone();
-            thread::spawn(move || {
-                let dist = Arc::new(dist);
-                for request in server.incoming_requests() {
-                    // One thread per request: a throttled password guess
-                    // waits on its own thread, never in the accept loop.
-                    let (store, dist) = (handler.clone(), dist.clone());
-                    thread::spawn(move || handle(request, &store, &dist));
-                }
-            });
-        }
+    let address = bind_address(store.lan.load(Ordering::SeqCst));
+    match listen(&store, address) {
+        Ok(listening) => *store.listening.lock().unwrap() = Some(listening),
         Err(error) => {
             // The Node companion (or another instance) is serving - ride on it.
-            eprintln!("[companion] not binding {HOST} ({error}); assuming a companion is already running");
+            eprintln!("[companion] not binding {address} ({error}); assuming a companion is already running");
         }
     }
     store
 }
 
-/// The machine's primary LAN address, via the UDP-connect trick (no
-/// packets are sent). Std-only; Rust has no interface enumeration.
-fn lan_urls() -> Vec<String> {
-    use std::net::UdpSocket;
-    let Ok(socket) = UdpSocket::bind("0.0.0.0:0") else { return vec![] };
-    if socket.connect("8.8.8.8:80").is_err() {
-        return vec![];
+// ---- listening and rebinding -------------------------------------------------
+// Off = localhost only (nothing on the network can see the server); on =
+// 0.0.0.0, every network. Flipping sharing moves the server at once, a
+// moment after the answer that flipped it has gone out.
+//
+// tiny_http can't do that on its own: dropping its `Server` strands
+// whatever a kept-alive connection asks next (a browser reuses one for
+// minutes, so Settings would hang right after the toggle), and on Windows
+// its Drop can't even wake an accept thread listening on 0.0.0.0. So a
+// listener is retired by hand, and the loop that served it keeps answering
+// the connections it already has for as long as they last.
+const REBIND_DELAY: Duration = Duration::from_millis(150);
+const REBIND_ATTEMPTS: u32 = 5;
+
+/// Where the server listens: every network while sharing, this PC only otherwise.
+fn bind_address(lan: bool) -> SocketAddr {
+    SocketAddr::from((if lan { [0, 0, 0, 0] } else { [127, 0, 0, 1] }, PORT))
+}
+
+/// One bound listener. Its loop outlives it (see `retire`).
+struct Listening {
+    /// The listening socket, as tiny_http's accept thread holds it.
+    socket: RawSocket,
+    port: u16,
+    /// Signalled once the accept thread has stopped, closing the socket.
+    closed: mpsc::Receiver<()>,
+}
+
+/// Bind `address` and answer everything that arrives on it.
+fn listen(store: &Arc<Store>, address: SocketAddr) -> io::Result<Listening> {
+    let listener = TcpListener::bind(address)?;
+    let (socket, port) = (listener.as_raw_socket(), listener.local_addr()?.port());
+    let server = Server::from_listener(listener, None).map_err(io::Error::other)?;
+    let (closed_sender, closed) = mpsc::channel();
+    let store = store.clone();
+    thread::spawn(move || loop {
+        match server.recv() {
+            // One thread per request: a throttled password guess
+            // waits on its own thread, never in the accept loop.
+            Ok(request) => {
+                let store = store.clone();
+                thread::spawn(move || handle(request, &store));
+            }
+            // The accept thread stopped (retired, or the socket failed);
+            // connections it already accepted still arrive here.
+            Err(_) => {
+                let _ = closed_sender.send(());
+            }
+        }
+    });
+    Ok(Listening { socket, port, closed })
+}
+
+impl Listening {
+    /// Close the listening socket, waiting briefly until it is gone. The
+    /// connections it already accepted go on being answered.
+    fn retire(self) {
+        // Stopped on its own already: the socket is gone, never touch it.
+        if self.closed.try_recv().is_ok() {
+            return;
+        }
+        // Non-blocking, the accept thread's next accept fails at once and it
+        // exits, closing the socket; a connection of our own wakes it from
+        // the accept it is blocked in (0.0.0.0 answers on 127.0.0.1 too).
+        use windows_sys::Win32::Networking::WinSock::{ioctlsocket, FIONBIO};
+        let mut non_blocking = 1u32;
+        unsafe { ioctlsocket(self.socket as usize, FIONBIO, &mut non_blocking) };
+        let loopback = SocketAddr::from(([127, 0, 0, 1], self.port));
+        let _ = TcpStream::connect_timeout(&loopback, Duration::from_millis(500));
+        if self.closed.recv_timeout(Duration::from_secs(2)).is_err() {
+            eprintln!("[companion] the listener on port {} did not close", self.port);
+            return;
+        }
+        // tiny_http reports the stop just before its thread drops the socket:
+        // wait until the port no longer answers. A live listener on loopback
+        // accepts at once, so a short timeout (Windows is slow to report a
+        // refusal) means it is gone.
+        for _ in 0..40 {
+            if TcpStream::connect_timeout(&loopback, Duration::from_millis(50)).is_err() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
     }
-    match socket.local_addr() {
-        Ok(addr) => vec![format!("http://{}:13180", addr.ip())],
-        Err(_) => vec![],
-    }
+}
+
+/// Move the server to where sharing now wants it (`bind_address`).
+fn rebind(store: &Arc<Store>) {
+    let store = store.clone();
+    thread::spawn(move || {
+        // Let the answer that flipped sharing go out first.
+        thread::sleep(REBIND_DELAY);
+        // Held throughout, so two quick toggles rebind one after the other.
+        let mut listening = store.listening.lock().unwrap();
+        if let Some(current) = listening.take() {
+            current.retire();
+        }
+        let address = bind_address(store.lan.load(Ordering::SeqCst));
+        for attempt in 1..=REBIND_ATTEMPTS {
+            match listen(&store, address) {
+                Ok(next) => {
+                    *listening = Some(next);
+                    return;
+                }
+                Err(error) if attempt == REBIND_ATTEMPTS => {
+                    eprintln!("[companion] could not listen on {address} ({error}); giving up until the app restarts");
+                }
+                Err(_) => thread::sleep(Duration::from_millis(250)),
+            }
+        }
+    });
 }
 
 fn valid_name(name: &str) -> bool {
@@ -636,7 +1181,9 @@ fn relay(mut request: Request, follow: &Follow, url: &str) {
         let _ = request.as_reader().read_to_end(&mut bytes);
         (!bytes.is_empty()).then_some(bytes)
     };
-    match http_exchange(&follow.url, &method, url, &follow.password, body.as_deref()) {
+    let authorization = format!("Bearer {}", follow.password);
+    let headers = [("Authorization", authorization.as_str()), (RELAY_HEADER, "1")];
+    match http_exchange(&follow.url, &method, url, &headers, body.as_deref(), RELAY_TIMEOUT, RELAY_MAX_BYTES) {
         Err(_) => send_json(request, 502, json!({ "error": format!("couldn't reach the room on {}", follow.url) })),
         // Never relay a 401: the client would treat it as its own password
         // going stale. The follower's Settings shows the real reason instead.
@@ -660,7 +1207,7 @@ fn relay(mut request: Request, follow: &Follow, url: &str) {
     }
 }
 
-fn handle(request: Request, store: &Store, dist: &Path) {
+fn handle(request: Request, store: &Arc<Store>) {
     if *request.method() == Method::Options {
         return send_empty(request, 204);
     }
@@ -671,11 +1218,11 @@ fn handle(request: Request, store: &Store, dist: &Path) {
     } else {
         // Static files stay open: the app shell must load before a device
         // can show the password prompt.
-        handle_static(request, dist, &pathname);
+        handle_static(request, &store.dist, &pathname);
     }
 }
 
-fn handle_api(mut request: Request, store: &Store, pathname: &str, url: &str) {
+fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &str) {
     let method = request.method().clone();
     let parts: Vec<String> = pathname.split('/').filter(|p| !p.is_empty()).map(percent_decode).collect();
     if !is_trusted_host(header(&request, "host")) {
@@ -691,10 +1238,15 @@ fn handle_api(mut request: Request, store: &Store, pathname: &str, url: &str) {
     let local = auth == Auth::Local;
 
     // Discovery stays open: it tells a device whether it still owes the
-    // password, and reveals nothing but "a MyRoom companion lives here".
+    // password, and reveals nothing but "a MyRoom companion lives here, on
+    // this PC" — the name another PC's sweep lists it by.
     if pathname == "/api/ping" && method == Method::Get {
         let following = store.follow.lock().unwrap().is_some();
-        return send_json(request, 200, json!({ "ok": true, "app": "myroom-companion", "version": 1, "auth": auth.as_str(), "following": following }));
+        return send_json(
+            request,
+            200,
+            json!({ "ok": true, "app": "myroom-companion", "version": 1, "auth": auth.as_str(), "following": following, "name": computer_name() }),
+        );
     }
     // Sharing and the password are managed on the PC that holds the data.
     if pathname == "/api/lan" && !local {
@@ -707,8 +1259,32 @@ fn handle_api(mut request: Request, store: &Store, pathname: &str, url: &str) {
         return send_json(request, 403, json!({ "error": "following is managed on this PC" }));
     }
     if pathname == "/api/follow" && method == Method::Get {
-        let url = store.follow.lock().unwrap().as_ref().map(|follow| follow.url.clone());
-        return send_json(request, 200, json!({ "url": url }));
+        // Copy the target out so the lock never waits on a slow upstream.
+        let current = store.follow.lock().unwrap().clone();
+        let Some(current) = current else { return send_json(request, 200, json!({ "url": null })) };
+        // Not just "is it there": a PC that answers but turns the stored code
+        // away (its code changed) or now shows another room needs different
+        // advice from one that is off. Same as Node.
+        let (problem, name) = match probe_upstream(&current.url, &current.password, FOLLOW_CHECK_TIMEOUT) {
+            Err((reason, _)) => (Some(reason), None),
+            Ok(probe) => {
+                let problem = match probe.auth.as_str() {
+                    "required" => Some("wrong-password"),
+                    "off" => Some("sharing-off"),
+                    _ if probe.following => Some("is-follower"),
+                    _ => None,
+                };
+                (problem, probe.name)
+            }
+        };
+        let mut answer = json!({ "url": current.url, "reachable": problem.is_none() });
+        if let Some(name) = name {
+            answer["name"] = json!(name);
+        }
+        if let Some(problem) = problem {
+            answer["problem"] = json!(problem);
+        }
+        return send_json(request, 200, answer);
     }
     if pathname == "/api/follow" && method == Method::Post {
         let body = match read_body(&mut request) {
@@ -720,25 +1296,57 @@ fn handle_api(mut request: Request, store: &Store, pathname: &str, url: &str) {
             store.save_config();
             return send_json(request, 200, json!({ "url": null }));
         }
+        // Every refusal says which kind it is, so Settings can give the right advice.
+        let refuse = |request: Request, status: u16, reason: &str, error: &str| send_json(request, status, json!({ "error": error, "reason": reason }));
         let Some(target) = body.get("url").and_then(Value::as_str).and_then(normalize_follow_url) else {
-            return send_json(request, 400, json!({ "error": "enter the other PC's address, like 192.168.1.20:13180" }));
+            return refuse(request, 400, "bad-address", "enter the other PC's address, like 192.168.1.20");
         };
         let Some(key) = body.get("password").and_then(Value::as_str).and_then(normalize_password) else {
-            return send_json(request, 400, json!({ "error": format!("password must be {PASSWORD_RULE}") }));
+            return refuse(request, 400, "bad-password", &format!("password must be {PASSWORD_RULE}"));
         };
         if is_self(&target) {
-            return send_json(request, 400, json!({ "error": "that's this PC — enter the other one's address" }));
+            return refuse(request, 400, "self", "that's this PC — enter the other one's address");
         }
-        return match probe_upstream(&target, &key) {
-            Err(error) => send_json(request, 502, json!({ "error": error })),
-            Ok((auth, _)) if auth == "required" => send_json(request, 401, json!({ "error": "that room's sync password didn't match" })),
-            Ok((auth, _)) if auth == "off" => send_json(request, 409, json!({ "error": "sharing is switched off on that PC" })),
-            Ok((_, true)) => send_json(request, 409, json!({ "error": "that PC follows another room itself — follow that one instead" })),
-            Ok(_) => {
+        return match probe_upstream(&target, &key, FOLLOW_TIMEOUT) {
+            Err((reason, error)) => refuse(request, 502, reason, &error),
+            Ok(probe) if probe.auth == "required" => refuse(request, 401, "wrong-password", "that PC's sync password didn't match"),
+            Ok(probe) if probe.auth == "off" => refuse(request, 409, "sharing-off", "sharing is switched off on that PC"),
+            Ok(probe) if probe.following => {
+                refuse(request, 409, "is-follower", "that PC follows another room itself — join that one instead")
+            }
+            Ok(probe) => {
                 *store.follow.lock().unwrap() = Some(Follow { url: target.clone(), password: key });
                 store.save_config();
-                send_json(request, 200, json!({ "url": target }))
+                let mut answer = json!({ "url": target });
+                if let Some(name) = probe.name {
+                    answer["name"] = json!(name);
+                }
+                send_json(request, 200, answer)
             }
+        };
+    }
+    if pathname == "/api/discover" && !local {
+        return send_json(request, 403, json!({ "error": "looking for other PCs is done on this PC" }));
+    }
+    if pathname == "/api/discover" && method == Method::Get {
+        return send_json(request, 200, json!({ "found": discover() }));
+    }
+    if pathname == "/api/firewall" && !local {
+        return send_json(request, 403, json!({ "error": "the firewall is managed on this PC" }));
+    }
+    // A page in a sandboxed iframe says Origin: null too, and could make a
+    // Windows administrator prompt appear out of nowhere. Only MyRoom's own
+    // pages (and extensions) may ask; the button lives in the app window.
+    if pathname == "/api/firewall" && header(&request, "origin") == Some("null") {
+        return send_json(request, 403, json!({ "error": "open MyRoom's own window to allow it through the firewall" }));
+    }
+    if pathname == "/api/firewall" && method == Method::Post {
+        return match allow_through_firewall() {
+            Ok(()) => send_json(request, 200, json!({ "ok": true })),
+            Err(FirewallFailure::Cancelled) => {
+                send_json(request, 409, json!({ "error": "Windows didn't get permission", "reason": "cancelled" }))
+            }
+            Err(FirewallFailure::Failed(error)) => send_json(request, 500, json!({ "error": error, "reason": "failed" })),
         };
     }
     if pathname == "/api/lan" && method == Method::Post {
@@ -747,7 +1355,7 @@ fn handle_api(mut request: Request, store: &Store, pathname: &str, url: &str) {
             Err(error) => return send_json(request, 400, json!({ "error": error })),
         };
         let field = |name: &str| body.as_ref().and_then(|b| b.get(name));
-        {
+        let switched = {
             let mut password = store.password.lock().unwrap();
             if let Some(value) = field("password") {
                 let Some(next) = value.as_str().and_then(normalize_password) else {
@@ -758,16 +1366,23 @@ fn handle_api(mut request: Request, store: &Store, pathname: &str, url: &str) {
             if field("regenerate") == Some(&Value::Bool(true)) {
                 *password = Some(generate_password());
             }
-            // Absent `lan` keeps the current flag; only the flag needs a
-            // restart (this server binds once), a password change is live.
-            let next_lan = field("lan").and_then(Value::as_bool).unwrap_or(store.lan.load(Ordering::SeqCst));
+            // Absent `lan` keeps the current flag; a password change is live
+            // as it is, a flag change moves the server (below).
+            let previous = store.lan.load(Ordering::SeqCst);
+            let next_lan = field("lan").and_then(Value::as_bool).unwrap_or(previous);
             if next_lan && password.is_none() {
                 *password = Some(generate_password());
             }
             store.lan.store(next_lan, Ordering::SeqCst);
-        }
+            next_lan != previous
+        };
         store.save_config();
-        return send_json(request, 200, Value::Object(store.lan_state()));
+        send_json(request, 200, Value::Object(store.lan_state()));
+        // Answered first; then onto the new address.
+        if switched {
+            rebind(store);
+        }
+        return;
     }
     match auth {
         Auth::Off => return send_json(request, 401, json!({ "error": "sharing is switched off" })),
@@ -1051,5 +1666,310 @@ mod tests {
         assert!(!constant_time_eq(b"k7mq-x2pd", b"k7mq-x2p"));
         assert!(!constant_time_eq(b"", b"a"));
         assert!(constant_time_eq(b"", b""));
+    }
+
+    /// A store in a fresh temp folder, sharing `lan`, password `k7mq-x2pd`.
+    fn temp_store(name: &str, lan: bool) -> (PathBuf, Arc<Store>) {
+        let dir = std::env::temp_dir().join(format!("myroom-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("companion.json"), json!({ "lan": lan, "password": "k7mq-x2pd" }).to_string()).unwrap();
+        let store = Arc::new(Store::load(dir.join("data.json"), dir.clone()));
+        (dir, store)
+    }
+
+    fn remote_request(bearer: Option<&str>) -> Request {
+        let mut request = tiny_http::TestRequest::new().with_remote_addr("192.168.1.50:50000".parse().unwrap()).with_path("/api/ping");
+        if let Some(bearer) = bearer {
+            request = request.with_header(Header::from_bytes(&b"authorization"[..], format!("Bearer {bearer}").as_bytes()).unwrap());
+        }
+        request.into()
+    }
+
+    #[test]
+    fn never_counts_asking_without_a_password_as_a_guess() {
+        let (dir, store) = temp_store("guesses", true);
+        for _ in 0..FREE_GUESSES + 3 {
+            let (auth, wait) = store.authorize(&remote_request(None));
+            assert!(auth == Auth::Required && wait.is_none());
+        }
+        assert!(store.failures.lock().unwrap().is_empty());
+        for guess in 1..=FREE_GUESSES + 1 {
+            let (auth, wait) = store.authorize(&remote_request(Some("wrong-guess")));
+            assert!(auth == Auth::Required);
+            assert_eq!(wait.is_some(), guess > FREE_GUESSES, "guess {guess}");
+        }
+        let (auth, _) = store.authorize(&remote_request(Some("k7mq-x2pd")));
+        assert!(auth == Auth::Ok);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn own(address: &str, prefix: u8) -> OwnAddress {
+        OwnAddress { address: address.parse().unwrap(), network: "Wi-Fi".into(), prefix }
+    }
+
+    #[test]
+    fn orders_home_ranges_first_and_tailscale_last() {
+        let wsl = OwnAddress { address: "172.20.160.1".parse().unwrap(), network: "vEthernet (WSL)".into(), prefix: 20 };
+        let ranked = sorted_by_rank(vec![
+            own("100.65.169.29", 32),
+            wsl,
+            own("172.20.0.5", 16),
+            own("130.64.2.3", 16),
+            own("10.0.5.7", 16),
+            own("192.168.1.204", 24),
+            own("192.168.56.1", 24),
+        ]);
+        let order: Vec<String> = ranked.iter().map(|entry| entry.address.to_string()).collect();
+        // WSL's switch is inside this PC: last, behind even Tailscale.
+        assert_eq!(order, ["192.168.1.204", "192.168.56.1", "10.0.5.7", "172.20.0.5", "130.64.2.3", "100.65.169.29", "172.20.160.1"]);
+    }
+
+    #[test]
+    fn never_sweeps_a_virtual_switch_inside_this_pc() {
+        for network in ["vEthernet (WSL)", "vEthernet (Default Switch)", "VirtualBox Host-Only Network", "VMware Network Adapter VMnet8"] {
+            let entry = OwnAddress { address: "192.168.56.1".parse().unwrap(), network: network.into(), prefix: 24 };
+            assert!(sweep_candidates(&[entry]).is_empty(), "{network}");
+        }
+        assert!(!is_virtual_adapter("Wi-Fi"));
+        assert!(!is_virtual_adapter("Ethernet 2"));
+    }
+
+    #[test]
+    fn sweeps_every_host_of_a_home_subnet_but_this_pc() {
+        let hosts = sweep_candidates(&[own("192.168.1.204", 24)]);
+        assert_eq!(hosts.len(), 253);
+        for skipped in ["192.168.1.0", "192.168.1.255", "192.168.1.204"] {
+            assert!(!hosts.contains(&skipped.parse().unwrap()), "{skipped}");
+        }
+    }
+
+    #[test]
+    fn narrows_a_bigger_subnet_to_the_24_around_this_pc() {
+        let expected: Vec<Ipv4Addr> = (1..=254).filter(|host| *host != 7).map(|host| Ipv4Addr::new(10, 0, 5, host)).collect();
+        assert_eq!(sweep_candidates(&[own("10.0.5.7", 16)]), expected);
+    }
+
+    #[test]
+    fn never_sweeps_point_to_point_self_assigned_or_public_networks() {
+        assert!(sweep_candidates(&[own("100.65.169.29", 32)]).is_empty());
+        assert!(sweep_candidates(&[own("192.168.1.5", 31)]).is_empty());
+        assert!(sweep_candidates(&[own("169.254.3.4", 16)]).is_empty());
+        assert!(sweep_candidates(&[own("130.64.2.3", 24)]).is_empty());
+        assert_eq!(sweep_candidates(&[own("192.168.1.5", 30)]), [Ipv4Addr::new(192, 168, 1, 6)]);
+    }
+
+    #[test]
+    fn lists_this_pcs_own_addresses_without_loopback_or_self_assigned() {
+        for entry in own_addresses() {
+            assert!(!entry.address.is_loopback() && !entry.address.is_link_local(), "{entry:?}");
+            assert!(!entry.network.is_empty() && entry.prefix <= 32, "{entry:?}");
+        }
+        assert!(own_hosts().contains("127.0.0.1"));
+    }
+
+    #[test]
+    fn describes_sharing_with_this_pcs_name_addresses_and_the_firewall_helper() {
+        let (dir, store) = temp_store("lan-state", true);
+        let state = Value::Object(store.lan_state());
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(state["lan"], true);
+        assert_eq!(state["password"], "k7mq-x2pd");
+        assert_eq!(state["port"], 13180);
+        assert_eq!(state["firewall"], true);
+        assert!(state["name"].as_str().is_some_and(|name| !name.is_empty()));
+        assert!(state.get("restart").is_none());
+        let addresses = state["addresses"].as_array().unwrap();
+        let urls = state["urls"].as_array().unwrap();
+        assert_eq!(urls.len(), addresses.len());
+        for (url, entry) in urls.iter().zip(addresses) {
+            assert_eq!(url.as_str().unwrap(), format!("http://{}:13180", entry["address"].as_str().unwrap()));
+            assert!(entry["network"].is_string());
+        }
+    }
+
+    #[test]
+    fn reads_the_ipv4_address_of_each_online_tailscale_device() {
+        let me = 7455699747547798u64;
+        let status = json!({ "Self": { "UserID": me }, "Peer": {
+            "a": { "Online": true, "UserID": me, "TailscaleIPs": ["fd7a:115c:a1e0::1", "100.101.102.103"] },
+            "b": { "Online": false, "UserID": me, "TailscaleIPs": ["100.64.0.2"] },
+            "c": { "Online": true, "UserID": me, "TailscaleIPs": ["fd7a:115c:a1e0::3"] },
+            "d": { "Online": true, "UserID": 1234, "TailscaleIPs": ["100.70.1.2"] },
+            "e": { "Online": true, "UserID": me, "ShareeNode": true, "TailscaleIPs": ["100.70.1.3"] },
+        }});
+        // Only this user's own devices: not a colleague's (d), not a node shared in (e).
+        assert_eq!(tailscale_peer_addresses(&status), [Ipv4Addr::new(100, 101, 102, 103)]);
+        assert!(tailscale_peer_addresses(&json!({})).is_empty());
+        assert!(tailscale_peer_addresses(&json!({ "Peer": status["Peer"] })).is_empty());
+    }
+
+    #[test]
+    fn a_ping_that_drips_or_never_ends_is_cut_off() {
+        // One byte every 200 ms: each read returns inside a per-read
+        // timeout, so only the overall deadline can stop it.
+        let dripper = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", dripper.local_addr().unwrap());
+        thread::spawn(move || {
+            if let Ok((mut stream, _)) = dripper.accept() {
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n");
+                for _ in 0..100 {
+                    if stream.write_all(b"x").is_err() {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(200));
+                }
+            }
+        });
+        let started = Instant::now();
+        assert!(http_exchange(&base, "GET", "/api/ping", &[], None, Duration::from_millis(700), PING_MAX_BYTES).is_err());
+        assert!(started.elapsed() < Duration::from_secs(2), "took {:?}", started.elapsed());
+
+        // An endless stream: the size cap stops it long before memory does.
+        let flood = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", flood.local_addr().unwrap());
+        thread::spawn(move || {
+            if let Ok((mut stream, _)) = flood.accept() {
+                let block = [b'x'; 64 * 1024];
+                while stream.write_all(&block).is_ok() {}
+            }
+        });
+        assert!(http_exchange(&base, "GET", "/api/ping", &[], None, Duration::from_secs(5), PING_MAX_BYTES).is_err());
+    }
+
+    /// A one-request HTTP server on a free loopback port that answers `body`;
+    /// joining it gives back the request it got.
+    fn answer_once(body: &'static str) -> (String, thread::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0u8; 1024];
+            while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                let read = stream.read(&mut chunk).unwrap();
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&chunk[..read]);
+            }
+            let length = body.len();
+            write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}").unwrap();
+            String::from_utf8_lossy(&request).into_owned()
+        });
+        (base, server)
+    }
+
+    #[test]
+    fn a_discovery_ping_finds_a_companion_without_sending_a_password() {
+        let (base, server) = answer_once(r#"{"ok":true,"app":"myroom-companion","version":1,"auth":"required","following":false,"name":"STUDY-PC"}"#);
+        let room = ping_room(&base, "Wi-Fi");
+        let request = server.join().unwrap();
+        assert!(request.starts_with("GET /api/ping HTTP/1.1\r\n"), "{request}");
+        assert!(!request.to_ascii_lowercase().contains("authorization"), "{request}");
+        assert!(!request.to_ascii_lowercase().contains(RELAY_HEADER), "{request}");
+        assert_eq!(room, Some(json!({ "url": base, "name": "STUDY-PC", "following": false, "network": "Wi-Fi" })));
+    }
+
+    #[test]
+    fn a_discovery_ping_names_a_nameless_companion_by_its_address() {
+        let (base, server) = answer_once(r#"{"app":"myroom-companion","following":true,"name":""}"#);
+        let room = ping_room(&base, "Tailscale").unwrap();
+        server.join().unwrap();
+        assert_eq!(room["name"], "127.0.0.1");
+        assert_eq!(room["following"], true);
+        assert_eq!(room["network"], "Tailscale");
+    }
+
+    #[test]
+    fn a_discovery_ping_passes_over_anything_else() {
+        let (base, server) = answer_once(r#"{"app":"printer-status","name":"PRINTER"}"#);
+        assert_eq!(ping_room(&base, "Wi-Fi"), None);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_discovery_ping_gives_up_on_a_silent_host() {
+        // Connects (the backlog accepts), never answers.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let started = Instant::now();
+        assert_eq!(ping_room(&base, "Wi-Fi"), None);
+        assert!(started.elapsed() < Duration::from_millis(1500), "{:?}", started.elapsed());
+        drop(listener);
+    }
+
+    /// One whole HTTP answer from a kept-alive connection.
+    fn read_answer(stream: &mut TcpStream) -> String {
+        let mut raw = Vec::new();
+        let mut chunk = [0u8; 4096];
+        loop {
+            let read = stream.read(&mut chunk).unwrap();
+            raw.extend_from_slice(&chunk[..read]);
+            let text = String::from_utf8_lossy(&raw).into_owned();
+            if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                let length = head.lines().find_map(|line| {
+                    let line = line.to_ascii_lowercase();
+                    line.strip_prefix("content-length:")?.trim().parse::<usize>().ok()
+                });
+                if length.is_some_and(|length| body.len() >= length) {
+                    return text;
+                }
+            }
+            if read == 0 {
+                return text;
+            }
+        }
+    }
+
+    #[test]
+    fn a_retired_listener_frees_its_port_and_still_answers_open_connections() {
+        let (dir, store) = temp_store("retire", false);
+        let listening = listen(&store, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = listening.port;
+        let ping = format!("GET /api/ping HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n");
+        let mut kept_alive = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        kept_alive.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        kept_alive.write_all(ping.as_bytes()).unwrap();
+        assert!(read_answer(&mut kept_alive).contains("myroom-companion"));
+
+        listening.retire();
+        // The same address binds again: the old socket is really closed...
+        let rebound = TcpListener::bind(("127.0.0.1", port));
+        // ...and the connection a browser would reuse still gets its answer.
+        kept_alive.write_all(ping.as_bytes()).unwrap();
+        let answer = read_answer(&mut kept_alive);
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(rebound.is_ok(), "{rebound:?}");
+        assert!(answer.contains("myroom-companion"), "{answer}");
+    }
+
+    #[test]
+    fn asks_netsh_for_one_rule_for_this_executable() {
+        let command = firewall_command(Path::new(r"C:\Program Files\MyRoom\myroom-desktop.exe"), Path::new(r"C:\Windows\System32"));
+        // cmd /c strips the outer pair of quotes and runs what is inside, so
+        // netsh is named by its full path, never looked up.
+        assert_eq!(
+            command,
+            concat!(
+                r#"/c ""C:\Windows\System32\netsh.exe" advfirewall firewall delete rule name="MyRoom" >nul 2>&1 & "#,
+                r#""C:\Windows\System32\netsh.exe" advfirewall firewall add rule name="MyRoom" dir=in action=allow "#,
+                r#"program="C:\Program Files\MyRoom\myroom-desktop.exe" enable=yes profile=private,public protocol=TCP localport=13180""#,
+            )
+        );
+    }
+
+    #[test]
+    fn finds_the_windows_system_folder_for_the_elevated_helper() {
+        let system = system_directory().expect("a system folder");
+        assert!(system.join("cmd.exe").is_file(), "{}", system.display());
+        assert!(system.join("netsh.exe").is_file(), "{}", system.display());
+    }
+
+    #[test]
+    fn names_this_pc_by_its_dns_host_name() {
+        // The host name alone, as Node's os.hostname() gives it: never the
+        // domain, never the fallback.
+        let name = computer_name();
+        assert!(!name.is_empty() && !name.contains('.') && name != "this PC", "{name}");
     }
 }

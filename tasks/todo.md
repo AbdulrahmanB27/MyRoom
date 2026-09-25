@@ -732,6 +732,24 @@ without a companion now keeps listening and reloads onto it when it
 appears (Wallpaper Engine at login), and Windows starts the app with
 `--autostart` so it stays in the tray when the wallpaper is off.
 
+Sync redesign (0.1.2): Settings → Sync with This PC (name + labelled
+addresses), Share this room (live in both servers; desktop app: one-click
+firewall allowance via UAC), and Join another PC's room (finds sharing
+PCs on private networks and Tailscale; reasons with advice on failure;
+following view says whether the other PC answers, why not, and takes a
+changed code in place). Diagnosis in lessons.md. New endpoints: GET
+/api/discover, POST /api/firewall; /api/lan, /api/ping and /api/follow
+extended (docs/COMPANION.md). Reviewed for security before release
+(redirects, bounded reads, virtual adapters, Tailscale scope, elevated
+helper paths).
+
+Follow-up, not in 0.1.2: the origin gate lets `Origin: null` through to
+every endpoint, for the `file://` wallpaper — but a sandboxed iframe on
+any website sends `null` too, so a page open in a browser on the host PC
+could read or change the data through the local companion. Needs a
+wallpaper-only proof (e.g. a per-install token the wallpaper build
+carries) before `null` can be refused elsewhere.
+
 ## Active Task Template
 
 ### Task

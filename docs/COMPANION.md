@@ -51,12 +51,28 @@ Options: `node companion/server.mjs --port 13180 --data <file> --dir <dist> [--l
 
 ## Sharing on the local network (Wi-Fi sync)
 
-Settings → Your data → **"Share on this Wi-Fi"** — a toggle that flips
-the running server between localhost-only (default: invisible to the
-network) and LAN-wide, and shows two things other devices need: the
-address to open (e.g. `http://192.168.1.x:13180`) and the **sync
-password**. Devices that open the address and enter the password work
-against this same dataset live; devices that don't share nothing.
+Settings → **Sync**. At the top, always: **This PC** — its name and its
+own addresses on every network it is on (e.g. `192.168.1.204 (Wi-Fi) ·
+100.65.169.29 (Tailscale)`) — home ranges first, then anything else
+(a campus network's public address), Tailscale's 100.64/10 last — so
+nobody has to go looking for an IP. Switches inside the PC (Hyper-V,
+WSL, Docker — "vEthernet (…)" — VirtualBox, VMware) rank after all of
+them in the servers' lists and aren't shown: no other device can use
+those addresses. Below it, one PC's two choices:
+
+- **Share this room** — a toggle that flips the running server between
+  localhost-only (default: invisible to the network) and LAN-wide, at
+  once in both servers (each rebinds right after answering). It shows
+  the **sync code** (the sync password, below) and the address a phone
+  opens. In the desktop app it also offers **Allow MyRoom through
+  Windows Firewall** (`POST /api/firewall`, below): Windows blocks
+  inbound connections unless MyRoom is allowed, and the prompt it shows
+  the first time pre-ticks only *Private* networks — on a Wi-Fi marked
+  *Public*, other devices stay locked out. That was the owner's case.
+- **Join another PC's room** — see "Two PCs, one room: following".
+
+Devices that open the address and enter the password work against this
+same dataset live; devices that don't share nothing.
 Every surface can ride on it: a phone or laptop opens the address in a
 browser (add it to the home screen as a shortcut — a real PWA install
 with offline caching needs https, which the companion doesn't speak),
@@ -66,10 +82,11 @@ PC. Note this is live sharing, not replication — the data lives on the
 PC running the companion, so the other devices need that PC awake and
 on the network.
 Both settings persist in `%APPDATA%\MyRoom\companion.json` (shared by
-the Node server and the desktop app — the app applies a bind change on
-next launch, a password change immediately). Windows asks once to allow
-Node through the firewall. The **same password on two PCs does not link
-them** — see "Two PCs, one room: following" below.
+the Node server and the desktop app; both apply a change immediately).
+The **same password on two PCs does not link them** — each PC's code is
+the key to that PC's room — and the Sync card says so beside the code,
+because typing it into both PCs is the first thing anyone tries. See
+"Two PCs, one room: following" below.
 
 Equivalents: `npm run companion -- --lan` (force for one run) and
 `npm run companion:install -- -Lan` (write the preference during
@@ -85,8 +102,7 @@ this room. It is a pairing code, and it works like this:
   characters — letters, digits, punctuation, spaces) or press **New**.
   It is kept when sharing is switched off, so paired devices stay
   paired across toggles — and switching sharing off shuts them out at
-  once, even on the desktop app (which otherwise applies a bind change
-  on restart).
+  once.
 - **Same PC never needs it.** Callers on loopback — the wallpaper, the
   new-tab extension, a local browser tab, the MCP server — are trusted
   as-is. The Wallpaper Engine wallpaper cannot type, and same PC means
@@ -112,20 +128,42 @@ this room. It is a pairing code, and it works like this:
   more.
 
 The wire contract, mirrored by both servers and covered by
-`src/adapters/companion/companionAuth.test.ts` and
-`companionFollow.test.ts`: remote callers send
-`Authorization: Bearer <password>` on every `/api/*` request; missing or
-wrong → 401, sharing switched off → 401 too. `GET /api/ping` is open and
-answers `auth: local | ok | required | off` so a device knows whether it
-still owes the password. Static files are open too — the app shell has
-to load before a device can show the prompt. `POST /api/lan` (host only)
+`src/adapters/companion/companionAuth.test.ts`,
+`companionFollow.test.ts` and `companionDiscover.test.ts`: remote
+callers send `Authorization: Bearer <password>` on every `/api/*`
+request; missing or wrong → 401, sharing switched off → 401 too (a
+request with no password at all is not counted as a guess).
+`GET /api/ping` is open and answers `auth: local | ok | required | off`
+so a device knows whether it still owes the password, plus `name` (the
+PC's host name, as `os.hostname()` gives it — the same in both servers)
+and `following`. Static files are open too — the app shell
+has to load before a device can show the prompt. `GET /api/lan` (host
+only) answers `{ lan, urls, password?, name, addresses: [{ address,
+network }], port, firewall }` — `addresses` always, sharing or not;
+`firewall` is true in the desktop app. `POST /api/lan` (host only)
 accepts `{ lan?: boolean, password?: string, regenerate?: true }`;
 passwords are trimmed and must be 8–64 printable ASCII characters.
-`GET/POST /api/follow` (local only) read and set `{ url, password }`
-(`{ url: null }` stops); a follower relays `/api/data`, `/api/import`,
-`/api/clear` and `/api/collection/*` verbatim with its stored bearer,
-turning the followed PC's 401/403 into 502. Unparseable JSON bodies get
-400.
+`GET /api/discover` (local only) answers `{ found: [{ url, name,
+following, network }] }` — `network` is the adapter the sweep went out
+on, or "Tailscale". `GET/POST /api/follow` (local only) read and set
+`{ url, password }` (`{ url: null }` stops); GET pings the followed PC
+with the stored code and adds `name`, `reachable` and — when it isn't —
+`problem`: one of the connection reasons below, or `wrong-password`,
+`sharing-off`, `is-follower`. POST answers `{ url, name }` or
+`{ error, reason }` with the reasons listed below. A follower relays
+`/api/data`, `/api/import`, `/api/clear` and `/api/collection/*`
+verbatim with its stored bearer, turning the followed PC's 401/403 into
+502. `POST /api/firewall` (local only, desktop app) runs one elevated
+`netsh` — delete, then add, an inbound rule named "MyRoom" for this
+executable on TCP 13180, Private and Public profiles — behind Windows'
+own administrator confirmation: 200, 409 `reason: cancelled` when the
+confirmation is declined, 500 `reason: failed`. `cmd.exe` and
+`netsh.exe` are run by their full System32 path (a bare name is looked
+up in folders the user can write to, and whatever answered would be
+what gets elevated), and a request from `Origin: null` — a sandboxed
+iframe as much as the `file://` wallpaper — gets 403: only MyRoom's own
+window may raise that prompt. Unparseable JSON bodies
+get 400.
 
 ### Two PCs, one room: following
 
@@ -133,20 +171,46 @@ The password alone doesn't link two PCs. Each PC running a companion
 (desktop app or script) has its own `data.json`; typing the same
 password into both changes nothing — a password is the key to *one*
 room, the one on the PC that shows it. To make a second PC live in the
-first PC's room, the second PC **follows** it:
+first PC's room, the second PC **joins** (follows) it:
 
-1. On PC 1: Settings → Your data → **Share on this Wi-Fi** on. Note the
-   address and the sync password shown there.
-2. On PC 2: Settings → Your data → **Follow another PC's room** → enter
-   that address and password → **Follow**. PC 2 checks PC 1 answers with
-   that password, remembers both (`companion.json` → `follow`), and
-   reloads.
+1. On PC 1: Settings → Sync → **Share this room** on.
+2. On PC 2: Settings → Sync → **Join another PC's room**. PC 2's
+   companion looks for companions that are sharing (`GET /api/discover`)
+   and lists them by name:
+   - **its own private networks** — every host of each RFC 1918 subnet
+     it is on (192.168/16, 10/8, 172.16/12), a larger one narrowed to the
+     /24 around the PC, /31–/32 links and virtual switches skipped.
+     Networks with public addresses (a campus or café Wi-Fi) are never
+     swept: knocking on 253 strangers' machines would be a port scan —
+     the card says so when that's why nothing was found;
+   - **its owner's Tailscale devices** — the online peers in
+     `tailscale status --json` with this PC's own `UserID`, when
+     Tailscale is installed; a company tailnet's colleagues and nodes
+     shared in by someone else (`ShareeNode`) are never asked. This is
+     how a laptop on campus finds the PC at home.
+
+   Each is asked `/api/ping` only — ~128 at a time, 700 ms each,
+   **never with a password**, never following a redirect (anything on
+   the network could otherwise bounce the sweep back into this PC's own
+   API), and never reading more than a ping's worth of answer. Pick PC 1, enter its sync code, **Join**.
+   Anything the search can't see can be typed as a name or address
+   instead, with this PC's own address shown beside the field so it
+   isn't typed by mistake. PC 2 checks PC 1 answers with that code,
+   remembers both (`companion.json` → `follow`), and reloads.
+
+A refused join says why, and each reason has its own advice in the Sync
+card: *unreachable* (PC 1 not running, not sharing, behind the firewall,
+or on another network), *wrong-password*, *sharing-off*, *is-follower*,
+*self*, *host-name* (PC 1 won't answer to that name — use its IP or plain
+name), *not-myroom*, *bad-address*, *bad-password*. While following, the
+card shows whether PC 1 answered just now and, if not, why — and when
+PC 1's code has changed it takes the new one right there.
 
 From then on PC 2's companion is a relay: every data request from
 anything on PC 2 — the wallpaper, the new-tab extension, a browser tab,
 the MCP server — is forwarded to PC 1 with the password, and answered
 from PC 1's file. Nothing is copied; PC 2's own data waits untouched
-until **Stop following**. Only PC 2 itself is relayed: a phone that had
+until **Go back to this PC's own room**. Only PC 2 itself is relayed: a phone that had
 paired with PC 2 gets "this PC follows another room — pair with that PC
 instead" (409), because PC 1's owner never handed that phone PC 1's
 password. Sharing is hidden on PC 2 while it follows, and
@@ -159,8 +223,8 @@ relayed twice.
 When PC 1 is asleep or off the network, PC 2 gets 502s ("couldn't reach
 the room on …") rather than stale data, and if PC 1's password changes
 the relay answers 502 with the reason instead of a 401 — a 401 would
-make PC 2's own app think *its* password had gone stale. Fix it under
-Settings on PC 2 by following again with the new password.
+make PC 2's own app think *its* password had gone stale. PC 2's Sync
+card says the code changed and asks for the new one in place.
 
 ### Which pages may talk to it
 
@@ -402,9 +466,17 @@ backup**. From then on every surface shares the file.
 ## Boundaries
 
 - By default the API binds to `127.0.0.1` only — nothing is exposed to
-  the network. "Share on this Wi-Fi" rebinds it to `0.0.0.0` so other
+  the network. "Share this room" rebinds it to `0.0.0.0` so other
   devices on the same network can reach it, gated by the sync password.
-  Nothing ever leaves the local network — there is no cloud relay.
+- Discovery only ever asks "is a companion here?" (`/api/ping`, no
+  password) and only when someone presses *Join another PC's room*. A
+  request with no password at all is not counted as a wrong guess, so
+  repeated searches never trip the guessing throttle. A sharing PC's
+  ping answers with its host name — which is what the list shows, and
+  which anyone on the network can therefore read while sharing is on
+  (Windows already announces it there). The sweep stays on private
+  networks and the owner's own Tailscale devices. Nothing ever goes
+  through a cloud relay.
 - The password travels as a bearer token over plain HTTP, and is stored
   readable in `companion.json` so the host can show it. It keeps
   strangers on the network out of your data; it is not encryption. On a

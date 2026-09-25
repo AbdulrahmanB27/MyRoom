@@ -1,6 +1,6 @@
 [package]
 name = "myroom-desktop"
-version = "0.1.1"
+version = "0.1.2"
 description = "MyRoom companion - tray app serving one local dataset to every surface"
 edition = "2021"
 
@@ -17,19 +17,27 @@ tiny_http = "0.12"
 # OS randomness for the sync pairing code; already in the tree via tauri.
 getrandom = "0.3"
 # Live-wallpaper mode (src/wallpaper.rs): the desktop's WorkerW layer,
-# low-level input hooks, and Explorer's icon hit-test. Already in the tree.
+# low-level input hooks, and Explorer's icon hit-test. The companion
+# (src/server.rs): this PC's name and network adapters, retiring a listener on a
+# rebind, and the elevated firewall helper. Already in the tree.
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinSock",
   "Win32_System_Diagnostics_Debug",
   "Win32_System_LibraryLoader",
   "Win32_System_Memory",
   "Win32_System_Power",
   "Win32_System_Recovery",
+  "Win32_System_Registry",
+  "Win32_System_SystemInformation",
   "Win32_System_StationsAndDesktops",
   "Win32_System_Threading",
   "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
 # Input forwarding rides WebView2's DevTools protocol (also in the tree via wry).

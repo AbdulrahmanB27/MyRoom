@@ -8,7 +8,14 @@ import { getCompanionUrl } from './companionDetect'
  * holds the data may read or change them; the companion answers 403 to
  * anyone else, so views only offer these to `getCompanionAuth() === 'local'`.
  */
-export type { FollowState, SharingState, SharingUpdate } from '@/adapters/companion/companionApi'
+export type {
+  DiscoveredRoom,
+  FollowFailure,
+  FollowState,
+  OwnAddress,
+  SharingState,
+  SharingUpdate,
+} from '@/adapters/companion/companionApi'
 export { SharingError } from '@/adapters/companion/companionApi'
 
 export const getSharing = () => api.getSharing(getCompanionUrl() ?? '')
@@ -20,3 +27,9 @@ export const getFollow = () => api.getFollow(getCompanionUrl() ?? '')
 
 export const updateFollow = (target: { url: string; password: string } | null) =>
   api.updateFollow(getCompanionUrl() ?? '', target)
+
+/** Other PCs on this network that are sharing a room. */
+export const discoverRooms = () => api.discoverRooms(getCompanionUrl() ?? '')
+
+/** Desktop app only (`SharingState.firewall`): one Windows confirmation, then other devices can reach this PC. */
+export const allowThroughFirewall = () => api.allowThroughFirewall(getCompanionUrl() ?? '')

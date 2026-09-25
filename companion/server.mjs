@@ -3,11 +3,12 @@
 // It is deliberately a dumb record store — all entity logic (ids,
 // timestamps, queries) lives in the shared client-side entityOps, so
 // adapters can never drift. See docs/COMPANION.md.
+import { execFile } from 'node:child_process'
 import { randomInt, timingSafeEqual } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { createServer } from 'node:http'
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync, existsSync } from 'node:fs'
-import { networkInterfaces } from 'node:os'
+import { hostname, networkInterfaces } from 'node:os'
 import { dirname, extname, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -101,6 +102,8 @@ function bearerToken(req) {
 // extension, browser, MCP — shows that room. Nothing is copied; the data
 // stays on the PC being followed.
 const FOLLOW_TIMEOUT_MS = 8000
+// GET /api/follow asks on every look, so Settings can say whether the room is really there.
+const FOLLOW_CHECK_TIMEOUT_MS = 2000
 /** Data routes that a follower relays; ping, sharing and follow itself stay local. */
 const RELAYED = /^\/api\/(data|import|clear|collection(\/|$))/
 // Stamped on every relayed request. A companion that follows someone and
@@ -122,6 +125,157 @@ export function normalizeFollowUrl(value) {
     return undefined
   }
 }
+
+// ---- this PC on the network ------------------------------------------------
+// Joining another PC takes its address, so Settings always shows this PC's
+// own, and can sweep the network for other PCs that are sharing — asking
+// each one only "are you a companion?", never with the sync password.
+const DISCOVER_TIMEOUT_MS = 700
+const DISCOVER_PARALLEL = 128
+
+const ipv4ToNumber = (ip) => ip.split('.').reduce((n, part) => n * 256 + Number(part), 0)
+const numberToIpv4 = (n) => [24, 16, 8, 0].map((shift) => Math.floor(n / 2 ** shift) % 256).join('.')
+
+/** RFC 1918 — the ranges home and office networks use. Nothing else is ever swept. */
+function isPrivateLan(ip) {
+  const [a, b] = ip.split('.').map(Number)
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+}
+
+/**
+ * A switch inside this PC — Hyper-V, WSL and Docker ("vEthernet (…)"),
+ * VirtualBox, VMware — rather than a network other devices are on. Its
+ * private address would otherwise pass for this PC's own.
+ */
+function isVirtualAdapter(network) {
+  return /^vEthernet|virtualbox|vmware|hyper-v|docker|\bwsl\b/i.test(network)
+}
+
+/**
+ * Home Wi-Fi ranges first (192.168/16, 10/8, 172.16/12), then anything
+ * else (a campus network's public address), then 100.64/10 — carrier NAT,
+ * where Tailscale lives — and virtual adapters last, so the network the
+ * PC is actually plugged into leads.
+ */
+function addressRank(ip, network) {
+  if (isVirtualAdapter(network)) return 5
+  const [a, b] = ip.split('.').map(Number)
+  if (a === 192 && b === 168) return 0
+  if (a === 10) return 1
+  if (a === 172 && b >= 16 && b <= 31) return 2
+  if (a === 100 && b >= 64 && b <= 127) return 4
+  return 3
+}
+
+function prefixLength(net) {
+  const fromCidr = net.cidr?.split('/')[1]
+  if (fromCidr !== undefined) return Number(fromCidr)
+  return net.netmask.split('.').reduce((bits, part) => bits + Number(part).toString(2).replaceAll('0', '').length, 0)
+}
+
+/**
+ * This PC's own IPv4 addresses (no loopback, no self-assigned 169.254) with
+ * the network each is on and its prefix length — the address another PC on
+ * the same Wi-Fi can use first, ties in interface order.
+ */
+export function ownAddresses(interfaces = networkInterfaces()) {
+  const found = []
+  for (const [network, nets] of Object.entries(interfaces)) {
+    for (const net of nets ?? []) {
+      if (net.family !== 'IPv4' && net.family !== 4) continue
+      if (net.internal || net.address.startsWith('127.') || net.address.startsWith('169.254.')) continue
+      found.push({ address: net.address, network, prefix: prefixLength(net) })
+    }
+  }
+  return found.sort((a, b) => addressRank(a.address, a.network) - addressRank(b.address, b.network)) // stable
+}
+
+/**
+ * The addresses a sweep tries: every host of each of this PC's subnets, a
+ * bigger one narrowed to the /24 around this PC, point-to-point links
+ * (/31, /32 — Tailscale) skipped, this PC's own addresses left out. Only
+ * private (RFC 1918) networks are swept: on a campus or café network with
+ * public addresses, knocking on 253 strangers' machines is a port scan.
+ */
+export function sweepCandidates(addresses) {
+  const own = new Set(addresses.map((entry) => entry.address))
+  const candidates = new Set()
+  for (const { address, prefix, network = '' } of addresses) {
+    if (!(prefix <= 30) || !isPrivateLan(address) || isVirtualAdapter(network)) continue
+    const size = 2 ** (32 - Math.max(prefix, 24))
+    const start = ipv4ToNumber(address) - (ipv4ToNumber(address) % size)
+    for (let host = start + 1; host < start + size - 1; host++) {
+      const ip = numberToIpv4(host)
+      if (!own.has(ip)) candidates.add(ip)
+    }
+  }
+  return [...candidates]
+}
+
+/**
+ * The IPv4 address of every one of *this user's* Tailscale devices that is
+ * online, from `tailscale status --json` — PCs that aren't on the same
+ * Wi-Fi (a laptop on campus, the PC at home) but can still reach each
+ * other. Devices of anyone else — a company tailnet's colleagues, a node
+ * shared in by a friend, Mullvad exit nodes — are never asked.
+ */
+export function tailscalePeerAddresses(status) {
+  const owner = status?.Self?.UserID
+  if (owner === undefined) return []
+  return Object.values(status?.Peer ?? {})
+    .filter((peer) => peer?.Online === true && peer.UserID === owner && peer.ShareeNode !== true)
+    .map((peer) => (peer.TailscaleIPs ?? []).find((ip) => /^\d+\.\d+\.\d+\.\d+$/.test(ip)))
+    .filter(Boolean)
+}
+
+const TAILSCALE_COMMANDS = ['tailscale', 'C:\\Program Files\\Tailscale\\tailscale.exe']
+
+/** This PC's Tailscale devices that are online — none when Tailscale isn't here or isn't up. */
+async function tailscalePeers() {
+  for (const command of TAILSCALE_COMMANDS) {
+    const stdout = await new Promise((done) => {
+      execFile(command, ['status', '--json'], { timeout: 1500, windowsHide: true }, (error, out) => done(error ? undefined : out))
+    })
+    if (stdout === undefined) continue
+    try {
+      return tailscalePeerAddresses(JSON.parse(stdout))
+    } catch {
+      return []
+    }
+  }
+  return []
+}
+
+/** Whether a companion answers at `base`: `{ url, name, following, network }`, or undefined. */
+async function pingRoom({ base, network }) {
+  try {
+    // Never follow a redirect: anything on the network could otherwise
+    // bounce the sweep into this PC's own API (and around again).
+    const response = await fetch(`${base}/api/ping`, { redirect: 'error', signal: AbortSignal.timeout(DISCOVER_TIMEOUT_MS) })
+    const body = await response.json()
+    if (body?.app !== 'myroom-companion') return undefined
+    const name = typeof body.name === 'string' && body.name ? body.name : new URL(base).hostname
+    return { url: base, name, following: body.following === true, ...(network ? { network } : {}) }
+  } catch {
+    return undefined
+  }
+}
+
+/** `task` over every item, at most `limit` at a time; results in item order. */
+async function inParallel(items, limit, task) {
+  const results = []
+  let next = 0
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++
+      results[index] = await task(items[index])
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return results
+}
+
+const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 
 // ---- browser origin gate ---------------------------------------------------
 // Loopback trust means any web page open on this PC could otherwise read
@@ -156,7 +310,7 @@ export function isAllowedOrigin(origin, hostHeader) {
   }
 }
 
-export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, staticDir, lan } = {}) {
+export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, staticDir, lan, discoverCandidates } = {}) {
   // ---- LAN sharing -------------------------------------------------------
   // Off = localhost only (nothing on the network can see the server).
   // On = bound to 0.0.0.0 so devices on the same Wi-Fi share this data,
@@ -226,20 +380,28 @@ export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, sta
       failures.delete(peer)
       return 'ok'
     }
+    // No password at all is not a guess: another PC's discovery sweep asks
+    // without one, and must still get its answer in time.
+    if (bearerToken(req) === undefined) return 'required'
     const count = (failures.get(peer) ?? 0) + 1
     failures.set(peer, count)
     if (count === FREE_GUESSES + 1) console.warn(`[companion] repeated wrong sync passwords from ${peer}`)
     if (count > FREE_GUESSES) await new Promise((wake) => setTimeout(wake, THROTTLE_MS))
     return 'required'
   }
-  const lanState = () => ({ lan: lanEnabled, urls: lanUrls(), password })
-  function lanUrls() {
-    if (!lanEnabled) return []
-    const activePort = server.address()?.port ?? port
-    return Object.values(networkInterfaces())
-      .flat()
-      .filter((net) => net && net.family === 'IPv4' && !net.internal)
-      .map((net) => `http://${net.address}:${activePort}`)
+  // The configured port while a rebind has the server closed.
+  const activePort = () => server.address()?.port ?? port
+  function lanState() {
+    const addresses = ownAddresses()
+    return {
+      lan: lanEnabled,
+      urls: lanEnabled ? addresses.map(({ address }) => `http://${address}:${activePort()}`) : [],
+      password,
+      name: hostname(),
+      addresses: addresses.map(({ address, network }) => ({ address, network })),
+      port: activePort(),
+      firewall: false, // only the desktop app can ask Windows (POST /api/firewall)
+    }
   }
 
   // ---- file-backed store -------------------------------------------------
@@ -292,29 +454,35 @@ export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, sta
     return raw.length ? JSON.parse(raw.toString('utf8')) : undefined
   }
 
-  /** Ask a companion who we are to it, with a password: `{ auth, following }`, or an error string. */
-  async function probeUpstream(url, key) {
+  /**
+   * Ask a companion who we are to it, with a password: `{ auth, following, name }`,
+   * or `{ reason, error }` (a FollowFailure) when no companion answered.
+   */
+  async function probeUpstream(url, key, timeoutMs = FOLLOW_TIMEOUT_MS) {
     try {
       const response = await fetch(`${url}/api/ping`, {
         headers: { authorization: `Bearer ${key}` },
-        signal: AbortSignal.timeout(FOLLOW_TIMEOUT_MS),
+        redirect: 'error',
+        signal: AbortSignal.timeout(timeoutMs),
       })
-      const body = await response.json().catch(() => ({}))
+      const body = (await response.json().catch(() => undefined)) ?? {}
       if (response.status === 403 && body.error === 'unexpected host') {
-        return { error: `${url} only answers to its IP address or .local name — enter one of those` }
+        return { reason: 'host-name', error: `${url} won't answer to that name — use its IP address or plain PC name` }
       }
-      if (!response.ok || body.app !== 'myroom-companion') return { error: `${url} is not a MyRoom companion` }
-      return { auth: body.auth ?? 'local', following: body.following === true }
+      if (!response.ok || body.app !== 'myroom-companion') {
+        return { reason: 'not-myroom', error: `${url} is not a MyRoom companion` }
+      }
+      const name = typeof body.name === 'string' && body.name ? body.name : undefined
+      return { auth: body.auth ?? 'local', following: body.following === true, name }
     } catch {
-      return { error: `couldn't reach ${url} — is that PC awake, on this network, and sharing?` }
+      return { reason: 'unreachable', error: `couldn't reach ${url} — is that PC awake, on this network, and sharing?` }
     }
   }
 
-  /** Whether a follow target is this very companion (by any of its addresses). */
-  async function isSelf(url) {
-    const target = new URL(url)
-    if (Number(target.port) !== (server.address()?.port ?? port)) return false
-    const own = new Set([
+  /** Every address this PC answers to without asking DNS. */
+  const ownHosts = () =>
+    new Set([
+      'localhost',
       '127.0.0.1',
       '::1',
       ...Object.values(networkInterfaces())
@@ -322,14 +490,49 @@ export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, sta
         .filter(Boolean)
         .map((net) => net.address),
     ])
-    const host = target.hostname.replace(/^\[|\]$/g, '')
-    if (host === 'localhost' || own.has(host)) return true
+  const hostOf = (target) => target.hostname.replace(/^\[|\]$/g, '')
+
+  /** Whether a follow target is this very companion (by any of its addresses). */
+  async function isSelf(url) {
+    const target = new URL(url)
+    if (Number(target.port) !== activePort()) return false
+    const own = ownHosts()
+    if (own.has(hostOf(target))) return true
     try {
-      const resolved = await lookup(host, { all: true })
+      const resolved = await lookup(hostOf(target), { all: true })
       return resolved.some((entry) => own.has(entry.address))
     } catch {
       return false
     }
+  }
+
+  /**
+   * Other companions this PC can reach: its own private network(s), swept,
+   * and its Tailscale devices. `{ url, name, following, network }` by name.
+   */
+  async function discover() {
+    const own = ownHosts()
+    let targets
+    if (discoverCandidates) {
+      targets = discoverCandidates()
+        .filter((base) => {
+          const target = new URL(base)
+          return !(Number(target.port) === activePort() && own.has(hostOf(target)))
+        })
+        .map((base) => ({ base }))
+    } else {
+      const seen = new Set()
+      targets = []
+      const add = (ip, network) => {
+        if (own.has(ip) || seen.has(ip)) return
+        seen.add(ip)
+        targets.push({ base: `http://${ip}:${DEFAULT_PORT}`, network })
+      }
+      for (const entry of ownAddresses()) for (const ip of sweepCandidates([entry])) add(ip, entry.network)
+      for (const ip of await tailscalePeers()) add(ip, 'Tailscale')
+    }
+    const answers = await inParallel(targets, DISCOVER_PARALLEL, pingRoom)
+    return answers.filter(Boolean).sort((a, b) => byText(a.name, b.name) || byText(a.url, b.url))
   }
 
   /** Forward a data request to the followed PC and relay its answer. */
@@ -346,6 +549,7 @@ export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, sta
           ...(body && body.length ? { 'content-type': 'application/json' } : {}),
         },
         body: body && body.length ? body : undefined,
+        redirect: 'error',
         signal: AbortSignal.timeout(FOLLOW_TIMEOUT_MS),
       })
     } catch {
@@ -373,9 +577,17 @@ export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, sta
     const auth = await authorize(req)
     const local = auth === 'local'
     // Discovery stays open: it tells a device whether it still owes the
-    // password, and reveals nothing but "a MyRoom companion lives here".
+    // password, and reveals nothing but "a MyRoom companion lives here, on
+    // this PC" — the name another PC's sweep lists it by.
     if (pathname === '/api/ping' && req.method === 'GET') {
-      return json(res, 200, { ok: true, app: 'myroom-companion', version: 1, auth, following: follow !== undefined })
+      return json(res, 200, {
+        ok: true,
+        app: 'myroom-companion',
+        version: 1,
+        auth,
+        following: follow !== undefined,
+        name: hostname(),
+      })
     }
     // Sharing and the password are managed on the PC that holds the data.
     if (pathname === '/api/lan' && !local) {
@@ -388,7 +600,22 @@ export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, sta
       return json(res, 403, { error: 'following is managed on this PC' })
     }
     if (pathname === '/api/follow' && req.method === 'GET') {
-      return json(res, 200, { url: follow?.url ?? null })
+      const current = follow
+      if (!current) return json(res, 200, { url: null })
+      // Not just "is it there": a PC that answers but turns the stored code
+      // away (its code changed) or now shows another room needs different
+      // advice from one that is off.
+      const probe = await probeUpstream(current.url, current.password, FOLLOW_CHECK_TIMEOUT_MS)
+      const problem =
+        probe.reason ??
+        (probe.auth === 'required'
+          ? 'wrong-password'
+          : probe.auth === 'off'
+            ? 'sharing-off'
+            : probe.following
+              ? 'is-follower'
+              : undefined)
+      return json(res, 200, { url: current.url, name: probe.name, reachable: problem === undefined, problem })
     }
     if (pathname === '/api/follow' && req.method === 'POST') {
       const body = await readBody(req)
@@ -397,19 +624,27 @@ export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, sta
         saveConfig()
         return json(res, 200, { url: null })
       }
+      // Every refusal says which kind it is, so Settings can give the right advice.
+      const refuse = (status, reason, error) => json(res, status, { error, reason })
       const url = normalizeFollowUrl(body?.url)
       const key = normalizePassword(body?.password)
-      if (!url) return json(res, 400, { error: 'enter the other PC\'s address, like 192.168.1.20:13180' })
-      if (!key) return json(res, 400, { error: `password must be ${PASSWORD_RULE}` })
-      if (await isSelf(url)) return json(res, 400, { error: "that's this PC — enter the other one's address" })
+      if (!url) return refuse(400, 'bad-address', "enter the other PC's address, like 192.168.1.20")
+      if (!key) return refuse(400, 'bad-password', `password must be ${PASSWORD_RULE}`)
+      if (await isSelf(url)) return refuse(400, 'self', "that's this PC — enter the other one's address")
       const probe = await probeUpstream(url, key)
-      if (probe.error) return json(res, 502, { error: probe.error })
-      if (probe.auth === 'required') return json(res, 401, { error: "that room's sync password didn't match" })
-      if (probe.auth === 'off') return json(res, 409, { error: 'sharing is switched off on that PC' })
-      if (probe.following) return json(res, 409, { error: 'that PC follows another room itself — follow that one instead' })
+      if (probe.reason) return refuse(502, probe.reason, probe.error)
+      if (probe.auth === 'required') return refuse(401, 'wrong-password', "that PC's sync password didn't match")
+      if (probe.auth === 'off') return refuse(409, 'sharing-off', 'sharing is switched off on that PC')
+      if (probe.following) return refuse(409, 'is-follower', 'that PC follows another room itself — join that one instead')
       follow = { url, password: key }
       saveConfig()
-      return json(res, 200, { url })
+      return json(res, 200, { url, name: probe.name })
+    }
+    if (pathname === '/api/discover' && !local) {
+      return json(res, 403, { error: 'looking for other PCs is done on this PC' })
+    }
+    if (pathname === '/api/discover' && req.method === 'GET') {
+      return json(res, 200, { found: await discover() })
     }
     if (pathname === '/api/lan' && req.method === 'POST') {
       const body = await readBody(req)

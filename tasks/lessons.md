@@ -128,6 +128,73 @@ A config file the user may touch by hand must survive the encodings
 their editors produce, and a merge-and-save must never be built on a
 read that failed: set the unreadable file aside first.
 
+## Sync failed three ways at once, and the UI invited the one that can never work (2026-09-24)
+
+### Problem
+The owner put the same sync password on both PCs and nothing synced;
+"Follow another PC's room" failed too.
+
+### Root Cause
+- **The model contradicted the natural action.** A sync password is the
+  key to *one* PC's room; typing it into both PCs' own Share boxes links
+  nothing — and the Share row's own help text said "Type it once on each
+  device", which reads exactly as that instruction.
+- **The network was never going to let them talk.** The other PC's port
+  13180 was silently filtered: on a Wi-Fi marked *Public*, Windows'
+  first-run firewall prompt pre-ticks only Private networks, so MyRoom
+  stays blocked unless someone ticks Public. And on the day, the laptop
+  was on the university Wi-Fi while the PC was at home — no local
+  network in common at all, only Tailscale.
+- **Friction everywhere else:** following needed the other PC's IP typed
+  by hand, and turning sharing on in the desktop app needed a restart
+  (its server bound once) that a small grey line mentioned.
+
+### Correct Solution
+One share, one join, no typing: Settings → Sync shows *This PC* (name
+and every address, labelled), **Share this room** (applies live in both
+servers; a one-click, UAC-confirmed **Allow MyRoom through Windows
+Firewall** in the desktop app), and **Join another PC's room**, which
+lists sharing PCs found on the PC's private networks and among its
+Tailscale devices, then asks for that PC's code. Every refusal comes
+back with a reason and its own advice. Verified live with a stand-in
+second PC joining the laptop's room over Tailscale through the real UI.
+
+A review then tightened it: the sweep never follows redirects (a device
+could bounce it into this PC's own API) and reads at most a ping's worth
+against one deadline; virtual switches (WSL, Hyper-V) are neither shown
+nor swept; Tailscale peers are only the owner's own devices; the
+elevated firewall helper runs cmd/netsh by full System32 path and
+refuses `Origin: null`. And the following view says *why* the other PC
+isn't there — a changed code is re-entered in place instead of leaving
+and joining again.
+
+### Rule
+Design for the first thing a person will try, and make it either work
+or explain itself on the spot. And a discovery feature must know where
+it is: sweep only private networks (never a campus or café's public
+range — that's a port scan) and never send a secret while looking.
+
+## "The listener stopped" arrived before its socket closed (2026-09-24)
+
+### Problem
+The test that stops sharing and binds the same port again failed now
+and then with AddrInUse, only when the whole Rust suite ran in parallel.
+
+### Root Cause
+`Listening::retire` waited for tiny_http's `recv()` to fail and called
+the socket closed. But tiny_http's accept thread pushes that error
+*before* it exits and drops the listener — the signal means "stopping",
+not "released". Production hid it behind rebind's retries.
+
+### Correct Solution
+After the signal, `retire` checks the port itself: it keeps connecting
+on loopback (50 ms each, a live listener accepts at once) until nothing
+answers.
+
+### Rule
+When a caller needs a resource *released*, confirm the resource, not
+another thread's announcement about it.
+
 ## One PC, three MyRooms: the wallpaper ran whatever the leftovers served (2026-09-24)
 
 ### Problem
@@ -138,7 +205,8 @@ to a blank brown screen; the same release on another PC was fine.
 Three leftovers from development, none of them the current app. The
 installed copy dated from Sep 19, before the input and freeze fixes.
 Windows' login entry pointed at the development build in
-`targetelease`, because first-run autostart registers whichever copy
+`target
+elease`, because first-run autostart registers whichever copy
 runs first and the flag that says "done" lives in the shared
 `companion.json`. And the Node companion script, installed during early
 setup, started at login and held port 13180 — so the desktop app, by
