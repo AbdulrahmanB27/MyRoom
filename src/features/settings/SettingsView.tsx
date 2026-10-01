@@ -1,4 +1,4 @@
-import { AlertTriangle, Download, KeyRound, ShieldCheck, Upload, Wifi } from 'lucide-react'
+import { AlertTriangle, Download, Keyboard, KeyRound, ShieldCheck, Upload, Wifi } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
@@ -9,7 +9,8 @@ import { createSettingsService } from '@/core/settings/settingsService'
 import { forgetCompanionKey, getCompanionAuth } from '@/core/storage/companionDetect'
 import { formatBytes, getStorageStatus } from '@/core/storage/persistence'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
-import { Button, Input, Panel, SectionHeader, Select } from '@/design/components'
+import { Button, Input, Kbd, Panel, SectionHeader, Select } from '@/design/components'
+import { useShortcutSheet } from '@/features/keyboard/shortcutSheetStore'
 import { AppearanceRow } from './AppearanceRow'
 import { ModuleSettingsSection } from './ModuleSettingsSection'
 import { SyncCard } from './SyncCard'
@@ -223,6 +224,18 @@ export function SettingsView() {
             void updateApp({ wallpaperMargins })
           }}
         />
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-2.5">
+          <div>
+            <span className="block text-sm">Keyboard shortcuts</span>
+            <span className="block text-xs text-ink-soft">
+              Every key MyRoom answers to right now — or press <Kbd>?</Kbd> anywhere.
+            </span>
+          </div>
+          {/* By mouse too: Wallpaper Engine gives the room no keyboard. */}
+          <Button size="sm" onClick={() => useShortcutSheet.getState().show()}>
+            <Keyboard className="size-3.5" /> Show
+          </Button>
+        </div>
       </Panel>
 
       <Panel className="space-y-1">

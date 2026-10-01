@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { HOME_STATE } from '@/core/settings/DefaultViewRoute'
 import { Tabs } from '@/design/components'
 import { QuickCapture } from '../components/QuickCapture'
 
@@ -34,7 +35,7 @@ export function IdeasLayout() {
 
   function handleCaptured() {
     setCapturedAt(Date.now())
-    if (activeId !== 'inbox') navigate(base)
+    if (activeId !== 'inbox') navigate(base, { state: HOME_STATE })
   }
 
   return (
@@ -46,7 +47,7 @@ export function IdeasLayout() {
         accent="var(--color-ideas)"
         onSelect={(id) => {
           const tab = tabs.find((candidate) => candidate.id === id)
-          navigate(tab?.segment ? `${base}/${tab.segment}` : base)
+          navigate(tab?.segment ? `${base}/${tab.segment}` : base, { state: { home: !tab?.segment } })
         }}
       />
       <Outlet context={{ capturedAt } satisfies IdeasOutletContext} />

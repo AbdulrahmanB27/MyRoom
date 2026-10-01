@@ -1,10 +1,10 @@
 import { Select } from '@/design/components'
-import { PRIORITY_LABELS, type TaskPriority, type TaskStatus } from '../schema'
+import { PRIORITY_LABELS, type TaskPriority } from '../schema'
 import type { Project } from '../schema'
-import type { TaskSort } from '../services/tasks.service'
+import type { TaskSort, TaskWhen } from '../services/tasks.service'
 
 export interface TaskFilterValue {
-  status: TaskStatus | ''
+  when: TaskWhen | ''
   priority: TaskPriority | 0
   projectId: string
   tag: string
@@ -13,7 +13,7 @@ export interface TaskFilterValue {
 
 const sortLabels: Record<TaskSort, string> = {
   priority: 'By priority',
-  due: 'By due date',
+  due: 'By date',
   newest: 'Newest first',
   oldest: 'Oldest first',
   updated: 'Recently updated',
@@ -28,14 +28,13 @@ export function TaskFilters({ projects, tags, value, onChange }: {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Select
-        aria-label="Filter by status"
-        value={value.status}
-        onChange={(event) => onChange({ ...value, status: event.target.value as TaskFilterValue['status'] })}
+        aria-label="Filter by list"
+        value={value.when}
+        onChange={(event) => onChange({ ...value, when: event.target.value as TaskFilterValue['when'] })}
       >
-        <option value="">Any status</option>
-        <option value="inbox">Inbox</option>
-        <option value="planned">Planned</option>
-        <option value="active">Active</option>
+        <option value="">Today or Later</option>
+        <option value="today">Today</option>
+        <option value="later">Later</option>
       </Select>
       <Select
         aria-label="Filter by priority"

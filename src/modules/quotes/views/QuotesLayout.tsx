@@ -2,7 +2,9 @@ import { Check, Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
-import { Button, Input, Tabs } from '@/design/components'
+import { HOME_STATE } from '@/core/settings/DefaultViewRoute'
+import { Button, Input, Tabs, UnsavedNotice } from '@/design/components'
+import { comboAria, useShortcut, useUnsavedEscape } from '@/design/keyboard'
 import { useQuotesService } from '../hooks/useQuotes'
 
 const tabs = [
@@ -32,6 +34,8 @@ export function QuotesLayout() {
   const [flash, setFlash] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(null)
   const [savedAt, setSavedAt] = useState(0)
+  const textRef = useRef<HTMLInputElement>(null)
+  useShortcut('n', () => textRef.current?.focus(), { label: 'New quote', scope: 'view' })
 
   const segment = pathname.slice(base.length).split('/').filter(Boolean)[0] ?? ''
   const activeId = tabs.find((tab) => tab.segment === segment)?.id ?? 'library'
@@ -45,8 +49,11 @@ export function QuotesLayout() {
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => setFlash(false), 1500)
     setSavedAt(Date.now())
-    if (activeId !== 'library') navigate(base)
+    if (activeId !== 'library') navigate(base, { state: HOME_STATE })
   }
+
+  // A quote can be long: leaving with one typed warns first, and Ctrl+S saves it.
+  const confirming = useUnsavedEscape({ dirty: text.trim() !== '', onSave: () => void save(), saveLabel: 'Save quote' })
 
   return (
     <div className="space-y-5">
@@ -58,10 +65,12 @@ export function QuotesLayout() {
         }}
       >
         <Input
+          ref={textRef}
           value={text}
           onChange={(event) => setText(event.target.value)}
           placeholder="Words worth keeping close"
           aria-label="Quote text"
+          aria-keyshortcuts={comboAria('n')}
           autoComplete="off"
           className="min-w-56 flex-[2]"
         />
@@ -77,6 +86,7 @@ export function QuotesLayout() {
           {flash ? <Check className="size-4" /> : <Plus className="size-4" />}
           {flash ? 'Saved' : 'Save quote'}
         </Button>
+        <UnsavedNotice show={confirming} className="basis-full" />
       </form>
       <Tabs
         items={tabs}
@@ -84,7 +94,7 @@ export function QuotesLayout() {
         accent="var(--color-quotes)"
         onSelect={(id) => {
           const tab = tabs.find((candidate) => candidate.id === id)
-          navigate(tab?.segment ? `${base}/${tab.segment}` : base)
+          navigate(tab?.segment ? `${base}/${tab.segment}` : base, { state: { home: !tab?.segment } })
         }}
       />
       <Outlet context={{ savedAt } satisfies QuotesOutletContext} />

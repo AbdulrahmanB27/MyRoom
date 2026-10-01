@@ -11,11 +11,11 @@ export interface TaskListProps {
   onChanged: () => void
   emptyTitle: string
   emptyDescription: string
-  showStatus?: boolean
+  showLater?: boolean
   cardActions?: (task: Task) => ReactNode
 }
 
-export function TaskList({ tasks, onChanged, emptyTitle, emptyDescription, showStatus, cardActions }: TaskListProps) {
+export function TaskList({ tasks, onChanged, emptyTitle, emptyDescription, showLater, cardActions }: TaskListProps) {
   const service = useTasksService()
   const projects = useAsyncValue(() => service.listProjects(true), [service]) ?? []
   const titleById = new Map(projects.map((project) => [project.id, project.title]))
@@ -35,7 +35,7 @@ export function TaskList({ tasks, onChanged, emptyTitle, emptyDescription, showS
           key={task.id}
           task={task}
           onChanged={onChanged}
-          showStatus={showStatus}
+          showLater={showLater}
           projectTitle={task.projectId ? titleById.get(task.projectId) : undefined}
           actions={cardActions?.(task)}
         />

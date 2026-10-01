@@ -90,6 +90,8 @@ Responsible for:
 - layout patterns
 - motion rules
 - icons and visual consistency
+- the keyboard: one keydown dispatcher and the hooks that register
+  shortcuts and Escape steps (`src/design/keyboard`, below)
 
 ### Adapter Layer
 Responsible for:
@@ -169,6 +171,22 @@ Contains:
 - layout patterns
 - icons
 - motion
+- keyboard
+
+#### `/src/design/keyboard`
+The keyboard layer, shared by every shell and module. Pure combo
+parsing and matching (`keymap.ts`, on `event.key` only — the desktop
+wallpaper forwards keys without `event.code`), platform wording
+(`platform.ts`: Ctrl vs ⌘), and the registry (`shortcuts.ts`): each
+shell mounts the one window listener through `RuntimeProvider`
+(`useKeyboardDispatcher`); components register what they answer to while
+mounted — `useShortcut` / `useShortcuts` (scope `'view'` for a module's
+own keys beats `'shell'` for the hub's), `useEscapeLayer` (a rung on the
+Escape ladder: dialog → editor → a focused field → view → shell), and
+`useUnsavedEscape` (Escape leaves, but warns once over unsaved work;
+Ctrl/⌘+S saves). The help sheet (`src/features/keyboard`) lists whatever
+is registered right now, so it can't go stale. The rules live at the top
+of `shortcuts.ts`; the keys themselves in NAVIGATION_MODEL.md.
 
 ### `/src/modules`
 All real product modules.
@@ -184,6 +202,7 @@ Examples:
 - global search
 - quick add
 - export/import
+- keyboard (the hub's global keys and the shortcut sheet)
 
 ### `/src/adapters`
 Concrete storage implementations.

@@ -177,6 +177,48 @@ All modules should prefer shared components for:
   tooltip is drawn in the page (`[data-tip]` in `src/styles/index.css`),
   never with the `title` attribute — native tooltips are separate windows
   that don't surface inside the desktop wallpaper layer.
+- key caps: `Kbd` for one key, `KbdCombo` for a combo in the platform's
+  words (`mod+k` reads Ctrl K, ⌘ K on a Mac); in a tooltip or placeholder,
+  `comboText()` from `@/design/keyboard`
+
+## Keyboard
+
+Every key is registered through `@/design/keyboard` (docs/ARCHITECTURE.md);
+nothing adds its own `keydown` listener to the window. The rules:
+
+- **Single keys never fire while typing.** In a text field, textarea,
+  select or combobox, `n`, `/`, digits and `?` are just typing. Ctrl/⌘/Alt
+  combos fire there only when they ask to (`allowInInputs`), like Ctrl+K
+  and Ctrl+S.
+- **Nearest wins.** A module view's keys (scope `'view'`) beat the hub's
+  global ones (`'shell'`); the help sheet shows what a key does *here*.
+- **A dialog owns the keyboard.** While a `Modal` is open, nothing fires
+  but what the dialog itself registered.
+- **Escape is one step back per press**, the first that applies: the
+  open dialog → the room editor → a focused field (one with text, or in
+  a form that holds text, is only left, keeping it) → the view (a detail
+  back to its list) → the shell (a room overlay closes; simple mode goes
+  Home). A view or shell rung may decline (return `false`) and the
+  ladder goes on. A control that uses Escape itself (an open `Select`
+  list, a field's own draft: a half-typed tag, a rename) calls
+  `preventDefault` in its `onKeyDown` and the ladder skips that press.
+- **Unsaved work is never lost to a key.** Anything with a Save button
+  uses `useUnsavedEscape`: the first Escape over unsaved changes only
+  shows `UnsavedNotice` ("Unsaved changes — Esc again to discard, Ctrl+S
+  to save") for three seconds — with or without somewhere to go back to
+  — and the shortcuts that leave the view (registered with `leaves`:
+  search, the digits, Settings, M) are held the same way. Ctrl/⌘+S and
+  Ctrl/⌘+Enter save from anywhere, fields included, and keep focus where
+  it was; a reload after a save keeps whatever was typed since
+  (`keepTyped` in `core/utils/drafts`).
+- **Say the key where the control is.** Buttons and fields with a
+  shortcut carry `aria-keyshortcuts` (`comboAria()`); icon buttons add the
+  key to their `data-tip` (`Settings · ,`).
+
+`Modal` is the reference: Escape closes it (the top rung), focus moves in
+on open (an `autoFocus` field keeps it, else the body's first control),
+Tab and Shift+Tab stay inside, and focus returns where it was on close.
+`Tabs` is one Tab stop; ←/→ move and select, Home/End jump to the ends.
 
 ## Widget Design Rules
 
@@ -224,6 +266,6 @@ Always support:
 
 - readable contrast
 - large enough tap targets
-- keyboard access where relevant
+- keyboard access everywhere it matters (see Keyboard above)
 - reduced motion option later
 - a non-room path to every important feature

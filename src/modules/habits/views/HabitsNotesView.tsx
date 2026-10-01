@@ -40,7 +40,7 @@ export function HabitsNotesView() {
               tabIndex={0}
               onClick={() => navigate(`${base}/day/${log.date}`)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') navigate(`${base}/day/${log.date}`)
+                if (event.key === 'Enter' && event.target === event.currentTarget) navigate(`${base}/day/${log.date}`)
               }}
               className="cursor-pointer p-4"
             >

@@ -92,3 +92,11 @@ and asks for the new one.
 
 A phone on the same Wi-Fi opens the address shown under *Share this
 room* in its browser, and enters the code once.
+
+## Keyboard
+
+Press **?** to see every shortcut that works where you are. **Esc**
+closes or goes back, one step per press. **N** adds something new, **/**
+or **Ctrl+K** searches, and **1**–**9** open your modules. On the desktop
+wallpaper, click the room first — its keys are the room's until you
+click something else. (Wallpaper Engine gives wallpapers no keyboard.)

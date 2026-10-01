@@ -5,7 +5,7 @@ export interface TasksSettings extends Record<string, unknown> {
 }
 
 export const tasksSettingsDefaults: TasksSettings = {
-  defaultView: 'inbox',
+  defaultView: 'today',
 }
 
 export const tasksSettings: ModuleSettingsDefinition = {
@@ -16,18 +16,20 @@ export const tasksSettings: ModuleSettingsDefinition = {
       label: 'Opens on',
       kind: 'select',
       options: [
-        { value: 'inbox', label: 'Inbox' },
         { value: 'today', label: 'Today' },
+        { value: 'later', label: 'Later' },
         { value: 'projects', label: 'Projects' },
-        { value: 'all', label: 'All Tasks' },
+        { value: 'all', label: 'All' },
       ],
     },
   ],
 }
 
+/** Every view has its own segment. A stored 'inbox' (the old home) opens Today. */
 export const tasksViewPaths: Record<string, string> = {
-  inbox: '',
   today: 'today',
+  later: 'later',
   projects: 'projects',
   all: 'all',
+  inbox: 'today',
 }

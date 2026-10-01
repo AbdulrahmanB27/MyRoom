@@ -131,12 +131,11 @@ A standalone module should include:
 - Notes
 
 ### Tasks
-- Inbox
 - Today
+- Later
 - Projects
-- All Tasks
-- Completed
-- Archived
+- All
+- Done (Archived reached from it)
 
 ### Goals
 - Active Goals
@@ -177,6 +176,73 @@ Examples:
 
 ### Module Quick Add
 Inside each module and optionally on room objects.
+
+## Keyboard
+
+The same keys in every shell; a shell only adds what belongs to it.
+`?` shows every key that works where you are — read from what is
+registered at that moment. Settings → *Keyboard shortcuts* opens the
+same sheet by mouse.
+
+### Global keys (room and simple mode)
+
+| Key | Does |
+| --- | --- |
+| `Ctrl+K` or `/` | Search everything: the dashboard overlay's search (room) or Home's (simple), focused. `Ctrl+K` works from inside a field too. |
+| `N` | Quick add |
+| `1`–`9` | Open the first nine modules, in the order the shell shows them |
+| `0` | The dashboard (room) or Home (simple) |
+| `,` | Settings |
+| `M` | Switch to simple mode / to the room (simple mode offers it where it offers the room) |
+| `?` | Keyboard shortcuts |
+
+Standalone mode has no hub to search, add to or go to: only `?`, `,`
+(the module's own settings) and the module's keys.
+
+### Module keys (every shell, standalone included)
+
+| Key | Does |
+| --- | --- |
+| `N` | Focus the module's capture field: New idea, New task, New goal, New quote — New habit on Habits → Habits. Where a view has no capture field, the hub's Quick add answers instead. |
+| `/` | Focus the module's own search: Ideas → All Ideas, Tasks → All, Quotes → Library. Elsewhere `/` is the global search. |
+| `Esc` | In a detail view (an idea, task, goal, quote, or a past day in Habits), back to the list, the way its back link goes |
+| `Ctrl+S`, `Ctrl+Enter` | Save a detail view (Habits: the day's note), from inside a field too |
+| `←` `→` | Move between a module's tabs while one has focus (`Home`/`End` jump to the ends) |
+
+A module view's keys win over the global ones, so `N` in Tasks focuses
+Tasks' own field, not Quick add. Modules never bind digits, `,`, `?`,
+`M` or `Ctrl+K` — those belong to the hub.
+
+### Escape
+
+One step back per press — the first that applies:
+
+1. an open dialog (Quick add, the shortcut sheet, standalone settings) closes
+2. the room editor cancels
+3. a focused field is left — one with text (or in a form that holds
+   text) keeps it and stops there; an empty one lets the press go on
+4. a detail view goes back to its list
+5. the shell: a room overlay closes; simple mode goes Home
+6. otherwise whatever has focus is let go.
+
+Unsaved work takes one more press: the first Escape over unsaved changes
+(a detail view, the room editor, a day's note, a quote being added) only
+says *Unsaved changes — Esc again to discard, Ctrl+S to save* for three
+seconds. The global keys that leave the view (Ctrl+K and /, the digits,
+`,`, `M`) wait the same way.
+
+### Room editor
+
+`Esc` cancels (with the unsaved guard), `Ctrl+S` or `Ctrl+Enter` saves
+the room. The global keys are off while editing; `?` still works.
+
+### On the desktop wallpaper
+
+The desktop app forwards keys to the room after a click on it; they stay
+the room's until a click lands anywhere else (an icon, the taskbar,
+another window). Wallpaper Engine blocks keyboard input to an imported
+wallpaper (docs/WALLPAPER_ENGINE.md): there the room is mouse-only, and
+the sheet opens from Settings.
 
 ## Mobile Rule
 

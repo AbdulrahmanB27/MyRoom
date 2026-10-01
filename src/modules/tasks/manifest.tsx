@@ -17,8 +17,8 @@ const toItemRef = (task: Task) => ({
 export const tasksManifest: ModuleManifest = {
   id: 'tasks',
   name: 'Tasks',
-  version: '0.2.0',
-  description: 'Capture first. Focus next.',
+  version: '0.3.0',
+  description: 'Today, and everything later.',
   icon: ListTodo,
   accentColor: 'var(--color-tasks)',
   category: 'execution',
@@ -27,11 +27,11 @@ export const tasksManifest: ModuleManifest = {
   basePath: 'tasks',
   collections: [TASKS_COLLECTION, PROJECTS_COLLECTION],
   navItems: [
-    { id: 'inbox', label: 'Inbox', path: '' },
     { id: 'today', label: 'Today', path: 'today' },
+    { id: 'later', label: 'Later', path: 'later' },
     { id: 'projects', label: 'Projects', path: 'projects' },
-    { id: 'all', label: 'All Tasks', path: 'all' },
-    { id: 'completed', label: 'Completed', path: 'completed' },
+    { id: 'all', label: 'All', path: 'all' },
+    { id: 'completed', label: 'Done', path: 'completed' },
     { id: 'archived', label: 'Archived', path: 'archived' },
   ],
   View: TasksModule,
@@ -56,21 +56,16 @@ export const tasksManifest: ModuleManifest = {
       return task && !task.archived ? toItemRef(task) : undefined
     },
     quickAdd: {
-      placeholder: 'Capture a task…',
+      placeholder: 'Add a task for today…',
       async add(storage, text) {
         await createTasksService(storage).captureTask({ title: text })
       },
     },
-    /** The desk planner shows today's load — nothing due, nothing shown. */
+    /** The desk planner shows today's load — nothing on Today, nothing shown. */
     async roomCard(storage) {
-      const { dueToday, criticalCount } = await createTasksService(storage).getWidgetOverview()
-      if (dueToday > 0) {
-        return {
-          text: `${dueToday} due today`,
-          attribution: criticalCount > 0 ? `${criticalCount} high priority` : undefined,
-        }
-      }
-      return criticalCount > 0 ? { text: `${criticalCount} high priority` } : undefined
+      const { today, overdue } = await createTasksService(storage).getWidgetOverview()
+      if (today === 0) return undefined
+      return { text: `${today} to do today`, attribution: overdue > 0 ? `${overdue} overdue` : undefined }
     },
   },
 }

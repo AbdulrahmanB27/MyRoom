@@ -40,6 +40,10 @@ export function TagInput({ tags, onChange }: { tags: string[]; onChange: (tags: 
           if (event.key === 'Enter' || event.key === ',') {
             event.preventDefault()
             add()
+          } else if (event.key === 'Escape' && draft) {
+            // Escape abandons a half-typed tag (leaving would add it, on blur); the next one leaves.
+            event.preventDefault()
+            setDraft('')
           }
         }}
         onBlur={add}

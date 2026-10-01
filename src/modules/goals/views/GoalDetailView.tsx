@@ -1,11 +1,13 @@
 import { Archive, ArchiveRestore, ArrowLeft, Check, ChevronRight, RotateCcw } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { LinkedItemsPanel } from '@/core/links/LinkedItemsPanel'
 import { formatShortDate } from '@/core/utils/dates'
-import { Button, Input, Panel, ProgressBar, SectionHeader, Select, Textarea } from '@/design/components'
+import { Button, Input, Panel, ProgressBar, SectionHeader, Select, Textarea, UnsavedNotice } from '@/design/components'
+import { keepTyped } from '@/core/utils/drafts'
+import { useUnsavedEscape } from '@/design/keyboard'
 import { MilestoneList } from '../components/MilestoneList'
 import { useGoalsService } from '../hooks/useGoals'
 
@@ -18,10 +20,11 @@ export function GoalDetailView() {
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
 
-  // undefined = loading, null = not found
+  // undefined = loading, null = not found. A refresh keeps the page mounted (focus stays put on Ctrl+S).
   const detail = useAsyncValue(
     () => service.getGoalDetail(goalId).then((found) => found ?? null),
     [service, goalId, version],
+    { keepPrevious: true },
   )
 
   const [title, setTitle] = useState('')
@@ -31,15 +34,48 @@ export function GoalDetailView() {
   const [widgetMode, setWidgetMode] = useState<'final-goal' | 'next-milestone'>('next-milestone')
   const [saved, setSaved] = useState(false)
 
+  // What the last save sent: its reload keeps anything typed since (keepTyped).
+  const sent = useRef<{ title: string; vision: string; targetDate: string }>(undefined)
+
   useEffect(() => {
     if (detail) {
-      setTitle(detail.goal.title)
-      setVision(detail.goal.vision)
-      setTargetDate(detail.goal.targetDate ?? '')
+      const snapshot = sent.current
+      sent.current = undefined
+      setTitle((current) => keepTyped(current, snapshot?.title, detail.goal.title))
+      setVision((current) => keepTyped(current, snapshot?.vision, detail.goal.vision))
+      setTargetDate((current) => keepTyped(current, snapshot?.targetDate, detail.goal.targetDate ?? ''))
       setPriority(detail.goal.priority)
       setWidgetMode(detail.goal.widgetMode)
     }
   }, [detail])
+
+  const loaded = detail?.goal
+  const dirty = Boolean(
+    loaded &&
+      (title !== loaded.title ||
+        vision !== loaded.vision ||
+        targetDate !== (loaded.targetDate ?? '') ||
+        priority !== loaded.priority ||
+        widgetMode !== loaded.widgetMode),
+  )
+
+  async function save() {
+    if (!loaded || !dirty) return
+    sent.current = { title, vision, targetDate }
+    await service.updateGoal(loaded.id, {
+      title,
+      vision,
+      targetDate: targetDate || undefined,
+      priority,
+      widgetMode,
+    })
+    refresh()
+    setSaved(true)
+    setTimeout(() => setSaved(false), 1500)
+  }
+
+  // Esc goes back to the list like the Goals button does; Ctrl+S saves.
+  const confirming = useUnsavedEscape({ dirty, onLeave: () => navigate(base), onSave: () => void save() })
 
   if (detail === undefined) {
     return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
@@ -56,25 +92,6 @@ export function GoalDetailView() {
   }
 
   const { goal, milestones, doneCount, totalCount, nextMilestone } = detail
-  const dirty =
-    title !== goal.title ||
-    vision !== goal.vision ||
-    targetDate !== (goal.targetDate ?? '') ||
-    priority !== goal.priority ||
-    widgetMode !== goal.widgetMode
-
-  async function save() {
-    await service.updateGoal(goal.id, {
-      title,
-      vision,
-      targetDate: targetDate || undefined,
-      priority,
-      widgetMode,
-    })
-    refresh()
-    setSaved(true)
-    setTimeout(() => setSaved(false), 1500)
-  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-5 p-1 md:p-4">
@@ -209,10 +226,13 @@ export function GoalDetailView() {
               <option value="final-goal">Final goal</option>
             </Select>
           </div>
-          <Button variant="primary" disabled={!dirty} onClick={save} className="ml-auto">
-            {saved ? <Check className="size-4" /> : null}
-            {saved ? 'Saved' : 'Save'}
-          </Button>
+          <div className="relative ml-auto">
+            <Button variant="primary" disabled={!dirty} onClick={save}>
+              {saved ? <Check className="size-4" /> : null}
+              {saved ? 'Saved' : 'Save'}
+            </Button>
+            <UnsavedNotice show={confirming} className="absolute right-0 bottom-full z-10 mb-2" />
+          </div>
         </div>
       </Panel>
 

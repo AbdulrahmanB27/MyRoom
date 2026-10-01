@@ -4,6 +4,8 @@ import { ExportImportButtons } from '@/features/transfer/ExportImportButtons'
 import { AppearanceRow } from '@/features/settings/AppearanceRow'
 import { ModuleSettingsSection } from '@/features/settings/ModuleSettingsSection'
 import { ErrorBoundary, IconButton, Modal } from '@/design/components'
+import { comboAria, comboText, useShortcut } from '@/design/keyboard'
+import { ShortcutSheetHost } from '@/features/keyboard/ShortcutSheet'
 import type { ModuleManifest } from '@/core/types'
 
 /**
@@ -13,6 +15,8 @@ import type { ModuleManifest } from '@/core/types'
 export function StandaloneShell({ module }: { module: ModuleManifest }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const hasModuleFields = (module.settings.fields ?? []).length > 0
+  // Only the module's own keys and these: no hub here to search, add to, or go to.
+  useShortcut(',', () => setSettingsOpen(true), { label: `${module.name} settings` })
   return (
     <div className="flex h-full flex-col">
       <header className="border-b border-line bg-surface">
@@ -26,7 +30,12 @@ export function StandaloneShell({ module }: { module: ModuleManifest }) {
           </div>
           <div className="flex items-center gap-1">
             <ExportImportButtons module={module} />
-            <IconButton label={`${module.name} settings`} onClick={() => setSettingsOpen(true)}>
+            <IconButton
+              label={`${module.name} settings`}
+              data-tip={`${module.name} settings · ${comboText(',')}`}
+              aria-keyshortcuts={comboAria(',')}
+              onClick={() => setSettingsOpen(true)}
+            >
               <Settings className="size-4" />
             </IconButton>
           </div>
@@ -48,6 +57,7 @@ export function StandaloneShell({ module }: { module: ModuleManifest }) {
           </div>
         )}
       </Modal>
+      <ShortcutSheetHost />
     </div>
   )
 }

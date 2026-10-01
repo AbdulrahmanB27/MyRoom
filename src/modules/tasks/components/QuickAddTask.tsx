@@ -1,28 +1,37 @@
 import { Check, Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { Button, Input, Select } from '@/design/components'
+import { comboAria, useShortcut } from '@/design/keyboard'
 import { useTasksService } from '../hooks/useTasks'
 import { PRIORITY_LABELS, type TaskPriority } from '../schema'
+import type { TaskWhen } from '../services/tasks.service'
 
-/** Capture a task in seconds: title, optional priority and project. */
-export function QuickAddTask({ onCaptured }: { onCaptured: () => void }) {
+const listNames: Record<TaskWhen, string> = { today: 'Today', later: 'Later' }
+
+/** Add a task in seconds: title, optional priority and project. Lands on `when`; nothing navigates. */
+export function QuickAddTask({ when, onCaptured }: { when: TaskWhen; onCaptured: () => void }) {
   const service = useTasksService()
   const [title, setTitle] = useState('')
   const [priority, setPriority] = useState<TaskPriority>(3)
   const [projectId, setProjectId] = useState('')
-  const [flash, setFlash] = useState(false)
+  const [addedTo, setAddedTo] = useState<TaskWhen | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>(null)
-  const projects = useAsyncValue(() => service.listProjects(), [service]) ?? []
+  const inputRef = useRef<HTMLInputElement>(null)
+  useShortcut('n', () => inputRef.current?.focus(), { label: 'New task', scope: 'view' })
+  // Re-read on every route change, so a project created on the Projects tab is offered at once.
+  const { pathname } = useLocation()
+  const projects = useAsyncValue(() => service.listProjects(), [service, pathname]) ?? []
 
   async function capture() {
     if (!title.trim()) return
-    await service.captureTask({ title, priority, projectId: projectId || undefined })
+    await service.captureTask({ title, priority, projectId: projectId || undefined, when })
     setTitle('')
     setPriority(3)
-    setFlash(true)
+    setAddedTo(when)
     if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => setFlash(false), 1500)
+    timer.current = setTimeout(() => setAddedTo(null), 1500)
     onCaptured()
   }
 
@@ -35,10 +44,12 @@ export function QuickAddTask({ onCaptured }: { onCaptured: () => void }) {
       }}
     >
       <Input
+        ref={inputRef}
         value={title}
         onChange={(event) => setTitle(event.target.value)}
-        placeholder="Capture a task — focus next"
-        aria-label="Capture a task"
+        placeholder={when === 'later' ? 'Add a task for later…' : 'Add a task for today…'}
+        aria-label="Add a task"
+        aria-keyshortcuts={comboAria('n')}
         autoComplete="off"
         className="min-w-48 flex-1"
       />
@@ -63,9 +74,9 @@ export function QuickAddTask({ onCaptured }: { onCaptured: () => void }) {
           ))}
         </Select>
       )}
-      <Button type="submit" variant="primary" disabled={!title.trim()} className="shrink-0">
-        {flash ? <Check className="size-4" /> : <Plus className="size-4" />}
-        {flash ? 'Captured' : 'Add task'}
+      <Button type="submit" variant="primary" disabled={!title.trim()} className="shrink-0" aria-live="polite">
+        {addedTo ? <Check className="size-4" /> : <Plus className="size-4" />}
+        {addedTo ? `Added to ${listNames[addedTo]}` : 'Add task'}
       </Button>
     </form>
   )

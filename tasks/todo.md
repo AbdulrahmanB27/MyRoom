@@ -750,6 +750,13 @@ could read or change the data through the local companion. Needs a
 wallpaper-only proof (e.g. a per-install token the wallpaper build
 carries) before `null` can be refused elsewhere.
 
+0.1.3: typing on the wallpaper again (a click on the room leaves no
+foreground window; the key gate now follows "the room has the keyboard"
+— from a left press on it until a press elsewhere or another window in
+front — and keeps those keys from Explorer). Tasks is Today / Later
+instead of Inbox / Today (lessons.md), and every module's home tab stays
+reachable when "Opens on" changes. Keyboard shortcuts across the app.
+
 ## Active Task Template
 
 ### Task

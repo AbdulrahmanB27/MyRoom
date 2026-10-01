@@ -2,8 +2,9 @@ import { ArrowUpDown, Check, Clock3, HelpCircle, ImagePlus, RotateCcw, Scan, Sun
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { dayPhase, type DayPhase } from '@/core/theme/daylight'
-import { Button, Select } from '@/design/components'
+import { Button, Select, UnsavedNotice } from '@/design/components'
 import { cn } from '@/design/cn'
+import { comboAria, comboText, useUnsavedEscape } from '@/design/keyboard'
 import { getPreset, phaseScrims, resolveWallpaper, wallpaperPresets } from './presets'
 import { FULL_SCENE_KINDS, type WeatherKind } from './WeatherLayer'
 import { quadBounds, quadClipPath, quadSvgPoints, quadWithinBounds, rectQuad } from './quad'
@@ -28,6 +29,22 @@ type Drag =
   | { kind: 'corner'; id: string; corner: number }
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
+
+/**
+ * Structural equality that returns early on identity — the draft shares
+ * the opened config's (possibly huge) wallpaper data URLs, so those
+ * compare by reference. A missing key equals an undefined one.
+ */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)])
+  for (const key of keys) if (!sameValue(left[key], right[key])) return false
+  return true
+}
 
 /** Roughly the widest chip row (target select + two icon buttons). */
 const CHIP_ROW_WIDTH = 200
@@ -76,6 +93,17 @@ export function RoomEditor({ config, onSave, onCancel }: {
   const stageRef = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadTarget = useRef<'base' | DayPhase>('base')
+
+  // Escape cancels — but unsaved work takes a second press; the first only
+  // says so. Ctrl+S saves (and closes, like the button) from anywhere.
+  const confirmDiscard = useUnsavedEscape({
+    dirty: !sameValue(draft, config),
+    onLeave: onCancel,
+    onSave: () => onSave(draft),
+    level: 'editor',
+    saveLabel: 'Save room',
+    group: 'Room editor',
+  })
 
   const wallpaper = resolveWallpaper(draft, draft.followDaylight ? previewPhase : undefined)
   const scrim = draft.followDaylight && !wallpaper.phaseArt ? phaseScrims[previewPhase] : undefined
@@ -615,10 +643,26 @@ export function RoomEditor({ config, onSave, onCancel }: {
             <RotateCcw className="size-4" /> Reset spots
           </Button>
         )}
-        <Button size="sm" variant="ghost" className="text-room-ink hover:bg-white/10 hover:text-room-ink" onClick={onCancel}>
+        <Button
+          size="sm"
+          variant="ghost"
+          data-tip={comboText('escape')}
+          data-tip-side={barAtBottom ? 'top' : undefined}
+          aria-keyshortcuts={comboAria('escape')}
+          className="text-room-ink hover:bg-white/10 hover:text-room-ink"
+          onClick={onCancel}
+        >
           <X className="size-4" /> Cancel
         </Button>
-        <Button size="sm" variant="primary" className="bg-room-glow text-room-bg hover:opacity-90" onClick={() => onSave(draft)}>
+        <Button
+          size="sm"
+          variant="primary"
+          data-tip={comboText('mod+s')}
+          data-tip-side={barAtBottom ? 'top' : undefined}
+          aria-keyshortcuts={comboAria('mod+s')}
+          className="bg-room-glow text-room-bg hover:opacity-90"
+          onClick={() => onSave(draft)}
+        >
           <Check className="size-4" /> Save room
         </Button>
         <span className="group relative flex">
@@ -649,6 +693,13 @@ export function RoomEditor({ config, onSave, onCancel }: {
           <ArrowUpDown className="size-3.5" />
         </button>
       </div>
+
+      {/* Opposite the toolbar, so it never covers it. */}
+      <UnsavedNotice
+        show={confirmDiscard}
+        tone="room"
+        className={cn('absolute left-1/2 z-20 -translate-x-1/2', barAtBottom ? 'top-3' : 'bottom-3')}
+      />
 
       <input
         ref={fileInput}

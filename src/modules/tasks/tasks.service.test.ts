@@ -1,106 +1,240 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
 import { addDays, todayKey } from '@/core/utils/dates'
-import { createTasksService, isOverdue } from './services/tasks.service'
+import { TASKS_COLLECTION, type Task } from './schema'
+import { createTasksService, isOverdue, whenOf } from './services/tasks.service'
 
 function service() {
   return createTasksService(createMemoryStorage())
 }
 
+/** A service plus raw access, for records only older clients write (legacy 'inbox'). */
+function withStorage() {
+  const storage = createMemoryStorage()
+  return { tasks: createTasksService(storage), raw: storage.store<Task>(TASKS_COLLECTION) }
+}
+
+function task(overrides: Partial<Task>): Task {
+  return {
+    id: 't',
+    userId: 'u',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    archived: false,
+    title: 'task',
+    description: '',
+    status: 'active',
+    priority: 3,
+    tags: [],
+    ...overrides,
+  }
+}
+
 describe('task capture and editing', () => {
-  it('captures with a title: inbox, normal priority', async () => {
+  it('captures with a title: on Today (active), normal priority', async () => {
     const tasks = service()
-    const task = await tasks.captureTask({ title: '  Ship the thing  ' })
-    expect(task.title).toBe('Ship the thing')
-    expect(task.status).toBe('inbox')
-    expect(task.priority).toBe(3)
+    const captured = await tasks.captureTask({ title: '  Ship the thing  ' })
+    expect(captured.title).toBe('Ship the thing')
+    expect(captured.status).toBe('active')
+    expect(captured.priority).toBe(3)
+    expect((await tasks.listTasks({ view: 'today' })).map((t) => t.id)).toEqual([captured.id])
+  })
+
+  it("captures onto Later with when: 'later', keeping a date", async () => {
+    const tasks = service()
+    const due = addDays(todayKey(), 3)
+    const captured = await tasks.captureTask({ title: 'Renew passport', when: 'later', dueDate: due })
+    expect(captured.status).toBe('planned')
+    expect(captured.dueDate).toBe(due)
+    expect(await tasks.listTasks({ view: 'today' })).toHaveLength(0)
+    expect((await tasks.listTasks({ view: 'later' })).map((t) => t.id)).toEqual([captured.id])
   })
 
   it('rejects empty titles on capture and edit', async () => {
     const tasks = service()
     await expect(tasks.captureTask({ title: ' ' })).rejects.toThrow('needs a title')
-    const task = await tasks.captureTask({ title: 'ok' })
-    await expect(tasks.updateTask(task.id, { title: '' })).rejects.toThrow('needs a title')
+    const captured = await tasks.captureTask({ title: 'ok' })
+    await expect(tasks.updateTask(captured.id, { title: '' })).rejects.toThrow('needs a title')
+  })
+
+  it('stores only real YYYY-MM-DD dates — the lists compare them as text', async () => {
+    const tasks = service()
+    await expect(tasks.captureTask({ title: 'x', dueDate: '2026-10-5', when: 'later' })).rejects.toThrow('YYYY-MM-DD')
+    await expect(tasks.captureTask({ title: 'x', dueDate: 'tomorrow' })).rejects.toThrow('YYYY-MM-DD')
+    await expect(tasks.captureTask({ title: 'x', dueDate: '2026-02-31' })).rejects.toThrow('YYYY-MM-DD')
+    const dated = await tasks.captureTask({ title: 'Dated', dueDate: '2026-10-05' })
+    expect(dated.dueDate).toBe('2026-10-05')
+    await expect(tasks.updateTask(dated.id, { dueDate: '10/05/2026' })).rejects.toThrow('YYYY-MM-DD')
+    expect((await tasks.updateTask(dated.id, { dueDate: '' })).dueDate).toBeUndefined()
   })
 
   it('normalizes tags on edit', async () => {
     const tasks = service()
-    const task = await tasks.captureTask({ title: 'Tagged' })
-    const updated = await tasks.updateTask(task.id, { tags: [' home ', 'Home', 'errand'] })
+    const captured = await tasks.captureTask({ title: 'Tagged' })
+    const updated = await tasks.updateTask(captured.id, { tags: [' home ', 'Home', 'errand'] })
     expect(updated.tags).toEqual(['home', 'errand'])
   })
 })
 
 describe('lifecycle', () => {
-  it('completing sets completedAt; toggling reopens to active', async () => {
+  it('completing sets completedAt; toggling reopens onto Today', async () => {
     const tasks = service()
-    const task = await tasks.captureTask({ title: 'Finish' })
-    const done = await tasks.toggleComplete(task.id)
+    const captured = await tasks.captureTask({ title: 'Finish', when: 'later' })
+    const done = await tasks.toggleComplete(captured.id)
     expect(done.status).toBe('completed')
     expect(done.completedAt).toBeTruthy()
-    const reopened = await tasks.toggleComplete(task.id)
+    const reopened = await tasks.toggleComplete(captured.id)
     expect(reopened.status).toBe('active')
     expect(reopened.completedAt).toBeUndefined()
+    expect(whenOf(reopened)).toBe('today')
   })
 
   it('archive keeps status; restore brings it back', async () => {
     const tasks = service()
-    const task = await tasks.captureTask({ title: 'Shelve' })
-    await tasks.setStatus(task.id, 'planned')
-    const archived = await tasks.archiveTask(task.id)
+    const captured = await tasks.captureTask({ title: 'Shelve', when: 'later' })
+    const archived = await tasks.archiveTask(captured.id)
     expect(archived.archived).toBe(true)
     expect(archived.status).toBe('planned')
     expect(await tasks.listTasks({ view: 'all' })).toHaveLength(0)
-    await tasks.restoreTask(task.id)
-    expect(await tasks.listTasks({ view: 'all' })).toHaveLength(1)
+    expect(await tasks.listTasks({ view: 'later' })).toHaveLength(0)
+    await tasks.restoreTask(captured.id)
+    expect(await tasks.listTasks({ view: 'later' })).toHaveLength(1)
+  })
+
+  it('moveToLater pushes an arrived date to tomorrow so the task really leaves Today', async () => {
+    const tasks = service()
+    const today = todayKey()
+    const dueToday = await tasks.captureTask({ title: 'due today', dueDate: today })
+    const overdue = await tasks.captureTask({ title: 'overdue', dueDate: addDays(today, -2) })
+    const future = await tasks.captureTask({ title: 'future', dueDate: addDays(today, 5) })
+    const undated = await tasks.captureTask({ title: 'undated' })
+
+    for (const { id } of [dueToday, overdue, future, undated]) await tasks.moveToLater(id)
+
+    expect((await tasks.getTask(dueToday.id))?.dueDate).toBe(addDays(today, 1))
+    expect((await tasks.getTask(overdue.id))?.dueDate).toBe(addDays(today, 1))
+    expect((await tasks.getTask(future.id))?.dueDate).toBe(addDays(today, 5))
+    expect((await tasks.getTask(undated.id))?.dueDate).toBeUndefined()
+    expect(await tasks.listTasks({ view: 'today' })).toHaveLength(0)
+    expect(await tasks.listTasks({ view: 'later' })).toHaveLength(4)
+  })
+
+  it('moveToToday keeps the date', async () => {
+    const tasks = service()
+    const due = addDays(todayKey(), 4)
+    const later = await tasks.captureTask({ title: 'someday soon', when: 'later', dueDate: due })
+    const moved = await tasks.moveToToday(later.id)
+    expect(moved.status).toBe('active')
+    expect(moved.dueDate).toBe(due)
+    expect(whenOf(moved)).toBe('today')
   })
 })
 
-describe('views and focus', () => {
-  it('today shows active, high-priority, and due tasks only', async () => {
+describe('Today and Later', () => {
+  it('whenOf: status decides, an arrived date brings Later back, legacy inbox reads as Today', () => {
+    const today = '2026-09-25'
+    expect(whenOf(task({ status: 'active' }), today)).toBe('today')
+    expect(whenOf(task({ status: 'active', dueDate: '2026-12-01' }), today)).toBe('today')
+    expect(whenOf(task({ status: 'inbox' }), today)).toBe('today')
+    expect(whenOf(task({ status: 'planned' }), today)).toBe('later')
+    expect(whenOf(task({ status: 'planned', dueDate: '2026-09-26' }), today)).toBe('later')
+    expect(whenOf(task({ status: 'planned', dueDate: today }), today)).toBe('today')
+    expect(whenOf(task({ status: 'planned', dueDate: '2026-09-01' }), today)).toBe('today')
+    expect(whenOf(task({ status: 'completed' }), today)).toBe('done')
+  })
+
+  it('priority never decides the list', async () => {
+    const tasks = service()
+    await tasks.captureTask({ title: 'critical but later', priority: 1, when: 'later' })
+    await tasks.captureTask({ title: 'lowest but today', priority: 5 })
+    expect((await tasks.listTasks({ view: 'today' })).map((t) => t.title)).toEqual(['lowest but today'])
+    expect((await tasks.listTasks({ view: 'later' })).map((t) => t.title)).toEqual(['critical but later'])
+  })
+
+  it('every open task is on exactly one of Today and Later; archived and done on neither', async () => {
+    const { tasks, raw } = withStorage()
+    const today = todayKey()
+    await raw.create({ title: 'legacy inbox', description: '', status: 'inbox', priority: 2, tags: [] })
+    for (const when of ['today', 'later'] as const) {
+      for (const dueDate of [undefined, addDays(today, -1), today, addDays(today, 1)]) {
+        for (const priority of [1, 3, 5] as const) {
+          await tasks.captureTask({ title: `${when} ${dueDate ?? 'undated'} p${priority}`, when, dueDate, priority })
+        }
+      }
+    }
+    const archived = await tasks.captureTask({ title: 'archived' })
+    await tasks.archiveTask(archived.id)
+    const done = await tasks.captureTask({ title: 'done' })
+    await tasks.toggleComplete(done.id)
+
+    const onToday = (await tasks.listTasks({ view: 'today' })).map((t) => t.id)
+    const onLater = (await tasks.listTasks({ view: 'later' })).map((t) => t.id)
+    const open = (await tasks.listTasks({ view: 'all' })).map((t) => t.id)
+
+    expect(open).toHaveLength(25)
+    expect(onToday.filter((id) => onLater.includes(id))).toEqual([])
+    expect([...onToday, ...onLater].sort()).toEqual([...open].sort())
+    expect(open).not.toContain(archived.id)
+    expect(open).not.toContain(done.id)
+    // Later keeps only what is undated or in the future: 3 priorities × 2 dates.
+    expect(onLater).toHaveLength(6)
+  })
+
+  it('Today puts overdue first, then due today, then priority', async () => {
     const tasks = service()
     const today = todayKey()
-    const active = await tasks.captureTask({ title: 'active task' })
-    await tasks.setStatus(active.id, 'active')
-    await tasks.captureTask({ title: 'critical inbox task', priority: 1 })
-    const due = await tasks.captureTask({ title: 'due task' })
-    await tasks.updateTask(due.id, { dueDate: today })
-    const overdue = await tasks.captureTask({ title: 'overdue task' })
-    await tasks.updateTask(overdue.id, { dueDate: addDays(today, -3) })
-    await tasks.captureTask({ title: 'someday idea', priority: 5 })
-    const future = await tasks.captureTask({ title: 'future task' })
-    await tasks.updateTask(future.id, { dueDate: addDays(today, 7) })
+    await tasks.captureTask({ title: 'undated normal' })
+    await tasks.captureTask({ title: 'undated critical', priority: 1 })
+    await tasks.captureTask({ title: 'due today low', priority: 4, dueDate: today })
+    await tasks.captureTask({ title: 'overdue lowest', priority: 5, dueDate: addDays(today, -1) })
+    await tasks.captureTask({ title: 'overdue critical', priority: 1, dueDate: addDays(today, -3) })
+    // A Later task whose date has arrived is on Today like the rest.
+    await tasks.captureTask({ title: 'arrived from later', priority: 3, when: 'later', dueDate: today })
 
-    const titles = (await tasks.listTasks({ view: 'today' })).map((t) => t.title)
-    expect(titles).toContain('active task')
-    expect(titles).toContain('critical inbox task')
-    expect(titles).toContain('due task')
-    expect(titles).toContain('overdue task')
-    expect(titles).not.toContain('someday idea')
-    expect(titles).not.toContain('future task')
+    expect((await tasks.listTasks({ view: 'today' })).map((t) => t.title)).toEqual([
+      'overdue critical',
+      'overdue lowest',
+      'arrived from later',
+      'due today low',
+      'undated critical',
+      'undated normal',
+    ])
+  })
+
+  it('Later is soonest date first, undated last, priority breaking ties', async () => {
+    const tasks = service()
+    const today = todayKey()
+    await tasks.captureTask({ title: 'undated low', priority: 4, when: 'later' })
+    await tasks.captureTask({ title: 'undated critical', priority: 1, when: 'later' })
+    await tasks.captureTask({ title: 'next week', when: 'later', dueDate: addDays(today, 7) })
+    await tasks.captureTask({ title: 'tomorrow', when: 'later', dueDate: addDays(today, 1) })
+    expect((await tasks.listTasks({ view: 'later' })).map((t) => t.title)).toEqual([
+      'tomorrow',
+      'next week',
+      'undated critical',
+      'undated low',
+    ])
   })
 
   it('priority sort puts critical first, then due date', async () => {
     const tasks = service()
     const today = todayKey()
-    const b = await tasks.captureTask({ title: 'normal due sooner' })
-    await tasks.updateTask(b.id, { dueDate: today })
-    const c = await tasks.captureTask({ title: 'normal due later' })
-    await tasks.updateTask(c.id, { dueDate: addDays(today, 2) })
+    await tasks.captureTask({ title: 'normal due sooner', dueDate: today })
+    await tasks.captureTask({ title: 'normal due later', dueDate: addDays(today, 2) })
     await tasks.captureTask({ title: 'critical', priority: 1 })
     const list = await tasks.listTasks({ view: 'all', sort: 'priority' })
     expect(list.map((t) => t.title)).toEqual(['critical', 'normal due sooner', 'normal due later'])
   })
 
-  it('filters by status, priority, project, tag and searches text', async () => {
+  it('filters by list, priority, project, tag and searches text', async () => {
     const tasks = service()
     const project = await tasks.createProject('MyRoom')
     const a = await tasks.captureTask({ title: 'wire the widget', priority: 2, projectId: project.id })
     await tasks.updateTask(a.id, { tags: ['dev'] })
-    await tasks.setStatus(a.id, 'active')
-    await tasks.captureTask({ title: 'buy groceries' })
+    await tasks.captureTask({ title: 'buy groceries', when: 'later' })
 
-    expect(await tasks.listTasks({ view: 'all', status: 'active' })).toHaveLength(1)
+    expect((await tasks.listTasks({ view: 'all', when: 'today' })).map((t) => t.title)).toEqual(['wire the widget'])
+    expect((await tasks.listTasks({ view: 'all', when: 'later' })).map((t) => t.title)).toEqual(['buy groceries'])
     expect(await tasks.listTasks({ view: 'all', priority: 2 })).toHaveLength(1)
     expect(await tasks.listTasks({ view: 'all', projectId: project.id })).toHaveLength(1)
     expect(await tasks.listTasks({ view: 'all', tag: 'DEV' })).toHaveLength(1)
@@ -111,10 +245,9 @@ describe('views and focus', () => {
   it('isOverdue is true only for past-due open tasks', async () => {
     const tasks = service()
     const today = todayKey()
-    const task = await tasks.captureTask({ title: 'late' })
-    const withDue = await tasks.updateTask(task.id, { dueDate: addDays(today, -1) })
-    expect(isOverdue(withDue)).toBe(true)
-    const done = await tasks.setStatus(task.id, 'completed')
+    const late = await tasks.captureTask({ title: 'late', dueDate: addDays(today, -1) })
+    expect(isOverdue(late)).toBe(true)
+    const done = await tasks.setStatus(late.id, 'completed')
     expect(isOverdue(done)).toBe(false)
   })
 })
@@ -139,19 +272,22 @@ describe('projects', () => {
 })
 
 describe('widget overview', () => {
-  it('counts due-today (incl. overdue), open, and critical', async () => {
-    const tasks = service()
+  it('counts Today by the Today rule, its overdue share, and Later', async () => {
+    const { tasks, raw } = withStorage()
     const today = todayKey()
-    const due = await tasks.captureTask({ title: 'due' })
-    await tasks.updateTask(due.id, { dueDate: today })
-    const late = await tasks.captureTask({ title: 'late', priority: 1 })
-    await tasks.updateTask(late.id, { dueDate: addDays(today, -1) })
+    await tasks.captureTask({ title: 'undated today' })
+    await tasks.captureTask({ title: 'late', priority: 1, dueDate: addDays(today, -1) })
+    await tasks.captureTask({ title: 'arrived', when: 'later', dueDate: today })
+    await raw.create({ title: 'legacy inbox', description: '', status: 'inbox', priority: 3, tags: [] })
+    await tasks.captureTask({ title: 'waiting', when: 'later' })
+    await tasks.captureTask({ title: 'next week', when: 'later', dueDate: addDays(today, 7) })
     const done = await tasks.captureTask({ title: 'done', priority: 1 })
     await tasks.toggleComplete(done.id)
+    const shelved = await tasks.captureTask({ title: 'shelved' })
+    await tasks.archiveTask(shelved.id)
 
     const overview = await tasks.getWidgetOverview()
-    expect(overview.dueToday).toBe(2)
-    expect(overview.openCount).toBe(2)
-    expect(overview.criticalCount).toBe(1)
+    expect(overview).toEqual({ today: 4, overdue: 1, later: 2 })
+    expect(overview.today).toBe((await tasks.listTasks({ view: 'today' })).length)
   })
 })

@@ -1,7 +1,8 @@
 import { Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button, Input } from '@/design/components'
 import { cn } from '@/design/cn'
+import { comboAria, useShortcut } from '@/design/keyboard'
 import { HABIT_COLORS } from '../schema'
 
 /** Create a habit: name, optional category, a color. Nothing heavier. */
@@ -11,6 +12,8 @@ export function HabitForm({ onCreate }: {
   const [name, setName] = useState('')
   const [category, setCategory] = useState('')
   const [color, setColor] = useState<string>(HABIT_COLORS[0])
+  const nameRef = useRef<HTMLInputElement>(null)
+  useShortcut('n', () => nameRef.current?.focus(), { label: 'New habit', scope: 'view' })
 
   async function submit() {
     if (!name.trim()) return
@@ -28,10 +31,12 @@ export function HabitForm({ onCreate }: {
       }}
     >
       <Input
+        ref={nameRef}
         value={name}
         onChange={(event) => setName(event.target.value)}
         placeholder="New habit — e.g. Morning run"
         aria-label="Habit name"
+        aria-keyshortcuts={comboAria('n')}
         className="min-w-44 flex-1"
       />
       <Input

@@ -2,7 +2,9 @@ import { Check, Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { HOME_STATE } from '@/core/settings/DefaultViewRoute'
 import { Button, Input, Tabs } from '@/design/components'
+import { comboAria, useShortcut } from '@/design/keyboard'
 import { useGoalsService } from '../hooks/useGoals'
 
 const tabs = [
@@ -30,6 +32,8 @@ export function GoalsLayout() {
   const [flash, setFlash] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(null)
   const [createdAt, setCreatedAt] = useState(0)
+  const inputRef = useRef<HTMLInputElement>(null)
+  useShortcut('n', () => inputRef.current?.focus(), { label: 'New goal', scope: 'view' })
 
   const segment = pathname.slice(base.length).split('/').filter(Boolean)[0] ?? ''
   const activeId = tabs.find((tab) => tab.segment === segment)?.id ?? 'active'
@@ -42,7 +46,7 @@ export function GoalsLayout() {
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => setFlash(false), 1500)
     setCreatedAt(Date.now())
-    if (activeId !== 'active') navigate(base)
+    if (activeId !== 'active') navigate(base, { state: HOME_STATE })
   }
 
   return (
@@ -55,10 +59,12 @@ export function GoalsLayout() {
         }}
       >
         <Input
+          ref={inputRef}
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           placeholder="Name a goal worth keeping on the wall"
           aria-label="New goal title"
+          aria-keyshortcuts={comboAria('n')}
           autoComplete="off"
         />
         <Button type="submit" variant="primary" disabled={!title.trim()} className="shrink-0">
@@ -72,7 +78,7 @@ export function GoalsLayout() {
         accent="var(--color-goals)"
         onSelect={(id) => {
           const tab = tabs.find((candidate) => candidate.id === id)
-          navigate(tab?.segment ? `${base}/${tab.segment}` : base)
+          navigate(tab?.segment ? `${base}/${tab.segment}` : base, { state: { home: !tab?.segment } })
         }}
       />
       <Outlet context={{ createdAt } satisfies GoalsOutletContext} />

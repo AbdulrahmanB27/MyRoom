@@ -232,7 +232,11 @@ function ShareSection({ state, onChange }: { state: SharingState; onChange: (sta
                 onBlur={commitCode}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') event.currentTarget.blur()
-                  if (event.key === 'Escape') setDraft(undefined)
+                  if (event.key === 'Escape') {
+                    // Claimed: discarding the draft is this press's whole job (not closing Settings too).
+                    event.preventDefault()
+                    setDraft(undefined)
+                  }
                 }}
                 autoComplete="off"
                 autoCapitalize="none"

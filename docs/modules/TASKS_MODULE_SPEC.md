@@ -275,6 +275,19 @@ V1 task statuses:
 > deliberate simplification (planned covers "not now"). Project status
 > likewise shipped `active / completed` without `paused`. Revisit if a
 > real waiting-on-someone workflow emerges.
+>
+> **As built (0.3, 2026-09-25) — Today / Later.** The Inbox is gone. In use
+> it had no point: Inbox was a status while Today was a rule over status,
+> priority and date, so the lists overlapped (an Important task sat in
+> both), `planned` had no view, and a normal task needed a "Start now"
+> click before it ever reached Today. Now every open task is on exactly
+> one of two lists, decided by one rule (`whenOf` in the service):
+> `active` = **Today**, `planned` = **Later** — until its date arrives,
+> when it comes back to Today — `completed` = **Done**. Priority only
+> sorts and badges; it never moves a task. `inbox` is legacy: never
+> written, read as Today (no migration — several clients share one data
+> file). The sections below describe the original plan; the Views,
+> Quick Add and Settings notes marked *As built (0.3)* say what is true.
 
 ### Meaning
 
@@ -301,6 +314,14 @@ Task is kept for record but removed from normal workflow.
 ## Views
 
 The Tasks module should have these V1 views.
+
+> **As built (0.3):** tabs are **Today · Later · Projects · All · Done**,
+> each with its own URL segment (`today`, `later`, `projects`, `all`,
+> `completed`); Archived hangs off Done (`archived`). Today lists overdue
+> first, then due today, then by priority, with a one-click **Later** on
+> each card (a date that has arrived moves to tomorrow). Later lists the
+> soonest date first, undated last, with a one-click **Today**. The
+> detail view's status control is Today | Later | Done.
 
 ### 1. Inbox
 
@@ -474,6 +495,12 @@ Default behavior:
 
 - new task goes to `inbox` unless explicitly created elsewhere
 
+> **As built (0.3):** a new task lands on **Today**. Quick add follows the
+> tab — on Later it adds to Later — never navigates, and its button
+> confirms where the task went ("Added to Today"). The hub's quick add
+> and the MCP `add_task` tool add to Today too (`add_task` takes
+> `later: true`).
+
 Quick add should be available in:
 
 - standalone header
@@ -643,7 +670,8 @@ Tasks must still work correctly if cross-links are unavailable.
 Suggested module settings:
 
 - default task sort
-- default home view (`today` or `inbox`)
+- default home view (`today` or `inbox`) — *as built (0.3): "Opens on"
+  Today (default), Later, Projects or All; a stored `inbox` opens Today*
 - show completed tasks in project view yes/no
 - show low-priority tasks in Today yes/no
 

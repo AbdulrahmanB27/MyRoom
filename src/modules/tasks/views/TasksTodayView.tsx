@@ -1,23 +1,49 @@
+import { Clock } from 'lucide-react'
 import { formatDayLabel, todayKey } from '@/core/utils/dates'
 import { SectionHeader } from '@/design/components'
+import { MoveButton } from '../components/MoveButton'
 import { TaskList } from '../components/TaskList'
 import { useTasksList } from '../hooks/useTasks'
+import { isOverdue } from '../services/tasks.service'
 
-/** Focus, not everything: active, urgent, and due tasks. */
+/** What to do today: everything on Today, overdue first. The module's home. */
 export function TasksTodayView() {
-  const { tasks, refresh } = useTasksList({ view: 'today', sort: 'priority' })
+  const today = todayKey()
+  const { tasks, refresh, service } = useTasksList({ view: 'today' })
+  // Only for the empty state's hint; refreshed with the list so a move to Later counts at once.
+  const later = useTasksList({ view: 'later' })
+  const refreshBoth = () => {
+    refresh()
+    later.refresh()
+  }
+
+  const overdue = tasks?.filter((task) => isOverdue(task, today)).length ?? 0
+  // Nothing to count on an empty day: the empty state says it.
+  const summary = tasks?.length ? `${tasks.length} to do${overdue > 0 ? ` · ${overdue} overdue` : ''}` : undefined
+
   return (
     <div className="space-y-4">
-      <SectionHeader
-        title={formatDayLabel(todayKey())}
-        description="What's active, urgent, or due — nothing else."
-      />
+      <SectionHeader title={formatDayLabel(today)} description={summary} />
       <TaskList
         tasks={tasks}
-        onChanged={refresh}
-        showStatus
-        emptyTitle="A clear day"
-        emptyDescription="Nothing active, urgent, or due today. Pull something from the inbox when you're ready."
+        onChanged={refreshBoth}
+        emptyTitle="Nothing on today"
+        emptyDescription={
+          (later.tasks?.length ?? 0) > 0
+            ? 'Add a task above, or bring one over from Later.'
+            : 'Add a task above and it shows up here.'
+        }
+        cardActions={(task) => (
+          <MoveButton
+            label="Later"
+            title={task.dueDate && task.dueDate <= today ? 'Push to tomorrow' : 'Move to Later'}
+            icon={Clock}
+            onClick={async () => {
+              await service.moveToLater(task.id)
+              refreshBoth()
+            }}
+          />
+        )}
       />
     </div>
   )

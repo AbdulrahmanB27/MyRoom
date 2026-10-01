@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { HOME_STATE } from '@/core/settings/DefaultViewRoute'
 import { addDays, formatDayLabel, todayKey } from '@/core/utils/dates'
 import { Button, Panel, SectionHeader } from '@/design/components'
 import { useScheduleService } from '../hooks/useSchedule'
@@ -38,7 +39,8 @@ export function ScheduleDayView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [categories])
 
-  const goTo = (target: string) => navigate(target === today ? base : `${base}/day/${target}`)
+  // Today's day is the module root; going there means the Day view, not wherever "Opens on" points.
+  const goTo = (target: string) => navigate(target === today ? base : `${base}/day/${target}`, { state: HOME_STATE })
 
   if (!categories || !day) {
     return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>

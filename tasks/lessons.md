@@ -174,6 +174,79 @@ or explain itself on the spot. And a discovery feature must know where
 it is: sweep only private networks (never a campus or café's public
 range — that's a port scan) and never send a secret while looking.
 
+## Two rules made two overlapping lists, and nobody could say what Inbox was for (2026-09-25)
+
+### Problem
+The owner asked what the Tasks inbox was for: tasks they added "just go
+to Today", so what did Inbox show?
+
+### Root Cause
+Inbox was a *status* (`inbox`); Today was a *rule* over status, priority
+and date (active, or Critical/Important, or due). An Important task was
+on both lists and Today labelled it "Inbox"; a normal task never reached
+Today without a "Start now" click; `planned` had no view at all; and the
+widget's "due today" was a third meaning of today.
+
+### Correct Solution
+One rule, one home per task: `whenOf` in the service — `active` is
+Today, `planned` is Later until its date arrives, `completed` is Done.
+Priority only sorts. Adding lands on Today (or Later from the Later tab),
+one click moves a task between them, and the widget counts with the same
+rule. Old `inbox` tasks read as Today; nothing is migrated.
+
+### Rule
+A list is either a place a thing lives or a filter over places — never
+both in one tab bar. If two tabs can show the same item, the model is
+wrong, not the copy.
+
+## A tab pointing at the module root couldn't be reached once "Opens on" changed (2026-09-25)
+
+### Problem
+With a module's "Opens on" set to anything but its home view, that
+module's home tab (Tasks' Inbox, Ideas' Inbox, …) jumped to the chosen
+view instead — the home view was unreachable. Adding a task also
+"jumped" there, since it navigated to the root.
+
+### Root Cause
+Every module's home tab navigated to the module root (segment `''`), and
+the root is `DefaultViewRoute`, which redirects to the "Opens on" view.
+Entering the module and clicking its home tab were the same URL.
+
+### Correct Solution
+`DefaultViewRoute` renders the home without redirecting when the
+navigation carries `{ state: { home: true } }`, and each layout's home tab
+passes it. Tasks gave every tab its own segment instead, so its root is
+only ever the way in.
+
+### Rule
+"Where you land" and "a place you can go" need different addresses (or
+at least different intent). A redirect on a URL that a tab also uses
+turns the tab into the redirect.
+
+## Ctrl+S saved and then threw you out of the field you were typing in (2026-09-30)
+
+### Problem
+With the new Ctrl+S in the detail views, a save from inside a field left
+focus on the page body: typing on went nowhere, and the next letter
+could fire a shortcut (N opened Quick add).
+
+### Root Cause
+Every detail view re-reads its record after saving, and `useAsyncValue`
+reset the value to `undefined` on every reload — so the view rendered
+"Loading…" for a frame, unmounting the whole form and the focused field
+with it. The Save button hid this: clicking it had already moved focus
+off the field.
+
+### Correct Solution
+`useAsyncValue(load, deps, { keepPrevious: true })` keeps the last value
+while reloading. The detail views and the Habits day editor use it; lists
+keep the old behaviour.
+
+### Rule
+A refresh after a user action must not unmount what the user is working
+in. Check focus after the action, not just the data — and test the
+keyboard path, because the mouse path moves focus first and hides the bug.
+
 ## "The listener stopped" arrived before its socket closed (2026-09-24)
 
 ### Problem
@@ -226,6 +299,55 @@ When a bug happens on one machine only, list every copy of the app on
 that machine — installed, built, and scripted — and what starts at
 login, before debugging the code. The owner's development machine is
 the one most likely to be running something else.
+
+## A click on the room left no foreground window; the keyboard gate wanted the desktop in front (2026-09-25)
+
+### Problem
+Typing on the live wallpaper stopped working again: a click on the room
+opened Quick add and focused its field, but every key was dropped — the
+diagnostic log read `key 0x41 not forwarded: in front is ` with a blank
+class. Mouse forwarding worked throughout.
+
+### Root Cause
+After a click on the room `GetForegroundWindow()` is NULL: the press
+lands in Explorer's desktop behind the scroll catcher (a `WS_POPUP`
+parented into Progman), and Windows activates nothing. The keyboard hook
+forwarded keys only while the foreground window's root was Progman or
+WorkerW — a stand-in for "the user clicked the desktop" — and NULL failed
+it. The 46c651c check passed because its harness uncovered the desktop
+with Minimize All, which can leave the catcher itself active and so
+satisfied the gate; after Show Desktop (Win+D), the way people actually
+uncover it, the click leaves no foreground window. A second flaw rode
+along: keys were withheld from Explorer only while a text field had
+focus (learnt by asking the page after every click and key), so every
+other key — soon the room's own shortcuts — went to the page *and* to
+the icon view, where a letter selects an icon and Enter opens it.
+
+### Correct Solution
+Record the fact the gate was guessing at: `ROOM_HAS_KEYS`, set when a
+left press is forwarded to a page, cleared by any press that isn't (an
+icon, another window, the taskbar, a right or middle click, a paused
+room) and by another window coming to the front. The desktop counts as
+in front when the foreground root is Progman, WorkerW, a catcher — or
+nothing. While the room has the keyboard its keys go to the page, and
+are withheld only while Explorer's desktop itself is in front (with
+nothing in front no window gets them; withholding them there broke other
+apps' global hotkeys), except what belongs to Windows (modifier and lock
+keys, Win and Alt chords, Ctrl+Esc, Print Screen, F13–F24, media keys) —
+a policy in small pure functions with unit tests, decided at each key's
+key-down and reused for its key-up so no key is left held in Windows.
+The page query is gone.
+Verified after Show Desktop: no foreground window after the click,
+"abc" typed, Escape forwarded and withheld, a taskbar click and another
+window coming to the front each took the keyboard back.
+
+### Rule
+Gate on the state you mean, not on a system observation that usually
+coincides with it: "the room has the keyboard" is a fact the hook can
+record at the click; "the desktop is the foreground window" is only
+sometimes true of it. And uncover the desktop in tests the way a person
+does — Show Desktop (Win+D), not Minimize All — because the two leave
+different windows active.
 
 ## A no-activate window over the desktop swallows the click's activation (2026-09-23)
 

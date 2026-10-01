@@ -1,13 +1,15 @@
 import { Archive, ArchiveRestore, ArrowLeft, Check, Star } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { LinkedItemsPanel } from '@/core/links/LinkedItemsPanel'
 import { useModuleSettings } from '@/core/settings/useModuleSettings'
 import { formatDate } from '@/core/utils/formatDate'
-import { Button, Input, Panel, Select, TagInput, Textarea } from '@/design/components'
+import { Button, Input, Panel, Select, TagInput, Textarea, UnsavedNotice } from '@/design/components'
 import { cn } from '@/design/cn'
+import { keepTypedFields } from '@/core/utils/drafts'
+import { useUnsavedEscape } from '@/design/keyboard'
 import { PromptHelperPanel } from '../components/PromptHelperPanel'
 import { useIdeasService } from '../hooks/useIdeas'
 import { ideasSettingsDefaults } from '../settings'
@@ -31,32 +33,74 @@ interface Draft {
 /** Where a rough capture grows into an organized record. */
 export function IdeaDetailView() {
   const { ideaId = '' } = useParams()
+  const navigate = useNavigate()
   const base = useModuleBasePath('ideas')
   const service = useIdeasService()
   const prefs = useModuleSettings('ideas', ideasSettingsDefaults)
 
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
-  // undefined = loading, null = not found (getIdea resolves undefined for missing)
-  const idea = useAsyncValue(() => service.getIdea(ideaId).then((found) => found ?? null), [service, ideaId, version])
+  // undefined = loading, null = not found (getIdea resolves undefined for missing). A refresh keeps
+  // the form mounted, so Ctrl+S leaves you in the field you were typing in.
+  const idea = useAsyncValue(
+    () => service.getIdea(ideaId).then((found) => found ?? null),
+    [service, ideaId, version],
+    { keepPrevious: true },
+  )
   const collections = useAsyncValue(() => service.listCollections(), [service]) ?? []
   const categories = useAsyncValue(() => service.listCategories(), [service]) ?? []
 
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saved, setSaved] = useState(false)
+  // What the last save sent: its reload keeps anything typed since (keepTyped).
+  const sent = useRef<Draft>(undefined)
 
   useEffect(() => {
     if (idea) {
-      setDraft({
-        title: idea.title,
-        quickNote: idea.quickNote,
-        details: idea.details,
-        category: idea.category,
-        tags: idea.tags,
-        collectionId: idea.collectionId ?? '',
-      })
+      const snapshot = sent.current
+      sent.current = undefined
+      setDraft((current) =>
+        keepTypedFields(current, snapshot, {
+          title: idea.title,
+          quickNote: idea.quickNote,
+          details: idea.details,
+          category: idea.category,
+          tags: idea.tags,
+          collectionId: idea.collectionId ?? '',
+        }),
+      )
     }
   }, [idea])
+
+  const dirty = Boolean(
+    idea &&
+      draft &&
+      (draft.title !== idea.title ||
+        draft.quickNote !== idea.quickNote ||
+        draft.details !== idea.details ||
+        draft.category !== idea.category ||
+        draft.collectionId !== (idea.collectionId ?? '') ||
+        JSON.stringify(draft.tags) !== JSON.stringify(idea.tags)),
+  )
+
+  async function save() {
+    if (!draft || !dirty) return
+    sent.current = draft
+    await service.updateIdea(ideaId, {
+      title: draft.title,
+      quickNote: draft.quickNote,
+      details: draft.details,
+      category: draft.category,
+      tags: draft.tags,
+      collectionId: draft.collectionId || undefined,
+    })
+    refresh()
+    setSaved(true)
+    setTimeout(() => setSaved(false), 1500)
+  }
+
+  // Esc goes back to the list like the link does; Ctrl+S saves.
+  const confirming = useUnsavedEscape({ dirty, onLeave: () => navigate(base), onSave: () => void save() })
 
   if (idea === undefined) {
     return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
@@ -72,29 +116,6 @@ export function IdeaDetailView() {
     )
   }
 
-  const dirty =
-    draft.title !== idea.title ||
-    draft.quickNote !== idea.quickNote ||
-    draft.details !== idea.details ||
-    draft.category !== idea.category ||
-    draft.collectionId !== (idea.collectionId ?? '') ||
-    JSON.stringify(draft.tags) !== JSON.stringify(idea.tags)
-
-  async function save() {
-    if (!draft || !dirty) return
-    await service.updateIdea(ideaId, {
-      title: draft.title,
-      quickNote: draft.quickNote,
-      details: draft.details,
-      category: draft.category,
-      tags: draft.tags,
-      collectionId: draft.collectionId || undefined,
-    })
-    refresh()
-    setSaved(true)
-    setTimeout(() => setSaved(false), 1500)
-  }
-
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3">
@@ -104,7 +125,7 @@ export function IdeaDetailView() {
         >
           <ArrowLeft className="size-4" /> Ideas
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="relative flex items-center gap-2">
           <Button
             size="sm"
             variant="ghost"
@@ -144,6 +165,7 @@ export function IdeaDetailView() {
             {saved ? <Check className="size-4" /> : null}
             {saved ? 'Saved' : 'Save'}
           </Button>
+          <UnsavedNotice show={confirming} className="absolute top-full right-0 z-10 mt-2" />
         </div>
       </div>
 

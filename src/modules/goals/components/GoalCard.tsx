@@ -18,7 +18,7 @@ export function GoalCard({ summary, actions }: { summary: GoalSummary; actions?:
       tabIndex={0}
       onClick={() => navigate(`${base}/goal/${goal.id}`)}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') navigate(`${base}/goal/${goal.id}`)
+        if (event.key === 'Enter' && event.target === event.currentTarget) navigate(`${base}/goal/${goal.id}`)
       }}
       className="cursor-pointer p-4"
     >

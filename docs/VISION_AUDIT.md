@@ -163,9 +163,10 @@ router, relative base) [x], lower-FPS tolerance [x], WE properties panel [x]
 
 ## §8 Tasks
 
-- [x] Inbox capture exists.
-- [x] Today view exists. — *Focus rule: active OR priority ≤2 OR due/overdue —
-  nothing else.*
+- [x] Inbox capture exists. — *Replaced in 0.3 by Today / Later: a task is
+  added straight onto Today (or Later); there is no triage step.*
+- [x] Today view exists. — *Since 0.3 one rule decides: `active` is Today,
+  `planned` is Later until its date arrives; priority never moves a task.*
 - [x] Priority scaling exists. — *P1–P5 with labels, exactly as envisioned.*
 - [x] Project-specific tasks exist. — *Projects with open/done rollups,
   complete/archive.*

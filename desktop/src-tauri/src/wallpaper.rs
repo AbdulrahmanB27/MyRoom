@@ -1,15 +1,32 @@
 //! Live-wallpaper mode: the room rendered behind the desktop icons, the
 //! way Wallpaper Engine and Lively do it on Windows.
 //!
-//! Explorer's desktop is `Progman` â†’ `SHELLDLL_DefView` â†’ `SysListView32`
+//! Explorer's desktop is `Progman` → `SHELLDLL_DefView` → `SysListView32`
 //! (the icons). Asking Progman for a second `WorkerW` (message 0x052C)
 //! makes it create one *behind* the icon view; our windows become
 //! children of that layer, one per monitor, so the icons draw on top of
 //! the room. Because the icon view sits over them, real mouse input never
 //! reaches the layers — a low-level mouse hook forwards pointer events
 //! that land on bare desktop (not on an icon), and a keyboard hook
-//! forwards keystrokes while the desktop is the foreground window, so
-//! text fields on the wallpaper work — the thing Wallpaper Engine refuses.
+//! forwards keystrokes while the room has the keyboard, so text fields
+//! and shortcuts on the wallpaper work — the thing Wallpaper Engine
+//! refuses.
+//!
+//! The room has the keyboard the way a clicked app does: from a left
+//! click on it until a press anywhere else (an icon, another window, a
+//! right or middle click) or another window comes to the front. The
+//! desktop being "in front" includes nothing being in front at all — a
+//! click on the room leaves Windows with no foreground window. While the
+//! room has the keyboard and Explorer's desktop really is in front, its
+//! keys are kept from Explorer (a letter would otherwise select an icon by
+//! name, and Enter open it), except what belongs to Windows: modifier and
+//! lock keys, Win and Alt chords, Ctrl+Esc, Print Screen, F13–F24, and the
+//! media, volume and browser keys, which the page is not even sent. With
+//! nothing in front — the usual case after a click on the room — no window
+//! would get the key anyway, so it goes on: other apps' global hotkeys
+//! keep working. A key's verdict is decided when it goes down and repeated
+//! for its auto-repeats and its key-up, so Windows never sees a key go
+//! down and not come up. See `keep_from_explorer` and `forward_key`.
 //!
 //! Every layer is reached the same way, whether the icons are shown or
 //! hidden: through the hooks. Raising the layer above Explorer's icon
@@ -33,17 +50,20 @@
 //! a fullscreen app or a maximized window over that monitor, the lock
 //! screen. The page is frozen in place: its script parked at a debugger
 //! breakpoint and its animations stopped, the last frame stays, so it is
-//! back the instant it is uncovered. Opting in (tray â†’ Performance), a
+//! back the instant it is uncovered. Opting in (tray → Performance), a
 //! cover of minutes goes on to hide the controller and suspend the page
 //! (no rendering at all, memory trimmed, a repaint on waking). On battery
-//! the weather and glows stop. Tray â†’ Performance sets the policy.
+//! the weather and glows stop. Tray → Performance sets the policy.
 //!
 //! Forwarding goes through WebView2's DevTools protocol
 //! (`Input.dispatchMouseEvent` / `Input.dispatchKeyEvent`, the same calls
 //! Puppeteer drives a page with): Chromium ignores window messages it did
 //! not read from the input queue itself, but protocol input is fully
 //! trusted — hover, focus, and typed characters all behave as if the
-//! pointer and keyboard were really there.
+//! pointer and keyboard were really there. It never reaches WebView2's
+//! browser shortcuts, though (F5, Ctrl+R and Ctrl+F were tried): a room
+//! cannot be reloaded or searched from the keyboard, so nothing needs
+//! switching off.
 
 use std::{
     ffi::c_void,
@@ -52,7 +72,7 @@ use std::{
     mem,
     ptr,
     sync::{
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         Mutex,
     },
     thread,
@@ -131,6 +151,7 @@ const VK_RETURN: u32 = 0x0D;
 const VK_SHIFT: u32 = 0x10;
 const VK_CONTROL: u32 = 0x11;
 const VK_MENU: u32 = 0x12;
+const VK_PAUSE: u32 = 0x13;
 const VK_CAPITAL: u32 = 0x14;
 const VK_NUMLOCK: u32 = 0x90;
 const VK_SCROLL: u32 = 0x91;
@@ -144,15 +165,26 @@ const VK_LEFT: u32 = 0x25;
 const VK_UP: u32 = 0x26;
 const VK_RIGHT: u32 = 0x27;
 const VK_DOWN: u32 = 0x28;
+const VK_SNAPSHOT: u32 = 0x2C;
+const VK_INSERT: u32 = 0x2D;
 const VK_DELETE: u32 = 0x2E;
 const VK_LWIN: u32 = 0x5B;
 const VK_RWIN: u32 = 0x5C;
+const VK_APPS: u32 = 0x5D;
+const VK_SLEEP: u32 = 0x5F;
+const VK_F1: u32 = 0x70;
+/// F13–F24: no keyboard on a desk has them; macro pads and push-to-talk do.
+const VK_F13: u32 = 0x7C;
+const VK_F24: u32 = 0x87;
 const VK_LSHIFT: u32 = 0xA0;
 const VK_RSHIFT: u32 = 0xA1;
 const VK_LCONTROL: u32 = 0xA2;
 const VK_RCONTROL: u32 = 0xA3;
 const VK_LMENU: u32 = 0xA4;
 const VK_RMENU: u32 = 0xA5;
+/// Browser, volume, media and app-launch keys: `VK_BROWSER_BACK` to `VK_LAUNCH_APP2`.
+const VK_BROWSER_BACK: u32 = 0xA6;
+const VK_LAUNCH_APP2: u32 = 0xB7;
 /// `ToUnicode` flag: translate without touching the keyboard's dead-key state.
 const TOUNICODE_NO_STATE_CHANGE: u32 = 0x4;
 /// Explorer gets this long to answer an icon hit-test before the hook moves on.
@@ -186,7 +218,7 @@ fn deep_suspend_after() -> Duration {
     std::env::var("MYROOM_DEEP_AFTER_SECS").ok().and_then(|v| v.parse().ok()).map(Duration::from_secs).unwrap_or(DEEP_SUSPEND_AFTER)
 }
 
-/// What the user chose under tray â†’ Performance (companion.json `wallpaperPower`).
+/// What the user chose under tray → Performance (companion.json `wallpaperPower`).
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct PowerPolicy {
@@ -280,8 +312,8 @@ struct State {
     icon_probe: Option<(POINT, Instant, bool)>,
     policy: PowerPolicy,
     generation: u32,
-    /// The layer the pointer last touched; keystrokes go there.
-    last_layer: usize,
+    /// The layer the last left press went to; keystrokes go there.
+    key_layer: usize,
     last_move: Option<Instant>,
     /// Last press, for double-click counting: when, where, and how many so far.
     last_press: Option<(Instant, POINT, u32)>,
@@ -291,11 +323,20 @@ struct State {
 // The hook callbacks are plain C functions, so the state they need is global.
 // They only `try_lock`: a busy lock (attach/detach in progress) means "skip".
 static STATE: Mutex<Option<State>> = Mutex::new(None);
-/// Whether a text field on the wallpaper has focus (the page tells us after
-/// every click and key). While it does, keystrokes are swallowed before
-/// Explorer sees them — otherwise typing would also select desktop icons,
-/// and Enter or Delete would act on them.
-static TYPING: AtomicBool = AtomicBool::new(false);
+/// Whether the room has the keyboard: a left press went to a page, and no
+/// press elsewhere or other window in front has taken it away since. While
+/// it has, keystrokes go to that page and are kept from Explorer (see
+/// `keep_from_explorer`) — a focused app's keys are its own, and a letter
+/// reaching the icon view would select an icon by name, Enter open it.
+static ROOM_HAS_KEYS: AtomicBool = AtomicBool::new(false);
+/// Which virtual keys are down, as the hook saw them: a key-down for a key
+/// already down is the keyboard's auto-repeat.
+static KEYS_DOWN: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+/// Which held keys were kept from Explorer at their key-down: the key-up
+/// and the auto-repeats get the same verdict. Deciding each event alone
+/// would swallow the D of Win+D on its way up (Win already let go) after
+/// its way down reached Windows — and leave D held down there.
+static KEYS_KEPT: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 /// Caps Lock, tracked from the hook: this thread never receives key
 /// messages while the desktop is foreground, so its own view of the
 /// toggle (`GetKeyState`) goes stale. Seeded at attach, flipped on every
@@ -475,7 +516,7 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
         icon_probe: None,
         policy,
         generation,
-        last_layer: 0,
+        key_layer: 0,
         last_move: None,
         last_press: None,
         explorer: None,
@@ -491,6 +532,11 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
         let Ok(mut guard) = STATE.lock() else { return };
         let Some(state) = guard.as_mut().filter(|state| state.generation == generation) else { return };
         let locked = unsafe { session_locked() };
+        if locked {
+            // The hook sees nothing on the lock screen, so a key let go
+            // there (the L of Win+L) would count as still held.
+            forget_keys_down();
+        }
         let mut beats = HEARTBEATS.lock().ok();
         for (index, layer) in state.layers.iter_mut().enumerate() {
             // Bars come and go (a dock that isn't running yet, an auto-hide
@@ -587,7 +633,7 @@ pub fn detach() {
     for layer in &state.layers {
         let _ = layer.window.destroy();
     }
-    TYPING.store(false, Ordering::SeqCst);
+    ROOM_HAS_KEYS.store(false, Ordering::SeqCst);
     // The WorkerW we drew in stays; re-applying the wallpaper repaints it.
     unsafe {
         let mut path = [0u16; 260];
@@ -633,8 +679,8 @@ fn start_catchers(rects: Vec<RECT>, generation: u32) {
             let hwnd = CreateWindowExW(
                 // Activatable on purpose: a no-activate window swallows the
                 // activation a click on the desktop would have carried, and
-                // the keyboard hook needs the desktop in front to let the
-                // room have its keys. This window's root *is* the desktop.
+                // the keyboard hook gives the room its keys only while no
+                // other app is in front. This window's root *is* the desktop.
                 WS_EX_LAYERED | WS_EX_TOOLWINDOW,
                 class.as_ptr(),
                 ptr::null(),
@@ -728,10 +774,9 @@ unsafe extern "system" fn catcher_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpa
         // over, which is sometimes this window however promptly it says "not
         // here" — the hit-test for the press can be the one from the last
         // move. The click itself is not lost (the hook forwards every click
-        // to the page), but the desktop never becomes the foreground window,
-        // and without that the keyboard hook holds its keys back: clicking
-        // the room worked and typing into it stopped. So hand the desktop
-        // the focus the click would have given it.
+        // to the page), but nothing takes the front from the app that had
+        // it, and the keyboard hook leaves the keys with whatever is in
+        // front. So hand the desktop the focus the click would have given it.
         WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
             desktop_takes_focus(msg == WM_RBUTTONDOWN, point_of(lparam));
             0
@@ -789,7 +834,6 @@ unsafe fn catcher_wheel(pt: POINT, delta: i16, horizontal: bool) {
     if state.layers[index].paused {
         return;
     }
-    state.last_layer = index;
     let layer = &state.layers[index];
     let (dx, dy) = if horizontal { (delta as f64, 0.0) } else { (0.0, -(delta as f64)) };
     if DEBUG_INPUT.load(Ordering::SeqCst) {
@@ -1192,20 +1236,12 @@ fn protocol(window: &WebviewWindow, method: &'static str, params: serde_json::Va
     });
 }
 
-/// Ask the page whether a text field has focus; the answer lands in TYPING.
-fn refresh_typing(window: &WebviewWindow) {
-    let _ = window.eval_with_callback(
-        "(() => { const el = document.activeElement; return !!el && (el.matches('input, textarea, select') || el.isContentEditable) })()",
-        |answer| TYPING.store(answer.trim() == "true", Ordering::SeqCst),
-    );
-}
-
 fn key_held(vk: u32) -> bool {
     unsafe { GetAsyncKeyState(vk as i32) as u16 & 0x8000 != 0 }
 }
 
 /// AltGr is the right Alt; Windows models it as Ctrl+Alt held together.
-/// It types characters (@ â‚¬ { [ ] } on most non-US layouts), it is not a shortcut.
+/// It types characters (@ € { [ ] } on most non-US layouts), it is not a shortcut.
 fn altgr_held() -> bool {
     key_held(VK_RMENU) && key_held(VK_CONTROL)
 }
@@ -1256,14 +1292,33 @@ fn character(vk: u32, scan: u32, peek: bool) -> Option<String> {
 
 /// The DOM `key` value for a virtual key, and the text it types if any.
 fn key_name(vk: u32, scan: u32, peek: bool) -> (String, String) {
+    match vk {
+        VK_RETURN => return ("Enter".into(), "\r".into()),
+        VK_SPACE => return (" ".into(), " ".into()),
+        _ => {}
+    }
+    if let Some(named) = named_key(vk) {
+        return (named, String::new());
+    }
+    match character(vk, scan, peek) {
+        Some(text) => (text.clone(), text),
+        None => ("Dead".into(), String::new()),
+    }
+}
+
+/// The DOM `key` value of a key that types nothing — none for one that
+/// types (or composes) a character, which the keyboard layout decides.
+fn named_key(vk: u32) -> Option<String> {
     let named = match vk {
         VK_BACK => "Backspace",
         VK_TAB => "Tab",
-        VK_RETURN => "Enter",
         VK_SHIFT | VK_LSHIFT | VK_RSHIFT => "Shift",
         VK_CONTROL | VK_LCONTROL | VK_RCONTROL => "Control",
         VK_MENU | VK_LMENU | VK_RMENU => "Alt",
+        VK_PAUSE => "Pause",
         VK_CAPITAL => "CapsLock",
+        VK_NUMLOCK => "NumLock",
+        VK_SCROLL => "ScrollLock",
         VK_ESCAPE => "Escape",
         VK_PRIOR => "PageUp",
         VK_NEXT => "PageDown",
@@ -1273,22 +1328,15 @@ fn key_name(vk: u32, scan: u32, peek: bool) -> (String, String) {
         VK_UP => "ArrowUp",
         VK_RIGHT => "ArrowRight",
         VK_DOWN => "ArrowDown",
+        VK_SNAPSHOT => "PrintScreen",
+        VK_INSERT => "Insert",
         VK_DELETE => "Delete",
         VK_LWIN | VK_RWIN => "Meta",
-        VK_SPACE => " ",
-        _ => "",
+        VK_APPS => "ContextMenu",
+        VK_F1..=VK_F24 => return Some(format!("F{}", vk - VK_F1 + 1)),
+        _ => return None,
     };
-    if vk == VK_RETURN {
-        return ("Enter".into(), "\r".into());
-    }
-    if !named.is_empty() {
-        let text = if vk == VK_SPACE { " " } else { "" };
-        return (named.into(), text.into());
-    }
-    match character(vk, scan, peek) {
-        Some(text) => (text.clone(), text),
-        None => ("Dead".into(), String::new()),
-    }
+    Some(named.into())
 }
 
 impl State {
@@ -1329,16 +1377,21 @@ impl State {
         hit
     }
 
-    /// Stop swallowing keys and drop the page's focus; the pointer went elsewhere.
-    fn leave_field(&self) {
-        if TYPING.swap(false, Ordering::SeqCst) {
-            if let Some(layer) = self.layers.get(self.last_layer) {
+    /// The room loses the keyboard (a press went elsewhere, another window
+    /// came to the front): keys go back to Windows, and the page drops its
+    /// focus so no field is left looking as if it were still being typed in.
+    fn release_keys(&self, why: &str) {
+        if ROOM_HAS_KEYS.swap(false, Ordering::SeqCst) {
+            if DEBUG_INPUT.load(Ordering::SeqCst) {
+                log(&format!("keyboard back to Windows: {why}"));
+            }
+            if let Some(layer) = self.layers.get(self.key_layer) {
                 let _ = layer.window.eval("document.activeElement && document.activeElement.blur()");
             }
         }
     }
 
-    /// Explorer's icon list (`Progman` â†’ `SHELLDLL_DefView` â†’ `SysListView32`),
+    /// Explorer's icon list (`Progman` → `SHELLDLL_DefView` → `SysListView32`),
 /// or null while the desktop has no icon view at all.
 unsafe fn icon_list_window() -> HWND {
     let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
@@ -1414,7 +1467,15 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
 }
 
 unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) {
-    let Ok(mut guard) = STATE.try_lock() else { return };
+    let Ok(mut guard) = STATE.try_lock() else {
+        // Busy for a moment (the power check): this press reaches no page,
+        // so it can't leave the room holding the keyboard — the next Enter
+        // may be meant for the icon it landed on.
+        if matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
+            ROOM_HAS_KEYS.store(false, Ordering::SeqCst);
+        }
+        return;
+    };
     let Some(state) = guard.as_mut() else { return };
     // Only the left button, moves and the wheel go through: a forwarded
     // right-click would raise the browser's own context menu on top of
@@ -1425,7 +1486,7 @@ unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) {
         WM_LBUTTONUP => ("mouseReleased", "left", 1),
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => ("mouseWheel", "none", 0),
         WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
-            state.leave_field();
+            state.release_keys("a right or middle press");
             return;
         }
         _ => return,
@@ -1454,16 +1515,21 @@ unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) {
         log(&format!("wheel data={:#x} at ({},{}) forwarded={forwarded}", info.mouseData, pt.x, pt.y));
     }
     if !forwarded {
-        // A press on an icon or another window ends typing on the wallpaper:
-        // the keys that follow are for whatever was clicked.
+        // A press on an icon or another window takes the keyboard from the
+        // room: the keys that follow are for whatever was clicked.
         if kind == "mousePressed" {
-            state.leave_field();
+            state.release_keys("a press elsewhere");
         }
         return;
     }
     let index = over_layer.unwrap();
     if state.layers[index].paused {
-        return; // covered or locked: nothing to see, nothing to forward
+        // Covered or locked: nothing to see, nothing to forward — and no
+        // keyboard for a room nobody can see.
+        if kind == "mousePressed" {
+            state.release_keys("a press on a paused room");
+        }
+        return;
     }
     let click_count = match kind {
         "mousePressed" => {
@@ -1478,12 +1544,20 @@ unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) {
                 _ => 1,
             };
             state.last_press = Some((now, pt, count));
+            // The room has the keyboard now, the way a clicked app does —
+            // this layer's page, that is: another monitor's lets go of it.
+            if state.key_layer != index {
+                state.release_keys("a press on another monitor's room");
+                state.key_layer = index;
+            }
+            if !ROOM_HAS_KEYS.swap(true, Ordering::SeqCst) && DEBUG_INPUT.load(Ordering::SeqCst) {
+                log(&format!("keyboard to the room ({})", state.layers[index].window.label()));
+            }
             count
         }
         "mouseReleased" => state.last_press.map(|(_, _, count)| count).unwrap_or(1),
         _ => 0,
     };
-    state.last_layer = index;
     let layer = &state.layers[index];
     let x = (pt.x - layer.rect.left) as f64 / layer.scale;
     let y = (pt.y - layer.rect.top) as f64 / layer.scale;
@@ -1504,30 +1578,32 @@ unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) {
         params["deltaY"] = json!(dy);
     }
     protocol(&layer.window, "Input.dispatchMouseEvent", params);
-    if kind == "mouseReleased" {
-        refresh_typing(&layer.window);
-    }
 }
 
 unsafe extern "system" fn key_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 && forward_key(wparam as u32, &*(lparam as *const KBDLLHOOKSTRUCT)) {
-        // Swallowed: a wallpaper text field has it, the desktop must not.
+        // Swallowed: the room has the keyboard, the desktop must not act on it.
         return 1;
     }
     CallNextHookEx(ptr::null_mut(), code, wparam, lparam)
 }
 
-/// Keystrokes follow the desktop: while it is the foreground window (the
-/// user clicked bare desktop), they also reach the layer the pointer last
-/// touched. Returns true when the key should be kept from Explorer.
+/// Keystrokes go to the room while it has the keyboard (see
+/// `ROOM_HAS_KEYS`) and nothing else is in front: to the layer the last
+/// left press went to. Returns true when the key should be kept from
+/// Explorer — decided at a fresh key-down, and the same answer for that
+/// key's repeats and its key-up (see `KEYS_KEPT`).
 unsafe fn forward_key(msg: u32, info: &KBDLLHOOKSTRUCT) -> bool {
     if !matches!(msg, WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP) {
         return false;
     }
     let down = matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN);
-    // Caps Lock is tracked wherever it is pressed — the hook sees every key
-    // in the system — so a toggle made in another app still counts here.
-    if info.vkCode == VK_CAPITAL {
+    let vk = info.vkCode;
+    // Every key is tracked wherever it goes — the hook sees them all — so
+    // a key-down can be told apart from the keyboard's auto-repeat, and a
+    // Caps Lock toggled in another app still counts here.
+    let repeat = note_key(vk, down);
+    if vk == VK_CAPITAL {
         // Repeats arrive as more key-downs; only the first one toggles.
         if down && !CAPS_KEY_DOWN.swap(true, Ordering::SeqCst) {
             CAPS_LOCK.fetch_xor(true, Ordering::SeqCst);
@@ -1535,54 +1611,180 @@ unsafe fn forward_key(msg: u32, info: &KBDLLHOOKSTRUCT) -> bool {
             CAPS_KEY_DOWN.store(false, Ordering::SeqCst);
         }
     }
-    let debug = DEBUG_INPUT.load(Ordering::SeqCst) && down;
-    let foreground = GetAncestor(GetForegroundWindow(), GA_ROOT);
-    if foreground.is_null() || !matches!(class_name(foreground).as_str(), "Progman" | "WorkerW") {
-        if debug {
-            log(&format!("key {:#x} not forwarded: in front is {}", info.vkCode, class_name(foreground)));
-        }
-        return false;
+    let fresh = route_key(vk, down, repeat, info.scanCode);
+    if !down {
+        return take_kept(vk);
     }
-    let Ok(guard) = STATE.try_lock() else {
+    if repeat {
+        return was_kept(vk);
+    }
+    set_kept(vk, fresh);
+    fresh
+}
+
+/// Send a key to the room if it has the keyboard; the keep-from-Explorer
+/// verdict a fresh key-down would get (`forward_key` decides what counts).
+unsafe fn route_key(vk: u32, down: bool, repeat: bool, scan: u32) -> bool {
+    let debug = DEBUG_INPUT.load(Ordering::SeqCst) && down;
+    let skip = |why: &str| {
         if debug {
-            log(&format!("key {:#x} not forwarded: state busy", info.vkCode));
+            log(&format!("key {vk:#x} not forwarded: {why}"));
         }
-        return false;
+        false
+    };
+    let foreground = GetAncestor(GetForegroundWindow(), GA_ROOT);
+    let in_front = desktop_in_front(foreground);
+    let Ok(guard) = STATE.try_lock() else {
+        // Busy for a moment (the power check, a re-attach). The page misses
+        // this key, but a key the room has must still not reach the icon
+        // view — Delete there recycles whichever icon is selected.
+        let ours = in_front && ROOM_HAS_KEYS.load(Ordering::SeqCst);
+        if ours {
+            skip("state busy");
+        }
+        return ours && explorer_in_front(foreground) && keep_from_explorer(vk, modifiers(), altgr_held());
     };
     let Some(state) = guard.as_ref() else { return false };
-    let Some(layer) = state.layers.get(state.last_layer) else {
-        if debug {
-            log(&format!("key {:#x} not forwarded: no layer {}", info.vkCode, state.last_layer));
+    if !in_front {
+        // Another window came to the front (Alt+Tab, a click the hook did
+        // not see, an app raising itself): the keys are its now. Not logged
+        // key by key — what is typed into other apps is none of the log's.
+        if ROOM_HAS_KEYS.load(Ordering::SeqCst) {
+            state.release_keys(&format!("{} came to the front", window_name(foreground)));
         }
         return false;
+    }
+    if !ROOM_HAS_KEYS.load(Ordering::SeqCst) {
+        // Not logged: these are keys typed on the desktop itself (an icon's
+        // rename, type-to-select), and they are none of the log's business.
+        return false;
+    }
+    if is_system_key(vk) {
+        return skip("a system key");
+    }
+    let Some(layer) = state.layers.get(state.key_layer) else {
+        return skip(&format!("no layer {}", state.key_layer));
     };
     if layer.paused {
-        if debug {
-            log(&format!("key {:#x} not forwarded: {} is paused", info.vkCode, layer.window.label()));
-        }
-        return false; // covered or locked: nothing to see, nothing to type into
+        // Covered or locked: nothing to see, nothing to type into.
+        return skip(&format!("{} is paused", layer.window.label()));
     }
+    let modifiers = dispatch_key(&layer.window, down, repeat, vk, scan);
+    // Only Explorer itself needs keeping from: with nothing in front no
+    // window would get the key, and passing it on lets other apps' global
+    // hotkeys (a push-to-talk, a clipboard manager) keep working.
+    let keep = explorer_in_front(foreground) && keep_from_explorer(vk, modifiers, altgr_held());
     if debug {
-        log(&format!("key {:#x} -> {}", info.vkCode, layer.window.label()));
+        log(&format!(
+            "key {vk:#x} -> {} (in front: {}){}",
+            layer.window.label(),
+            window_name(foreground),
+            if keep { ", kept from Explorer" } else { ", passed on" }
+        ));
     }
-    let modifiers = dispatch_key(&layer.window, down, info.vkCode, info.scanCode);
-    if !down {
-        refresh_typing(&layer.window);
+    keep
+}
+
+/// Whether the desktop is what is in front: Explorer's desktop windows, a
+/// catcher — or no window at all, which is what a click on the room
+/// leaves behind (the press lands in Explorer's desktop, and Windows
+/// activates nothing).
+fn desktop_in_front(root: HWND) -> bool {
+    root.is_null() || matches!(class_name(root).as_str(), "Progman" | "WorkerW" | CATCHER_CLASS)
+}
+
+/// Whether Explorer's desktop itself is in front — the window that would
+/// act on a key (select an icon, open it). Not when nothing is in front,
+/// and not a catcher: keys sent to it go nowhere.
+fn explorer_in_front(root: HWND) -> bool {
+    !root.is_null() && matches!(class_name(root).as_str(), "Progman" | "WorkerW")
+}
+
+/// A window's class for the diagnostics, "no window" for none.
+fn window_name(hwnd: HWND) -> String {
+    if hwnd.is_null() {
+        "no window".into()
+    } else {
+        class_name(hwnd)
     }
-    // Keep typing away from Explorer's icon view — but never the modifier
-    // and lock keys (a key swallowed here never reaches Windows' own key
-    // state, so Shift, Ctrl and Caps Lock would stop meaning anything),
-    // and never system chords (Win, Alt+Tab).
-    let modifier_key = matches!(
-        info.vkCode,
+}
+
+/// Record a key going down or up; true when it was down already — the
+/// keyboard's auto-repeat.
+fn note_key(vk: u32, down: bool) -> bool {
+    let (word, bit) = key_bit(&KEYS_DOWN, vk);
+    let before = if down { word.fetch_or(bit, Ordering::SeqCst) } else { word.fetch_and(!bit, Ordering::SeqCst) };
+    down && before & bit != 0
+}
+
+/// A virtual key's word and bit in one of the 256-key sets.
+fn key_bit(set: &[AtomicU64; 4], vk: u32) -> (&AtomicU64, u64) {
+    (&set[(vk as usize / 64) & 3], 1u64 << (vk % 64))
+}
+
+/// Remember a fresh key-down's verdict for its repeats and its key-up.
+fn set_kept(vk: u32, kept: bool) {
+    let (word, bit) = key_bit(&KEYS_KEPT, vk);
+    if kept {
+        word.fetch_or(bit, Ordering::SeqCst);
+    } else {
+        word.fetch_and(!bit, Ordering::SeqCst);
+    }
+}
+
+fn was_kept(vk: u32) -> bool {
+    let (word, bit) = key_bit(&KEYS_KEPT, vk);
+    word.load(Ordering::SeqCst) & bit != 0
+}
+
+/// A key-up: the verdict its key-down got, and the key is no longer held.
+fn take_kept(vk: u32) -> bool {
+    let (word, bit) = key_bit(&KEYS_KEPT, vk);
+    word.fetch_and(!bit, Ordering::SeqCst) & bit != 0
+}
+
+fn forget_keys_down() {
+    for word in KEYS_DOWN.iter().chain(&KEYS_KEPT) {
+        word.store(0, Ordering::SeqCst);
+    }
+}
+
+/// Modifier and lock keys. Never kept from Windows: a key swallowed in a
+/// low-level hook never reaches its key state, so Shift, Ctrl and Caps
+/// Lock would stop meaning anything.
+fn is_modifier_key(vk: u32) -> bool {
+    matches!(
+        vk,
         VK_SHIFT | VK_LSHIFT | VK_RSHIFT | VK_CONTROL | VK_LCONTROL | VK_RCONTROL | VK_MENU | VK_LMENU | VK_RMENU
             | VK_LWIN | VK_RWIN | VK_CAPITAL | VK_NUMLOCK | VK_SCROLL
-    );
-    TYPING.load(Ordering::SeqCst) && !modifier_key && (altgr_held() || modifiers & (MOD_META | MOD_ALT) == 0)
+    )
+}
+
+/// Keys Windows acts on itself: Sleep, and the browser, volume, media and
+/// app-launch keys. The page has no use for them and is not sent them.
+fn is_system_key(vk: u32) -> bool {
+    vk == VK_SLEEP || (VK_BROWSER_BACK..=VK_LAUNCH_APP2).contains(&vk)
+}
+
+/// Whether a key the room has taken is also kept from Explorer. Nearly
+/// all are — the keys of a focused app are its own — but not what belongs
+/// to Windows: modifier, lock and system keys, Print Screen, F13–F24
+/// (meaningless to Explorer, the usual global-hotkey keys), every chord
+/// with Win, chords with Alt (Alt+Tab, Alt+F4 — AltGr is typing, not a
+/// chord), and Ctrl+Esc / Ctrl+Shift+Esc (Start, Task Manager).
+/// `modifiers` are the protocol bits the key was sent with.
+fn keep_from_explorer(vk: u32, modifiers: u32, altgr: bool) -> bool {
+    if is_modifier_key(vk) || is_system_key(vk) || vk == VK_SNAPSHOT || (VK_F13..=VK_F24).contains(&vk) {
+        return false;
+    }
+    let win_chord = modifiers & MOD_META != 0;
+    let alt_chord = modifiers & MOD_ALT != 0 && !altgr;
+    let ctrl_escape = vk == VK_ESCAPE && modifiers & MOD_CTRL != 0;
+    !(win_chord || alt_chord || ctrl_escape)
 }
 
 /// Send one key transition to a layer's page; returns the modifier bits it carried.
-fn dispatch_key(window: &WebviewWindow, down: bool, vk: u32, scan: u32) -> u32 {
+fn dispatch_key(window: &WebviewWindow, down: bool, repeat: bool, vk: u32, scan: u32) -> u32 {
     let modifiers = modifiers();
     // Only the press translates for real: a key-up translating too would
     // consume a dead key (´ then e must still make é).
@@ -1606,7 +1808,7 @@ fn dispatch_key(window: &WebviewWindow, down: bool, vk: u32, scan: u32) -> u32 {
             "text": text,
             "unmodifiedText": text,
             "modifiers": modifiers,
-            "autoRepeat": false,
+            "autoRepeat": repeat,
         }),
     );
     modifiers
@@ -1633,5 +1835,87 @@ mod tests {
         let monitor = rect(0, 0, 2880, 1800);
         assert!(!encloses(&rect(2880, 0, 4800, 1080), &monitor));
         assert!(encloses(&rect(0, 0, 2880, 1800), &monitor));
+    }
+
+    // Named keys answer before the layout is consulted: no `ToUnicode` here.
+    #[test]
+    fn keys_that_type_nothing_carry_their_dom_names() {
+        for (index, vk) in (VK_F1..=VK_F24).enumerate() {
+            assert_eq!(key_name(vk, 0, false), (format!("F{}", index + 1), String::new()));
+        }
+        assert_eq!(key_name(VK_INSERT, 0, false), ("Insert".into(), String::new()));
+        assert_eq!(key_name(VK_APPS, 0, false), ("ContextMenu".into(), String::new()));
+        assert_eq!(key_name(VK_ESCAPE, 0, false), ("Escape".into(), String::new()));
+        assert_eq!(key_name(VK_RETURN, 0, false), ("Enter".into(), "\r".into()));
+        assert_eq!(key_name(VK_SPACE, 0, false), (" ".into(), " ".into()));
+        // A letter is the layout's to name.
+        assert_eq!(named_key(0x41), None);
+    }
+
+    #[test]
+    fn the_room_keeps_its_keys_from_explorer() {
+        // Typing, editing keys, and the page's own shortcuts.
+        for vk in [0x41, 0x4E, 0x31, VK_RETURN, VK_DELETE, VK_BACK, VK_ESCAPE, VK_TAB, VK_F1 + 4, VK_APPS] {
+            assert!(keep_from_explorer(vk, 0, false), "{vk:#x}");
+        }
+        assert!(keep_from_explorer(0x41, MOD_SHIFT, false));
+        assert!(keep_from_explorer(0x4B, MOD_CTRL, false)); // Ctrl+K
+        // AltGr is Ctrl+Alt to Windows, and it types (@ on a German Q).
+        assert!(keep_from_explorer(0x51, MOD_CTRL | MOD_ALT, true));
+    }
+
+    #[test]
+    fn what_belongs_to_windows_passes_through() {
+        let windows_keys = [
+            VK_SHIFT, VK_LSHIFT, VK_CONTROL, VK_RCONTROL, VK_MENU, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN, VK_CAPITAL,
+            VK_NUMLOCK, VK_SCROLL, VK_SNAPSHOT, VK_SLEEP, VK_BROWSER_BACK, 0xAD, 0xAE, 0xAF, 0xB3, VK_LAUNCH_APP2,
+        ];
+        for vk in windows_keys {
+            assert!(!keep_from_explorer(vk, 0, false), "{vk:#x}");
+        }
+        assert!(!keep_from_explorer(0x44, MOD_META, false)); // Win+D
+        assert!(!keep_from_explorer(0x44, MOD_META, true)); // Win+D with AltGr held
+        assert!(!keep_from_explorer(VK_TAB, MOD_ALT, false)); // Alt+Tab
+        assert!(!keep_from_explorer(VK_F1 + 3, MOD_ALT, false)); // Alt+F4
+        assert!(!keep_from_explorer(VK_ESCAPE, MOD_CTRL, false)); // Start
+        assert!(!keep_from_explorer(VK_ESCAPE, MOD_CTRL | MOD_SHIFT, false)); // Task Manager
+    }
+
+    #[test]
+    fn system_keys_are_sleep_and_the_browser_and_media_keys() {
+        assert!(is_system_key(VK_SLEEP));
+        assert!((0xA6..=0xB7).all(is_system_key));
+        for vk in [VK_RMENU, 0xB8, 0x41, VK_ESCAPE, VK_F1] {
+            assert!(!is_system_key(vk), "{vk:#x}");
+        }
+    }
+
+    #[test]
+    fn f13_to_f24_pass_through_for_whoever_bound_them() {
+        for vk in VK_F13..=VK_F24 {
+            assert!(!keep_from_explorer(vk, 0, false), "{vk:#x}");
+        }
+        assert!(keep_from_explorer(VK_F13 - 1, 0, false)); // F12 is the page's (Explorer would act on F-keys)
+    }
+
+    #[test]
+    fn a_key_up_gets_its_key_downs_verdict() {
+        const VK_OEM_CLEAR: u32 = 0xFE; // no other test touches it
+        set_kept(VK_OEM_CLEAR, true);
+        assert!(was_kept(VK_OEM_CLEAR));
+        assert!(take_kept(VK_OEM_CLEAR), "the up repeats a kept down");
+        assert!(!was_kept(VK_OEM_CLEAR), "and the key is no longer held");
+        set_kept(VK_OEM_CLEAR, false);
+        assert!(!take_kept(VK_OEM_CLEAR), "a passed down's up passes too");
+    }
+
+    #[test]
+    fn a_key_down_with_no_key_up_between_is_a_repeat() {
+        const VK_OEM_ATTN: u32 = 0xF0; // no other test touches it
+        assert!(!note_key(VK_OEM_ATTN, true));
+        assert!(note_key(VK_OEM_ATTN, true));
+        assert!(!note_key(VK_OEM_ATTN, false));
+        assert!(!note_key(VK_OEM_ATTN, true));
+        note_key(VK_OEM_ATTN, false);
     }
 }

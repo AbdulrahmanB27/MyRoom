@@ -75,7 +75,7 @@ export function QuickAddDialog({ open, onClose, onAdded }: {
             {flash ? 'Added' : 'Add'}
           </Button>
         </form>
-        <p className="text-xs text-ink-soft/80">Captures land in the module's inbox — organize later.</p>
+        <p className="text-xs text-ink-soft/80">One line is enough — add the details later in the module.</p>
       </div>
     </Modal>
   )

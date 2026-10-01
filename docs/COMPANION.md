@@ -346,17 +346,28 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   the hook has just forwarded is ignored, so a mouse notch scrolls once,
   not twice. It is deliberately an ordinary, activatable window: one
   marked no-activate swallows the activation a click on the desktop
-  carries, and then the desktop is never the foreground window — which
-  is what the keyboard below waits for.
-- **Keyboard.** While the desktop is the foreground window (you clicked
-  bare desktop), keystrokes are replayed the same way
+  carries, and the app you were in before would keep the keyboard.
+- **Keyboard.** A left click on the room gives it the keyboard, the way
+  clicking an app does, until you press anywhere else (an icon, another
+  window, the taskbar, a right or middle click) or another window comes
+  to the front. Meanwhile keystrokes are replayed the same way
   (`Input.dispatchKeyEvent`, characters from the current layout — Shift,
-  Caps Lock, AltGr and dead keys included). When a text field on the
-  room has focus, those keys are also *withheld* from Explorer, so
-  typing "hello" doesn't select icons and Enter doesn't launch one;
-  modifier and lock keys always pass (a key withheld in a low-level hook
-  never reaches Windows' own key state), and so do Win and Alt chords.
-  Clicking an icon or another window ends typing on the room.
+  Caps Lock, AltGr and dead keys included, a held key arriving as
+  auto-repeat), so its fields and shortcuts work. When Explorer's
+  desktop itself is in front they are also *withheld* from it, so typing
+  "hello" or a shortcut doesn't select icons and Enter doesn't launch
+  one — except what belongs to Windows: modifier and lock keys (a key
+  withheld in a low-level hook never reaches Windows' own key state), Win
+  and Alt chords, Ctrl+Esc and Ctrl+Shift+Esc, Print Screen, F13–F24, and
+  the media, volume and browser keys (which the room isn't even sent). A
+  click on the room usually leaves Windows with no foreground window at
+  all: that still counts as the desktop being in front for the room, but
+  no window would get the key, so it is passed on — other apps' global
+  hotkeys keep working. Each key's verdict is made when it goes down and
+  reused for its repeats and its key-up, so no key is left held down in
+  Windows. Browser shortcuts don't fire on the wallpaper
+  (F5, Ctrl+R and Ctrl+F checked): keys sent through the protocol never
+  reach WebView2's accelerator handling.
 - **Explorer restarts** are noticed within a few seconds and the layers
   re-home themselves (hidden while they move, so nothing flashes at the
   wrong place); a monitor changing shape — a driver update, a new

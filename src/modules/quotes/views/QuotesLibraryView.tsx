@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { SearchInput, Select } from '@/design/components'
+import { comboAria, useShortcut } from '@/design/keyboard'
 import { QuoteList } from '../components/QuoteList'
 import { useQuotesService } from '../hooks/useQuotes'
 import { useQuotesOutletContext } from './QuotesLayout'
@@ -19,6 +20,8 @@ export function QuotesLibraryView() {
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
   const [search, setSearch] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
+  useShortcut('/', () => searchRef.current?.focus(), { label: 'Search quotes', scope: 'view' })
   const [theme, setTheme] = useState('')
   const [occasion, setOccasion] = useState('')
   const [tag, setTag] = useState('')
@@ -49,6 +52,8 @@ export function QuotesLibraryView() {
   return (
     <div className="space-y-4">
       <SearchInput
+        ref={searchRef}
+        aria-keyshortcuts={comboAria('/')}
         placeholder="Search quotes — words, author, source, theme, tags"
         value={search}
         onChange={(event) => setSearch(event.target.value)}

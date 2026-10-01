@@ -5,14 +5,15 @@ import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { Button, Card, EmptyState, Input, SectionHeader, Tag } from '@/design/components'
 import { TaskList } from '../components/TaskList'
-import { useTasksList, useTasksService } from '../hooks/useTasks'
+import { useCapturedAt, useTasksList, useTasksService } from '../hooks/useTasks'
 
 function ProjectsIndex() {
   const service = useTasksService()
   const base = useModuleBasePath('tasks')
   const [title, setTitle] = useState('')
   const [version, setVersion] = useState(0)
-  const summaries = useAsyncValue(() => service.projectSummaries(), [service, version])
+  const capturedAt = useCapturedAt()
+  const summaries = useAsyncValue(() => service.projectSummaries(), [service, version, capturedAt])
 
   async function create() {
     if (!title.trim()) return
@@ -130,9 +131,9 @@ function ProjectDetail({ projectId }: { projectId: string }) {
       <TaskList
         tasks={open.tasks}
         onChanged={open.refresh}
-        showStatus
+        showLater
         emptyTitle="Nothing open here"
-        emptyDescription="Assign tasks to this project from their detail view, or capture with the project selected."
+        emptyDescription="Assign tasks to this project from their detail view, or add one above with the project selected."
       />
       {(done.tasks?.length ?? 0) > 0 && (
         <div className="space-y-3">

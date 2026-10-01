@@ -37,7 +37,7 @@ export function IdeaCard({ idea, onChanged, showStatus = false, actions }: IdeaC
       tabIndex={0}
       onClick={() => navigate(`${base}/idea/${idea.id}`)}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') navigate(`${base}/idea/${idea.id}`)
+        if (event.key === 'Enter' && event.target === event.currentTarget) navigate(`${base}/idea/${idea.id}`)
       }}
       className="cursor-pointer p-4"
     >

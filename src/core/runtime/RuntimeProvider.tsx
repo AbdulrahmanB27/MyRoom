@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
+import { useKeyboardDispatcher } from '@/design/keyboard'
 import { useCelebrationsController } from '../settings/celebrations'
 import { useModuleVisibilityController } from '../settings/moduleVisibility'
 import { useWallpaperMarginsController } from '../settings/wallpaperMargins'
@@ -27,6 +28,8 @@ export function RuntimeProvider({ shell, children }: { shell: ShellKind; childre
   useCelebrationsController(value.storage)
   useWallpaperMarginsController(value.storage)
   useBootMigrations(value.storage)
+  // The one keydown listener behind every shortcut and the Escape ladder (design/keyboard).
+  useKeyboardDispatcher()
   return (
     <Context.Provider value={value}>
       <WallpaperFrame shell={shell}>{children}</WallpaperFrame>

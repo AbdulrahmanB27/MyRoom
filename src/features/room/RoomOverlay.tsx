@@ -1,13 +1,15 @@
 import { Maximize2, Minimize2, Plus, Settings as SettingsIcon, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { useThemeStore } from '@/core/theme/themeStore'
 import { useWeOverrides } from '@/core/we/weOverrides'
 import { Button, ErrorBoundary, IconButton, SearchInput, WidgetShell } from '@/design/components'
-import { QuickAddDialog } from '@/features/quickadd/QuickAddDialog'
+import { comboAria, comboText, useEscapeLayer } from '@/design/keyboard'
+import { useQuickAdd } from '@/features/quickadd/quickAddStore'
 import { GlobalSearchResults } from '@/features/search/GlobalSearchResults'
+import { useSearchFocusRequest } from '@/features/search/searchFocus'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { getOverlayTheme } from './overlayThemes'
 import { DASHBOARD_TARGET } from './roomConfig'
@@ -39,6 +41,16 @@ function OverlayFrame({ targetId, title, icon, accent, children }: {
   const close = () => navigate('/room')
   // Full screen for deep sessions in a module; panel for a quick glance.
   const [expanded, setExpanded] = useState(false)
+  const panelRef = useRef<HTMLElement>(null)
+  useEscapeLayer(true, close, { level: 'shell' })
+
+  // Focus moves into the panel (unless something in it took it) so Tab
+  // starts here — the room behind is inert while the overlay is open.
+  // Per target: switching modules keeps this frame mounted.
+  useEffect(() => {
+    const panel = panelRef.current
+    if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true })
+  }, [targetId])
 
   // Grow out of the hotspot that was clicked; fall back to a right-edge
   // origin for deep links. Computed once per mount.
@@ -56,10 +68,12 @@ function OverlayFrame({ targetId, title, icon, accent, children }: {
     <div className="absolute inset-0 z-20">
       <div className="room-overlay-backdrop absolute inset-0 bg-black/30" onClick={close} />
       <aside
+        ref={panelRef}
+        tabIndex={-1}
         className={
           expanded
-            ? 'room-overlay-panel absolute inset-0 flex flex-col border-line bg-canvas text-ink shadow-lift'
-            : 'room-overlay-panel absolute top-0 right-0 bottom-0 flex w-[min(600px,94vw)] flex-col rounded-l-2xl border-l border-line bg-canvas text-ink shadow-lift'
+            ? 'room-overlay-panel absolute inset-0 flex flex-col border-line bg-canvas text-ink shadow-lift outline-none'
+            : 'room-overlay-panel absolute top-0 right-0 bottom-0 flex w-[min(600px,94vw)] flex-col rounded-l-2xl border-l border-line bg-canvas text-ink shadow-lift outline-none'
         }
         style={{ transformOrigin, ...theme.panel }}
         role="dialog"
@@ -137,9 +151,11 @@ export function RoomDashboardOverlay() {
     .getWidgets()
     .filter(({ module }) => !weHidden.includes(module.id) && !appHidden.includes(module.id))
   const [query, setQuery] = useState('')
-  const [quickAddOpen, setQuickAddOpen] = useState(false)
-  // Bumping this remounts the widget grid so counts reflect quick adds.
-  const [widgetsVersion, setWidgetsVersion] = useState(0)
+  const showQuickAdd = useQuickAdd((state) => state.show)
+  // Each quick add remounts the widget grid so counts reflect it.
+  const added = useQuickAdd((state) => state.added)
+  const searchRef = useRef<HTMLInputElement>(null)
+  useSearchFocusRequest(searchRef)
   return (
     <OverlayFrame
       targetId={DASHBOARD_TARGET}
@@ -150,17 +166,18 @@ export function RoomDashboardOverlay() {
       <div className="space-y-4">
         <div className="flex items-center gap-2">
           <SearchInput
-            placeholder="Search everything"
+            ref={searchRef}
+            placeholder={`Search everything — ${comboText('mod+k')}`}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             className="flex-1"
           />
-          <Button onClick={() => setQuickAddOpen(true)} className="shrink-0">
+          <Button onClick={showQuickAdd} aria-keyshortcuts={comboAria('n')} className="shrink-0">
             <Plus className="size-4" /> Quick add
           </Button>
         </div>
         <GlobalSearchResults query={query} pathPrefix="/room" onNavigate={() => setQuery('')} />
-        <div key={widgetsVersion} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div key={added} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {widgets.map(({ module, widget }) => (
             <WidgetShell
               key={module.id}
@@ -176,11 +193,6 @@ export function RoomDashboardOverlay() {
           ))}
         </div>
       </div>
-      <QuickAddDialog
-        open={quickAddOpen}
-        onClose={() => setQuickAddOpen(false)}
-        onAdded={() => setWidgetsVersion((v) => v + 1)}
-      />
     </OverlayFrame>
   )
 }

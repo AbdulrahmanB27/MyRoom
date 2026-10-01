@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { SearchInput } from '@/design/components'
+import { comboAria, useShortcut } from '@/design/keyboard'
 import { IdeaFilters, type IdeaFilterValue } from '../components/IdeaFilters'
 import { IdeaList } from '../components/IdeaList'
 import { useIdeasList, useIdeasService } from '../hooks/useIdeas'
@@ -9,6 +10,8 @@ import { useIdeasList, useIdeasService } from '../hooks/useIdeas'
 export function IdeasAllView() {
   const service = useIdeasService()
   const [search, setSearch] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
+  useShortcut('/', () => searchRef.current?.focus(), { label: 'Search ideas', scope: 'view' })
   const [filters, setFilters] = useState<IdeaFilterValue>({ category: '', tag: '', sort: 'newest' })
 
   const categories = useAsyncValue(() => service.listCategories(), [service]) ?? []
@@ -27,6 +30,8 @@ export function IdeasAllView() {
   return (
     <div className="space-y-4">
       <SearchInput
+        ref={searchRef}
+        aria-keyshortcuts={comboAria('/')}
         placeholder="Search ideas — title, notes, tags, category"
         value={search}
         onChange={(event) => setSearch(event.target.value)}

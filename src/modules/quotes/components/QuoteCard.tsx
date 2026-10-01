@@ -23,7 +23,7 @@ export function QuoteCard({ quote, onChanged, actions }: {
       tabIndex={0}
       onClick={() => navigate(`${base}/quote/${quote.id}`)}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') navigate(`${base}/quote/${quote.id}`)
+        if (event.key === 'Enter' && event.target === event.currentTarget) navigate(`${base}/quote/${quote.id}`)
       }}
       className="cursor-pointer p-4"
     >

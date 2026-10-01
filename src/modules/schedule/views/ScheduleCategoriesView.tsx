@@ -49,6 +49,11 @@ function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onCh
         onBlur={() => void saveName()}
         onKeyDown={(event) => {
           if (event.key === 'Enter') (event.target as HTMLInputElement).blur()
+          // Escape abandons the rename (leaving would save it, on blur); the next one leaves.
+          if (event.key === 'Escape' && name !== category.name) {
+            event.preventDefault()
+            setName(category.name)
+          }
         }}
         aria-label={`Rename ${category.name}`}
         className="w-40"

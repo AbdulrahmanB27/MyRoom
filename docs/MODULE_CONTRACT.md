@@ -141,6 +141,26 @@ A module may additionally support:
 
 These capabilities must be declared explicitly.
 
+## Keyboard
+
+A module registers its own keys, inside its own components, with the
+shared hooks from `@/design/keyboard` — scope `'view'`, so they win over
+the hub's while the view is mounted and vanish with it. The hub never
+learns them; the help sheet (`?`) lists them because they are registered.
+They work the same in every shell, standalone included.
+
+The conventions:
+
+- `n` focuses the view's capture field (`useShortcut('n', focus, { label:
+  'New task', scope: 'view' })`). A view with no capture field registers
+  nothing, and the hub's Quick add answers.
+- `/` focuses the module's own search, on the view that has one.
+- A detail view goes back to its list on Escape and saves on Ctrl/⌘+S
+  (and Ctrl/⌘+Enter) through `useUnsavedEscape`, which also guards
+  unsaved changes; place its `UnsavedNotice` near the Save button.
+- Modules never bind digits, `,`, `?`, `m` or any other modifier-free
+  global key, nor `Ctrl+K` — those are the hub's (docs/NAVIGATION_MODEL.md).
+
 ## Storage Rule
 
 UI code must never directly call backend APIs or storage primitives.
@@ -180,4 +200,5 @@ Before a module is considered ready, confirm:
 - settings exist
 - export/import works if standalone is supported
 - UI follows shared design system
+- capture field, search and detail views answer the keyboard conventions
 - runtime degradation is graceful

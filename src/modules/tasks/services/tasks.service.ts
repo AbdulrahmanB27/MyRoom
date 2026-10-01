@@ -1,19 +1,23 @@
-import { todayKey } from '@/core/utils/dates'
+import { addDays, dateKey, parseDateKey, todayKey } from '@/core/utils/dates'
 import { normalizeTags } from '@/core/utils/tags'
 import type { StorageInterface } from '@/core/types'
 import { createTasksRepository } from '../storage/tasks.repository'
 import type { Project, Task, TaskPriority, TaskStatus } from '../schema'
 
-export type TasksView = 'inbox' | 'today' | 'all' | 'completed' | 'archived'
+export type TasksView = 'today' | 'later' | 'all' | 'completed' | 'archived'
+/** The two lists an open task can be on — always exactly one of them. */
+export type TaskWhen = 'today' | 'later'
 export type TaskSort = 'priority' | 'due' | 'newest' | 'oldest' | 'updated'
 
 export interface TaskListOptions {
   view: TasksView
   search?: string
-  status?: TaskStatus
+  /** Narrows open tasks to one list (the All view's filter). */
+  when?: TaskWhen
   priority?: TaskPriority
   projectId?: string
   tag?: string
+  /** Omitted: the view's own order — Today overdue-first, Later by date, the rest by priority. */
   sort?: TaskSort
 }
 
@@ -24,32 +28,40 @@ export interface ProjectSummary {
 }
 
 export interface TasksWidgetOverview {
-  dueToday: number
-  openCount: number
-  criticalCount: number
+  /** Open tasks on Today — the Today tab's exact rule. */
+  today: number
+  /** The Today tasks whose date has passed. */
+  overdue: number
+  later: number
 }
 
 export function isOverdue(task: Task, today = todayKey()): boolean {
   return Boolean(task.dueDate && task.dueDate < today && task.status !== 'completed')
 }
 
+/**
+ * The one rule for which list a task is on. Status decides; a date only
+ * brings a Later task back to Today once it arrives. Priority never
+ * decides. Legacy 'inbox' reads as Today. Archiving is a separate flag
+ * the views check on their own.
+ */
+export function whenOf(task: Task, today = todayKey()): TaskWhen | 'done' {
+  if (task.status === 'completed') return 'done'
+  if (task.status === 'planned' && (!task.dueDate || task.dueDate > today)) return 'later'
+  return 'today'
+}
+
 function matchesView(task: Task, view: TasksView, today: string): boolean {
+  if (view === 'archived') return task.archived
+  if (task.archived) return false
   switch (view) {
-    case 'inbox':
-      return !task.archived && task.status === 'inbox'
     case 'today':
-      // Focused, not exhaustive: what's active, urgent, or due.
-      return (
-        !task.archived &&
-        task.status !== 'completed' &&
-        (task.status === 'active' || task.priority <= 2 || Boolean(task.dueDate && task.dueDate <= today))
-      )
+    case 'later':
+      return whenOf(task, today) === view
     case 'all':
-      return !task.archived && task.status !== 'completed'
+      return task.status !== 'completed'
     case 'completed':
-      return !task.archived && task.status === 'completed'
-    case 'archived':
-      return task.archived
+      return task.status === 'completed'
   }
 }
 
@@ -61,17 +73,28 @@ function matchesSearch(task: Task, text: string): boolean {
 
 const NO_DUE = '9999-99-99'
 
+/**
+ * A real 'YYYY-MM-DD' — what the date field writes — or nothing. The
+ * lists compare dates as text, so '2026-10-5' or 'tomorrow' stored as-is
+ * would strand a Later task (it comes back to Today weeks late, or never).
+ */
+function cleanDate(value: string | undefined): string | undefined {
+  if (!value) return undefined
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value) && dateKey(parseDateKey(value)) === value) return value
+  throw new Error(`a date must be a real YYYY-MM-DD day: ${value}`)
+}
+const newest = (a: Task, b: Task) => b.createdAt.localeCompare(a.createdAt)
+
 function compare(sort: TaskSort): (a: Task, b: Task) => number {
   switch (sort) {
     case 'priority':
       return (a, b) =>
-        a.priority - b.priority ||
-        (a.dueDate ?? NO_DUE).localeCompare(b.dueDate ?? NO_DUE) ||
-        b.createdAt.localeCompare(a.createdAt)
+        a.priority - b.priority || (a.dueDate ?? NO_DUE).localeCompare(b.dueDate ?? NO_DUE) || newest(a, b)
     case 'due':
-      return (a, b) => (a.dueDate ?? NO_DUE).localeCompare(b.dueDate ?? NO_DUE) || a.priority - b.priority
+      return (a, b) =>
+        (a.dueDate ?? NO_DUE).localeCompare(b.dueDate ?? NO_DUE) || a.priority - b.priority || newest(a, b)
     case 'newest':
-      return (a, b) => b.createdAt.localeCompare(a.createdAt)
+      return newest
     case 'oldest':
       return (a, b) => a.createdAt.localeCompare(b.createdAt)
     case 'updated':
@@ -79,7 +102,18 @@ function compare(sort: TaskSort): (a: Task, b: Task) => number {
   }
 }
 
-/** Tasks business logic: quick capture, focus, lifecycle, projects. */
+/** Today's order: overdue first, then due today, then priority, then newest. */
+function todayOrder(today: string): (a: Task, b: Task) => number {
+  const rank = (task: Task) => (!task.dueDate || task.dueDate > today ? 2 : task.dueDate < today ? 0 : 1)
+  return (a, b) => rank(a) - rank(b) || a.priority - b.priority || newest(a, b)
+}
+
+function naturalOrder(view: TasksView, today: string): (a: Task, b: Task) => number {
+  if (view === 'today') return todayOrder(today)
+  return compare(view === 'later' ? 'due' : 'priority')
+}
+
+/** Tasks business logic: Today and Later, lifecycle, projects. */
 export function createTasksService(storage: StorageInterface) {
   const repository = createTasksRepository(storage)
 
@@ -88,31 +122,44 @@ export function createTasksService(storage: StorageInterface) {
     const all = await repository.listTasks(options.view === 'archived')
     return all
       .filter((task) => matchesView(task, options.view, today))
-      .filter((task) => !options.status || task.status === options.status)
+      .filter((task) => !options.when || whenOf(task, today) === options.when)
       .filter((task) => !options.priority || task.priority === options.priority)
       .filter((task) => !options.projectId || task.projectId === options.projectId)
       .filter(
         (task) => !options.tag || task.tags.some((tag) => tag.toLowerCase() === options.tag!.toLowerCase()),
       )
       .filter((task) => matchesSearch(task, options.search ?? ''))
-      .sort(compare(options.sort ?? 'priority'))
+      .sort(options.sort ? compare(options.sort) : naturalOrder(options.view, today))
+  }
+
+  async function existing(id: string): Promise<Task> {
+    const task = await repository.getTask(id)
+    if (!task) throw new Error(`task not found: ${id}`)
+    return task
   }
 
   return {
     listTasks,
     getTask: repository.getTask,
 
-    /** Quick capture: a title is enough. Defaults to inbox, normal priority. */
-    async captureTask(input: { title: string; priority?: TaskPriority; projectId?: string }): Promise<Task> {
+    /** Quick capture: a title is enough. Lands on Today unless told Later; normal priority. */
+    async captureTask(input: {
+      title: string
+      priority?: TaskPriority
+      projectId?: string
+      dueDate?: string
+      when?: TaskWhen
+    }): Promise<Task> {
       const title = input.title.trim()
       if (!title) throw new Error('a task needs a title')
       return repository.createTask({
         title,
         description: '',
-        status: 'inbox',
+        status: input.when === 'later' ? 'planned' : 'active',
         priority: input.priority ?? 3,
         tags: [],
         projectId: input.projectId,
+        dueDate: cleanDate(input.dueDate),
       })
     },
 
@@ -127,20 +174,41 @@ export function createTasksService(storage: StorageInterface) {
         clean.title = title
       }
       if (clean.tags !== undefined) clean.tags = normalizeTags(clean.tags)
+      if ('dueDate' in clean) clean.dueDate = cleanDate(clean.dueDate)
       return repository.updateTask(id, clean)
     },
 
-    async setStatus(id: string, status: TaskStatus): Promise<Task> {
+    /** Legacy 'inbox' is read, never written. */
+    async setStatus(id: string, status: Exclude<TaskStatus, 'inbox'>): Promise<Task> {
       return repository.updateTask(id, {
         status,
         completedAt: status === 'completed' ? new Date().toISOString() : undefined,
       })
     },
 
-    /** Checkbox behavior: complete from anywhere, reopen back to active. */
+    /** Onto Today now. The date stays, so a future one just reads as a deadline. */
+    async moveToToday(id: string): Promise<Task> {
+      await existing(id)
+      return repository.updateTask(id, { status: 'active', completedAt: undefined })
+    },
+
+    /**
+     * Off Today. A date that has already arrived would keep it there, so
+     * it moves to tomorrow; a future date stays and brings it back that day.
+     */
+    async moveToLater(id: string): Promise<Task> {
+      const task = await existing(id)
+      const today = todayKey()
+      return repository.updateTask(id, {
+        status: 'planned',
+        completedAt: undefined,
+        ...(task.dueDate && task.dueDate <= today ? { dueDate: addDays(today, 1) } : {}),
+      })
+    },
+
+    /** Checkbox behavior: complete from anywhere, reopen back onto Today. */
     async toggleComplete(id: string): Promise<Task> {
-      const task = await repository.getTask(id)
-      if (!task) throw new Error(`task not found: ${id}`)
+      const task = await existing(id)
       return this.setStatus(id, task.status === 'completed' ? 'active' : 'completed')
     },
 
@@ -177,14 +245,18 @@ export function createTasksService(storage: StorageInterface) {
       return [...new Set(tasks.flatMap((task) => task.tags))].sort()
     },
 
+    /** Counts by the same rule as the tabs, so the widget and Today never disagree. */
     async getWidgetOverview(): Promise<TasksWidgetOverview> {
       const today = todayKey()
-      const open = (await repository.listTasks(false)).filter((task) => task.status !== 'completed')
-      return {
-        dueToday: open.filter((task) => task.dueDate && task.dueDate <= today).length,
-        openCount: open.length,
-        criticalCount: open.filter((task) => task.priority <= 2).length,
+      const overview: TasksWidgetOverview = { today: 0, overdue: 0, later: 0 }
+      for (const task of await repository.listTasks(false)) {
+        const when = whenOf(task, today)
+        if (when === 'later') overview.later += 1
+        if (when !== 'today') continue
+        overview.today += 1
+        if (isOverdue(task, today)) overview.overdue += 1
       }
+      return overview
     },
   }
 }

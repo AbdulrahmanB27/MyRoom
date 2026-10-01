@@ -25,8 +25,8 @@ import { createQuotesService } from '@/modules/quotes/services/quotes.service'
 import { createScheduleService } from '@/modules/schedule/services/schedule.service'
 import { formatHours, sleepMinutes } from '@/modules/schedule/utils/time'
 import type { IdeasView } from '@/modules/ideas/services/ideas.service'
-import type { TasksView } from '@/modules/tasks/services/tasks.service'
-import type { TaskPriority } from '@/modules/tasks/schema'
+import { isOverdue, whenOf, type TasksView } from '@/modules/tasks/services/tasks.service'
+import type { Task, TaskPriority } from '@/modules/tasks/schema'
 
 const argValue = (flag: string) => {
   const index = process.argv.indexOf(flag)
@@ -49,6 +49,11 @@ const num = (args: Args, key: string): number | undefined =>
   typeof args[key] === 'number' && Number.isFinite(args[key]) ? (args[key] as number) : undefined
 
 const DATE_HINT = "Local date 'YYYY-MM-DD'; omit for today."
+
+/** Which list a task is on, in the app's words. */
+const listName = (task: Task) => ({ today: 'Today', later: 'Later', done: 'Done' })[whenOf(task)]
+const taskLine = (task: Task) =>
+  `${task.id} | ${task.title} | ${listName(task)} | p${task.priority}${task.dueDate ? ` | due ${task.dueDate}` : ''}`
 
 interface Tool {
   name: string
@@ -108,44 +113,47 @@ const tools: Tool[] = [
   },
   {
     name: 'add_task',
-    description: 'Add a task (lands in the inbox). Priority 1 = highest, 5 = lowest, default 3.',
+    description:
+      'Add a task. Lands on Today unless later is true; a Later task with a due date comes back to Today on that day. ' +
+      'Priority 1 = highest, 5 = lowest, default 3 (priority only orders a list, it never moves a task).',
     inputSchema: schema(
       {
         title: { type: 'string' },
         priority: { type: 'number', description: '1–5.' },
-        due: { type: 'string', description: DATE_HINT.replace('; omit for today.', '; omit for no due date.') },
+        due: { type: 'string', description: DATE_HINT.replace('; omit for today.', '; omit for no date.') },
+        later: { type: 'boolean', description: 'true = put it on Later instead of Today.' },
       },
       ['title'],
     ),
     async run(args) {
-      let task = await tasks.captureTask({
+      const task = await tasks.captureTask({
         title: str(args, 'title') ?? '',
         priority: num(args, 'priority') as TaskPriority | undefined,
+        dueDate: str(args, 'due'),
+        when: args.later === true ? 'later' : 'today',
       })
-      const due = str(args, 'due')
-      if (due) task = await tasks.updateTask(task.id, { dueDate: due })
-      return `Added task ${task.id}: "${task.title}"${task.dueDate ? ` due ${task.dueDate}` : ''} (priority ${task.priority})`
+      const due = task.dueDate ? ` due ${task.dueDate}` : ''
+      return `Added task ${task.id} to ${listName(task)}: "${task.title}"${due} (priority ${task.priority})`
     },
   },
   {
     name: 'list_tasks',
-    description: 'List tasks. Views: today (default — due, overdue, active, high-priority), inbox, all, completed.',
+    description:
+      'List tasks. Views: today (default — what to do today, overdue first), later (can wait, soonest date first), ' +
+      'all (every open task), completed.',
     inputSchema: schema({
-      view: { type: 'string', enum: ['today', 'inbox', 'all', 'completed'] },
+      view: { type: 'string', enum: ['today', 'later', 'all', 'completed'] },
       search: { type: 'string' },
     }),
     async run(args) {
+      // 'inbox' was the old capture list; its tasks now read as Today.
+      const asked = str(args, 'view') ?? 'today'
       const list = await tasks.listTasks({
-        view: (str(args, 'view') ?? 'today') as TasksView,
+        view: (asked === 'inbox' ? 'today' : asked) as TasksView,
         search: str(args, 'search'),
       })
       if (list.length === 0) return 'No tasks match.'
-      return list
-        .map(
-          (task) =>
-            `${task.id} | ${task.title} | ${task.status} | p${task.priority}${task.dueDate ? ` | due ${task.dueDate}` : ''}`,
-        )
-        .join('\n')
+      return list.map(taskLine).join('\n')
     },
   },
   {
@@ -289,11 +297,11 @@ const tools: Tool[] = [
   },
   {
     name: 'today_overview',
-    description: "Digest of today across modules: tasks due, habits state, schedule coverage. The agent's morning read.",
+    description: "Digest of today across modules: Today's tasks, habits, schedule coverage. The agent's morning read.",
     inputSchema: schema({}),
     async run() {
       const today = todayKey()
-      const [dueTasks, dayOverview, scheduleDay, goalRows] = await Promise.all([
+      const [todayTasks, dayOverview, scheduleDay, goalRows] = await Promise.all([
         tasks.listTasks({ view: 'today' }),
         habits.getDayOverview(today),
         schedule.getDay(today),
@@ -311,7 +319,9 @@ const tools: Tool[] = [
       const logged = scheduleDay.slots.filter((slot) => slot !== null).length
       return [
         `Today ${today}:`,
-        `Tasks (${dueTasks.length}): ${dueTasks.map((task) => task.title).join('; ') || 'nothing due'}`,
+        `Tasks today (${todayTasks.length}): ${
+          todayTasks.map((task) => `${task.title}${isOverdue(task, today) ? ' (overdue)' : ''}`).join('; ') || 'nothing'
+        }`,
         `Habits: ${habitLine}`,
         `Schedule: ${logged}h painted${scheduleDay.sleepStart ? `, sleep logged` : ''}`,
         `Active goals: ${goalRows.map((row) => `${row.goal.title} (${row.doneCount}/${row.totalCount})`).join('; ') || 'none'}`,
@@ -347,7 +357,7 @@ const tools: Tool[] = [
       ])
       const lines = [
         ...ideaHits.slice(0, 8).map((idea) => `idea ${idea.id} | ${idea.title}`),
-        ...[...taskHits, ...doneHits].slice(0, 8).map((task) => `task ${task.id} | ${task.title} | ${task.status}`),
+        ...[...taskHits, ...doneHits].slice(0, 8).map((task) => `task ${task.id} | ${task.title} | ${listName(task)}`),
         ...quoteHits.slice(0, 8).map((quote) => `quote ${quote.id} | ${quote.text.slice(0, 70)}`),
       ]
       return lines.join('\n') || 'No matches.'

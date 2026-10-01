@@ -1,20 +1,26 @@
 import { Archive, ArchiveRestore, ArrowLeft, Check } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { LinkedItemsPanel } from '@/core/links/LinkedItemsPanel'
+import { celebrate } from '@/core/settings/celebrations'
+import { todayKey } from '@/core/utils/dates'
 import { formatDate } from '@/core/utils/formatDate'
-import { Button, Input, Panel, Select, TagInput, Textarea } from '@/design/components'
+import { Button, Input, Panel, Select, TagInput, Textarea, UnsavedNotice } from '@/design/components'
 import { cn } from '@/design/cn'
+import { keepTypedFields } from '@/core/utils/drafts'
+import { useUnsavedEscape } from '@/design/keyboard'
 import { useTasksService } from '../hooks/useTasks'
-import { PRIORITY_LABELS, type TaskPriority, type TaskStatus } from '../schema'
+import { PRIORITY_LABELS, type TaskPriority } from '../schema'
+import { whenOf } from '../services/tasks.service'
 
-const statusOptions: { value: TaskStatus; label: string }[] = [
-  { value: 'inbox', label: 'Inbox' },
-  { value: 'planned', label: 'Planned' },
-  { value: 'active', label: 'Active' },
-  { value: 'completed', label: 'Completed' },
+type Place = ReturnType<typeof whenOf>
+
+const placeOptions: { value: Place; label: string }[] = [
+  { value: 'today', label: 'Today' },
+  { value: 'later', label: 'Later' },
+  { value: 'done', label: 'Done' },
 ]
 
 interface Draft {
@@ -29,29 +35,76 @@ interface Draft {
 /** Structured editing after quick capture. */
 export function TaskDetailView() {
   const { taskId = '' } = useParams()
+  const navigate = useNavigate()
   const base = useModuleBasePath('tasks')
   const service = useTasksService()
 
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
-  const task = useAsyncValue(() => service.getTask(taskId).then((found) => found ?? null), [service, taskId, version])
+  // A refresh keeps the form mounted, so Ctrl+S leaves you in the field you were typing in.
+  const task = useAsyncValue(
+    () => service.getTask(taskId).then((found) => found ?? null),
+    [service, taskId, version],
+    { keepPrevious: true },
+  )
   const projects = useAsyncValue(() => service.listProjects(), [service]) ?? []
 
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saved, setSaved] = useState(false)
+  // What the last save sent: its reload keeps anything typed since (keepTyped).
+  const sent = useRef<Draft>(undefined)
 
   useEffect(() => {
     if (task) {
-      setDraft({
-        title: task.title,
-        description: task.description,
-        priority: task.priority,
-        dueDate: task.dueDate ?? '',
-        projectId: task.projectId ?? '',
-        tags: task.tags,
-      })
+      const snapshot = sent.current
+      sent.current = undefined
+      setDraft((current) =>
+        keepTypedFields(current, snapshot, {
+          title: task.title,
+          description: task.description,
+          priority: task.priority,
+          dueDate: task.dueDate ?? '',
+          projectId: task.projectId ?? '',
+          tags: task.tags,
+        }),
+      )
     }
   }, [task])
+
+  const dirty = Boolean(
+    task &&
+      draft &&
+      (draft.title !== task.title ||
+        draft.description !== task.description ||
+        draft.priority !== task.priority ||
+        draft.dueDate !== (task.dueDate ?? '') ||
+        draft.projectId !== (task.projectId ?? '') ||
+        JSON.stringify(draft.tags) !== JSON.stringify(task.tags)),
+  )
+
+  async function persist() {
+    if (!draft || !dirty) return
+    sent.current = draft
+    await service.updateTask(taskId, {
+      title: draft.title,
+      description: draft.description,
+      priority: draft.priority,
+      dueDate: draft.dueDate || undefined,
+      projectId: draft.projectId || undefined,
+      tags: draft.tags,
+    })
+  }
+
+  async function save() {
+    if (!dirty) return
+    await persist()
+    refresh()
+    setSaved(true)
+    setTimeout(() => setSaved(false), 1500)
+  }
+
+  // Esc goes back to the list like the link does; Ctrl+S saves.
+  const confirming = useUnsavedEscape({ dirty, onLeave: () => navigate(base), onSave: () => void save() })
 
   if (task === undefined) {
     return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
@@ -67,27 +120,20 @@ export function TaskDetailView() {
     )
   }
 
-  const dirty =
-    draft.title !== task.title ||
-    draft.description !== task.description ||
-    draft.priority !== task.priority ||
-    draft.dueDate !== (task.dueDate ?? '') ||
-    draft.projectId !== (task.projectId ?? '') ||
-    JSON.stringify(draft.tags) !== JSON.stringify(task.tags)
+  const place = whenOf(task, todayKey())
 
-  async function save() {
-    if (!draft || !dirty) return
-    await service.updateTask(taskId, {
-      title: draft.title,
-      description: draft.description,
-      priority: draft.priority,
-      dueDate: draft.dueDate || undefined,
-      projectId: draft.projectId || undefined,
-      tags: draft.tags,
-    })
+  async function moveTo(target: Place, control: HTMLElement) {
+    if (target === place) return
+    // Unsaved edits go first: a date typed just now counts for the move, and the re-read keeps it.
+    // A blank title can't be saved — the move still happens, the edit waits for its title.
+    if (draft?.title.trim()) await persist()
+    if (target === 'today') await service.moveToToday(taskId)
+    else if (target === 'later') await service.moveToLater(taskId)
+    else {
+      await service.setStatus(taskId, 'completed')
+      celebrate(control)
+    }
     refresh()
-    setSaved(true)
-    setTimeout(() => setSaved(false), 1500)
   }
 
   return (
@@ -99,7 +145,7 @@ export function TaskDetailView() {
         >
           <ArrowLeft className="size-4" /> Tasks
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="relative flex items-center gap-2">
           {task.archived ? (
             <Button
               size="sm"
@@ -127,6 +173,7 @@ export function TaskDetailView() {
             {saved ? <Check className="size-4" /> : null}
             {saved ? 'Saved' : 'Save'}
           </Button>
+          <UnsavedNotice show={confirming} className="absolute top-full right-0 z-10 mt-2" />
         </div>
       </div>
 
@@ -147,17 +194,15 @@ export function TaskDetailView() {
         <div>
           <span className="mb-1 block text-xs font-medium text-ink-soft">Status</span>
           <div className="flex gap-1 rounded-control border border-line bg-surface-2/50 p-1">
-            {statusOptions.map((option) => (
+            {placeOptions.map((option) => (
               <button
                 key={option.value}
                 type="button"
-                onClick={async () => {
-                  await service.setStatus(taskId, option.value)
-                  refresh()
-                }}
+                aria-pressed={place === option.value}
+                onClick={(event) => void moveTo(option.value, event.currentTarget)}
                 className={cn(
                   'flex-1 rounded-[7px] px-3 py-1.5 text-sm transition-colors duration-150',
-                  task.status === option.value
+                  place === option.value
                     ? 'bg-surface font-medium text-ink shadow-soft'
                     : 'text-ink-soft hover:text-ink',
                 )}
@@ -184,13 +229,16 @@ export function TaskDetailView() {
             </Select>
           </label>
           <label className="block text-sm">
-            <span className="mb-1 block text-xs font-medium text-ink-soft">Due date</span>
+            <span className="mb-1 block text-xs font-medium text-ink-soft">Date</span>
             <Input
               type="date"
               value={draft.dueDate}
               onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })}
-              aria-label="Due date"
+              aria-label="Date"
             />
+            <span className="mt-1 block text-xs text-ink-soft/70">
+              A Later task comes back to Today on this day. Past dates show as overdue.
+            </span>
           </label>
           <label className="block text-sm">
             <span className="mb-1 block text-xs font-medium text-ink-soft">Project</span>

@@ -25,7 +25,7 @@ export function HabitsLayout() {
         accent="var(--color-habits)"
         onSelect={(id) => {
           const tab = tabs.find((candidate) => candidate.id === id)
-          navigate(tab?.segment ? `${base}/${tab.segment}` : base)
+          navigate(tab?.segment ? `${base}/${tab.segment}` : base, { state: { home: !tab?.segment } })
         }}
       />
       <Outlet />

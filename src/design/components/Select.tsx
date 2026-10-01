@@ -121,6 +121,10 @@ export function Select({ value, onChange, disabled, className, 'aria-label': ari
         choose(active)
         break
       case 'Escape':
+        // Claimed: the app's Escape ladder must not also close the dialog or overlay around us.
+        event.preventDefault()
+        setOpen(false)
+        break
       case 'Tab':
         setOpen(false)
         break

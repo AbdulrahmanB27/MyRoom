@@ -91,6 +91,11 @@ so you can hide icons → type into the room → unhide. Alternatively, do
 heavy capture in the browser/PWA/extension copy and treat the wallpaper
 as the glanceable, clickable surface.
 
+The same block covers MyRoom's keyboard shortcuts (`?`, Esc, `N`, the
+number keys — docs/NAVIGATION_MODEL.md): an imported wallpaper is
+mouse-only. The shortcut list is still one click away — Settings →
+*Keyboard shortcuts* → **Show** — for the copies that do have a keyboard.
+
 ## Setting up your room
 
 - The room opens with the **Midnight Study** preset and its hotspots

@@ -1,6 +1,6 @@
 import { Eye, EyeOff, LayoutList, Pencil, Plus, Settings } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
@@ -8,7 +8,11 @@ import { useDayPhase } from '@/core/theme/useDayPhase'
 import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { useWeOverrides } from '@/core/we/weOverrides'
 import { cn } from '@/design/cn'
-import { QuickAddDialog } from '@/features/quickadd/QuickAddDialog'
+import { comboAria, comboText } from '@/design/keyboard'
+import { ShortcutSheetHost } from '@/features/keyboard/ShortcutSheet'
+import { useHubShortcuts } from '@/features/keyboard/useHubShortcuts'
+import { QuickAddHost } from '@/features/quickadd/QuickAddHost'
+import { useQuickAdd } from '@/features/quickadd/quickAddStore'
 import { overlayOriginFrom, RoomDashboardOverlay, RoomModuleOverlay, RoomSettingsOverlay, type OverlayOrigin } from '@/features/room/RoomOverlay'
 import { RoomClock } from '@/features/room/RoomClock'
 import { RoomEditor } from '@/features/room/RoomEditor'
@@ -211,11 +215,12 @@ function HotspotButton({ hotspot, showHint, glow, card, onOpen }: {
  */
 export function RoomShell() {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const storage = useStorage()
   const configService = useMemo(() => createRoomConfigService(storage, defaultRoomConfig), [storage])
   const [config, setConfig] = useState<RoomConfig | null>(null)
   const [editing, setEditing] = useState(false)
-  const [quickAddOpen, setQuickAddOpen] = useState(false)
+  const showQuickAdd = useQuickAdd((state) => state.show)
   const glows = useRoomGlows(storage)
   const cards = useRoomCards(storage, LIVE_CARDS)
 
@@ -243,6 +248,11 @@ export function RoomShell() {
   const scrim = followDaylight && !wallpaper.phaseArt ? phaseScrims[phase] : undefined
   const { containerRef, stageStyle } = useRoomStage(wallpaper.aspect)
   const modules = registry.getAll().filter((module) => module.supportsHub)
+  // What 1–9 open: the modules this room shows, in registry order.
+  const shownModules = modules.filter((module) => !appHidden.includes(module.id) && !weHidden.includes(module.id))
+  const section = pathname.split('/')[2] ?? ''
+  const overlayOpen =
+    section === 'dashboard' || section === 'settings' || modules.some((module) => module.basePath === section)
   const showClock = weShowClock ?? effectiveConfig.showClock ?? true
   const clockHotspot = showClock
     ? effectiveConfig.hotspots.find((hotspot) => hotspot.target === DASHBOARD_TARGET)
@@ -265,6 +275,15 @@ export function RoomShell() {
       : supportedKinds.includes(requestedKind)
         ? requestedKind
         : wallpaper.weather?.default
+
+  useHubShortcuts({
+    prefix: '/room',
+    modules: shownModules,
+    home: { path: '/room/dashboard', label: 'Dashboard' },
+    switchTo: { path: '/simple', label: 'Switch to simple mode' },
+    // The editor is its own place: Esc and Ctrl+S there, nothing that opens overlays behind it.
+    enabled: !editing,
+  })
 
   async function saveConfig(next: RoomConfig) {
     setConfig(next)
@@ -291,13 +310,19 @@ export function RoomShell() {
   }
 
   if (editing && config) {
-    return <RoomEditor config={config} onSave={saveConfig} onCancel={() => setEditing(false)} />
+    return (
+      <>
+        <RoomEditor config={config} onSave={saveConfig} onCancel={() => setEditing(false)} />
+        <ShortcutSheetHost wallpaperNote />
+      </>
+    )
   }
 
   return (
     // Safe-area strips for desktop bars come from the WallpaperFrame around every shell.
     <div ref={containerRef} className="relative h-full overflow-hidden bg-room-bg text-room-ink">
-      <div style={stageStyle}>
+      {/* Behind an open overlay the room is scenery: no Tab stops, no clicks. */}
+      <div style={stageStyle} inert={overlayOpen}>
         {wallpaper.kind === 'video' ? (
           <video
             src={wallpaper.src}
@@ -344,12 +369,16 @@ export function RoomShell() {
       </div>
 
       {/* Global controls: quiet until hovered, outside the fiction of the room */}
-      <div className="absolute top-3 right-3 z-10 flex gap-1.5 opacity-40 transition-opacity duration-300 hover:opacity-100">
+      <div
+        inert={overlayOpen}
+        className="absolute top-3 right-3 z-10 flex gap-1.5 opacity-40 transition-opacity duration-300 hover:opacity-100"
+      >
         <button
           type="button"
-          data-tip="Quick add — capture an idea, task, or quote"
+          data-tip={`Quick add — capture an idea, task, or quote · ${comboText('n')}`}
           aria-label="Quick add"
-          onClick={() => setQuickAddOpen(true)}
+          aria-keyshortcuts={comboAria('n')}
+          onClick={showQuickAdd}
           className="flex size-9 items-center justify-center rounded-control border border-white/15 bg-black/35 transition-colors duration-150 hover:bg-black/55"
         >
           <Plus className="size-4" />
@@ -374,9 +403,10 @@ export function RoomShell() {
         </button>
         <button
           type="button"
-          data-tip="Settings"
+          data-tip={`Settings · ${comboText(',')}`}
           data-tip-align="end"
           aria-label="Open settings"
+          aria-keyshortcuts={comboAria(',')}
           onClick={() => navigate('/room/settings')}
           className="flex size-9 items-center justify-center rounded-control border border-white/15 bg-black/35 transition-colors duration-150 hover:bg-black/55"
         >
@@ -384,9 +414,10 @@ export function RoomShell() {
         </button>
         <button
           type="button"
-          data-tip="Simple mode — the same modules as a fast list"
+          data-tip={`Simple mode — the same modules as a fast list · ${comboText('m')}`}
           data-tip-align="end"
           aria-label="Open simple mode"
+          aria-keyshortcuts={comboAria('m')}
           onClick={() => navigate('/simple')}
           className="flex size-9 items-center justify-center rounded-control border border-white/15 bg-black/35 transition-colors duration-150 hover:bg-black/55"
         >
@@ -405,7 +436,8 @@ export function RoomShell() {
         <Route path="*" element={null} />
       </Routes>
 
-      <QuickAddDialog open={quickAddOpen} onClose={() => setQuickAddOpen(false)} onAdded={() => {}} />
+      <QuickAddHost />
+      <ShortcutSheetHost wallpaperNote />
     </div>
   )
 }

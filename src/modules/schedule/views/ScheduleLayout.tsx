@@ -27,7 +27,7 @@ export function ScheduleLayout() {
         accent="var(--color-schedule)"
         onSelect={(id) => {
           const tab = tabs.find((candidate) => candidate.id === id)
-          navigate(tab?.segment ? `${base}/${tab.segment}` : base)
+          navigate(tab?.segment ? `${base}/${tab.segment}` : base, { state: { home: !tab?.segment } })
         }}
       />
       <Outlet />

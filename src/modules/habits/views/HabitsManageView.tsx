@@ -1,5 +1,5 @@
 import { Archive, ArchiveRestore, Check, Pause, Pencil, Play, X } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type KeyboardEvent } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { Button, Card, IconButton, Input, Tag } from '@/design/components'
 import { HabitForm } from '../components/HabitForm'
@@ -18,29 +18,46 @@ function HabitRow({ habit, onChanged }: { habit: Habit; onChanged: () => void })
     onChanged()
   }
 
+  function cancel() {
+    setName(habit.name)
+    setCategory(habit.category)
+    setEditing(false)
+  }
+
+  // Inside the row's fields Escape cancels the row (not the whole view) and Enter saves.
+  function onFieldKey(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      cancel()
+    } else if (event.key === 'Enter') {
+      event.preventDefault()
+      void save()
+    }
+  }
+
   return (
     <Card className="flex items-center gap-3 p-3">
       <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: habit.color }} />
       {editing ? (
         <>
-          <Input value={name} onChange={(event) => setName(event.target.value)} aria-label="Habit name" className="flex-1" />
+          <Input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            onKeyDown={onFieldKey}
+            aria-label="Habit name"
+            className="flex-1"
+          />
           <Input
             value={category}
             onChange={(event) => setCategory(event.target.value)}
+            onKeyDown={onFieldKey}
             aria-label="Habit category"
             className="w-36"
           />
           <IconButton label="Save changes" onClick={save}>
             <Check className="size-4" />
           </IconButton>
-          <IconButton
-            label="Cancel"
-            onClick={() => {
-              setName(habit.name)
-              setCategory(habit.category)
-              setEditing(false)
-            }}
-          >
+          <IconButton label="Cancel" onClick={cancel}>
             <X className="size-4" />
           </IconButton>
         </>

@@ -7,7 +7,7 @@ import { formatShortDate, todayKey } from '@/core/utils/dates'
 import { Card, Tag } from '@/design/components'
 import { cn } from '@/design/cn'
 import { useTasksService } from '../hooks/useTasks'
-import { isOverdue } from '../services/tasks.service'
+import { isOverdue, whenOf } from '../services/tasks.service'
 import { PriorityBadge } from './PriorityBadge'
 import type { Task } from '../schema'
 
@@ -15,23 +15,20 @@ export interface TaskCardProps {
   task: Task
   onChanged: () => void
   projectTitle?: string
-  showStatus?: boolean
+  /** Mark Later tasks in lists that mix both (All, a project). Today tasks carry no chip. */
+  showLater?: boolean
   actions?: ReactNode
 }
 
-const statusLabels: Record<Task['status'], string> = {
-  inbox: 'Inbox',
-  planned: 'Planned',
-  active: 'Active',
-  completed: 'Completed',
-}
-
-export function TaskCard({ task, onChanged, projectTitle, showStatus = false, actions }: TaskCardProps) {
+export function TaskCard({ task, onChanged, projectTitle, showLater = false, actions }: TaskCardProps) {
   const navigate = useNavigate()
   const base = useModuleBasePath('tasks')
   const service = useTasksService()
+  const today = todayKey()
   const done = task.status === 'completed'
-  const overdue = isOverdue(task, todayKey())
+  const overdue = isOverdue(task, today)
+  const later = showLater && whenOf(task, today) === 'later'
+  const hasMeta = later || task.priority !== 3 || Boolean(task.dueDate || projectTitle) || task.tags.length > 0
 
   return (
     <Card
@@ -40,7 +37,7 @@ export function TaskCard({ task, onChanged, projectTitle, showStatus = false, ac
       tabIndex={0}
       onClick={() => navigate(`${base}/task/${task.id}`)}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') navigate(`${base}/task/${task.id}`)
+        if (event.key === 'Enter' && event.target === event.currentTarget) navigate(`${base}/task/${task.id}`)
       }}
       className="flex cursor-pointer items-start gap-3 p-4"
     >
@@ -77,21 +74,23 @@ export function TaskCard({ task, onChanged, projectTitle, showStatus = false, ac
         {task.description.trim() && (
           <p className="mt-0.5 line-clamp-1 text-sm text-ink-soft">{task.description}</p>
         )}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {showStatus && !done && <Tag>{statusLabels[task.status]}</Tag>}
-          <PriorityBadge priority={task.priority} />
-          {task.dueDate && (
-            <Tag accent={overdue ? 'var(--color-quotes)' : undefined} className="gap-1">
-              <CalendarClock className="size-3" />
-              {overdue ? `Overdue · ${formatShortDate(task.dueDate)}` : formatShortDate(task.dueDate)}
-            </Tag>
-          )}
-          {projectTitle && <Tag accent="var(--color-tasks)">{projectTitle}</Tag>}
-          {task.tags.slice(0, 2).map((tag) => (
-            <Tag key={tag}>{tag}</Tag>
-          ))}
-          {task.tags.length > 2 && <Tag>+{task.tags.length - 2}</Tag>}
-        </div>
+        {hasMeta && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {later && <Tag>Later</Tag>}
+            <PriorityBadge priority={task.priority} />
+            {task.dueDate && (
+              <Tag accent={overdue ? 'var(--color-quotes)' : undefined} className="gap-1">
+                <CalendarClock className="size-3" />
+                {overdue ? `Overdue · ${formatShortDate(task.dueDate)}` : formatShortDate(task.dueDate)}
+              </Tag>
+            )}
+            {projectTitle && <Tag accent="var(--color-tasks)">{projectTitle}</Tag>}
+            {task.tags.slice(0, 2).map((tag) => (
+              <Tag key={tag}>{tag}</Tag>
+            ))}
+            {task.tags.length > 2 && <Tag>+{task.tags.length - 2}</Tag>}
+          </div>
+        )}
       </div>
     </Card>
   )
