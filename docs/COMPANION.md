@@ -361,8 +361,11 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   and Alt chords, Ctrl+Esc and Ctrl+Shift+Esc, Print Screen, F13–F24, and
   the media, volume and browser keys (which the room isn't even sent). A
   click on the room usually leaves Windows with no foreground window at
-  all: that still counts as the desktop being in front for the room, but
-  no window would get the key, so it is passed on — other apps' global
+  all — and keys with nowhere to go never reach a low-level hook, so
+  typing would silently do nothing. On the click's release the app hands
+  the foreground to Explorer's desktop (allowed while nothing is in
+  front), and keys flow through the hook again. If nothing is in front
+  anyway, a key is passed on rather than withheld — other apps' global
   hotkeys keep working. Each key's verdict is made when it goes down and
   reused for its repeats and its key-up, so no key is left held down in
   Windows. Browser shortcuts don't fire on the wallpaper

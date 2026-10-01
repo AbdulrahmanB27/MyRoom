@@ -22,9 +22,11 @@
 //! name, and Enter open it), except what belongs to Windows: modifier and
 //! lock keys, Win and Alt chords, Ctrl+Esc, Print Screen, F13–F24, and the
 //! media, volume and browser keys, which the page is not even sent. With
-//! nothing in front — the usual case after a click on the room — no window
-//! would get the key anyway, so it goes on: other apps' global hotkeys
-//! keep working. A key's verdict is decided when it goes down and repeated
+//! nothing in front — the usual case right after a click on the room — no
+//! window would get the key anyway, so it goes on: other apps' global
+//! hotkeys keep working. But keys with nowhere to go never reach a
+//! low-level hook at all, so on the click's release the desktop is handed
+//! the foreground (`desktop_takes_keyboard`) and typing reaches the room. A key's verdict is decided when it goes down and repeated
 //! for its auto-repeats and its key-up, so Windows never sees a key go
 //! down and not come up. See `keep_from_explorer` and `forward_key`.
 //!
@@ -252,10 +254,21 @@ enum Cover {
 /// in `%APPDATA%\MyRoom\desktop.log` — the first place to look when the
 /// room doesn't show up behind the icons.
 pub fn log(message: &str) {
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
     if let Ok(appdata) = std::env::var("APPDATA") {
         let path = std::path::Path::new(&appdata).join("MyRoom").join("desktop.log");
         if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
-            let _ = writeln!(file, "[wallpaper] {message}");
+            // The time of day: which click came before which key is most of a diagnosis.
+            let now = unsafe {
+                let mut now = mem::zeroed();
+                GetLocalTime(&mut now);
+                now
+            };
+            let _ = writeln!(
+                file,
+                "[wallpaper] {:02}:{:02}:{:02}.{:03} {message}",
+                now.wHour, now.wMinute, now.wSecond, now.wMilliseconds
+            );
         }
     }
 }
@@ -1578,6 +1591,30 @@ unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) {
         params["deltaY"] = json!(dy);
     }
     protocol(&layer.window, "Input.dispatchMouseEvent", params);
+    if kind == "mouseReleased" && ROOM_HAS_KEYS.load(Ordering::SeqCst) {
+        desktop_takes_keyboard();
+    }
+}
+
+/// After a click on the room Windows usually has no foreground window, and
+/// keystrokes with nowhere to go never reach a low-level hook — typing
+/// silently did nothing, though the click worked. With nothing in front
+/// any process may set the foreground, so hand it to Explorer's desktop:
+/// keys then pass through the hook again (and `keep_from_explorer` keeps
+/// them off the icons). The press has been processed by the time its
+/// release arrives, so this runs on the release.
+unsafe fn desktop_takes_keyboard() {
+    if !GetForegroundWindow().is_null() {
+        return;
+    }
+    let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
+    if progman.is_null() {
+        return;
+    }
+    let taken = SetForegroundWindow(progman) != 0;
+    if DEBUG_INPUT.load(Ordering::SeqCst) {
+        log(&format!("nothing in front after the click; desktop given the keyboard: {taken}"));
+    }
 }
 
 unsafe extern "system" fn key_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {

@@ -300,6 +300,35 @@ that machine — installed, built, and scripted — and what starts at
 login, before debugging the code. The owner's development machine is
 the one most likely to be running something else.
 
+## Typing was "verified" by a harness that changed the outcome — real keys never reached the hook (2026-10-01)
+
+### Problem
+0.1.3 shipped the fix below, verified live — and the owner still couldn't
+type on the wallpaper. With diagnostics on, three of their attempts each
+logged "keyboard to the room" from the click, then not a single key.
+
+### Root Cause
+After a click on the room Windows has no foreground window, and real
+keystrokes with nowhere to go are never shown to a low-level keyboard
+hook. Our live tests injected keys from a script that installs its own
+`WH_KEYBOARD_LL` hook and pumps messages (needed, we had noted, "or
+injected keys never reach our hook") — that very setup made the keys
+visible to our hook too, so every test passed while real typing did not.
+The note describing the harness's quirk was the symptom of the bug.
+
+### Correct Solution
+On the release of a click that gave the room the keyboard, if nothing is
+in front, hand the foreground to Explorer's desktop (`SetForegroundWindow`
+is allowed while nothing is in front). Keys then pass through the hook,
+are forwarded to the page and kept off the icons. Verified with the
+owner's own typing and the diagnostic log (now timestamped): every key
+arrived with Progman in front.
+
+### Rule
+A test that needs an unexplained ritual to pass is testing the ritual.
+For input, the final check is a real person's real keystrokes with
+diagnostics on — and the log needs timestamps to say what came first.
+
 ## A click on the room left no foreground window; the keyboard gate wanted the desktop in front (2026-09-25)
 
 ### Problem
