@@ -738,6 +738,8 @@ pub struct Store {
     failures: Mutex<HashMap<IpAddr, u32>>,
     /// The PC this one relays to, or None for its own data.
     follow: Mutex<Option<Follow>>,
+    /// The file `/api/desktop-picture` serves (`desktop_picture_file`).
+    desktop_picture: Option<PathBuf>,
 }
 
 /// What a caller is to this companion, as `/api/ping` reports it.
@@ -806,6 +808,7 @@ impl Store {
             password: Mutex::new(password),
             failures: Mutex::new(HashMap::new()),
             follow: Mutex::new(follow),
+            desktop_picture: desktop_picture_file(),
         };
         if generated {
             store.save_config();
@@ -1331,6 +1334,14 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
     if pathname == "/api/discover" && method == Method::Get {
         return send_json(request, 200, json!({ "found": discover() }));
     }
+    // Before the password gates and never relayed: this PC's own desktop,
+    // for this PC's own pages.
+    let query = url.split_once('?').map_or("", |(_, query)| query);
+    let if_none_match = header(&request, "if-none-match");
+    let picture = store.desktop_picture.as_deref();
+    if let Some(answer) = desktop_picture_answer(local, &method, pathname, query, if_none_match, picture) {
+        return send_picture(request, answer);
+    }
     if pathname == "/api/firewall" && !local {
         return send_json(request, 403, json!({ "error": "the firewall is managed on this PC" }));
     }
@@ -1488,6 +1499,175 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
         }
     }
     send_json(request, 404, json!({ "error": "unknown api route" }))
+}
+
+// ---- the desktop picture ----------------------------------------------------
+// Clear mode shows the room's modules over the desktop's own wallpaper. A
+// page that cannot see through to the desktop (the new tab, Wallpaper
+// Engine, a window) borrows the picture instead: the file Windows keeps of
+// what the desktop shows, rewritten when Spotlight fetches a photo, a
+// slideshow steps on or a picture is set. Read-only, never relayed, and
+// only for callers on this PC — the same contract as the Node server.
+
+/// `TranscodedWallpaper`, Windows' own copy of the desktop picture;
+/// MYROOM_DESKTOP_PICTURE names another file (tests, verification).
+fn desktop_picture_file() -> Option<PathBuf> {
+    if let Some(file) = std::env::var_os("MYROOM_DESKTOP_PICTURE") {
+        return Some(PathBuf::from(file));
+    }
+    let appdata = PathBuf::from(std::env::var_os("APPDATA")?);
+    Some(appdata.join("Microsoft").join("Windows").join("Themes").join("TranscodedWallpaper"))
+}
+
+/// A picture's content type, by its first bytes: the formats browsers
+/// draw. Anything else (JPEG XR, HDR) is no picture to a page.
+fn sniff_picture(head: &[u8]) -> Option<&'static str> {
+    if head.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if head.starts_with(&[0x89, b'P', b'N', b'G']) {
+        Some("image/png")
+    } else if head.starts_with(b"BM") {
+        Some("image/bmp")
+    } else if head.len() >= 12 && head.starts_with(b"RIFF") && &head[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// `<mtime in whole ms since 1970>-<size in bytes>`: what changes when Windows rewrites the file.
+fn picture_version(modified_ms: u128, size: u64) -> String {
+    format!("{modified_ms}-{size}")
+}
+
+/// The picture opened for reading from the start, with its version and
+/// content type — all from the one handle, so the version names the bytes
+/// served. `None`: no file, an empty one, or a format browsers don't draw.
+fn open_desktop_picture(file: &Path) -> Option<(fs::File, String, &'static str)> {
+    use std::io::{Seek, SeekFrom};
+    let mut opened = fs::File::open(file).ok()?;
+    let meta = opened.metadata().ok()?;
+    if !meta.is_file() || meta.len() == 0 {
+        return None;
+    }
+    let mut head = Vec::with_capacity(12);
+    (&mut opened).take(12).read_to_end(&mut head).ok()?;
+    let kind = sniff_picture(&head)?;
+    opened.seek(SeekFrom::Start(0)).ok()?;
+    let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+    Some((opened, picture_version(modified, meta.len()), kind))
+}
+
+/// The rest of an opened picture, read whole, and whether the read is the
+/// version it was opened as: as many bytes as its size said, and still that
+/// size and time once read. A read that raced Windows rewriting the file
+/// in place is not.
+fn read_desktop_picture(mut file: fs::File, version: &str) -> Option<(Vec<u8>, bool)> {
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    let meta = file.metadata().ok()?;
+    let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+    let settled = bytes.len() as u64 == meta.len() && picture_version(modified, meta.len()) == version;
+    Some((bytes, settled))
+}
+
+/// What the desktop-picture routes answer, before it is sent.
+#[derive(Debug)]
+enum PictureAnswer {
+    /// Sent like every other JSON answer (`no-store`).
+    Json(u16, Value),
+    /// The picture itself; `immutable` when the caller named its version.
+    /// A read that raced a rewrite goes without an `etag`, so it is never
+    /// revalidated into staying, and never `immutable`.
+    Image { bytes: Vec<u8>, etag: Option<String>, immutable: bool, kind: &'static str },
+    /// 304: the caller has this version already.
+    NotModified { etag: String, immutable: bool },
+}
+
+/// `GET /api/desktop-picture` → `{ available, version, type }`, and
+/// `GET|HEAD /api/desktop-picture/image[?v=<version>]` → the picture. `None`
+/// for any other route or method (they go on to the usual 404). Only
+/// callers on this PC: anyone else gets 403, password or not.
+fn desktop_picture_answer(
+    local: bool,
+    method: &Method,
+    pathname: &str,
+    query: &str,
+    if_none_match: Option<&str>,
+    file: Option<&Path>,
+) -> Option<PictureAnswer> {
+    let image = match pathname {
+        "/api/desktop-picture" => false,
+        "/api/desktop-picture/image" => true,
+        _ => return None,
+    };
+    if !local {
+        return Some(PictureAnswer::Json(403, json!({ "error": "the desktop picture stays on its own PC" })));
+    }
+    let picture = || file.and_then(open_desktop_picture);
+    match (image, method) {
+        (false, Method::Get) => Some(PictureAnswer::Json(
+            200,
+            match picture() {
+                Some((_, version, kind)) => json!({ "available": true, "version": version, "type": kind }),
+                None => json!({ "available": false }),
+            },
+        )),
+        (true, Method::Get | Method::Head) => {
+            let Some((file, version, kind)) = picture() else {
+                return Some(PictureAnswer::Json(404, json!({ "error": "no desktop picture" })));
+            };
+            let immutable = query_value(query, "v").is_some_and(|asked| asked == version);
+            let etag = format!("\"{version}\"");
+            if if_none_match.is_some_and(|tags| etag_matches(tags, &etag)) {
+                return Some(PictureAnswer::NotModified { etag, immutable });
+            }
+            let Some((bytes, settled)) = read_desktop_picture(file, &version) else {
+                return Some(PictureAnswer::Json(404, json!({ "error": "no desktop picture" })));
+            };
+            Some(PictureAnswer::Image { bytes, etag: settled.then_some(etag), immutable: immutable && settled, kind })
+        }
+        _ => None,
+    }
+}
+
+/// Whether an `If-None-Match` list names this entity tag (weak or strong), or is `*`.
+fn etag_matches(if_none_match: &str, etag: &str) -> bool {
+    if_none_match.split(',').map(str::trim).any(|tag| tag == "*" || tag.trim_start_matches("W/") == etag)
+}
+
+/// One query parameter, decoded.
+fn query_value(query: &str, name: &str) -> Option<String> {
+    query.split('&').find_map(|pair| {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        (percent_decode(key) == name).then(|| percent_decode(value))
+    })
+}
+
+fn send_picture(request: Request, answer: PictureAnswer) {
+    let caching = |immutable: bool| if immutable { "private, max-age=31536000, immutable" } else { "no-cache" };
+    let field = |name: &str, value: &str| Header::from_bytes(name.as_bytes(), value.as_bytes()).unwrap();
+    match answer {
+        PictureAnswer::Json(status, body) => send_json(request, status, body),
+        PictureAnswer::Image { bytes, etag, immutable, kind } => {
+            // Read from the handle the version was taken from, and sent with
+            // its length (a HEAD says how big it is).
+            let mut response = Response::from_data(bytes)
+                .with_chunked_threshold(usize::MAX)
+                .with_header(field("content-type", kind))
+                .with_header(field("cache-control", caching(immutable)));
+            if let Some(etag) = etag {
+                response = response.with_header(field("etag", &etag));
+            }
+            let _ = request.respond(cors(response));
+        }
+        PictureAnswer::NotModified { etag, immutable } => {
+            let response = Response::empty(304)
+                .with_header(field("etag", &etag))
+                .with_header(field("cache-control", caching(immutable)));
+            let _ = request.respond(cors(response));
+        }
+    }
 }
 
 fn mime_for(path: &Path) -> &'static str {
@@ -1963,6 +2143,201 @@ mod tests {
         let system = system_directory().expect("a system folder");
         assert!(system.join("cmd.exe").is_file(), "{}", system.display());
         assert!(system.join("netsh.exe").is_file(), "{}", system.display());
+    }
+
+    // ---- the desktop picture ----
+
+    const JPEG: &[u8] = &[0xff, 0xd8, 0xff, 0xe0, 0, 0x10, b'J', b'F', b'I', b'F', 0, 1, 1, 0];
+    const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, b'I', b'H', b'D', b'R'];
+
+    /// A picture file in a fresh temp folder.
+    fn temp_picture(name: &str, bytes: &[u8]) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("myroom-picture-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("TranscodedWallpaper");
+        fs::write(&file, bytes).unwrap();
+        (dir, file)
+    }
+
+    fn answer(local: bool, method: Method, pathname: &str, query: &str, tag: Option<&str>, file: &Path) -> Option<PictureAnswer> {
+        desktop_picture_answer(local, &method, pathname, query, tag, Some(file))
+    }
+
+    #[test]
+    fn tells_a_picture_by_its_first_bytes() {
+        assert_eq!(sniff_picture(JPEG), Some("image/jpeg"));
+        assert_eq!(sniff_picture(PNG), Some("image/png"));
+        assert_eq!(sniff_picture(b"BM\x36\x00\x0c\x00"), Some("image/bmp"));
+        assert_eq!(sniff_picture(b"RIFF\x24\x00\x00\x00WEBPVP8 "), Some("image/webp"));
+        // A RIFF that is no WebP (a WAV), JPEG XR, too short, nothing.
+        assert_eq!(sniff_picture(b"RIFF\x24\x00\x00\x00WAVEfmt "), None);
+        assert_eq!(sniff_picture(&[0x49, 0x49, 0xbc, 0x01]), None);
+        assert_eq!(sniff_picture(&[0xff, 0xd8]), None);
+        assert_eq!(sniff_picture(b""), None);
+    }
+
+    #[test]
+    fn versions_a_picture_by_its_time_and_size() {
+        assert_eq!(picture_version(1_759_750_605_123, 1_917_550), "1759750605123-1917550");
+        let (dir, file) = temp_picture("version", JPEG);
+        let meta = fs::metadata(&file).unwrap();
+        let modified = meta.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+        let (_, version, kind) = open_desktop_picture(&file).unwrap();
+        assert_eq!(version, format!("{modified}-{}", JPEG.len()));
+        assert_eq!(kind, "image/jpeg");
+        // Rewritten: a new version.
+        fs::write(&file, PNG).unwrap();
+        let (_, rewritten, kind) = open_desktop_picture(&file).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_ne!(rewritten, version);
+        assert!(rewritten.ends_with(&format!("-{}", PNG.len())), "{rewritten}");
+        assert_eq!(kind, "image/png");
+    }
+
+    #[test]
+    fn says_what_the_desktop_picture_is() {
+        let (dir, file) = temp_picture("info", PNG);
+        let (_, version, _) = open_desktop_picture(&file).unwrap();
+        let info = answer(true, Method::Get, "/api/desktop-picture", "", None, &file);
+        let Some(PictureAnswer::Json(200, body)) = info else { panic!("{info:?}") };
+        assert_eq!(body, json!({ "available": true, "version": version, "type": "image/png" }));
+        // Empty, of a format browsers don't draw, or gone: not available.
+        for bytes in [&b""[..], &[0x49, 0x49, 0xbc, 0x01, 0, 0, 0, 0][..]] {
+            fs::write(&file, bytes).unwrap();
+            let info = answer(true, Method::Get, "/api/desktop-picture", "", None, &file);
+            assert!(matches!(&info, Some(PictureAnswer::Json(200, body)) if *body == json!({ "available": false })), "{info:?}");
+        }
+        fs::remove_dir_all(&dir).unwrap();
+        let info = answer(true, Method::Get, "/api/desktop-picture", "", None, &file);
+        assert!(matches!(&info, Some(PictureAnswer::Json(200, body)) if *body == json!({ "available": false })), "{info:?}");
+        let none = desktop_picture_answer(true, &Method::Get, "/api/desktop-picture", "", None, None);
+        assert!(matches!(&none, Some(PictureAnswer::Json(200, body)) if *body == json!({ "available": false })), "{none:?}");
+    }
+
+    #[test]
+    fn the_desktop_picture_stays_on_its_own_pc() {
+        let (dir, file) = temp_picture("remote", JPEG);
+        // Whatever the method, password or not: the caller is not on this PC.
+        for (method, pathname) in [
+            (Method::Get, "/api/desktop-picture"),
+            (Method::Get, "/api/desktop-picture/image"),
+            (Method::Head, "/api/desktop-picture/image"),
+            (Method::Post, "/api/desktop-picture"),
+        ] {
+            let refused = answer(false, method.clone(), pathname, "", None, &file);
+            assert!(
+                matches!(&refused, Some(PictureAnswer::Json(403, body)) if body["error"] == "the desktop picture stays on its own PC"),
+                "{method} {pathname}: {refused:?}"
+            );
+        }
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(!is_relayed("/api/desktop-picture"));
+        assert!(!is_relayed("/api/desktop-picture/image"));
+        // Other routes and methods are none of its business.
+        assert!(answer(true, Method::Get, "/api/desktop-pictures", "", None, &file).is_none());
+        assert!(answer(true, Method::Post, "/api/desktop-picture/image", "", None, &file).is_none());
+    }
+
+    #[test]
+    fn serves_the_picture_once_and_then_not_modified() {
+        let (dir, file) = temp_picture("image", JPEG);
+        let (_, version, _) = open_desktop_picture(&file).unwrap();
+        let etag = format!("\"{version}\"");
+        // Asked by its version: cached for good. Unversioned: always revalidated.
+        let image = answer(true, Method::Get, "/api/desktop-picture/image", &format!("v={version}"), None, &file);
+        let Some(PictureAnswer::Image { bytes, etag: Some(tag), immutable: true, kind: "image/jpeg" }) = image else {
+            panic!("{image:?}")
+        };
+        assert_eq!((bytes.as_slice(), tag.as_str()), (JPEG, etag.as_str()));
+        for query in ["", "v=1-2", "x=1"] {
+            let image = answer(true, Method::Head, "/api/desktop-picture/image", query, None, &file);
+            assert!(matches!(&image, Some(PictureAnswer::Image { immutable: false, .. })), "{query}: {image:?}");
+        }
+        // The version it has: 304, strong, weak or in a list.
+        for tags in [etag.clone(), format!("W/{etag}"), format!("\"1-2\", {etag}"), "*".to_string()] {
+            let image = answer(true, Method::Get, "/api/desktop-picture/image", "", Some(&tags), &file);
+            assert!(matches!(&image, Some(PictureAnswer::NotModified { etag: tag, immutable: false }) if *tag == etag), "{tags}: {image:?}");
+        }
+        let stale = answer(true, Method::Get, "/api/desktop-picture/image", "", Some("\"1-2\""), &file);
+        assert!(matches!(&stale, Some(PictureAnswer::Image { .. })), "{stale:?}");
+        // Gone: 404.
+        fs::remove_dir_all(&dir).unwrap();
+        let gone = answer(true, Method::Get, "/api/desktop-picture/image", &format!("v={version}"), Some(&etag), &file);
+        assert!(matches!(&gone, Some(PictureAnswer::Json(404, body)) if body["error"] == "no desktop picture"), "{gone:?}");
+    }
+
+    #[test]
+    fn never_names_a_read_that_raced_a_rewrite() {
+        let (dir, file) = temp_picture("race", JPEG);
+        let (opened, version, _) = open_desktop_picture(&file).unwrap();
+        // Windows rewrites the file between the look and the read.
+        fs::write(&file, PNG).unwrap();
+        let (bytes, settled) = read_desktop_picture(opened, &version).unwrap();
+        assert_eq!((bytes.as_slice(), settled), (PNG, false));
+        // Read again, it is the version it was opened as.
+        let (opened, version, _) = open_desktop_picture(&file).unwrap();
+        let (bytes, settled) = read_desktop_picture(opened, &version).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((bytes.as_slice(), settled), (PNG, true));
+    }
+
+    /// One request on a fresh connection that the server closes after its
+    /// answer: the status line and headers (lower-cased), and the body.
+    fn exchange(port: u16, request: &str) -> (String, Vec<u8>) {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut raw = Vec::new();
+        let _ = stream.read_to_end(&mut raw);
+        let split = raw.windows(4).position(|window| window == b"\r\n\r\n").expect("a whole head");
+        (String::from_utf8_lossy(&raw[..split]).to_ascii_lowercase(), raw[split + 4..].to_vec())
+    }
+
+    #[test]
+    fn hands_this_pc_its_desktop_picture_over_http() {
+        let (dir, file) = temp_picture("http", PNG);
+        let mut store = Store::load(dir.join("data.json"), dir.clone());
+        store.desktop_picture = Some(file.clone());
+        let store = Arc::new(store);
+        let listening = listen(&store, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = listening.port;
+        let ask = |method: &str, path: &str, extra: &str| {
+            exchange(port, &format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{extra}Connection: close\r\n\r\n"))
+        };
+        let (head, body) = ask("GET", "/api/desktop-picture", "");
+        let info: Value = serde_json::from_slice(&body).unwrap();
+        let version = info["version"].as_str().unwrap().to_string();
+        assert!(head.starts_with("http/1.1 200"), "{head}");
+        assert!(head.contains("cache-control: no-store"), "{head}");
+        assert_eq!(info["type"], "image/png");
+
+        let (head, body) = ask("GET", &format!("/api/desktop-picture/image?v={version}"), "");
+        assert!(head.starts_with("http/1.1 200"), "{head}");
+        assert!(head.contains("content-type: image/png"), "{head}");
+        assert!(head.contains(&format!("etag: \"{version}\"")), "{head}");
+        assert!(head.contains("cache-control: private, max-age=31536000, immutable"), "{head}");
+        assert!(head.contains(&format!("content-length: {}", PNG.len())), "{head}");
+        assert_eq!(body, PNG);
+
+        let (head, body) = ask("HEAD", "/api/desktop-picture/image", "");
+        assert!(head.starts_with("http/1.1 200") && head.contains("cache-control: no-cache"), "{head}");
+        assert!(head.contains(&format!("content-length: {}", PNG.len())), "{head}");
+        assert!(body.is_empty());
+
+        let (head, body) = ask("GET", "/api/desktop-picture/image", &format!("If-None-Match: \"{version}\"\r\n"));
+        assert!(head.starts_with("http/1.1 304") && head.contains(&format!("etag: \"{version}\"")), "{head}");
+        assert!(body.is_empty());
+
+        // A foreign web page's fetch carries its Origin: turned away like any other route.
+        let (head, _) = ask("GET", "/api/desktop-picture", "Origin: https://evil.example.com\r\n");
+        assert!(head.starts_with("http/1.1 403"), "{head}");
+
+        fs::remove_file(&file).unwrap();
+        let (head, body) = ask("GET", "/api/desktop-picture/image", "");
+        listening.retire();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(head.starts_with("http/1.1 404"), "{head}");
+        assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), json!({ "error": "no desktop picture" }));
     }
 
     #[test]

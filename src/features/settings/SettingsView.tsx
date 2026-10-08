@@ -13,6 +13,7 @@ import { Button, Input, Kbd, Panel, SectionHeader, Select } from '@/design/compo
 import { useShortcutSheet } from '@/features/keyboard/shortcutSheetStore'
 import { AppearanceRow } from './AppearanceRow'
 import { ModuleSettingsSection } from './ModuleSettingsSection'
+import { RoomSection } from './RoomSection'
 import { SyncCard } from './SyncCard'
 import type { AppSettings, ExportBundle, WallpaperMargins } from '@/core/types'
 import { DEFAULT_APP_SETTINGS } from '@/core/types'
@@ -237,6 +238,8 @@ export function SettingsView() {
           </Button>
         </div>
       </Panel>
+
+      <RoomSection />
 
       <Panel className="space-y-1">
         <h3 className="mb-1 text-sm font-semibold">Modules</h3>

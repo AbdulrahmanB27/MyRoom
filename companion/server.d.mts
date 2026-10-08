@@ -42,6 +42,11 @@ export declare function sweepCandidates(addresses: { address: string; prefix: nu
 /** The IPv4 address of each of this user's own online devices (not shared-in nodes) in `tailscale status --json` output. */
 export declare function tailscalePeerAddresses(status: unknown): string[]
 
+/** The image type a file's first bytes announce (JPEG, PNG, WebP, BMP), or undefined. Any Uint8Array, a Buffer included. */
+export declare function sniffImageType(
+  head: Uint8Array | undefined,
+): 'image/jpeg' | 'image/png' | 'image/webp' | 'image/bmp' | undefined
+
 export interface CompanionServer {
   server: Server
   flush(): void
@@ -62,4 +67,10 @@ export declare function createCompanionServer(options?: {
    * still left out of the results.
    */
   discoverCandidates?: () => string[]
+  /**
+   * The picture GET /api/desktop-picture serves to this PC (clear mode).
+   * Defaults to Windows' own copy of the desktop wallpaper,
+   * `%APPDATA%\Microsoft\Windows\Themes\TranscodedWallpaper`; none off Windows.
+   */
+  desktopPictureFile?: string
 }): CompanionServer

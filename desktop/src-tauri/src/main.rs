@@ -10,7 +10,10 @@
 mod server;
 mod wallpaper;
 
-use std::sync::Arc;
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use tauri::{
     menu::{CheckMenuItem, MenuBuilder, MenuItem, SubmenuBuilder},
@@ -85,15 +88,124 @@ fn monitor_signature(app: &tauri::AppHandle) -> Vec<String> {
         .collect()
 }
 
-/// Turn wallpaper mode on for the chosen monitors, or fall back to the window.
-fn start_wallpaper(app: &tauri::AppHandle) {
+/// Whether the room is wanted as the wallpaper (tray → Run as wallpaper;
+/// on unless turned off) — the wish, whether or not it is up right now.
+fn wallpaper_wanted(app: &tauri::AppHandle) -> bool {
+    app.try_state::<Arc<server::Store>>()
+        .and_then(|store| store.setting(WALLPAPER_SETTING))
+        .and_then(|value| value.as_bool())
+        .unwrap_or(true)
+}
+
+/// Put the wallpaper up on the chosen monitors; true once it is. A failure
+/// — no WorkerW yet at an early login start, Explorer restarting — is not
+/// the end of it: the wish stands, and the monitor loop tries again every
+/// 5 s while the wallpaper is wanted and not up. It used to give up for
+/// the rest of the session and open the window, even at login.
+fn start_wallpaper(app: &tauri::AppHandle) -> bool {
     let store = app.try_state::<Arc<server::Store>>();
     let chosen = store.as_ref().and_then(|store| chosen_monitors(store));
     let policy = store.as_ref().map(|store| power_policy(store)).unwrap_or_default();
-    if let Err(error) = wallpaper::attach(app, chosen.as_deref(), policy) {
-        wallpaper::log(&format!("{error} - opening the window instead"));
-        show_main(app);
+    match wallpaper::attach(app, chosen.as_deref(), policy) {
+        Ok(()) => {
+            if let Some(retry) = ATTACH_RETRY.lock().ok().and_then(|mut retry| retry.take()) {
+                wallpaper::log(&format!("wallpaper up after {} s of trying", retry.since.elapsed().as_secs()));
+            }
+            true
+        }
+        Err(error) => {
+            attach_failed(&error);
+            false
+        }
     }
+}
+
+/// A wallpaper wanted but not up: since when, and when that was last said
+/// in the log — the 5-s retries say so once a minute, not every time.
+struct AttachRetry {
+    since: Instant,
+    logged: Instant,
+    /// Failures that got as far as making a layer (see
+    /// `wallpaper::AttachError`), and when the next try may be: those are
+    /// windows and WebView2 processes made and destroyed on every try, so
+    /// they back off — 10 s, doubling up to 10 min. A missing WorkerW
+    /// costs a lookup and is tried every 5 s.
+    layer_failures: u32,
+    next_try: Instant,
+}
+
+static ATTACH_RETRY: Mutex<Option<AttachRetry>> = Mutex::new(None);
+const RETRY_LOG_EVERY: Duration = Duration::from_secs(60);
+
+/// What a failed attach is worth saying: the first time, and then once a
+/// minute — how long the wallpaper has been down, and how long until the
+/// next try (zero: the next 5-s poll).
+struct FailureNote {
+    down: Duration,
+    next_in: Duration,
+}
+
+/// Note a failed attach (`layer`: one that got as far as making a layer)
+/// and book the next try.
+fn note_attach_failure(retry: &mut Option<AttachRetry>, now: Instant, layer: bool) -> Option<FailureNote> {
+    let first = retry.is_none();
+    let retry = retry.get_or_insert(AttachRetry { since: now, logged: now, layer_failures: 0, next_try: now });
+    if layer {
+        retry.layer_failures = retry.layer_failures.saturating_add(1);
+        retry.next_try = now + wallpaper::reattach_backoff(retry.layer_failures);
+    }
+    if !first && now.saturating_duration_since(retry.logged) < RETRY_LOG_EVERY {
+        return None;
+    }
+    retry.logged = now;
+    Some(FailureNote {
+        down: now.saturating_duration_since(retry.since),
+        next_in: retry.next_try.saturating_duration_since(now),
+    })
+}
+
+fn attach_failed(error: &wallpaper::AttachError) {
+    let Ok(mut retry) = ATTACH_RETRY.lock() else { return };
+    let layer = matches!(error, wallpaper::AttachError::Layer(_));
+    let Some(FailureNote { down, next_in }) = note_attach_failure(&mut retry, Instant::now(), layer) else { return };
+    let (down, next_in) = (down.as_secs(), next_in.as_secs());
+    wallpaper::log(&match (down, next_in) {
+        (0, 0) => format!("{error} - trying again every 5 s"),
+        (0, _) => format!("{error} - trying again in {next_in} s, then ever less often"),
+        (_, 0) => format!("{error} - still trying ({down} s without the wallpaper)"),
+        _ => format!("{error} - still trying ({down} s without the wallpaper; next try in {next_in} s)"),
+    });
+}
+
+/// Whether a wallpaper that is wanted but not up may be tried again now.
+fn attach_retry_due(now: Instant) -> bool {
+    ATTACH_RETRY.lock().map(|retry| retry.as_ref().is_none_or(|retry| now >= retry.next_try)).unwrap_or(true)
+}
+
+/// The wallpaper is no longer wanted: no more retries, and a later failure
+/// is a first one again.
+fn forget_attach_retry() {
+    if let Ok(mut retry) = ATTACH_RETRY.lock() {
+        *retry = None;
+    }
+}
+
+/// Whether the monitors have really changed from `seen`: different, and
+/// the same difference on two polls running (`pending` carries it). A
+/// display waking up passes through other sizes for a moment — once with
+/// no monitors at all — and each used to re-attach the room, and again
+/// when it flipped back.
+fn signature_settled(seen: &[String], now: &[String], pending: &mut Option<Vec<String>>) -> bool {
+    if now == seen {
+        *pending = None;
+        return false;
+    }
+    if pending.as_deref() == Some(now) {
+        *pending = None;
+        return true;
+    }
+    *pending = Some(now.to_vec());
+    false
 }
 
 /// WebView2 flags: Tauri's defaults, plus a DevTools port when
@@ -134,6 +246,121 @@ fn started_quietly() -> bool {
     std::env::args().any(|arg| arg == QUIET_START)
 }
 
+/// Turn the login entry on, written the way Windows actually runs it.
+/// The autostart library writes `C:\…\myroom-desktop.exe --autostart`
+/// with no quotes, and Windows' login run skipped exactly that entry at
+/// every boot on record (Shell-Core log: SmartConnect, MathWorks and Edge
+/// ran — all quoted — MyRoom never did). So after enabling, the entry is
+/// rewritten with the path quoted, like every other app's.
+///
+/// The library's `enable` also sets Explorer's StartupApproved entry to
+/// "enabled" — overriding a "disabled" made in Task Manager or Settings,
+/// which is said in the log when it happens.
+fn enable_login_entry(app: &tauri::App<tauri::Wry>, before: &LoginEntry) {
+    if before.switched_off() {
+        wallpaper::log(&format!(
+            "Windows had the login entry switched off (StartupApproved {}); turning it back on",
+            before.approved_text()
+        ));
+    }
+    let _ = app.autolaunch().enable();
+    quote_login_entry(&app.package_info().name);
+}
+
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const APPROVED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+/// The login entry as Windows has it: the Run value, and the bytes
+/// Explorer keeps for it under StartupApproved (first byte even, 02 or 06:
+/// enabled; odd, 03 or 07: switched off in Task Manager or Settings, the
+/// rest a timestamp). Read and logged at every start before anything
+/// rewrites it — the library re-enables it on every start — so a login
+/// that never started the app leaves word of what Explorer saw.
+struct LoginEntry {
+    run: Option<String>,
+    approved: Option<Vec<u8>>,
+}
+
+impl LoginEntry {
+    fn read(name: &str) -> Self {
+        LoginEntry {
+            run: registry_value(RUN_KEY, name).map(|bytes| utf16_text(&bytes)),
+            approved: registry_value(APPROVED_KEY, name),
+        }
+    }
+
+    fn approved_text(&self) -> String {
+        self.approved.as_deref().map_or_else(|| "none".to_string(), hex_bytes)
+    }
+
+    fn describe(&self) -> String {
+        format!("run={} approved={}", self.run.as_deref().unwrap_or("none"), self.approved_text())
+    }
+
+    fn switched_off(&self) -> bool {
+        self.approved.as_deref().is_some_and(approved_says_off)
+    }
+}
+
+/// StartupApproved's verdict on an entry: an odd first byte is "off".
+fn approved_says_off(bytes: &[u8]) -> bool {
+    bytes.first().is_some_and(|byte| byte & 1 == 1)
+}
+
+fn hex_bytes(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// A registry string's bytes (UTF-16, little-endian) as text, up to its NUL.
+fn utf16_text(bytes: &[u8]) -> String {
+    let units: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+    let end = units.iter().position(|&unit| unit == 0).unwrap_or(units.len());
+    String::from_utf16_lossy(&units[..end])
+}
+
+/// One HKCU value's bytes exactly as stored (strings unexpanded), or
+/// `None` when there is no such value.
+fn registry_value(key: &str, name: &str) -> Option<Vec<u8>> {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_NOEXPAND, RRF_RT_ANY};
+    let (key, name) = (wide(key), wide(name));
+    let flags = RRF_RT_ANY | RRF_NOEXPAND;
+    let mut size = 0u32;
+    unsafe {
+        let asked = RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), flags, std::ptr::null_mut(), std::ptr::null_mut(), &mut size);
+        if asked != 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        let read = RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), flags, std::ptr::null_mut(), data.as_mut_ptr().cast(), &mut size);
+        if read != 0 {
+            return None;
+        }
+        data.truncate(size as usize);
+        Some(data)
+    }
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn quote_login_entry(name: &str) {
+    use windows_sys::Win32::System::Registry::{RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
+    let Ok(exe) = std::env::current_exe() else { return };
+    let data = wide(&format!("\"{}\" {QUIET_START}", exe.display()));
+    let (key, value) = (wide(RUN_KEY), wide(name));
+    unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            value.as_ptr(),
+            REG_SZ,
+            data.as_ptr().cast(),
+            (data.len() * 2) as u32,
+        );
+    }
+}
+
 /// Run out of a cargo `target` directory: someone is working on the app,
 /// and this copy must not register itself to start with Windows.
 fn is_development_build() -> bool {
@@ -141,6 +368,15 @@ fn is_development_build() -> bool {
 }
 
 fn main() {
+    // The app has no console and a panic on the main thread ends it without
+    // a crash report: twice MyRoom was simply gone, with nothing to say why.
+    // Every panic goes to the log first.
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        wallpaper::log(&format!("panic on thread '{}': {info}", thread.name().unwrap_or("unnamed")));
+        report(info);
+    }));
     tauri::Builder::default()
         // Opening MyRoom again brings the running copy's window forward —
         // unless it was Windows starting it again, which wants nothing shown.
@@ -154,6 +390,17 @@ fn main() {
             Some(vec![QUIET_START]),
         ))
         .setup(|app| {
+            // One line per start: after a reboot, the log says whether Windows started it at login.
+            wallpaper::log(&format!(
+                "MyRoom {} started{}",
+                app.package_info().version,
+                if started_quietly() { " by Windows (--autostart: login, or a restart)" } else { "" }
+            ));
+            // The login entry as Windows had it, before anything below
+            // rewrites it: when a login goes by without the app, the next
+            // start says what Explorer was looking at.
+            let login_entry = LoginEntry::read(&app.package_info().name);
+            wallpaper::log(&format!("login entry before this start: {}", login_entry.describe()));
             // The bundled web build; in dev, the repo's dist directly.
             let dist = if cfg!(debug_assertions) {
                 std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("dist")
@@ -191,10 +438,10 @@ fn main() {
                 if let Some(store) = app.try_state::<Arc<server::Store>>() {
                     let manager = app.autolaunch();
                     if store.setting("autostartConfigured").is_none() {
-                        let _ = manager.enable();
+                        enable_login_entry(app, &login_entry);
                         store.set_setting("autostartConfigured", serde_json::Value::Bool(true));
                     } else if manager.is_enabled().unwrap_or(false) {
-                        let _ = manager.enable();
+                        enable_login_entry(app, &login_entry);
                     }
                 }
             }
@@ -250,16 +497,22 @@ fn main() {
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "open" => show_main(app),
                     "wallpaper" => {
-                        let on = !wallpaper::is_running();
-                        if on {
-                            start_wallpaper(app);
-                        } else {
-                            wallpaper::detach();
-                        }
+                        // The tick is the wish, not whether the room is up
+                        // this second: a wallpaper waiting for its next try
+                        // is still on, and unticking it stops the tries.
+                        let on = !wallpaper_wanted(app);
                         if let Some(store) = app.try_state::<Arc<server::Store>>() {
                             store.set_setting(WALLPAPER_SETTING, serde_json::Value::Bool(on));
                         }
-                        let _ = wallpaper_item.set_checked(wallpaper::is_running());
+                        if on {
+                            if !start_wallpaper(app) {
+                                show_main(app);
+                            }
+                        } else {
+                            forget_attach_retry();
+                            wallpaper::detach();
+                        }
+                        let _ = wallpaper_item.set_checked(on);
                     }
                     id if id.starts_with("power:") => {
                         let Some(store) = app.try_state::<Arc<server::Store>>() else { return };
@@ -289,7 +542,9 @@ fn main() {
                         // Re-home the layers on the new set of monitors.
                         if wallpaper::is_running() {
                             wallpaper::detach();
-                            start_wallpaper(app);
+                            if !start_wallpaper(app) {
+                                show_main(app);
+                            }
                         }
                     }
                     "autostart" => {
@@ -298,9 +553,11 @@ fn main() {
                             let _ = manager.disable();
                         } else {
                             let _ = manager.enable();
+                            quote_login_entry(&app.package_info().name);
                         }
                     }
                     "quit" => {
+                        wallpaper::log("quit from the tray");
                         if let Some(store) = app.try_state::<Arc<server::Store>>() {
                             store.flush();
                         }
@@ -310,42 +567,89 @@ fn main() {
                 })
                 .build(app)?;
 
-            if wallpaper_on {
-                start_wallpaper(app.handle());
+            // Started by Windows, nobody is waiting for a window: a failure
+            // just waits for the next try (see below).
+            if wallpaper_on && !start_wallpaper(app.handle()) && !started_quietly() {
+                show_main(app.handle());
             }
 
-            // Monitors come and go (docks, projectors): keep the menu honest
-            // and re-home the layers when the set changes.
+            // Every 5 s: monitors come and go (docks, projectors) — keep the
+            // menu honest and re-home the layers when the set changes; the
+            // wallpaper may ask to be put up again (it logs why: see
+            // wallpaper::reattach_due); and a wallpaper that is wanted but
+            // not up is tried again.
             let handle = app.handle().clone();
             let submenu = monitors.clone();
             std::thread::spawn(move || {
                 let mut seen = monitor_signature(&handle);
+                let mut pending = None;
                 loop {
-                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    std::thread::sleep(Duration::from_secs(5));
                     let now = monitor_signature(&handle);
-                    let shape_changed = wallpaper::NEEDS_REATTACH.swap(false, std::sync::atomic::Ordering::SeqCst);
-                    if now == seen && !shape_changed {
+                    // Not on the lock screen: displays power down and up there.
+                    let monitors_changed = if wallpaper::session_locked() {
+                        pending = None;
+                        false
+                    } else {
+                        signature_settled(&seen, &now, &mut pending)
+                    };
+                    // Monitors in passing are not built on: a re-attach or a
+                    // retry waits until they settle (or come back) — a room
+                    // put up while the list was briefly empty would have no
+                    // layers, and nothing would ever notice.
+                    let settled = monitors_changed || now == seen;
+                    if monitors_changed {
+                        wallpaper::log("monitors changed - re-homing the wallpaper");
+                        seen = now;
+                    }
+                    let down = wallpaper_wanted(&handle) && !wallpaper::is_running();
+                    let reattach = settled && !down && wallpaper::reattach_due();
+                    // Tried once its time has come (layers that would not
+                    // build back off) and the desktop has a layer to draw
+                    // in: finding one can take a second, not the main
+                    // thread's to spend.
+                    let retry = settled
+                        && down
+                        && attach_retry_due(Instant::now())
+                        && match wallpaper::desktop_ready() {
+                            Ok(()) => true,
+                            Err(error) => {
+                                attach_failed(&error);
+                                false
+                            }
+                        };
+                    if !monitors_changed && !reattach && !retry {
                         continue;
                     }
-                    if now != seen {
-                        wallpaper::log("monitors changed - re-homing the wallpaper");
-                    }
-                    seen = now;
                     let (handle_inner, submenu) = (handle.clone(), submenu.clone());
                     let _ = handle.run_on_main_thread(move || {
-                        let chosen = handle_inner.try_state::<Arc<server::Store>>().and_then(|store| chosen_monitors(&store));
-                        if let Ok(items) = submenu.items() {
-                            for item in items {
-                                let _ = submenu.remove(&item);
+                        if monitors_changed || reattach {
+                            let chosen =
+                                handle_inner.try_state::<Arc<server::Store>>().and_then(|store| chosen_monitors(&store));
+                            if let Ok(items) = submenu.items() {
+                                for item in items {
+                                    let _ = submenu.remove(&item);
+                                }
                             }
-                        }
-                        if let Ok(items) = monitor_items(&handle_inner, chosen.as_deref()) {
-                            for item in items {
-                                let _ = submenu.append(&item);
+                            if let Ok(items) = monitor_items(&handle_inner, chosen.as_deref()) {
+                                for item in items {
+                                    let _ = submenu.append(&item);
+                                }
                             }
                         }
                         if wallpaper::is_running() {
-                            wallpaper::detach();
+                            if monitors_changed || reattach {
+                                // Straight back up: no static wallpaper in between...
+                                wallpaper::detach_to_reattach();
+                                if !start_wallpaper(&handle_inner) {
+                                    // ...unless it can't be: then the picture
+                                    // goes back while the next tries come,
+                                    // rather than a WorkerW left showing the
+                                    // room's last frame, or nothing.
+                                    wallpaper::restore_static_wallpaper();
+                                }
+                            }
+                        } else if retry && wallpaper_wanted(&handle_inner) {
                             start_wallpaper(&handle_inner);
                         }
                     });
@@ -359,7 +663,12 @@ fn main() {
         .run(|app, event| match event {
             // Closing the last window is not quitting: the tray owns the lifetime.
             tauri::RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+            tauri::RunEvent::ExitRequested { code: Some(code), .. } => {
+                wallpaper::log(&format!("exit requested (code {code})"));
+            }
             tauri::RunEvent::Exit => {
+                // A quit, a Windows shutdown or sign-out — the last line a clean exit leaves.
+                wallpaper::log("exiting");
                 wallpaper::detach();
                 if let Some(store) = app.try_state::<Arc<server::Store>>() {
                     store.flush();
@@ -367,4 +676,98 @@ fn main() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn signature(monitors: &[&str]) -> Vec<String> {
+        monitors.iter().map(|monitor| monitor.to_string()).collect()
+    }
+
+    #[test]
+    fn monitors_count_as_changed_once_the_change_holds() {
+        let seen = signature(&["DISPLAY1@0,0 2880x1800 ×2"]);
+        let docked = signature(&["DISPLAY1@0,0 2880x1800 ×2", "DISPLAY2@2880,0 1920x1080 ×1"]);
+        let mut pending = None;
+        assert!(!signature_settled(&seen, &seen, &mut pending));
+        assert!(!signature_settled(&seen, &docked, &mut pending), "one poll is a display waking up");
+        assert!(signature_settled(&seen, &docked, &mut pending), "two in a row is a change");
+        // A moment with no monitors at all, then back: nothing happened.
+        let mut pending = None;
+        assert!(!signature_settled(&seen, &[], &mut pending));
+        assert!(!signature_settled(&seen, &seen, &mut pending));
+        assert!(pending.is_none());
+        // Passing through two shapes never settles on either.
+        assert!(!signature_settled(&seen, &[], &mut pending));
+        assert!(!signature_settled(&seen, &docked, &mut pending));
+        assert!(signature_settled(&seen, &docked, &mut pending));
+    }
+
+    const fn secs(seconds: u64) -> Duration {
+        Duration::from_secs(seconds)
+    }
+
+    /// When a failure at `at` (a layer one, or not) is said: how long down, how long to the next try.
+    fn noted(retry: &mut Option<AttachRetry>, at: Instant, layer: bool) -> Option<(u64, u64)> {
+        note_attach_failure(retry, at, layer).map(|note| (note.down.as_secs(), note.next_in.as_secs()))
+    }
+
+    #[test]
+    fn a_failing_attach_is_logged_first_and_then_once_a_minute() {
+        let start = Instant::now();
+        let mut retry = None;
+        assert_eq!(noted(&mut retry, start, false), Some((0, 0)));
+        assert_eq!(noted(&mut retry, start + secs(5), false), None);
+        assert_eq!(noted(&mut retry, start + secs(55), false), None);
+        assert_eq!(noted(&mut retry, start + secs(60), false), Some((60, 0)));
+        assert_eq!(noted(&mut retry, start + secs(65), false), None);
+        assert_eq!(noted(&mut retry, start + secs(125), false), Some((125, 0)));
+        assert!(retry.as_ref().is_some_and(|retry| retry.next_try <= start + secs(125)), "no WorkerW: the next 5-s poll");
+    }
+
+    #[test]
+    fn layers_that_will_not_build_are_tried_ever_less_often() {
+        let start = Instant::now();
+        let mut retry = None;
+        assert_eq!(noted(&mut retry, start, true), Some((0, 10)));
+        let next_try = |retry: &Option<AttachRetry>| retry.as_ref().map_or(start, |retry| retry.next_try);
+        let waits: Vec<u64> = (0..8)
+            .map(|_| {
+                let at = next_try(&retry);
+                note_attach_failure(&mut retry, at, true);
+                next_try(&retry).duration_since(at).as_secs()
+            })
+            .collect();
+        assert_eq!(waits, [20, 40, 80, 160, 320, 600, 600, 600]);
+        // A missing WorkerW in between does not start the backoff over.
+        let at = next_try(&retry);
+        note_attach_failure(&mut retry, at, false);
+        assert_eq!(next_try(&retry), at);
+        assert_eq!(noted(&mut retry, at + secs(600), true).map(|(_, next_in)| next_in), Some(600));
+    }
+
+    #[test]
+    fn startup_approved_says_off_with_an_odd_first_byte() {
+        assert!(approved_says_off(&[0x03, 0, 0, 0, 0x8a, 0x1f, 0, 0, 0, 0, 0, 0]));
+        assert!(approved_says_off(&[0x07, 0, 0, 0]));
+        assert!(!approved_says_off(&[0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+        assert!(!approved_says_off(&[0x06, 0, 0, 0]));
+        assert!(!approved_says_off(&[]));
+    }
+
+    #[test]
+    fn the_login_entry_is_logged_as_windows_has_it() {
+        let text = r#""C:\MyRoom\myroom-desktop.exe" --autostart"#;
+        let mut stored: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        stored.extend([0, 0]); // RegGetValue may hand back more than one NUL
+        assert_eq!(utf16_text(&stored), text);
+        let entry = LoginEntry { run: Some(text.into()), approved: Some(vec![0x03, 0, 0, 0, 0xab]) };
+        assert_eq!(entry.describe(), format!("run={text} approved=03000000ab"));
+        assert!(entry.switched_off());
+        let none = LoginEntry { run: None, approved: None };
+        assert_eq!(none.describe(), "run=none approved=none");
+        assert!(!none.switched_off());
+    }
 }

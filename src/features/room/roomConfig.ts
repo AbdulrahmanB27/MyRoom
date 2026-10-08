@@ -33,6 +33,22 @@ export interface RoomHotspot {
   quad?: Quad
 }
 
+/**
+ * What fills the screen behind the modules: the illustrated room, or
+ * nothing of MyRoom's own — clear mode, where the desktop's own wallpaper
+ * shows behind glass tiles, a dock or widget cards (docs/NAVIGATION_MODEL.md).
+ */
+export type RoomBackground = 'room' | 'clear'
+/** How clear mode lays the modules out. */
+export type ClearLayout = 'tiles' | 'dock' | 'cards'
+export type DockEdge = 'left' | 'right' | 'top' | 'bottom'
+export type CardsSide = 'left' | 'right'
+/** A clear-mode tile's centre, in percent (0–100) of the room box (inside the wallpaper frame's padding). */
+export interface ClearPoint {
+  x: number
+  y: number
+}
+
 export interface RoomConfig {
   /** Preset id, or 'custom' when the user supplied their own image. */
   wallpaperId: string
@@ -63,6 +79,20 @@ export interface RoomConfig {
   weatherMode?: WeatherMode
   weatherLat?: number
   weatherLon?: number
+  /*
+   * Clear mode. Flat optional fields — `updateScoped` merges shallowly, so
+   * a partial write never clobbers a sibling — read through
+   * readClearSettings (clear/clearLayout.ts), which defaults and repairs
+   * them. Unset = the illustrated room, exactly as before. Switching
+   * background never touches the room's own fields above, so switching
+   * back restores the room as it was.
+   */
+  background?: RoomBackground
+  clearLayout?: ClearLayout
+  clearDockEdge?: DockEdge
+  clearCardsSide?: CardsSide
+  /** Only the tiles the user dragged, by target id; the rest sit where their hotspots are. */
+  clearTiles?: Record<string, ClearPoint>
 }
 
 export type WeatherMode = 'off' | 'rain' | 'snow' | 'thunder' | 'cloudy' | 'sunny' | 'auto'
@@ -83,6 +113,14 @@ export function createRoomConfigService(storage: StorageInterface, defaults: Roo
     },
     async save(config: RoomConfig): Promise<void> {
       await settings.updateScoped(ROOM_SCOPE, config as unknown as Record<string, unknown>)
+    },
+    /**
+     * Write some fields, keep the rest. Never pass `undefined` to clear a
+     * field — the companion's JSON drops the key and the old value stays;
+     * write the empty value instead (e.g. `clearTiles: {}`).
+     */
+    async update(patch: Partial<RoomConfig>): Promise<void> {
+      await settings.updateScoped(ROOM_SCOPE, patch as Record<string, unknown>)
     },
   }
 }

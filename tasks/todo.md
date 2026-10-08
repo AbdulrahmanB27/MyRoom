@@ -757,6 +757,43 @@ front — and keeps those keys from Explorer). Tasks is Today / Later
 instead of Inbox / Today (lessons.md), and every module's home tab stays
 reachable when "Opens on" changes. Keyboard shortcuts across the app.
 
+Clear mode (in progress, 2026-10): the room can step aside for the
+owner's own Windows wallpaper (Spotlight, cycling) — Settings → Room →
+Background → Clear, the modules as glass tiles (where the hotspots are,
+draggable in the editor), a dock on a chosen edge, or live widget cards.
+Docs: NAVIGATION_MODEL.md → "Clear mode", DESIGN_SYSTEM.md → "Glass",
+COMPANION.md → "The desktop picture".
+- [x] Room config fields + `readClearSettings`/tile geometry (unit tests),
+  `roomConfigStore` (Settings, editor and hints write through it)
+- [x] `GET /api/desktop-picture[/image]` in both servers (local only,
+  never relayed; Node tests + Rust tests), `useClearBackdrop` +
+  `ClearBackdrop` (see-through / picture with crossfade / quiet;
+  `<html data-backdrop>`; a "no picture" answer is believed only twice
+  in a row — Windows rewrites the file in place)
+- [x] Glass tokens + `glass` utility, `WidgetShell variant="glass"`,
+  tiles / dock / cards, RoomShell's clear branch (no weather, phases or
+  scrim polling), `RoomControls` shared by both looks
+- [x] Settings → Room (`RoomStyleFields`, live through the store, a status
+  line saying what's behind the modules), the editor's clear toolbar and
+  `ClearEditorSurface` (drag + arrow-nudge tiles, Reset tiles), the
+  illustrated room's editing moved verbatim into `RoomStageEditor`
+- [x] Wallpaper Engine `roomstyle` property, the `seethrough` push it
+  answers to, the `boot.js` hint (a clear room boots see-through)
+- [x] `useRoomStage` follows its container (a callback ref): the room's
+  loading blank has none, so the stage was never measured for presets of
+  the default's aspect — the art fell back to stretching over the box
+- [x] Review fixes: the dock folds to icons on short/narrow screens and
+  is capped to the room box; failed pictures retry, only settled reads
+  are `immutable` (both servers); glass re-points module accents and
+  shows faded text at full strength; two-tone focus ring on glass; the
+  editor honours Wallpaper Engine's Room style and normalizes its dirty
+  check; Settings tells an older or silent companion from "no picture";
+  `sniffImageType` reads any Uint8Array; widget cards are named
+- [ ] Desktop app: transparent WebView2 background on the wallpaper
+  layers + `seethrough: { value: true }` pushed with the insets; the
+  screen check's navy "no frame" colour can't show there any more;
+  Spotlight must keep cycling (BackgroundType 3) across detach/restore
+
 ## Active Task Template
 
 ### Task

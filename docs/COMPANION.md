@@ -47,7 +47,9 @@ npm run build        # the companion serves the regular web build (dist/)
 npm run companion    # http://localhost:13180, data in %APPDATA%\MyRoom
 ```
 
-Options: `node companion/server.mjs --port 13180 --data <file> --dir <dist> [--lan]`.
+Options: `node companion/server.mjs --port 13180 --data <file> --dir <dist> [--lan] [--desktop-picture <file>]`
+(the last serves another file as the desktop picture — for testing clear mode; the desktop app reads
+`MYROOM_DESKTOP_PICTURE` for the same).
 
 ## Sharing on the local network (Wi-Fi sync)
 
@@ -164,6 +166,46 @@ what gets elevated), and a request from `Origin: null` — a sandboxed
 iframe as much as the `file://` wallpaper — gets 403: only MyRoom's own
 window may raise that prompt. Unparseable JSON bodies
 get 400.
+
+**The desktop picture** (clear mode — the modules over the desktop's
+own wallpaper; docs/NAVIGATION_MODEL.md). Pages that can't see through
+to the desktop — the new tab, Wallpaper Engine, a browser tab, the
+desktop app's window — borrow the picture from here. The source is
+Windows' own copy of whatever the desktop shows,
+`%APPDATA%\Microsoft\Windows\Themes\TranscodedWallpaper`, which Windows
+rewrites on every Spotlight rotation, slideshow step or new picture;
+the companion only reads it — it never writes a file or touches the
+registry. Both routes are **local only**: a remote caller gets 403
+`{ error: 'the desktop picture stays on its own PC' }` even with the
+right password, and a follower never relays them (each PC's surfaces
+show their own PC's picture). They are answered before the
+password-required routes, like `/api/discover`, behind the usual Host
+and Origin gates (a foreign website's `fetch` carries its Origin and is
+refused; the app draws the picture with a plain `<img>`, which sends
+none, so another page could at most display it back to the same
+person, never read it). `GET /api/desktop-picture` answers
+`{ available: true, version: "<mtime ms>-<bytes>", type }` or
+`{ available: false }` (no file, an empty one, a format browsers can't
+draw, or not Windows), `cache-control: no-store`.
+`GET|HEAD /api/desktop-picture/image[?v=<version>]` reads the whole
+file and sends it, with the type sniffed from the first bytes (JPEG,
+PNG, WebP, BMP — the file has no extension), `etag: "<version>"`, and
+`cache-control: private, max-age=31536000, immutable` when `v` names
+the current version (else `no-cache`); a matching `If-None-Match` gets
+304, no picture 404. Only a *settled* read is named and kept: as many
+bytes as the file's size said, and the file still that version once
+read. One that raced Windows rewriting the file goes out `no-cache`
+with no `etag`, so nothing caches it and the next request reads again.
+The page asks for the info once a minute while visible and at once on
+waking; a new version is decoded first, then crossfades in, and a
+picture that fails to load (the companion restarting, a bad read) is
+asked for again — after 2 s, then doubling up to a minute — while the
+last good one stays up. A companion older than these routes answers the
+info with its usual 404 for an unknown route, and Settings → Room says
+to update it rather than blaming Windows; one that doesn't answer at
+all is reported as not answering. Covered by
+`src/adapters/companion/companionDesktopPicture.test.ts` and the Rust
+tests beside `is_relayed`.
 
 ### Two PCs, one room: following
 
@@ -320,6 +362,19 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   made in the desktop window reaches the wallpaper at once (windows of
   one origin nudge each other through a `storage` event when app
   settings are saved).
+- **Clear mode.** With the room set to clear (Settings → Room →
+  Background), the layers are see-through: the WebView2 background is
+  transparent (alpha 0) and the page paints nothing behind its glass, so
+  Windows keeps drawing its own wallpaper there — Spotlight's picture of
+  the day and its crossfades included — and nothing about your wallpaper
+  settings changes. The app tells the page so with a `seethrough: true`
+  property, pushed with the insets on every page load; the page answers
+  with `<html data-backdrop="see-through">` (`picture`, `quiet` or
+  `boot` otherwise — what the screen check can read). A layer that
+  can't be see-through pushes nothing, and the page borrows the same
+  picture from `/api/desktop-picture` instead, refreshed within a minute
+  of a change. CSS blur can't reach the desktop behind a see-through
+  page, so glass there is a stronger tint rather than frost.
 - **Mouse.** The room lives inside the desktop, under Explorer's icon
   view, so real input never reaches it — and raising it above the icon
   view doesn't help, because WebView2 drops real mouse input as soon as
@@ -374,10 +429,18 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
 - **Explorer restarts** are noticed within a few seconds and the layers
   re-home themselves (hidden while they move, so nothing flashes at the
   wrong place); a monitor changing shape — a driver update, a new
-  resolution or DPI — re-attaches everything. Bars that come and go (a
+  resolution or DPI — re-attaches everything, once the new shape has
+  held for two checks in a row and never on the lock screen (displays
+  passing through other sizes while waking used to re-attach the room
+  twice over). Bars that come and go (a
   dock that starts later, an auto-hide taskbar) are followed live: the
-  insets track the work area every second. Quitting re-applies your
-  static wallpaper.
+  insets track the work area every second. Quitting puts Windows'
+  wallpaper back on show (`restore_by`): a plain picture or solid colour
+  on the old desktop layout is re-applied, since its WorkerW would keep
+  the room's last frame otherwise; Spotlight, a slideshow, an unreadable
+  background type, and anything on the newer layout (Windows 11 24H2
+  on) are only repainted — setting "the picture" again would freeze
+  Spotlight's photo of the day or the current slide for good.
 - **Starts with Windows** from the first run (tray → Start with Windows
   turns it off), and comes back on its own after a crash or hang
   (Windows' restart manager, once it has been up a minute). The login
@@ -390,7 +453,14 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   crash), which keeps the window closed even with the wallpaper off —
   someone keeping the app only to hold the data wants it in the tray,
   not in front of them at every sign-in. Opening MyRoom by hand still
-  shows the window.
+  shows the window. Every start logs `MyRoom <version> started` (with
+  `by Windows` for an `--autostart` start) and, before anything rewrites
+  it, the login entry exactly as Windows had it — `login entry before
+  this start: run=<Run value or none> approved=<StartupApproved bytes in
+  hex or none>` — so a login that never started the app leaves word of
+  what Explorer saw. (StartupApproved's first byte odd, `03`/`07`, means
+  switched off in Task Manager or Settings; re-enabling such an entry is
+  logged as well.)
 - **Power.** Tray → **Performance** holds the Wallpaper Engine knobs
   that matter for a web page, each remembered in `companion.json`
   (`wallpaperPower`):
@@ -398,14 +468,15 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
     windows* (on): once a second the app checks what covers each
     monitor — the foreground window filling it, or any maximized window
     on it (overlays, tool windows and other virtual desktops don't
-    count) — and the lock screen. A covered room is *frozen* in place:
-    its script is parked at a debugger breakpoint and the animation
-    timeline stopped, so timers, scripts and every animation halt (0 ms
-    CPU) while the last frame stays on screen — it is there the instant
-    you come back, and the clock catches up on the spot. (Not the page
-    lifecycle's `frozen` state: that hides the page as a side effect and
-    thawing never shows it again — the room stayed a blank window after
-    its first cover.)
+    count) — and the lock screen, as the session itself reports it (the
+    lock screen picture counts, not only the password prompt after it).
+    A covered room is *frozen* in place: its script is parked at a
+    debugger breakpoint and the animation timeline stopped, so timers,
+    scripts and every animation halt (0 ms CPU) while the last frame
+    stays on screen — it is there the instant you come back, and the
+    clock catches up on the spot. (Not the page lifecycle's `frozen`
+    state: that hides the page as a side effect and thawing never shows
+    it again — the room stayed a blank window after its first cover.)
   - *Reduce motion on battery* (on): unplugged, the weather and hotspot
     glows stop (the same `data-motion="reduced"` the OS reduced-motion
     preference triggers); plugged back in, they return.
@@ -413,12 +484,56 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
     renderer that stopped — it is noticed and put right. Every five
     seconds an uncovered room is asked whether it is still there; twelve
     seconds of silence and it is woken, thirty and the page is reloaded
-    (the log says so each time). Verified by killing a layer's renderer
-    outright: the room came back by itself.
+    in place (the log says so each time). Verified by killing a layer's
+    renderer outright: the room came back by itself.
+  - **The screen itself is looked at**, because a page that answers can
+    still have no picture up: a frozen page cannot repaint, and its last
+    frame lives in WebView2's GPU process, which standby, a lock or a
+    driver hiccup can take away — the "black after locking or a long
+    idle" the owner saw. Each monitor is sampled off the screen (a 48×30
+    grid of averages, cells under other windows left out) 2 s after it is
+    uncovered, after standby, after a GPU-process loss and after the
+    display comes back on, 10 s after the room is put up, and once a
+    minute. *Flat* means 85% of the cells one colour, and only one flat
+    colour means failure: **black** — a lost frame is drawn black. The
+    layers themselves are see-through (a page with no frame up shows
+    Windows' own wallpaper, which only the heartbeat's hidden-page check
+    can notice). Any other flat colour is the room's own — simple mode, a
+    module opened full screen, the room still loading — and is logged
+    once and left alone; so is a black video wallpaper, unless its GPU
+    process just went. A failure walks a **repair ladder**, looking again
+    after each step: make sure the page runs → hide and show it → re-home
+    it in the WorkerW (every layer, if Explorer handed out a new one) →
+    reload it → re-attach the wallpaper (at most once per 30 minutes).
+    A ladder that runs out starts over when the machine wakes, the GPU
+    process goes or the display comes on; on being uncovered only if one
+    of those, or a pause of a minute or more, happened since it ran out;
+    and otherwise on a routine look once the 30 minutes are up. A layer
+    put up by the ladder's own re-attach that shows the very failure it
+    was put up for is not climbed again: the ladder counts as run out.
+  - **Display off.** The app hears the display go off and on
+    (`GUID_CONSOLE_DISPLAY_STATE`; dimmed counts as on). While it is off
+    nothing is looked at, shown again or repaired — a dark panel is no
+    evidence — and when it comes back every uncovered monitor is looked
+    at 2 s later.
+  - **Re-attaching is paced.** The first re-attach goes at once; each
+    further one waits 10 s after the last, doubling up to 10 minutes and
+    staying there; the pace starts over only for a re-attach asked for
+    ten minutes or more after the last one — a WebView2 that dies half a
+    minute after every attach can't churn the room every few seconds.
+    (A look finding the room no longer starts it over: the look 10 s
+    after each attach always did.) A monitor changing shape is never
+    held back. Should an attach fail, the wish stands: with no WorkerW
+    yet (an early login, Explorer restarting) it is tried again every
+    5 s; with the WorkerW there but the room's window unable to build (a
+    broken or half-updated WebView2) after 10 s, doubling up to 10
+    minutes, since every try makes and destroys windows. The static
+    picture is put back meanwhile if the room had just been taken down,
+    and the window opens only if you started the app yourself.
   - *Free its memory after 5 minutes covered* (off): the deep pause —
     controller hidden, page suspended, renderer trimmed to ~1 MB — for
     machines short on memory. It repaints from scratch on waking (a
-    blink of the window's dark background), which is why it is opt-in:
+    moment of Windows' own wallpaper showing through), which is why it is opt-in:
     the point of a pause is that the room is still there. (Should
     WebView2 decline the suspend — a navigation in flight — the page is
     shown again and stays at the plain pause.)
@@ -432,9 +547,35 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   hidden window is a whole extra browser process.
 
 Limits worth knowing: hovering over an icon doesn't reach the room;
-each monitor shows its own copy of the room. Troubleshooting:
-`%APPDATA%\MyRoom\desktop.log` says what was attached where (and every
-freeze, suspend and wake); `companion.json` is plain JSON you may edit
+each monitor shows its own copy of the room; the screen check sees only
+flat colours, so a layer gone missing in front of a detailed static
+picture (a Spotlight photo) looks fine to it — in clear mode, a layer
+whose page has no frame up looks fine too — and a wallpaper image (or,
+in clear mode, a desktop picture) that is almost entirely pure black is
+taken for a failure (the repairs run
+once per half hour, and again after standby, a GPU-process loss, the
+display coming back on, or uncovering it after a pause of a minute or
+more). Troubleshooting:
+`%APPDATA%\MyRoom\desktop.log` records every start (`MyRoom <version>
+started`, and `login entry before this start: …` — what Windows' login
+entry held), a quit from the tray, every exit (`exiting`) and any panic
+(`panic on thread …`), so an app that is simply gone says why. It says
+what was attached where (`attaching
+<n> monitor(s) to WorkerW …` and a line per monitor, written once the
+attach has succeeded), every freeze, suspend and wake, and `session
+locked` / `session unlocked`; the screen check writes `on screen <why>:
+fine (…)`, `BLANK, <n>% #rrggbb = black: …`
+followed by `repair <step>/5: …` and `the room is back on screen` (or
+`still blank after every repair` — or `after the re-attach that was
+asked for it` — then `starting the repairs over`), or
+`flat #rrggbb — the room's own content, left alone`; a routine look
+that finds what the last one did stays quiet. Also `display off` /
+`display on`, `re-attach needed: <why>` (with `— in <n> s` when
+paced), and for a failed attach `<error> - trying again every 5 s` (or
+`trying again in <n> s, then ever less often` when the room's window
+would not build), then `still trying (<n> s without the wallpaper)`
+(with `; next try in <n> s` when backing off) once a minute at most,
+and `wallpaper up after <n> s of trying`. `companion.json` is plain JSON you may edit
 by hand — keep it UTF-8 (a UTF-8 byte-order mark is fine; PowerShell
 5's `>` writes UTF-16, which is not), because a file that cannot be
 read is moved to `companion.json.unreadable` and a fresh one started
@@ -446,7 +587,7 @@ option on) to watch the whole pause cycle.
 
 If the API contract ever changes, change it in BOTH servers and in
 `src/adapters/companion/` (`companionStorage.ts` for records,
-`companionApi.ts` for ping and sharing) — the conformance and auth
+`companionApi.ts` for ping, sharing and the desktop picture) — the conformance and auth
 suites cover the Node server; the Rust server must stay a faithful
 mirror. Known divergence: the desktop app lists one Wi-Fi address (the
 one that routes out), the Node script lists every interface.
@@ -461,6 +602,13 @@ one that routes out), the Node script lists every interface.
   not). The manifest grants `host_permissions` for localhost.
 - **Desktop app**: nothing to do — wallpaper mode is the room behind
   your icons, same-origin data, typing included.
+- **Clear mode** (Settings → Room → Background → Clear) shows the
+  desktop's own wallpaper behind the modules on every surface of this
+  PC: the desktop app's wallpaper layer lets Windows draw it, and the
+  window, browser tabs, the new tab and Wallpaper Engine borrow the
+  picture from `/api/desktop-picture`. A device on the Wi-Fi (or a page
+  with no companion at all) gets a quiet gradient instead — the picture
+  stays on its own PC — and Settings → Room says which it is.
 - **Wallpaper Engine** (if you prefer it): use **Open from URL** →
   `http://localhost:13180` for the full experience including keyboard
   (with desktop icons hidden). The imported `dist` wallpaper also
@@ -503,5 +651,8 @@ backup**. From then on every surface shares the file.
   firewall), never through a same-PC proxy.
 - CORS is open (`*`) because callers are local pages (extension,
   `file://` wallpaper) with unguessable-origin needs.
+- The desktop picture (`/api/desktop-picture`) is served to this PC
+  only — never to a paired device, never relayed to or from a followed
+  PC — and is only ever read, never written.
 - Multi-writer conflicts are last-write-wins; fine for one person's
   devices.

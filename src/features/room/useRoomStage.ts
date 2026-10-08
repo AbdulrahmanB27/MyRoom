@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 
 export interface StageBox {
   left: number
@@ -15,15 +15,18 @@ export interface StageBox {
  * (viewer and editor alike) shares.
  */
 export function useRoomStage(aspect: number): {
-  containerRef: RefObject<HTMLDivElement | null>
+  /** A callback ref for the element the stage covers. */
+  containerRef: (element: HTMLDivElement | null) => void
   stage: StageBox | null
   stageStyle: CSSProperties | undefined
 } {
-  const containerRef = useRef<HTMLDivElement>(null)
+  // Held in state, not a ref object: the container can appear after the
+  // first render (the room's loading blank has none) or be replaced (back
+  // from the editor), and the measuring must follow it.
+  const [container, containerRef] = useState<HTMLDivElement | null>(null)
   const [stage, setStage] = useState<StageBox | null>(null)
 
   useEffect(() => {
-    const container = containerRef.current
     if (!container) return
     function measure() {
       if (!container) return
@@ -37,7 +40,7 @@ export function useRoomStage(aspect: number): {
     const observer = new ResizeObserver(measure)
     observer.observe(container)
     return () => observer.disconnect()
-  }, [aspect])
+  }, [container, aspect])
 
   const stageStyle: CSSProperties | undefined = stage
     ? { position: 'absolute', left: stage.left, top: stage.top, width: stage.width, height: stage.height }

@@ -54,8 +54,22 @@ const project = {
           { label: 'Daylight (by the clock)', value: 'daylight' },
         ],
       },
-      wallpaperchoice: {
+      // The illustrated room, or clear mode: the modules over the desktop
+      // picture Wallpaper Engine itself can't lend (a quiet backdrop unless
+      // MyRoom for Windows runs on this PC — docs/WALLPAPER_ENGINE.md).
+      roomstyle: {
         order: 3,
+        text: 'Room style',
+        type: 'combo',
+        value: 'app',
+        options: [
+          { label: 'App setting', value: 'app' },
+          { label: 'Illustrated room', value: 'room' },
+          { label: 'Clear (glass over your desktop picture)', value: 'clear' },
+        ],
+      },
+      wallpaperchoice: {
+        order: 4,
         text: 'Room artwork',
         type: 'combo',
         value: 'app',
@@ -66,14 +80,14 @@ const project = {
           { label: 'Cozy Library', value: 'cozy-library' },
         ],
       },
-      showideas: { order: 4, text: 'Show Ideas', type: 'bool', value: true },
-      showhabits: { order: 5, text: 'Show Habits', type: 'bool', value: true },
-      showtasks: { order: 6, text: 'Show Tasks', type: 'bool', value: true },
-      showgoals: { order: 7, text: 'Show Goals', type: 'bool', value: true },
-      showquotes: { order: 8, text: 'Show Quotes', type: 'bool', value: true },
-      showclock: { order: 9, text: 'Show clock on the monitor', type: 'bool', value: true },
+      showideas: { order: 5, text: 'Show Ideas', type: 'bool', value: true },
+      showhabits: { order: 6, text: 'Show Habits', type: 'bool', value: true },
+      showtasks: { order: 7, text: 'Show Tasks', type: 'bool', value: true },
+      showgoals: { order: 8, text: 'Show Goals', type: 'bool', value: true },
+      showquotes: { order: 9, text: 'Show Quotes', type: 'bool', value: true },
+      showclock: { order: 10, text: 'Show clock', type: 'bool', value: true },
       weathermode: {
-        order: 10,
+        order: 11,
         text: 'Weather',
         type: 'combo',
         value: 'app',
@@ -88,10 +102,10 @@ const project = {
           { label: 'Real weather (needs location below)', value: 'auto' },
         ],
       },
-      weatherlat: { order: 11, text: 'Location latitude (for real weather)', type: 'textinput', value: '' },
-      weatherlon: { order: 12, text: 'Location longitude (for real weather)', type: 'textinput', value: '' },
+      weatherlat: { order: 12, text: 'Location latitude (for real weather)', type: 'textinput', value: '' },
+      weatherlon: { order: 13, text: 'Location longitude (for real weather)', type: 'textinput', value: '' },
       insettop: {
-        order: 13,
+        order: 14,
         text: 'Top inset (px) — for desktop bars',
         type: 'slider',
         value: 0,
@@ -101,7 +115,7 @@ const project = {
         editable: true,
       },
       insetbottom: {
-        order: 14,
+        order: 15,
         text: 'Bottom inset (px) — for the taskbar',
         type: 'slider',
         value: 0,

@@ -174,3 +174,29 @@ export async function allowThroughFirewall(base: string): Promise<void> {
   const body = (await response.json().catch(() => ({}))) as { error?: string; reason?: string }
   throw new SharingError(body.error ?? `companion /api/firewall: HTTP ${response.status}`, body.reason)
 }
+
+/**
+ * This PC's desktop picture, as the companion sees it (clear mode). Only
+ * ever answered to this PC; `available: false` when Windows shows no
+ * picture MyRoom can draw (or the companion is not on Windows), and with
+ * `outdated` when the companion predates the route and can't lend one at all.
+ */
+export type DesktopPictureInfo =
+  | { available: true; version: string; type: string }
+  | { available: false; outdated?: true }
+
+export async function getDesktopPicture(base: string): Promise<DesktopPictureInfo> {
+  const response = await fetch(`${base}/api/desktop-picture`, { signal: AbortSignal.timeout(5_000) })
+  // An older companion has no such route: no picture until it is updated.
+  if (response.status === 404) return { available: false, outdated: true }
+  if (!response.ok) throw new Error(`companion /api/desktop-picture: HTTP ${response.status}`)
+  return (await response.json()) as DesktopPictureInfo
+}
+
+/**
+ * Where the picture of one version lives. Drawn with a plain <img>, so no
+ * Origin travels with it; a URL naming the version is cached for good.
+ */
+export function desktopPictureUrl(base: string, version: string): string {
+  return `${base}/api/desktop-picture/image?v=${encodeURIComponent(version)}`
+}

@@ -11,7 +11,20 @@ try {
   void e
 }
 
-// 2. Wallpaper Engine bridge. WE renders at native monitor resolution with
+// 2. Clear-mode boot hint: the room shown last here was clear (the desktop's
+//    own wallpaper behind the modules), so start see-through instead of dark
+//    — on the desktop app's wallpaper layer a dark first frame would flash
+//    over the real desktop. The room replaces the mark once its config is
+//    in (src/features/room/clear/useClearBackdrop.ts); the room route only.
+try {
+  if (localStorage.getItem('myroom-room-background') === 'clear' && /^#\/room(\/|$)/.test(location.hash)) {
+    document.documentElement.dataset.backdrop = 'boot'
+  }
+} catch (e) {
+  void e
+}
+
+// 3. Wallpaper Engine bridge. WE renders at native monitor resolution with
 //    no OS display scaling, so the app exposes a "UI scale" slider in WE's
 //    wallpaper properties (see scripts/make-wallpaper.mjs). Must be a global
 //    defined before load or WE may skip the initial property push. Inert

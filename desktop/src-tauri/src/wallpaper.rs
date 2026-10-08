@@ -57,6 +57,23 @@
 //! (no rendering at all, memory trimmed, a repaint on waking). On battery
 //! the weather and glows stop. Tray → Performance sets the policy.
 //!
+//! A frozen page cannot repaint, and its last frame lives in WebView2's
+//! GPU process — which standby, a lock or a driver hiccup can take away.
+//! So the screen itself is looked at (see `sample_screen`): after every
+//! un-pause, after standby, after a GPU-process loss, when the display
+//! comes back on, after an attach and once a minute. A monitor that is
+//! flat black — a lost frame, the one colour that means failure
+//! (`failure_colour`) — walks a repair ladder: make sure the page runs,
+//! hide and show it, re-home it, reload it, re-attach. Any other flat
+//! colour is the page's own (simple mode, a module opened full screen,
+//! the room still loading) and is left alone, and so is a dark stretch of
+//! a video wallpaper. The layers are see-through (see `make_layer`): a
+//! page with no frame up shows Windows' own wallpaper, as clear mode does
+//! on purpose, so no look can tell it — the heartbeat's hidden-page check
+//! does. Asking the page whether it is alive (`watch_alive`) cannot see a
+//! lost frame: a page with no frame on screen still answers.
+//! While the display is off nothing is looked at or repaired at all.
+//!
 //! Forwarding goes through WebView2's DevTools protocol
 //! (`Input.dispatchMouseEvent` / `Input.dispatchKeyEvent`, the same calls
 //! Puppeteer drives a page with): Chromium ignores window messages it did
@@ -75,7 +92,7 @@ use std::{
     ptr,
     sync::{
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
-        Mutex,
+        Arc, Mutex, Once,
     },
     thread,
     time::{Duration, Instant},
@@ -84,7 +101,20 @@ use std::{
 use serde_json::json;
 use tauri::{webview::PageLoadEvent, AppHandle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use webview2_com::{
-    CallDevToolsProtocolMethodCompletedHandler, Microsoft::Web::WebView2::Win32::ICoreWebView2_3, TrySuspendCompletedHandler,
+    CallDevToolsProtocolMethodCompletedHandler,
+    Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2ProcessFailedEventArgs2, ICoreWebView2_3, COREWEBVIEW2_PROCESS_FAILED_KIND,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_SANDBOX_HELPER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_UNKNOWN_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_UTILITY_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_REASON, COREWEBVIEW2_PROCESS_FAILED_REASON_CRASHED,
+        COREWEBVIEW2_PROCESS_FAILED_REASON_LAUNCH_FAILED, COREWEBVIEW2_PROCESS_FAILED_REASON_OUT_OF_MEMORY,
+        COREWEBVIEW2_PROCESS_FAILED_REASON_PROFILE_DELETED, COREWEBVIEW2_PROCESS_FAILED_REASON_TERMINATED,
+        COREWEBVIEW2_PROCESS_FAILED_REASON_UNEXPECTED, COREWEBVIEW2_PROCESS_FAILED_REASON_UNRESPONSIVE,
+    },
+    ProcessFailedEventHandler, TrySuspendCompletedHandler,
 };
 use windows_core::{Interface, HSTRING};
 use windows_sys::Win32::{
@@ -92,31 +122,44 @@ use windows_sys::Win32::{
     Graphics::{
         Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
         Gdi::{
-            EnumDisplayDevicesW, GetMonitorInfoW, GetStockObject, MonitorFromWindow, ScreenToClient, BLACK_BRUSH,
-            DISPLAY_DEVICEW, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+            CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayDevicesW, GdiFlush, GetDC,
+            GetMonitorInfoW, GetStockObject, MonitorFromWindow, RedrawWindow, ReleaseDC, ScreenToClient, SelectObject,
+            SetBrushOrgEx, SetStretchBltMode, StretchBlt, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLACK_BRUSH,
+            DIB_RGB_COLORS, DISPLAY_DEVICEW, HALFTONE, MONITORINFO, MONITOR_DEFAULTTONEAREST, RDW_ALLCHILDREN,
+            RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW, SRCCOPY,
         },
     },
     System::{
         Diagnostics::Debug::WriteProcessMemory,
         LibraryLoader::GetModuleHandleW,
         Memory::{VirtualAllocEx, VirtualFreeEx, MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE},
-        Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
+        Power::{
+            GetSystemPowerStatus, PowerSettingRegisterNotification, DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS,
+            POWERBROADCAST_SETTING, SYSTEM_POWER_STATUS,
+        },
+        RemoteDesktop::{
+            WTSFreeMemory, WTSQuerySessionInformationW, WTSSessionInfoEx, WTSINFOEXW, WTS_CURRENT_SERVER_HANDLE,
+            WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK,
+        },
         StationsAndDesktops::{CloseDesktop, OpenInputDesktop, DESKTOP_READOBJECTS},
+        SystemServices::GUID_CONSOLE_DISPLAY_STATE,
         Threading::{GetCurrentThreadId, OpenProcess, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE},
     },
     UI::{
         Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, ToUnicode},
         WindowsAndMessaging::{
             CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows,
+            DEVICE_NOTIFY_CALLBACK, PBT_POWERSETTINGCHANGE,
             FindWindowExW, FindWindowW, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW, GetParent,
-            GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow,
+            GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsChild, IsIconic, IsWindow,
             IsWindowVisible, IsZoomed, LoadCursorW, PostMessageW, PostThreadMessageW, RegisterClassW,
             SendMessageTimeoutW, SetCursor, SetForegroundWindow, SetLayeredWindowAttributes, SetParent, SetWindowPos,
             SetWindowsHookExW, ShowWindow, SystemParametersInfoW,
-            TranslateMessage, UnhookWindowsHookEx, WindowFromPoint, GA_ROOT, GWL_EXSTYLE, GW_HWNDNEXT,
+            TranslateMessage, UnhookWindowsHookEx, WindowFromPoint, GA_PARENT, GA_ROOT, GWL_EXSTYLE, GW_HWNDNEXT,
             IDC_ARROW, KBDLLHOOKSTRUCT, LWA_ALPHA, MSG, MSLLHOOKSTRUCT, SMTO_ABORTIFHUNG, SMTO_NORMAL, SPIF_SENDCHANGE,
             SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-            SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WH_KEYBOARD_LL, WH_MOUSE_LL, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+            SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WH_KEYBOARD_LL, WH_MOUSE_LL, WNDCLASSW, WS_EX_LAYERED,
+            WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
         },
     },
 };
@@ -213,6 +256,62 @@ const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
 /// Quiet this long and it is woken; still quiet this long and it is reloaded.
 const QUIET_BEFORE_WAKE: Duration = Duration::from_secs(12);
 const QUIET_BEFORE_RELOAD: Duration = Duration::from_secs(30);
+/// A page hidden with nothing over it is hidden and shown again; still
+/// hidden, again after a wait that doubles each time, up to this.
+const RESHOW_BACKOFF_MAX: Duration = Duration::from_secs(300);
+/// How long `reshow` leaves the page hidden before showing it again.
+const RESHOW_HIDDEN: Duration = Duration::from_millis(200);
+/// Power ticks come a second apart; a gap this long means the machine was
+/// asleep (Modern Standby) or held back, not that a page was silent.
+const STANDBY_GAP: Duration = Duration::from_secs(5);
+/// A monitor that looks another shape for this many ticks in a row has
+/// changed: a display waking up passes through other shapes for a moment.
+const RESHAPE_TICKS: u8 = 2;
+/// The on-screen self-check (`sample_screen`): this long after a layer is
+/// uncovered (a thawed page needs a moment to paint), this long after it
+/// is put up (a page to load — and a re-attach's result to see), and
+/// every `CHECK_EVERY` while it stays uncovered.
+const CHECK_AFTER_RESUME: Duration = Duration::from_secs(2);
+const CHECK_AFTER_ATTACH: Duration = Duration::from_secs(10);
+const CHECK_EVERY: Duration = Duration::from_secs(60);
+/// The screen is sampled as a grid of cells, each the average of its patch.
+const SAMPLE_COLUMNS: i32 = 48;
+const SAMPLE_ROWS: i32 = 30;
+/// Blank: this share of the cells within `FLAT_TOLERANCE` (per channel) of
+/// one colour. Flatness, not darkness: a night room is dark but never flat.
+const FLAT_PERCENT: usize = 85;
+const FLAT_TOLERANCE: u8 = 12;
+/// A flat colour this close (per channel) to black is a lost frame (see
+/// `failure_colour`). Tight on purpose: what the capture reads is exact to
+/// a step (#18140f came back as #171410; every lost frame yet as #000000),
+/// and a near-black that is not quite black — a dark picture, each cell
+/// an average of stars and night — is the room's own, or in clear mode
+/// the desktop picture's.
+const FAILURE_TOLERANCE: u8 = 2;
+/// The repair ladder (see `repair`): five steps, and the mark of a ladder
+/// that has run out without the screen coming back.
+const LADDER_STEPS: u8 = 5;
+const LADDER_SPENT: u8 = u8::MAX;
+/// A re-attach the ladder asked for is not asked for again this soon: a
+/// screen that stays flat through a fresh attach is beyond what another
+/// one would fix (or is not ours to fix — a flat room), and re-attaching
+/// on a loop would be worse than a blank wallpaper. A spent ladder starts
+/// over once it has passed (see `ladder_restarts`), and a layer that the
+/// ladder's own re-attach put up is not climbed again for the failure it
+/// was put up to cure (see `reattach_cured_nothing`).
+const LADDER_REATTACH_COOLDOWN: Duration = Duration::from_secs(30 * 60);
+/// Paused this long, a layer's frame may have gone meanwhile (the GPU
+/// process trimmed, a driver reset nobody heard of): uncovering it is
+/// reason enough to start a spent ladder over (see `Layer::frame_at_risk`).
+/// A window maximized for a moment is not.
+const LONG_PAUSE: Duration = Duration::from_secs(60);
+/// Re-attach requests are paced (see `Pacing`): the first goes at once,
+/// the next waits this long after it, doubling each time up to the
+/// maximum; only a request made this long after the last re-attach
+/// starts the pace over.
+const REATTACH_BACKOFF_FIRST: Duration = Duration::from_secs(10);
+const REATTACH_BACKOFF_MAX: Duration = Duration::from_secs(10 * 60);
+const REATTACH_QUIET: Duration = Duration::from_secs(10 * 60);
 
 /// MYROOM_DEEP_AFTER_SECS overrides the deep-suspend delay — a diagnostic,
 /// like MYROOM_DEVTOOLS_PORT, for watching the whole pause cycle quickly.
@@ -299,6 +398,76 @@ struct Layer {
     paused: bool,
     paused_since: Option<Instant>,
     deep: bool,
+    /// Its page's freeze and thaw (see `set_frozen`).
+    gate: Arc<Gate>,
+    /// The next look at the screen over it and why (see `sample_screen`),
+    /// and when the last one was.
+    check_at: Option<(Instant, Check)>,
+    checked_at: Instant,
+    /// How far the repair ladder has gone for a blank screen: 0 not at
+    /// all, then the step last taken, `LADDER_SPENT` once it has run out —
+    /// and since when it has been spent.
+    repair: u8,
+    spent_at: Option<Instant>,
+    /// Since its ladder was spent, something that can take a frame away
+    /// has happened — a GPU-process loss, standby, the display off, a
+    /// pause of `LONG_PAUSE` or more (see `risks_the_frame`). Only then
+    /// does being uncovered start a spent ladder over: a wallpaper that is
+    /// mostly pure black would otherwise be thawed, re-shown, re-homed and
+    /// reloaded every time a window was un-maximized over it.
+    frame_at_risk: bool,
+    /// Its GPU process went away (`FRAME_LOST`) and no look has found the
+    /// room since: a black screen is then a lost frame even over a video.
+    frame_lost: bool,
+    /// What the last look that could tell found: a routine look that
+    /// finds the same is not news.
+    seen: Finding,
+    /// A monitor rectangle unlike `rect`, and for how many ticks in a row
+    /// it has been seen (see `reshape_settled`).
+    reshaped: Option<(RECT, u8)>,
+}
+
+impl Layer {
+    /// Look at the screen after `after`, unless a look is due sooner anyway.
+    fn want_check(&mut self, after: Duration, why: Check) {
+        let at = Instant::now() + after;
+        if self.check_at.is_none_or(|(due, _)| at <= due) {
+            self.check_at = Some((at, why));
+        }
+    }
+}
+
+/// Why the screen over a layer is being looked at.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Check {
+    /// It was just uncovered (unlocked, a window moved off it).
+    Resumed,
+    /// The machine just came out of standby with this layer uncovered.
+    Awake,
+    /// WebView2's GPU process went away under it.
+    GpuLost,
+    /// The display came back on.
+    DisplayOn,
+    /// It was just put up (a first attach, or a re-attach).
+    Attached,
+    /// The once-a-minute look.
+    Routine,
+    /// To see whether a repair step worked.
+    Repair(u8),
+}
+
+impl Check {
+    fn describe(self) -> String {
+        match self {
+            Check::Resumed => "after resuming".into(),
+            Check::Awake => "after standby".into(),
+            Check::GpuLost => "after losing its GPU process".into(),
+            Check::DisplayOn => "after the display came on".into(),
+            Check::Attached => "after attaching".into(),
+            Check::Routine => "routine".into(),
+            Check::Repair(step) => format!("after repair {step}/{LADDER_STEPS}"),
+        }
+    }
 }
 
 /// Explorer's process, opened once so icon hit-tests don't reopen it per mouse move.
@@ -360,9 +529,28 @@ static CAPS_KEY_DOWN: AtomicBool = AtomicBool::new(false);
 static REDUCED: AtomicBool = AtomicBool::new(false);
 /// Input diagnostics in desktop.log, on when MYROOM_DEVTOOLS_PORT is set.
 static DEBUG_INPUT: AtomicBool = AtomicBool::new(false);
-/// A monitor changed shape (resolution, DPI, position) under a layer; the
-/// app re-attaches when it sees this.
-pub static NEEDS_REATTACH: AtomicBool = AtomicBool::new(false);
+/// Whether the wallpaper wants taking down and putting up again — a
+/// monitor changed shape (resolution, DPI, position) under a layer, a
+/// layer's window left the WorkerW, WebView2's browser process died, or
+/// the repair ladder ran out of lighter steps — and how soon it may be.
+/// Asked through `request_reattach`, which says why in the log; main.rs
+/// asks `reattach_due` every 5 s and re-attaches when it says so.
+static REATTACH: Mutex<Pacing> = Mutex::new(Pacing::new());
+/// The console display as Windows last reported it
+/// (`GUID_CONSOLE_DISPLAY_STATE`, see `watch_display`): 0 off, 1 on,
+/// 2 dimmed. On until told otherwise.
+static DISPLAY: AtomicU32 = AtomicU32::new(1);
+static DISPLAY_WATCH: Once = Once::new();
+/// Layers (a bit per index) whose frame went with WebView2's GPU process.
+/// Set from the `ProcessFailed` handler, on the main thread, which never
+/// takes `STATE` (the power thread holds it for a whole tick, and the
+/// main thread has the room's painting to get on with) — and taken by the
+/// power tick, which looks at the screen once the layer is uncovered.
+static FRAME_LOST: AtomicU64 = AtomicU64::new(0);
+/// When the repair ladder last asked for a re-attach (see
+/// `LADDER_REATTACH_COOLDOWN`). Outlives the attach it was asked in, which
+/// is the point.
+static LADDER_REATTACHED: Mutex<Option<Instant>> = Mutex::new(None);
 /// Each attach is a generation: window labels carry it (a re-attach right
 /// after a detach must not reuse labels of windows still being torn down),
 /// and the helper threads of an older generation stop themselves.
@@ -389,13 +577,33 @@ static BUTTONS: AtomicU32 = AtomicU32::new(0);
 /// is the only way to tell the difference.
 #[derive(Clone, Copy)]
 struct Heartbeat {
-    /// When the page last answered, and what it said about being visible.
+    /// When the page last answered, what it said about being visible, and
+    /// whether it plays a video (a video wallpaper: see `Finding::Video`).
     answered: Instant,
     visible: bool,
+    video: bool,
     /// When it was last asked, and how far recovery has gone (0 none, 1
     /// woken, 2 reloaded).
     asked: Option<Instant>,
     recovery: u8,
+    /// A page that says it is hidden while nothing covers it: how many
+    /// times it has been hidden and shown again, and when the next may be.
+    reshows: u8,
+    reshow_at: Option<Instant>,
+}
+
+impl Heartbeat {
+    fn new() -> Self {
+        Heartbeat {
+            answered: Instant::now(),
+            visible: true,
+            video: false,
+            asked: None,
+            recovery: 0,
+            reshows: 0,
+            reshow_at: None,
+        }
+    }
 }
 
 static HEARTBEATS: Mutex<Vec<Heartbeat>> = Mutex::new(Vec::new());
@@ -403,9 +611,11 @@ static HEARTBEATS: Mutex<Vec<Heartbeat>> = Mutex::new(Vec::new());
 /// The catcher windows, and the thread whose message loop owns them.
 static CATCHERS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 static CATCHER_THREAD: AtomicU32 = AtomicU32::new(0);
-/// The attach a catcher thread belongs to, so one that was still starting
-/// up when the wallpaper came down finds out and closes itself.
-static CATCHER_GEN: AtomicU32 = AtomicU32::new(u32::MAX);
+/// The attach that is on the desktop (`u32::MAX` while none is): a catcher
+/// thread that was still starting up when the wallpaper came down finds
+/// out and closes itself, and WebView2 news about a layer already taken
+/// down is ignored.
+static LIVE_GEN: AtomicU32 = AtomicU32::new(u32::MAX);
 
 unsafe impl Send for State {}
 
@@ -422,102 +632,87 @@ pub fn set_policy(policy: PowerPolicy) {
     }
 }
 
+/// Why an attach failed. What matters to the retries (main.rs) is how far
+/// it got: with no desktop to draw in yet, another try costs a lookup —
+/// but a layer that could not be made (the WorkerW is there, a webview
+/// would not build: WebView2 broken, or mid-update) is windows and
+/// WebView2 processes made and destroyed again on every try.
+pub enum AttachError {
+    /// No WorkerW (an early login, Explorer restarting), or no monitor list.
+    Desktop(String),
+    /// A layer's window or webview could not be made.
+    Layer(String),
+}
+
+impl std::fmt::Display for AttachError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            AttachError::Desktop(message) | AttachError::Layer(message) => formatter.write_str(message),
+        }
+    }
+}
+
 /// Put the room behind the desktop icons of the chosen monitors —
 /// `None` means all of them; a list names them by `Monitor::name`, so
-/// the rest can stay with Wallpaper Engine or a plain picture.
-pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -> Result<(), String> {
+/// the rest can stay with Wallpaper Engine or a plain picture. A failure
+/// leaves nothing behind: windows already made for other monitors are
+/// destroyed again (main.rs keeps the wish and tries again) — and nothing
+/// in the log but the error, which main.rs says once a minute at most:
+/// the attach and its layers are logged once they are all up.
+pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -> Result<(), AttachError> {
     if is_running() {
         return Ok(());
     }
-    let worker = unsafe { find_worker_w() }.ok_or("could not find the desktop's WorkerW layer")?;
-    let monitors = app.available_monitors().map_err(|error| error.to_string())?;
+    let worker = desktop_worker().map_err(AttachError::Desktop)?;
+    let monitors = app.available_monitors().map_err(|error| AttachError::Desktop(error.to_string()))?;
     let wanted = |monitor: &tauri::Monitor| match chosen {
         None => true,
         Some(names) => monitor.name().is_some_and(|name| monitor_chosen(names, name)),
     };
     let monitors: Vec<_> = monitors.into_iter().filter(wanted).collect();
-    log(&format!("attaching {} monitor(s) to WorkerW {worker:#x}", monitors.len()));
+    watch_display();
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst);
-    let mut layers = Vec::new();
+    FRAME_LOST.store(0, Ordering::SeqCst);
+    let mut layers: Vec<Layer> = Vec::new();
     for (index, monitor) in monitors.iter().enumerate() {
-        let position = *monitor.position();
-        let size = *monitor.size();
-        let work = monitor.work_area();
-        let scale = monitor.scale_factor();
-        // Strips covered by the taskbar and app bars on each edge, in CSS
-        // pixels, so the app letterboxes into the visible band the way the
-        // Wallpaper Engine inset properties do.
-        let monitor_rect = RECT {
-            left: position.x,
-            top: position.y,
-            right: position.x + size.width as i32,
-            bottom: position.y + size.height as i32,
-        };
-        let work_rect = RECT {
-            left: work.position.x,
-            top: work.position.y,
-            right: work.position.x + work.size.width as i32,
-            bottom: work.position.y + work.size.height as i32,
-        };
-        let insets = insets_push(&monitor_rect, &work_rect, scale);
-
-        let label = format!("wallpaper-{generation}-{index}");
-        let url = format!("{}/#/room", crate::APP_URL).parse::<tauri::Url>().map_err(|error| error.to_string())?;
-        let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url))
-            .title("MyRoom wallpaper")
-            .decorations(false)
-            .shadow(false)
-            .skip_taskbar(true)
-            .focused(false)
-            .resizable(false)
-            .visible(false)
-            // Whatever the page hasn't painted yet is dark, not white.
-            .background_color(tauri::window::Color(24, 20, 15, 255))
-            .additional_browser_args(&crate::browser_args())
-            .on_page_load(move |window, payload| {
-                if payload.event() == PageLoadEvent::Finished {
-                    let _ = window.eval(&insets);
-                    // Battery state is pushed on change; a page that (re)loads
-                    // afterwards must still hear it.
-                    let _ = window.eval(&performance_push(REDUCED.load(Ordering::SeqCst)));
-                    // The browser's own context menu has no place on a desktop;
-                    // right-clicks go to Explorer's menu instead (see forward_mouse).
-                    let _ = window.eval("document.addEventListener('contextmenu', (event) => event.preventDefault(), true)");
+        match make_layer(app, monitor, index, generation, worker) {
+            Ok(layer) => layers.push(layer),
+            Err(error) => {
+                // The windows made so far would sit in the WorkerW with no
+                // one minding them, over the picture, in whatever state
+                // they were left. (News of their processes is ignored:
+                // `LIVE_GEN` never named this attach.)
+                for layer in &layers {
+                    let _ = layer.window.destroy();
                 }
-            })
-            .build()
-            .map_err(|error| error.to_string())?;
-        let hwnd = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
-        unsafe {
-            SetParent(hwnd as HWND, worker as HWND);
-            place(hwnd, worker, position.x, position.y, size.width as i32, size.height as i32);
+                return Err(AttachError::Layer(format!("wallpaper-{generation}-{index}: {error}")));
+            }
         }
+    }
+    log(&format!("attaching {} monitor(s) to WorkerW {worker:#x}", layers.len()));
+    for (layer, monitor) in layers.iter().zip(&monitors) {
+        let (rect, work) = (layer.rect, layer.work);
         log(&format!(
-            "{label} ({}): window {hwnd:#x} at ({},{}) {}x{} insets {}/{}/{}/{}",
+            "{} ({}): window {:#x} at ({},{}) {}x{} insets {}/{}/{}/{}",
+            layer.window.label(),
             monitor.name().map(String::as_str).unwrap_or("?"),
-            position.x,
-            position.y,
-            size.width,
-            size.height,
-            work_rect.top - monitor_rect.top,
-            monitor_rect.right - work_rect.right,
-            monitor_rect.bottom - work_rect.bottom,
-            work_rect.left - monitor_rect.left
+            layer.hwnd,
+            rect.left,
+            rect.top,
+            rect.right - rect.left,
+            rect.bottom - rect.top,
+            work.top - rect.top,
+            rect.right - work.right,
+            rect.bottom - work.bottom,
+            work.left - rect.left
         ));
-        layers.push(Layer {
-            window,
-            hwnd,
-            rect: monitor_rect,
-            work: work_rect,
-            scale,
-            paused: false,
-            paused_since: None,
-            deep: false,
-        });
+    }
+    // A fresh attach answers every re-attach asked for before it.
+    if let Ok(mut pacing) = REATTACH.lock() {
+        pacing.attached();
     }
     let catcher_rects: Vec<RECT> = layers.iter().map(|layer| layer.rect).collect();
-    *HEARTBEATS.lock().unwrap() =
-        vec![Heartbeat { answered: Instant::now(), visible: true, asked: None, recovery: 0 }; layers.len()];
+    *HEARTBEATS.lock().unwrap() = vec![Heartbeat::new(); layers.len()];
     // No monitor chosen is a valid choice: wallpaper mode stays on, idle,
     // and picks up again the moment a monitor is ticked or plugged in.
 
@@ -535,124 +730,1244 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
         explorer: None,
     });
 
-    CATCHER_GEN.store(generation, Ordering::SeqCst);
+    LIVE_GEN.store(generation, Ordering::SeqCst);
     start_catchers(catcher_rects, generation);
 
-    // Pause what nobody can see; quiet the room on battery. Threads of an
-    // earlier attach notice the generation moved on and stop.
-    thread::spawn(move || loop {
-        thread::sleep(POWER_CHECK);
-        let Ok(mut guard) = STATE.lock() else { return };
-        let Some(state) = guard.as_mut().filter(|state| state.generation == generation) else { return };
-        let locked = unsafe { session_locked() };
-        if locked {
-            // The hook sees nothing on the lock screen, so a key let go
-            // there (the L of Win+L) would count as still held.
-            forget_keys_down();
-        }
-        let mut beats = HEARTBEATS.lock().ok();
-        for (index, layer) in state.layers.iter_mut().enumerate() {
-            // Bars come and go (a dock that isn't running yet, an auto-hide
-            // taskbar): keep the insets true to the current work area.
-            if let Some((rect, work)) = unsafe { monitor_of(layer.hwnd) } {
-                if rect.left != layer.rect.left || rect.top != layer.rect.top || rect.right != layer.rect.right || rect.bottom != layer.rect.bottom {
-                    NEEDS_REATTACH.store(true, Ordering::SeqCst);
-                } else if work.left != layer.work.left || work.top != layer.work.top || work.right != layer.work.right || work.bottom != layer.work.bottom {
-                    layer.work = work;
-                    let _ = layer.window.eval(&insets_push(&rect, &work, layer.scale));
-                    log(&format!("{}: insets now {}/{}/{}/{}", layer.window.label(), work.top - rect.top, rect.right - work.right, rect.bottom - work.bottom, work.left - rect.left));
-                }
+    // Pause what nobody can see; quiet the room on battery; look at the
+    // screen and repair a blank one. Threads of an earlier attach notice
+    // the generation moved on and stop.
+    thread::spawn(move || {
+        let mut ticks = Ticks { last: Instant::now(), locked: session_locked(), display_on: display_on() };
+        loop {
+            thread::sleep(POWER_CHECK);
+            let Some(due) = power_tick(generation, &mut ticks) else { return };
+            if due.is_empty() {
+                continue;
             }
-            let cover = if locked { Cover::Fullscreen } else { unsafe { cover_of(&layer.rect, &layer.work, layer.hwnd) } };
-            let pause = match cover {
-                Cover::Fullscreen => locked || state.policy.pause_fullscreen,
-                Cover::Maximized => state.policy.pause_maximized,
-                Cover::None => false,
-            };
-            if pause != layer.paused {
-                layer.paused = pause;
-                layer.paused_since = pause.then(Instant::now);
-                log(&format!("{}: {}", layer.window.label(), if pause { format!("frozen ({cover:?}{})", if locked { ", locked" } else { "" }) } else { "resumed".into() }));
-                if pause {
-                    set_frozen(&layer.window, true);
-                } else {
-                    // Wake in the reverse order: resumed and visible first,
-                    // then its animations set going again.
-                    if layer.deep {
-                        layer.deep = false;
-                        set_suspended(&layer.window, false);
-                    }
-                    set_frozen(&layer.window, false);
-                }
-            } else if pause && !layer.deep && state.policy.unload_when_covered && layer.paused_since.is_some_and(|since| since.elapsed() >= deep_suspend_after()) {
-                layer.deep = true;
-                log(&format!("{}: suspended (covered for {} s)", layer.window.label(), deep_suspend_after().as_secs()));
-                set_suspended(&layer.window, true);
-            }
-            if let Some(beat) = beats.as_mut().and_then(|beats| beats.get_mut(index)) {
-                if pause {
-                    // A paused page cannot answer; its clock starts on waking.
-                    beat.answered = Instant::now();
-                    beat.asked = None;
-                } else {
-                    watch_alive(index, layer, beat);
-                }
-            }
-        }
-        drop(beats);
-        // Explorer raises its icon view from time to time; a catcher under
-        // it would stop seeing the scrolls it exists for.
-        unsafe { raise_catchers() };
-        let reduced = state.policy.battery_reduces_motion && unsafe { on_battery() };
-        if reduced != REDUCED.swap(reduced, Ordering::SeqCst) {
-            log(&format!("motion: {}", if reduced { "reduced (battery)" } else { "full" }));
-            for layer in &state.layers {
-                let _ = layer.window.eval(&performance_push(reduced));
+            // With no lock held: reading the screen takes a moment, and the
+            // hooks (which only try the lock) would drop input meanwhile.
+            let looks = due.into_iter().map(|probe| unsafe { look(probe) }).collect();
+            if !after_looks(generation, looks) {
+                return;
             }
         }
     });
 
     // Explorer restarts (crash, "Restart Explorer") take the WorkerW with
-    // them; re-home the layers in the fresh one.
-    let handle = app.clone();
-    thread::spawn(move || loop {
-        thread::sleep(WATCHDOG);
-        let Ok(mut guard) = STATE.lock() else { return };
-        let Some(state) = guard.as_mut().filter(|state| state.generation == generation) else { return };
-        if unsafe { IsWindow(state.worker as HWND) } != 0 {
-            continue;
-        }
-        let Some(worker) = (unsafe { find_worker_w() }) else { continue };
-        state.worker = worker;
-        for layer in &mut state.layers {
-            let (hwnd, rect) = (layer.hwnd, layer.rect);
-            let _ = handle.run_on_main_thread(move || unsafe {
-                // Hidden while it moves: a window between parents flashes at
-                // its own coordinates over the desktop otherwise.
-                ShowWindow(hwnd as HWND, SW_HIDE);
-                SetParent(hwnd as HWND, worker as HWND);
-                place(hwnd, worker, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
-            });
+    // them; re-home the layers in the fresh one. A layer whose window is
+    // gone, or has left the WorkerW, is put up again from scratch.
+    thread::spawn(move || {
+        let mut misplaced_before: Vec<isize> = Vec::new();
+        // Said once per absence, not every tick until Explorer is back.
+        let mut no_worker_said = false;
+        loop {
+            thread::sleep(WATCHDOG);
+            let Ok(mut guard) = STATE.lock() else { return };
+            let Some(state) = guard.as_mut().filter(|state| state.generation == generation) else { return };
+            if unsafe { IsWindow(state.worker as HWND) } == 0 {
+                let worker = match unsafe { find_worker_w() } {
+                    Ok(worker) => worker,
+                    Err(why) => {
+                        if !mem::replace(&mut no_worker_said, true) {
+                            log(&format!("WorkerW {:#x} is gone, and there is no new one yet: {why}", state.worker));
+                        }
+                        continue;
+                    }
+                };
+                no_worker_said = false;
+                log(&format!("WorkerW {:#x} is gone; re-homing the layers in {worker:#x}", state.worker));
+                move_to_worker(state, worker, None);
+                misplaced_before.clear();
+                continue;
+            }
+            // Counted when seen on two ticks running: a re-home (above, or
+            // the repair ladder's) moves the window on the main thread a
+            // moment after the WorkerW it is meant for was written down.
+            let mut misplaced = Vec::new();
+            for layer in &state.layers {
+                if let Some(problem) = unsafe { misplaced_by(layer.hwnd, state.worker) } {
+                    if misplaced_before.contains(&layer.hwnd) {
+                        request_reattach(&format!("{}: {problem}", layer.window.label()));
+                    }
+                    misplaced.push(layer.hwnd);
+                }
+            }
+            misplaced_before = misplaced;
         }
     });
     Ok(())
 }
 
+/// One monitor's layer: its window made, parented into `worker` over the
+/// monitor, and watched for WebView2's processes failing. A window that
+/// cannot be placed is destroyed again rather than left about.
+fn make_layer(
+    app: &AppHandle,
+    monitor: &tauri::Monitor,
+    index: usize,
+    generation: u32,
+    worker: isize,
+) -> Result<Layer, String> {
+    let position = *monitor.position();
+    let size = *monitor.size();
+    let work = monitor.work_area();
+    let scale = monitor.scale_factor();
+    // Strips covered by the taskbar and app bars on each edge, in CSS
+    // pixels, so the app letterboxes into the visible band the way the
+    // Wallpaper Engine inset properties do.
+    let monitor_rect = RECT {
+        left: position.x,
+        top: position.y,
+        right: position.x + size.width as i32,
+        bottom: position.y + size.height as i32,
+    };
+    let work_rect = RECT {
+        left: work.position.x,
+        top: work.position.y,
+        right: work.position.x + work.size.width as i32,
+        bottom: work.position.y + work.size.height as i32,
+    };
+    let layer_properties = layer_push(&monitor_rect, &work_rect, scale);
+    let gate = Arc::new(Gate::default());
+    let load_gate = gate.clone();
+
+    let label = format!("wallpaper-{generation}-{index}");
+    let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(room_url()?))
+        .title("MyRoom wallpaper")
+        .decorations(false)
+        .shadow(false)
+        .skip_taskbar(true)
+        .focused(false)
+        .resizable(false)
+        .visible(false)
+        // See-through: wherever the page paints nothing, Windows' own
+        // wallpaper shows — clear mode's modules float over the desktop
+        // picture, Spotlight's cross-fades and all. The room paints its own
+        // opaque room over it. Alpha 0 becomes WebView2's default background
+        // (`DefaultBackgroundColor`) from creation on; the window itself is
+        // filled black (no alpha there), but inside the desktop's WorkerW
+        // that fill never reaches the screen — WebView2's composited visual
+        // is all that does. Not `.transparent(true)`: on Windows that only
+        // adds a blur-behind and a software-drawn surface, which a window
+        // inside the WorkerW has no use for.
+        .background_color(tauri::window::Color(0, 0, 0, 0))
+        .additional_browser_args(&crate::browser_args())
+        .on_page_load(move |window, payload| {
+            if payload.event() == PageLoadEvent::Finished {
+                let _ = window.eval(&layer_properties);
+                // Battery state is pushed on change; a page that (re)loads
+                // afterwards must still hear it.
+                let _ = window.eval(&performance_push(REDUCED.load(Ordering::SeqCst)));
+                // The browser's own context menu has no place on a desktop;
+                // right-clicks go to Explorer's menu instead (see forward_mouse).
+                let _ = window.eval("document.addEventListener('contextmenu', (event) => event.preventDefault(), true)");
+                // A page that loads while its layer is frozen (a renderer
+                // replaced behind a cover, see `watch_processes`) is
+                // parked again rather than left running unseen.
+                if load_gate.frozen.load(Ordering::SeqCst) {
+                    set_frozen(&window, &load_gate, true);
+                }
+            }
+        })
+        .build()
+        .map_err(|error| error.to_string())?;
+    let hwnd = match window.hwnd() {
+        Ok(hwnd) => hwnd.0 as isize,
+        Err(error) => {
+            let _ = window.destroy();
+            return Err(error.to_string());
+        }
+    };
+    unsafe {
+        SetParent(hwnd as HWND, worker as HWND);
+        place(hwnd, worker, position.x, position.y, size.width as i32, size.height as i32);
+    }
+    watch_processes(&window, gate.clone(), index, generation);
+    let now = Instant::now();
+    Ok(Layer {
+        window,
+        hwnd,
+        rect: monitor_rect,
+        work: work_rect,
+        scale,
+        paused: false,
+        paused_since: None,
+        deep: false,
+        gate,
+        // Looked at once it has had time to load: a re-attach's result is
+        // seen (and logged), not taken on trust for a minute.
+        check_at: Some((now + CHECK_AFTER_ATTACH, Check::Attached)),
+        checked_at: now,
+        repair: 0,
+        spent_at: None,
+        frame_at_risk: false,
+        frame_lost: false,
+        seen: Finding::Room,
+        reshaped: None,
+    })
+}
+
+/// The room's address: what every layer loads, and what a reload falls
+/// back to (see `reload`).
+fn room_url() -> Result<tauri::Url, String> {
+    format!("{}/#/room", crate::APP_URL).parse::<tauri::Url>().map_err(|error| error.to_string())
+}
+
+/// Move every layer into `worker` — the desktop's new WorkerW: Explorer
+/// restarted, or handed out another one — and write it down as theirs.
+/// `except`: a layer that is being re-homed already (the ladder's step 3).
+fn move_to_worker(state: &mut State, worker: isize, except: Option<isize>) {
+    state.worker = worker;
+    for layer in state.layers.iter().filter(|layer| Some(layer.hwnd) != except) {
+        rehome(&layer.window, layer.hwnd, worker, layer.rect);
+    }
+}
+
+/// What a power tick remembers from the one before.
+struct Ticks {
+    /// When it ran: a long gap since then is standby (see `STANDBY_GAP`).
+    last: Instant,
+    /// Whether the session was locked.
+    locked: bool,
+    /// Whether the display was on (see `watch_display`).
+    display_on: bool,
+}
+
+/// One power tick, under the lock: pause what nobody can see, keep the
+/// insets and the heartbeats going, notice standby, the lock screen and
+/// the display going off and on — and say which layers are due a look at
+/// the screen, which the caller takes once the lock is let go. `None`
+/// once this attach is over.
+fn power_tick(generation: u32, ticks: &mut Ticks) -> Option<Vec<Probe>> {
+    let now = Instant::now();
+    let gap = now.duration_since(ticks.last);
+    ticks.last = now;
+    // Asked before the lock is taken: it calls into the session manager,
+    // and the hooks drop input for as long as the lock is held.
+    let locked = session_locked();
+    let Ok(mut guard) = STATE.lock() else { return None };
+    let state = guard.as_mut().filter(|state| state.generation == generation)?;
+    if locked != ticks.locked {
+        ticks.locked = locked;
+        log(if locked { "session locked" } else { "session unlocked" });
+    }
+    // A display that is off shows nothing to look at — what a capture
+    // reads then is no evidence about the room — so while it is off there
+    // are no looks, no reshows and no repairs; once it is on again, every
+    // uncovered layer is looked at.
+    let display_on = display_on();
+    let display_back = display_on && !ticks.display_on;
+    if display_on != ticks.display_on {
+        ticks.display_on = display_on;
+        log(if display_on { "display on" } else { "display off" });
+    }
+    if locked {
+        // The hook sees nothing on the lock screen, so a key let go
+        // there (the L of Win+L) would count as still held.
+        forget_keys_down();
+    }
+    // Asleep is not silent. Hours of Modern Standby once counted as a page
+    // not answering ("no answer for 70997 s") and set off a wake and a
+    // reload in the middle of the system waking up.
+    let awake = gap >= STANDBY_GAP;
+    if awake {
+        log(&format!("awake after {} s (asleep, or held back); heartbeats restarted", gap.as_secs()));
+    }
+    let mut due = Vec::new();
+    let mut beats = HEARTBEATS.lock().ok();
+    for (index, layer) in state.layers.iter_mut().enumerate() {
+        // Bars come and go (a dock that isn't running yet, an auto-hide
+        // taskbar): keep the insets true to the current work area. A whole
+        // monitor changing shape re-attaches — but not on the lock screen,
+        // where displays power down and up, and only once the new shape
+        // has held (see `reshape_settled`).
+        if locked {
+            layer.reshaped = None;
+        } else if let Some((rect, work)) = unsafe { monitor_of(layer.hwnd) } {
+            if reshape_settled(&layer.rect, &rect, &mut layer.reshaped) {
+                // A monitor change, like main.rs's: not held back by the pace.
+                request_reattach_now(&format!(
+                    "{}: its monitor is now {}, was {}",
+                    layer.window.label(),
+                    rect_text(&rect),
+                    rect_text(&layer.rect)
+                ));
+            } else if same_rect(&rect, &layer.rect) && !same_rect(&work, &layer.work) {
+                layer.work = work;
+                let _ = layer.window.eval(&layer_push(&rect, &work, layer.scale));
+                log(&format!("{}: insets now {}/{}/{}/{}", layer.window.label(), work.top - rect.top, rect.right - work.right, rect.bottom - work.bottom, work.left - rect.left));
+            }
+        }
+        let cover = if locked { Cover::Fullscreen } else { unsafe { cover_of(&layer.rect, &layer.work, layer.hwnd) } };
+        let pause = match cover {
+            Cover::Fullscreen => locked || state.policy.pause_fullscreen,
+            Cover::Maximized => state.policy.pause_maximized,
+            Cover::None => false,
+        };
+        // How long it had been paused, when this tick uncovers it.
+        let mut resumed_after = None;
+        if pause != layer.paused {
+            if !pause {
+                resumed_after = layer.paused_since.map(|since| now.saturating_duration_since(since));
+            }
+            layer.paused = pause;
+            layer.paused_since = pause.then(Instant::now);
+            log(&format!("{}: {}", layer.window.label(), if pause { format!("frozen ({cover:?}{})", if locked { ", locked" } else { "" }) } else { "resumed".into() }));
+            if pause {
+                set_frozen(&layer.window, &layer.gate, true);
+            } else {
+                // Wake in the reverse order: resumed and visible first,
+                // then its animations set going again.
+                if layer.deep {
+                    layer.deep = false;
+                    set_suspended(&layer.window, &layer.gate, false);
+                }
+                set_frozen(&layer.window, &layer.gate, false);
+                // Then see that it really is back: a frozen page cannot
+                // repaint, and the frame it was keeping may be gone.
+                layer.check_at = Some((now + CHECK_AFTER_RESUME, Check::Resumed));
+            }
+        } else if pause && !layer.deep && state.policy.unload_when_covered && layer.paused_since.is_some_and(|since| since.elapsed() >= deep_suspend_after()) {
+            layer.deep = true;
+            log(&format!("{}: suspended (covered for {} s)", layer.window.label(), deep_suspend_after().as_secs()));
+            set_suspended(&layer.window, &layer.gate, true);
+        }
+        // Covered or not: a layer that slept, sat behind a dark display or
+        // under a long pause is a reason to start its spent ladder over
+        // once it is uncovered.
+        if risks_the_frame(awake, display_on, resumed_after) {
+            layer.frame_at_risk = true;
+        }
+        if let Some(beat) = beats.as_mut().and_then(|beats| beats.get_mut(index)) {
+            if pause || awake {
+                // A paused page cannot answer, nor a sleeping one; its
+                // clock starts on waking.
+                beat.answered = now;
+                beat.asked = None;
+            }
+            if !pause {
+                watch_alive(index, layer, beat, display_on);
+            }
+        }
+        // Looked at only while it can be seen: never paused, never locked,
+        // never with the display off. What comes up meanwhile (a GPU loss,
+        // a look already booked) waits until it can be.
+        if !pause && !locked && display_on {
+            if display_back {
+                layer.check_at = Some((now + CHECK_AFTER_RESUME, Check::DisplayOn));
+            }
+            if awake {
+                layer.want_check(CHECK_AFTER_RESUME, Check::Awake);
+            }
+            if take_frame_lost(index) {
+                layer.frame_lost = true;
+                // Also for a later un-pause: a cover that comes before
+                // this look replaces it with the look after resuming.
+                layer.frame_at_risk = true;
+                layer.want_check(CHECK_AFTER_RESUME, Check::GpuLost);
+            }
+            if layer.check_at.is_none() && now.duration_since(layer.checked_at) >= CHECK_EVERY {
+                layer.check_at = Some((now, Check::Routine));
+            }
+            if let Some((_, why)) = layer.check_at.filter(|(at, _)| now >= *at) {
+                layer.check_at = None;
+                layer.checked_at = now;
+                let video = beats.as_ref().and_then(|beats| beats.get(index)).is_some_and(|beat| beat.video);
+                due.push(Probe {
+                    index,
+                    hwnd: layer.hwnd,
+                    rect: layer.rect,
+                    why,
+                    repair: layer.repair,
+                    video,
+                    frame_lost: layer.frame_lost,
+                });
+            }
+        }
+    }
+    drop(beats);
+    // Explorer raises its icon view from time to time; a catcher under
+    // it would stop seeing the scrolls it exists for.
+    unsafe { raise_catchers() };
+    let reduced = state.policy.battery_reduces_motion && unsafe { on_battery() };
+    if reduced != REDUCED.swap(reduced, Ordering::SeqCst) {
+        log(&format!("motion: {}", if reduced { "reduced (battery)" } else { "full" }));
+        for layer in &state.layers {
+            let _ = layer.window.eval(&performance_push(reduced));
+        }
+    }
+    Some(due)
+}
+
+/// Whether a layer's GPU process went away since it was last asked (and
+/// forget it: the look it calls for is booked).
+fn take_frame_lost(index: usize) -> bool {
+    let bit = 1u64 << (index % 64);
+    FRAME_LOST.fetch_and(!bit, Ordering::SeqCst) & bit != 0
+}
+
+/// Ask the app to take the wallpaper down and put it up again (main.rs
+/// looks every 5 s), saying why in the log — once: the same reason seen
+/// on every tick until then is not news. Paced (see `Pacing`).
+fn request_reattach(why: &str) {
+    ask_reattach(why, false);
+}
+
+/// The same for a monitor that changed shape, which is not paced: the
+/// layers sit wrong until it is done, and it cures itself (the new layers
+/// fit), where a failure that every attach brings back would not.
+fn request_reattach_now(why: &str) {
+    ask_reattach(why, true);
+}
+
+fn ask_reattach(why: &str, now: bool) {
+    let Ok(mut pacing) = REATTACH.lock() else { return };
+    let at = Instant::now();
+    if !pacing.request(now, at) {
+        return;
+    }
+    let wait = if now { Duration::ZERO } else { pacing.wait(at) };
+    if wait.is_zero() {
+        log(&format!("re-attach needed: {why}"));
+    } else {
+        log(&format!(
+            "re-attach needed: {why} — in {} s ({} re-attaches in a row lately)",
+            wait.as_secs(),
+            pacing.streak
+        ));
+    }
+}
+
+/// Whether the app should re-attach now — main.rs asks every 5 s: one was
+/// asked for, and its pace lets it go.
+pub fn reattach_due() -> bool {
+    REATTACH.lock().map(|mut pacing| pacing.grant(Instant::now())).unwrap_or(false)
+}
+
+/// The pace of re-attaches. Without one, a WebView2 browser process that
+/// dies after every attach, or a misplaced window that every attach
+/// brings back, re-attached every five to ten seconds for ever — every
+/// WebView2 process of the room churned each time. So the first request
+/// goes at once and each further one waits `REATTACH_BACKOFF_FIRST` after
+/// the one before, doubling up to `REATTACH_BACKOFF_MAX`, and stays there.
+/// The pace starts over only for a request made `REATTACH_QUIET` or more
+/// after the last re-attach: a failure that takes that long to come back
+/// is a new one. Not when a look finds the room — the look 10 s after
+/// every attach did, so a failure that came back half a minute after each
+/// attach was re-attached every half minute for ever — and not when a
+/// request has merely waited out a long pace. Times are passed in, for
+/// the tests.
+struct Pacing {
+    /// A request not yet granted, and whether it goes without waiting.
+    pending: Option<bool>,
+    /// When the last paced request was granted, and how many were in a row.
+    granted: Option<Instant>,
+    streak: u32,
+}
+
+impl Pacing {
+    const fn new() -> Self {
+        Pacing { pending: None, granted: None, streak: 0 }
+    }
+
+    /// Note a request made `at` (`unpaced`: it goes without waiting); true
+    /// when that is news — none was waiting, or this one may not wait and
+    /// that one could.
+    fn request(&mut self, unpaced: bool, at: Instant) -> bool {
+        let quiet = self.granted.is_some_and(|granted| at.saturating_duration_since(granted) >= REATTACH_QUIET);
+        if self.pending.is_none() && quiet {
+            self.streak = 0;
+        }
+        let before = self.pending;
+        self.pending = Some(unpaced || before == Some(true));
+        before != self.pending
+    }
+
+    /// How long a paced request still has to wait.
+    fn wait(&self, now: Instant) -> Duration {
+        match self.granted {
+            Some(at) if self.streak > 0 => reattach_backoff(self.streak).saturating_sub(now.saturating_duration_since(at)),
+            _ => Duration::ZERO,
+        }
+    }
+
+    /// Grant the waiting request, if its time has come.
+    fn grant(&mut self, now: Instant) -> bool {
+        let Some(unpaced) = self.pending else { return false };
+        if !unpaced && !self.wait(now).is_zero() {
+            return false;
+        }
+        self.pending = None;
+        if !unpaced {
+            self.streak = self.streak.saturating_add(1);
+            self.granted = Some(now);
+        }
+        true
+    }
+
+    /// A fresh attach answers every request made before it.
+    fn attached(&mut self) {
+        self.pending = None;
+    }
+}
+
+/// How long the request after the `streak`-th paced re-attach in a row
+/// waits: 10 s, then twice that each time, up to 10 min. (main.rs paces
+/// its retries of an attach whose layers would not build the same way.)
+pub fn reattach_backoff(streak: u32) -> Duration {
+    (REATTACH_BACKOFF_FIRST * 2u32.pow(streak.saturating_sub(1).min(16))).min(REATTACH_BACKOFF_MAX)
+}
+
+fn same_rect(a: &RECT, b: &RECT) -> bool {
+    a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom
+}
+
+fn rect_text(rect: &RECT) -> String {
+    format!("({},{}) {}x{}", rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
+}
+
+/// Whether a monitor's rectangle has really changed from the one its
+/// layer was attached to: different, and the same difference for
+/// `RESHAPE_TICKS` ticks running (`pending` carries it from tick to tick).
+/// A display waking from standby can pass through another shape for a
+/// moment, and that alone once re-attached every layer — silently.
+fn reshape_settled(attached: &RECT, seen: &RECT, pending: &mut Option<(RECT, u8)>) -> bool {
+    if same_rect(attached, seen) {
+        *pending = None;
+        return false;
+    }
+    let ticks = match *pending {
+        Some((rect, ticks)) if same_rect(&rect, seen) => ticks.saturating_add(1),
+        _ => 1,
+    };
+    *pending = Some((*seen, ticks));
+    ticks >= RESHAPE_TICKS
+}
+
+/// What, if anything, is wrong with where a layer's window is: gone, or
+/// no longer inside the WorkerW it was put in. The parent is asked of
+/// `GetAncestor(GA_PARENT)`: the window keeps its top-level style inside
+/// the WorkerW, and for a window without `WS_CHILD` `GetParent` does not
+/// answer with the window it sits in.
+unsafe fn misplaced_by(hwnd: isize, worker: isize) -> Option<String> {
+    if IsWindow(hwnd as HWND) == 0 {
+        return Some(format!("its window {hwnd:#x} is gone"));
+    }
+    let parent = GetAncestor(hwnd as HWND, GA_PARENT);
+    (parent as isize != worker).then(|| {
+        format!("its window {hwnd:#x} sits in {:#x} ({}), not WorkerW {worker:#x}", parent as isize, window_name(parent))
+    })
+}
+
+/// Put a layer's window (back) inside `worker`, over its monitor. On the
+/// main thread, which owns the window; hidden while it moves, because a
+/// window between parents flashes at its own coordinates over the desktop
+/// otherwise (`place` shows it again).
+fn rehome(window: &WebviewWindow, hwnd: isize, worker: isize, rect: RECT) {
+    let _ = window.run_on_main_thread(move || unsafe {
+        ShowWindow(hwnd as HWND, SW_HIDE);
+        SetParent(hwnd as HWND, worker as HWND);
+        place(hwnd, worker, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+    });
+}
+
+/// A layer due a look at the screen, with what the look needs — gathered
+/// under the lock, used once it is let go.
+struct Probe {
+    index: usize,
+    hwnd: isize,
+    rect: RECT,
+    why: Check,
+    /// How far the repair ladder had gone.
+    repair: u8,
+    /// Whether its page last said it plays a video, and whether its GPU
+    /// process went since a look last found the room.
+    video: bool,
+    frame_lost: bool,
+}
+
+impl Probe {
+    fn finding(&self, verdict: Verdict) -> Finding {
+        finding(verdict, self.video, self.frame_lost)
+    }
+}
+
+/// What a look found (`None`: the screen could not be read), and — when
+/// the ladder's next step is the re-home — the WorkerW to re-home in,
+/// found before the lock is taken again (`find_worker_w` may wait on
+/// Explorer for a second, and the hooks would drop input meanwhile).
+struct Look {
+    probe: Probe,
+    verdict: Option<Verdict>,
+    worker: Option<isize>,
+}
+
+unsafe fn look(probe: Probe) -> Look {
+    let verdict = sample_screen(probe.hwnd, &probe.rect).map(|cells| judge(&cells));
+    let lost = verdict.is_some_and(|verdict| probe.finding(verdict) == Finding::Lost);
+    let rehome_next = lost && ladder_next(probe.repair) == Some(STEP_REHOME);
+    let worker = if rehome_next { find_worker_w().ok() } else { None };
+    Look { probe, verdict, worker }
+}
+
+/// What is on screen over a layer's monitor, as a grid of
+/// `SAMPLE_COLUMNS` × `SAMPLE_ROWS` cell averages — `None` for a cell
+/// whose centre shows something other than the desktop (a window lying
+/// over part of the room is not the room). `None` altogether when the
+/// screen cannot be read.
+///
+/// Read off the screen (`GetDC(NULL)`: what DWM composed, the pixels
+/// people see), never asked of our own window: `PrintWindow` sends the
+/// window a message and waits for the main thread, whose script callbacks
+/// wait for `HEARTBEATS` — held by the power thread for a whole tick.
+/// Called with no lock held.
+unsafe fn sample_screen(layer: isize, rect: &RECT) -> Option<Vec<Option<[u8; 3]>>> {
+    let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let pixels = shrink_screen(rect)?;
+    // Neighbouring cells mostly land on the same window; ask about each once.
+    let mut last: Option<(HWND, bool)> = None;
+    let cells = pixels
+        .into_iter()
+        .enumerate()
+        .map(|(cell, colour)| {
+            let (column, row) = (cell as i32 % SAMPLE_COLUMNS, cell as i32 / SAMPLE_COLUMNS);
+            let centre = POINT {
+                x: rect.left + (2 * column + 1) * width / (2 * SAMPLE_COLUMNS),
+                y: rect.top + (2 * row + 1) * height / (2 * SAMPLE_ROWS),
+            };
+            let hit = WindowFromPoint(centre);
+            let desktop = match last {
+                Some((seen, desktop)) if seen == hit => desktop,
+                _ => desktop_window(hit, layer),
+            };
+            last = Some((hit, desktop));
+            desktop.then_some(colour)
+        })
+        .collect();
+    Some(cells)
+}
+
+/// The screen under `rect`, shrunk to the sample grid — `HALFTONE`
+/// averages each cell's patch — as RGB, row by row from the top.
+unsafe fn shrink_screen(rect: &RECT) -> Option<Vec<[u8; 3]>> {
+    let screen = GetDC(ptr::null_mut());
+    if screen.is_null() {
+        return None;
+    }
+    let memory = CreateCompatibleDC(screen);
+    let mut info: BITMAPINFO = mem::zeroed();
+    info.bmiHeader = BITMAPINFOHEADER {
+        biSize: mem::size_of::<BITMAPINFOHEADER>() as u32,
+        biWidth: SAMPLE_COLUMNS,
+        biHeight: -SAMPLE_ROWS, // negative: top row first
+        biPlanes: 1,
+        biBitCount: 32,
+        biCompression: BI_RGB,
+        ..Default::default()
+    };
+    let mut bits: *mut c_void = ptr::null_mut();
+    let bitmap = if memory.is_null() {
+        ptr::null_mut()
+    } else {
+        CreateDIBSection(memory, &info, DIB_RGB_COLORS, &mut bits, ptr::null_mut(), 0)
+    };
+    let mut pixels = None;
+    if !bitmap.is_null() && !bits.is_null() {
+        let previous = SelectObject(memory, bitmap);
+        SetStretchBltMode(memory, HALFTONE);
+        SetBrushOrgEx(memory, 0, 0, ptr::null_mut()); // HALFTONE wants its brush origin set
+        let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
+        // Plain SRCCOPY. `CAPTUREBLT` would add layered windows — of which
+        // the room is none (only the catchers are, at alpha 1) — and makes
+        // the cursor blink on every GDI capture of the screen.
+        let copied = StretchBlt(
+            memory,
+            0,
+            0,
+            SAMPLE_COLUMNS,
+            SAMPLE_ROWS,
+            screen,
+            rect.left,
+            rect.top,
+            width,
+            height,
+            SRCCOPY,
+        );
+        GdiFlush();
+        if copied != 0 {
+            let raw = std::slice::from_raw_parts(bits as *const u8, (SAMPLE_COLUMNS * SAMPLE_ROWS * 4) as usize);
+            pixels = Some(raw.chunks_exact(4).map(|bgrx| [bgrx[2], bgrx[1], bgrx[0]]).collect());
+        }
+        SelectObject(memory, previous);
+    }
+    if !bitmap.is_null() {
+        DeleteObject(bitmap);
+    }
+    if !memory.is_null() {
+        DeleteDC(memory);
+    }
+    ReleaseDC(ptr::null_mut(), screen);
+    pixels
+}
+
+/// Whether the window under a sample point is the desktop — and so shows
+/// the room, if the room is there: Explorer's desktop windows (icons draw
+/// over the room), a catcher (all but invisible), or the layer itself and
+/// WebView2's windows inside it. Anything else (an app, the taskbar) lies
+/// over the room. `WindowFromPoint` sends no message to another thread's
+/// windows, so asking from the power thread waits on no one.
+unsafe fn desktop_window(hit: HWND, layer: isize) -> bool {
+    if hit.is_null() {
+        return false;
+    }
+    if hit as isize == layer || IsChild(layer as HWND, hit) != 0 {
+        return true;
+    }
+    matches!(class_name(hit).as_str(), "Progman" | "WorkerW" | "SHELLDLL_DefView" | "SysListView32" | CATCHER_CLASS)
+}
+
+/// What a look at the screen over a layer found.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Verdict {
+    /// Too little of the monitor shows the desktop (windows lie over it) to tell.
+    Inconclusive { considered: usize, total: usize },
+    /// One flat colour (`percent` of the cells near it). Whether that is
+    /// the room gone or the room showing something flat depends on the
+    /// colour (see `finding`).
+    Flat { colour: [u8; 3], percent: usize },
+    /// Detail: the room. The colour is its largest flat patch, for the log.
+    Fine { colour: [u8; 3], percent: usize },
+}
+
+impl Verdict {
+    fn describe(&self) -> String {
+        match *self {
+            Verdict::Inconclusive { considered, total } => {
+                format!("can't tell: only {considered} of {total} cells show the desktop")
+            }
+            Verdict::Flat { colour, percent } => format!("flat, {percent}% {}", hex(colour)),
+            Verdict::Fine { colour, percent } => format!("fine (largest flat patch {percent}% {})", hex(colour)),
+        }
+    }
+}
+
+/// Judge the sampled cells (`None`: something other than the desktop shows
+/// there). Flat when `FLAT_PERCENT` of the cells sit within
+/// `FLAT_TOLERANCE` of one colour — any colour: flatness, not darkness, so
+/// a night room (dark, but never flat) is not mistaken for a black screen.
+/// Fewer than half the cells to go on, and it can't tell.
+fn judge(cells: &[Option<[u8; 3]>]) -> Verdict {
+    let total = cells.len();
+    let seen: Vec<[u8; 3]> = cells.iter().flatten().copied().collect();
+    if seen.is_empty() || seen.len() * 2 < total {
+        return Verdict::Inconclusive { considered: seen.len(), total };
+    }
+    // The colour the most cells sit close to: each cell's colour tried in
+    // turn (a run of one colour once). At most 1440 cells, once a minute.
+    let (mut colour, mut near) = (seen[0], 0);
+    let mut tried = None;
+    for &candidate in &seen {
+        if tried == Some(candidate) {
+            continue;
+        }
+        tried = Some(candidate);
+        let count = seen.iter().filter(|&&cell| close(cell, candidate, FLAT_TOLERANCE)).count();
+        if count > near {
+            (colour, near) = (candidate, count);
+            if near == seen.len() {
+                break;
+            }
+        }
+    }
+    // Named by the average of the cells near it, not by the one cell that
+    // won: that one can sit at the edge of the halftone noise, and
+    // `failure_colour` looks closer than `FLAT_TOLERANCE`.
+    let colour = average(seen.iter().copied().filter(|&cell| close(cell, colour, FLAT_TOLERANCE)));
+    let percent = near * 100 / seen.len();
+    if near * 100 >= seen.len() * FLAT_PERCENT {
+        Verdict::Flat { colour, percent }
+    } else {
+        Verdict::Fine { colour, percent }
+    }
+}
+
+/// The average of some colours, channel by channel (black for none).
+fn average(colours: impl Iterator<Item = [u8; 3]>) -> [u8; 3] {
+    let (mut sum, mut count) = ([0u32; 3], 0u32);
+    for colour in colours {
+        for (total, channel) in sum.iter_mut().zip(colour) {
+            *total += u32::from(channel);
+        }
+        count += 1;
+    }
+    sum.map(|total| if count == 0 { 0 } else { ((total + count / 2) / count) as u8 })
+}
+
+/// How far apart two colours are: their largest difference in any channel.
+fn distance(a: [u8; 3], b: [u8; 3]) -> u8 {
+    a.iter().zip(b).map(|(x, y)| x.abs_diff(y)).max().unwrap_or(0)
+}
+
+fn close(a: [u8; 3], b: [u8; 3], tolerance: u8) -> bool {
+    distance(a, b) <= tolerance
+}
+
+fn hex(colour: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", colour[0], colour[1], colour[2])
+}
+
+/// What a flat colour says went wrong, if it means failure — black and
+/// only black: a lost frame, nothing of ours on screen (Explorer's
+/// fallback colour behind a layer that is gone, a surface with nothing in
+/// it). The layers are see-through, so a page with no frame up shows
+/// Windows' own wallpaper, not a colour of its own. Every other flat
+/// colour is the page's: simple mode, a module opened full screen
+/// (`bg-canvas`), the room still loading (`bg-room-bg`), a dark stretch of
+/// a video — or, in clear mode, the desktop picture behind the modules.
+/// Reloading those took away what was being read or typed.
+fn failure_colour(colour: [u8; 3]) -> Option<&'static str> {
+    close(colour, [0, 0, 0], FAILURE_TOLERANCE).then_some("black: nothing of ours is on screen")
+}
+
+/// What a look's verdict means for the room.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Finding {
+    /// Too little of the monitor to go on.
+    Unknown,
+    /// Detail: the room.
+    Room,
+    /// Flat black, the frame not on screen (`failure_colour`): the repair ladder.
+    Lost,
+    /// Flat in a colour of the page's own (or the desktop picture's): left alone.
+    Content,
+    /// Flat black, but the page plays a video, and a video can be black
+    /// for a while: left alone — unless its GPU process went
+    /// (`FRAME_LOST`), when black is what a lost frame looks like.
+    Video,
+}
+
+fn finding(verdict: Verdict, video: bool, frame_lost: bool) -> Finding {
+    match verdict {
+        Verdict::Inconclusive { .. } => Finding::Unknown,
+        Verdict::Fine { .. } => Finding::Room,
+        Verdict::Flat { colour, .. } => match failure_colour(colour) {
+            None => Finding::Content,
+            Some(_) if video && !frame_lost => Finding::Video,
+            Some(_) => Finding::Lost,
+        },
+    }
+}
+
+/// A look's line in the log.
+fn describe_look(verdict: Verdict, finding: Finding) -> String {
+    match (verdict, finding) {
+        (Verdict::Flat { colour, percent }, Finding::Lost) => {
+            format!("BLANK, {percent}% {} = {}", hex(colour), failure_colour(colour).unwrap_or("?"))
+        }
+        (Verdict::Flat { colour, .. }, Finding::Content) => {
+            format!("flat {} — the room's own content, left alone", hex(colour))
+        }
+        (Verdict::Flat { colour, .. }, Finding::Video) => {
+            format!("flat {} — its page plays a video, which can be that dark; left alone", hex(colour))
+        }
+        _ => verdict.describe(),
+    }
+}
+
+/// The repair ladder's steps, lightest first.
+const STEP_THAW: u8 = 1;
+const STEP_RESHOW: u8 = 2;
+const STEP_REHOME: u8 = 3;
+const STEP_RELOAD: u8 = 4;
+
+/// The ladder's next step for a blank screen after `taken` steps, if any
+/// is left. A screen that is not blank takes none (and resets the ladder).
+fn ladder_next(taken: u8) -> Option<u8> {
+    (taken < LADDER_STEPS).then(|| taken + 1)
+}
+
+/// The step a look that found the frame lost takes: the next one — or,
+/// for a ladder that has run out, the first again when `ladder_restarts`.
+/// A ladder waiting on its last step's look has run out too when some
+/// other look comes first (a lock, then the look after resuming): that
+/// look decides, or the lock would go unnoticed until the cooldown.
+fn ladder_step(taken: u8, why: Check, reattach_ready: bool, frame_at_risk: bool) -> Option<u8> {
+    let out = taken == LADDER_SPENT || (taken == LADDER_STEPS && !matches!(why, Check::Repair(_)));
+    if out && ladder_restarts(why, reattach_ready, frame_at_risk) {
+        ladder_next(0)
+    } else {
+        ladder_next(taken)
+    }
+}
+
+/// Whether a spent ladder starts over. Once spent, it used to stay spent
+/// until a look found the room — which, for a screen nothing had cured,
+/// never came. So it starts over on news that can have taken the frame
+/// away — the machine awake, its GPU process gone, the display on, a fresh
+/// attach — and on being uncovered only if such a thing (or a pause of
+/// `LONG_PAUSE` or more) happened since it was spent (`frame_at_risk`):
+/// every uncover once ran the whole ladder over a mostly pure-black
+/// picture. And on a routine look once the ladder's re-attach may be
+/// taken again: a blank that nothing cures costs one climb per
+/// `LADDER_REATTACH_COOLDOWN`, not one a minute.
+fn ladder_restarts(why: Check, reattach_ready: bool, frame_at_risk: bool) -> bool {
+    match why {
+        Check::Awake | Check::GpuLost | Check::DisplayOn | Check::Attached => true,
+        Check::Resumed => frame_at_risk,
+        Check::Routine => reattach_ready,
+        Check::Repair(_) => false,
+    }
+}
+
+/// Whether something a tick saw can have taken a layer's frame away (see
+/// `Layer::frame_at_risk`): standby, the display off, or the end of a
+/// pause of `LONG_PAUSE` or more (`resumed_after`). A GPU-process loss is
+/// the other such thing, heard of through `FRAME_LOST`.
+fn risks_the_frame(awake: bool, display_on: bool, resumed_after: Option<Duration>) -> bool {
+    awake || !display_on || resumed_after.is_some_and(|paused| paused >= LONG_PAUSE)
+}
+
+/// How long ago the ladder last asked for a re-attach.
+fn ladder_reattached() -> Option<Duration> {
+    LADDER_REATTACHED.lock().ok().and_then(|last| last.map(|when| when.elapsed()))
+}
+
+/// Whether the ladder's last step may be taken again (see `LADDER_REATTACH_COOLDOWN`).
+fn ladder_reattach_ready() -> bool {
+    ladder_reattached().is_none_or(|ago| ago >= LADDER_REATTACH_COOLDOWN)
+}
+
+/// Whether the look after attaching (`why`) at a layer just put up finds
+/// it black (`colour`) — the failure the ladder's own re-attach
+/// (`reattached`: how long ago) was asked for: then the re-attach cured
+/// nothing, and the lighter steps had cured nothing before it — the ladder
+/// is spent at once rather than climbed again. Within
+/// `LADDER_REATTACH_COOLDOWN`, the re-attach is taken to be the one that
+/// put the layer up.
+fn reattach_cured_nothing(why: Check, colour: [u8; 3], reattached: Option<Duration>) -> bool {
+    why == Check::Attached
+        && failure_colour(colour).is_some()
+        && reattached.is_some_and(|ago| ago < LADDER_REATTACH_COOLDOWN)
+}
+
+/// How long a step gets before the screen is looked at again: a reload has
+/// a page to load, a re-attach waits for the app (main.rs looks every 5 s);
+/// the rest show within a frame or two.
+fn repair_wait(step: u8) -> Duration {
+    match step {
+        STEP_RELOAD => Duration::from_secs(8),
+        LADDER_STEPS => Duration::from_secs(15),
+        _ => Duration::from_millis(1500),
+    }
+}
+
+/// Back under the lock, act on what the looks found: a screen the page
+/// draws on ends any repair; one whose frame is lost takes the ladder's
+/// next step and is looked at again shortly — once through the ladder,
+/// then again only on news (see `ladder_restarts`). `false` once this
+/// attach is over.
+fn after_looks(generation: u32, looks: Vec<Look>) -> bool {
+    // Locked, or the display gone off, while it looked: what it saw was
+    // the lock screen's doing, or a panel with nothing on it. Asked before
+    // the lock is taken (see `power_tick`).
+    let unseen = session_locked() || !display_on();
+    let Ok(mut guard) = STATE.lock() else { return false };
+    let Some(state) = guard.as_mut().filter(|state| state.generation == generation) else { return false };
+    if unseen {
+        return true;
+    }
+    for Look { probe, verdict, worker } in looks {
+        let Some(verdict) = verdict else { continue };
+        let current_worker = state.worker;
+        let Some(layer) = state.layers.get_mut(probe.index).filter(|layer| layer.hwnd == probe.hwnd) else { continue };
+        if layer.paused {
+            continue; // covered while it looked: the look says nothing about the room
+        }
+        let label = layer.window.label().to_string();
+        let finding = probe.finding(verdict);
+        // The flat colour a lost frame was seen as (a lost frame is flat).
+        let lost_as = match verdict {
+            Verdict::Flat { colour, .. } if finding == Finding::Lost => Some(colour),
+            _ => None,
+        };
+        // A layer the ladder's own re-attach just put up, showing what
+        // that re-attach was for: climbing again would cure nothing.
+        let uncured = layer.repair == 0
+            && lost_as.is_some_and(|colour| reattach_cured_nothing(probe.why, colour, ladder_reattached()));
+        let step = if lost_as.is_some() && !uncured {
+            ladder_step(layer.repair, probe.why, ladder_reattach_ready(), layer.frame_at_risk)
+        } else {
+            None
+        };
+        // A routine look that finds what the last one did, and does
+        // nothing about it, is not news.
+        let news = probe.why != Check::Routine || step.is_some() || (finding != Finding::Unknown && finding != layer.seen);
+        if news {
+            log(&format!("{label}: on screen {}: {}", probe.why.describe(), describe_look(verdict, finding)));
+        }
+        if finding != Finding::Unknown {
+            layer.seen = finding;
+        }
+        match finding {
+            Finding::Unknown => {}
+            Finding::Room | Finding::Content | Finding::Video => {
+                // The page is drawing (or, over a video, can't be told
+                // from one that is): nothing to repair.
+                if layer.repair != 0 && finding != Finding::Video {
+                    log(&format!("{label}: the room is back on screen"));
+                }
+                layer.repair = 0;
+                layer.spent_at = None;
+                if finding != Finding::Video {
+                    layer.frame_lost = false;
+                }
+            }
+            Finding::Lost => match step {
+                Some(step) => {
+                    if let Some(spent) = layer.spent_at.filter(|_| layer.repair == LADDER_SPENT) {
+                        log(&format!(
+                            "{label}: starting the repairs over ({} min after they ran out)",
+                            spent.elapsed().as_secs() / 60
+                        ));
+                    }
+                    if step == STEP_THAW {
+                        // A ladder starting: only what happens from now on
+                        // can start it over once it runs out — a lock while
+                        // it climbs included.
+                        layer.frame_at_risk = false;
+                    }
+                    layer.repair = step;
+                    layer.spent_at = None;
+                    let worker = worker.unwrap_or(current_worker);
+                    repair(layer, step, worker);
+                    layer.want_check(repair_wait(step), Check::Repair(step));
+                    // A new WorkerW is every layer's new home, not just this
+                    // one's: written down for all and the rest left in the
+                    // old one, the watchdog found them "misplaced" and
+                    // re-attached the lot, cooldown or not.
+                    if step == STEP_REHOME && worker != current_worker {
+                        log(&format!("{label}: the desktop's WorkerW is now {worker:#x}; re-homing every layer in it"));
+                        move_to_worker(state, worker, Some(probe.hwnd));
+                    }
+                }
+                None if layer.repair != LADDER_SPENT => {
+                    layer.repair = LADDER_SPENT;
+                    layer.spent_at = Some(Instant::now());
+                    log(&format!(
+                        "{label}: still blank after {}; tried again when it wakes, loses its GPU process or \
+                         the display comes on, when it is uncovered after one of those or a pause of {} s or \
+                         more, or in {} min at the latest",
+                        if uncured { "the re-attach that was asked for it" } else { "every repair" },
+                        LONG_PAUSE.as_secs(),
+                        LADDER_REATTACH_COOLDOWN.as_secs() / 60
+                    ));
+                }
+                None => {}
+            },
+        }
+    }
+    true
+}
+
+/// One step of the repair ladder for a layer whose screen is blank. Each
+/// is taken only if the one before left the screen blank.
+fn repair(layer: &Layer, step: u8, worker: isize) {
+    let label = layer.window.label();
+    let what = match step {
+        STEP_THAW => "making sure the page runs".to_string(),
+        STEP_RESHOW => "hiding and showing it".to_string(),
+        STEP_REHOME => format!("re-homing it in WorkerW {worker:#x}"),
+        STEP_RELOAD => "reloading the room".to_string(),
+        _ => "re-attaching the wallpaper".to_string(),
+    };
+    log(&format!("{label}: repair {step}/{LADDER_STEPS}: {what}"));
+    match step {
+        STEP_THAW => set_frozen(&layer.window, &layer.gate, false),
+        STEP_RESHOW => reshow(&layer.window),
+        STEP_REHOME => {
+            rehome(&layer.window, layer.hwnd, worker, layer.rect);
+            unsafe { raise_catchers() };
+        }
+        STEP_RELOAD => reload(&layer.window),
+        _ => ladder_reattach(label),
+    }
+}
+
+/// The ladder's last step, held back if it was taken not long ago (see
+/// `LADDER_REATTACH_COOLDOWN`).
+fn ladder_reattach(label: &str) {
+    let Ok(mut last) = LADDER_REATTACHED.lock() else { return };
+    if let Some(when) = last.filter(|when| when.elapsed() < LADDER_REATTACH_COOLDOWN) {
+        log(&format!(
+            "{label}: not re-attaching: the wallpaper was re-attached for a blank screen {} min ago",
+            when.elapsed().as_secs() / 60
+        ));
+        return;
+    }
+    *last = Some(Instant::now());
+    request_reattach(&format!("{label} is still blank after a reload"));
+}
+
 /// Take the room off the desktop and let the static wallpaper show again.
 pub fn detach() {
-    CATCHER_GEN.store(u32::MAX, Ordering::SeqCst);
+    take_down(true);
+}
+
+/// Take the room down only to put it straight back up (main.rs, when
+/// `reattach_due` says so or the monitors changed). The static wallpaper
+/// is not re-applied: there is no gap for it to fill, and on the newer
+/// desktop layout setting it can make Explorer replace the WorkerW the new
+/// layers are about to move into (Lively skips it there for that reason).
+/// Every re-attach on a wake from standby used to re-apply the picture (a
+/// Spotlight one, too). Should the attach that follows fail, main.rs puts
+/// the picture back itself (`restore_static_wallpaper`).
+pub fn detach_to_reattach() {
+    take_down(false);
+}
+
+fn take_down(restore_wallpaper: bool) {
+    LIVE_GEN.store(u32::MAX, Ordering::SeqCst);
     stop_catchers();
     let Some(state) = STATE.lock().ok().and_then(|mut guard| guard.take()) else { return };
     for layer in &state.layers {
         let _ = layer.window.destroy();
     }
     ROOM_HAS_KEYS.store(false, Ordering::SeqCst);
-    // The WorkerW we drew in stays; re-applying the wallpaper repaints it.
-    unsafe {
-        let mut path = [0u16; 260];
-        SystemParametersInfoW(SPI_GETDESKWALLPAPER, path.len() as u32, path.as_mut_ptr() as *mut c_void, 0);
-        SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, path.as_mut_ptr() as *mut c_void, SPIF_SENDCHANGE);
+    if restore_wallpaper {
+        restore_desktop(Some(state.worker));
     }
+}
+
+/// Let Windows' own wallpaper show again once the room is down (main.rs,
+/// when a re-attach that took the room down could not put it back up).
+pub fn restore_static_wallpaper() {
+    restore_desktop(None);
+}
+
+/// The desktop background as Windows has it: `Explorer\Wallpapers`'
+/// `BackgroundType` — 0 a picture, 1 a solid colour, 2 a slideshow, 3
+/// Windows Spotlight. `None` when it can't be read.
+const BACKGROUND_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers";
+
+fn background_type() -> Option<u32> {
+    registry_dword(BACKGROUND_KEY, "BackgroundType")
+}
+
+fn background_name(background: Option<u32>) -> String {
+    match background {
+        Some(0) => "a picture (BackgroundType 0)".into(),
+        Some(1) => "a solid colour (BackgroundType 1)".into(),
+        Some(2) => "a slideshow (BackgroundType 2)".into(),
+        Some(3) => "Windows Spotlight (BackgroundType 3)".into(),
+        Some(other) => format!("BackgroundType {other}"),
+        None => "a background of unknown kind (BackgroundType unreadable)".into(),
+    }
+}
+
+/// The newer desktop layout (Windows 11 24H2 on): Progman is made with
+/// `WS_EX_NOREDIRECTIONBITMAP` — no drawing surface of its own — and
+/// Windows composes the wallpaper itself, under the WorkerW it hands out.
+fn raised_desktop() -> bool {
+    unsafe {
+        let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
+        !progman.is_null() && GetWindowLongPtrW(progman, GWL_EXSTYLE) as u32 & WS_EX_NOREDIRECTIONBITMAP != 0
+    }
+}
+
+/// What putting the desktop back takes once the room is down.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Restore {
+    /// Set the picture again, from its own path (`SPI_SETDESKWALLPAPER`):
+    /// on the old desktop layout the WorkerW the room drew in keeps its
+    /// last frame until the picture is painted into it again.
+    Reapply,
+    /// Only ask Explorer to repaint the desktop. Setting "the picture"
+    /// again makes whatever file is on screen *the* picture: a slideshow's
+    /// current slide, or the photo Spotlight fetched today, frozen there
+    /// for good — Spotlight's cycling (BackgroundType 3) or the slideshow
+    /// (2) stopped by every quit. On the newer layout there is no frame
+    /// left to paint over (Windows composes the wallpaper under the
+    /// WorkerW), and setting it can make Explorer replace the WorkerW.
+    Repaint,
+}
+
+/// Re-apply only a plain picture or solid colour on the old layout, the
+/// one case it is both needed and harmless; anything else — or a
+/// background that can't be read — is repainted.
+fn restore_by(background: Option<u32>, raised: bool) -> Restore {
+    match background {
+        Some(0 | 1) if !raised => Restore::Reapply,
+        _ => Restore::Repaint,
+    }
+}
+
+/// Put Windows' wallpaper back on show after the room came down from
+/// `worker` (if known), the way `restore_by` says, and say which in the log.
+fn restore_desktop(worker: Option<isize>) {
+    let (background, raised) = (background_type(), raised_desktop());
+    let how = restore_by(background, raised);
+    log(&format!(
+        "wallpaper down over {} on the {} desktop layout: {}",
+        background_name(background),
+        if raised { "newer" } else { "old" },
+        match how {
+            Restore::Reapply => "re-applying the picture",
+            Restore::Repaint => "asking Explorer to repaint (the picture is not re-applied)",
+        }
+    ));
+    match how {
+        Restore::Reapply => unsafe {
+            let mut path = [0u16; 260];
+            SystemParametersInfoW(SPI_GETDESKWALLPAPER, path.len() as u32, path.as_mut_ptr() as *mut c_void, 0);
+            SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, path.as_mut_ptr() as *mut c_void, SPIF_SENDCHANGE);
+        },
+        Restore::Repaint => repaint_desktop(worker),
+    }
+}
+
+/// Have Explorer repaint the desktop's windows — the WorkerW the room was
+/// in, and Progman with everything under it. A repaint of another
+/// process's window can wait on that process; on a helper thread, given
+/// two seconds, so a hung Explorer cannot hang a quit.
+fn repaint_desktop(worker: Option<isize>) {
+    let (done, finished) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        unsafe {
+            let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null()) as isize;
+            let flags = RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW;
+            for window in [worker.unwrap_or(0), progman] {
+                if window != 0 && IsWindow(window as HWND) != 0 {
+                    RedrawWindow(window as HWND, ptr::null(), ptr::null_mut(), flags);
+                }
+            }
+        }
+        let _ = done.send(());
+    });
+    if finished.recv_timeout(Duration::from_secs(2)).is_err() {
+        log("Explorer did not repaint the desktop within 2 s; going on without it");
+    }
+}
+
+/// One HKCU DWORD value, or `None` when there is no such value.
+fn registry_dword(key: &str, name: &str) -> Option<u32> {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let (key, name) = (wide(key), wide(name));
+    let (mut value, mut size) = (0u32, mem::size_of::<u32>() as u32);
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_DWORD,
+            ptr::null_mut(),
+            (&mut value as *mut u32).cast(),
+            &mut size,
+        )
+    };
+    (read == 0).then_some(value)
 }
 
 /// The input thread: it owns the low-level hooks and the catcher windows,
@@ -726,7 +2041,7 @@ fn start_catchers(rects: Vec<RECT>, generation: u32) {
 
         // Detaching while this thread was still starting up would have had
         // no one to tell; the generation says whether that happened.
-        if CATCHER_GEN.load(Ordering::SeqCst) == generation {
+        if LIVE_GEN.load(Ordering::SeqCst) == generation {
             let mut message: MSG = mem::zeroed();
             while GetMessageW(&mut message, ptr::null_mut(), 0, 0) > 0 {
                 TranslateMessage(&message);
@@ -916,11 +2231,18 @@ unsafe fn monitor_of(hwnd: isize) -> Option<(RECT, RECT)> {
     (GetMonitorInfoW(monitor, &mut info) != 0).then_some((info.rcMonitor, info.rcWork))
 }
 
-/// The page-side inset push (the Wallpaper Engine property bridge), in CSS pixels.
-fn insets_push(rect: &RECT, work: &RECT, scale: f64) -> String {
+/// What the page is told about its layer, through the Wallpaper Engine
+/// property bridge: the strips the taskbar and app bars cover on each
+/// side (CSS pixels), and that the layer is see-through — Windows' own
+/// wallpaper shows wherever the page paints nothing (see `make_layer`), so
+/// clear mode draws no backdrop of its own. On every page load, and again
+/// whenever the work area changes.
+fn layer_push(rect: &RECT, work: &RECT, scale: f64) -> String {
     let css = |pixels: i32| (pixels as f64 / scale).round().max(0.0);
     format!(
-        "window.wallpaperPropertyListener && window.wallpaperPropertyListener.applyUserProperties({{ insettop: {{ value: {} }}, insetright: {{ value: {} }}, insetbottom: {{ value: {} }}, insetleft: {{ value: {} }} }})",
+        "window.wallpaperPropertyListener && window.wallpaperPropertyListener.applyUserProperties({{ \
+         insettop: {{ value: {} }}, insetright: {{ value: {} }}, insetbottom: {{ value: {} }}, insetleft: {{ value: {} }}, \
+         seethrough: {{ value: true }} }})",
         css(work.top - rect.top),
         css(rect.right - work.right),
         css(rect.bottom - work.bottom),
@@ -945,12 +2267,26 @@ fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buffer[..length])
 }
 
-/// The WorkerW that sits behind the desktop icons, spawning it if needed.
-unsafe fn find_worker_w() -> Option<isize> {
+/// The desktop's WorkerW, or why there is none — the error `attach` gives.
+fn desktop_worker() -> Result<isize, String> {
+    unsafe { find_worker_w() }.map_err(|why| format!("could not find the desktop's WorkerW layer: {why}"))
+}
+
+/// Whether the desktop has a layer to draw in yet. main.rs asks before it
+/// retries an attach on the main thread: finding one can take a second
+/// when Explorer is slow to make it, and that second is not the main
+/// thread's to spend every 5 s.
+pub fn desktop_ready() -> Result<(), AttachError> {
+    desktop_worker().map(|_| ()).map_err(AttachError::Desktop)
+}
+
+/// The WorkerW that sits behind the desktop icons, spawning it if needed —
+/// or why there is none (said by the caller: one retrying every few
+/// seconds would otherwise fill the log).
+unsafe fn find_worker_w() -> Result<isize, &'static str> {
     let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
     if progman.is_null() {
-        log("no Progman window - is Explorer running?");
-        return None;
+        return Err("no Progman window - is Explorer running?");
     }
     SendMessageTimeoutW(progman, PROGMAN_SPAWN_WORKERW, 0xD, 0x1, SMTO_NORMAL, 1000, ptr::null_mut());
     // Windows 11 24H2 and later: the new WorkerW is a child of Progman. It
@@ -958,7 +2294,7 @@ unsafe fn find_worker_w() -> Option<isize> {
     for _ in 0..20 {
         let child = FindWindowExW(progman, ptr::null_mut(), wide("WorkerW").as_ptr(), ptr::null());
         if !child.is_null() {
-            return Some(child as isize);
+            return Ok(child as isize);
         }
         thread::sleep(Duration::from_millis(50));
     }
@@ -978,9 +2314,9 @@ unsafe fn find_worker_w() -> Option<isize> {
     }
     EnumWindows(Some(visit), &mut found as *mut isize as LPARAM);
     if found == 0 {
-        log("Progman spawned no WorkerW (neither as a child nor behind the icon view)");
+        return Err("Progman spawned no WorkerW (neither as a child nor behind the icon view)");
     }
-    (found != 0).then_some(found)
+    Ok(found)
 }
 
 /// The page-side switch for reduced motion (the same bridge Wallpaper Engine's panel uses).
@@ -1024,43 +2360,120 @@ fn encloses(outer: &RECT, inner: &RECT) -> bool {
 /// and `active` never shows it again — the room stayed a blank window
 /// after the first cover. A paused script costs nothing, the compositor
 /// keeps the last frame, and `Debugger.disable` lets it run on.
-fn set_frozen(window: &WebviewWindow, frozen: bool) {
-    protocol_chain(window, if frozen { FREEZE } else { THAW });
+///
+/// Through the layer's gate: one chain in flight at a time, and when it
+/// ends, the latest wish is applied if it is not what that chain did.
+/// Asked again for what is already so, it runs the chain again — a thaw
+/// is also how a page that should be running is made sure to be.
+fn set_frozen(window: &WebviewWindow, gate: &Arc<Gate>, frozen: bool) {
+    if gate.want(frozen) {
+        start_chain(window, gate, frozen);
+    }
+}
+
+/// One layer's freeze and thaw: the state wanted, and whether a chain is
+/// on its way. Before it, every change started a chain of its own, each
+/// step sent from the answer to the one before — so a thaw sent while a
+/// freeze was still going (a cover gone a second after it came, a page
+/// slow to answer just after standby) could finish first, and the freeze's
+/// last step then parked a page everything else took for running.
+#[derive(Default)]
+struct Gate {
+    frozen: AtomicBool,
+    busy: AtomicBool,
+}
+
+impl Gate {
+    /// Wish for a state; true when the caller is to start the chain (none
+    /// was running — one that is applies the wish when it ends).
+    fn want(&self, frozen: bool) -> bool {
+        self.frozen.store(frozen, Ordering::SeqCst);
+        !self.busy.swap(true, Ordering::SeqCst)
+    }
+
+    /// A chain that applied `applied` has ended: the state the next chain
+    /// is to apply, if the wish changed meanwhile (the gate stays busy for
+    /// it); otherwise the gate is free again.
+    fn ended(&self, applied: bool) -> Option<bool> {
+        let wanted = self.frozen.load(Ordering::SeqCst);
+        if wanted != applied {
+            return Some(wanted);
+        }
+        self.busy.store(false, Ordering::SeqCst);
+        // A wish made between the load and the store found the gate busy
+        // and left it to this chain; whoever wins the gate now applies it.
+        let wanted = self.frozen.load(Ordering::SeqCst);
+        (wanted != applied && !self.busy.swap(true, Ordering::SeqCst)).then_some(wanted)
+    }
+}
+
+fn start_chain(window: &WebviewWindow, gate: &Arc<Gate>, frozen: bool) {
+    let end = ChainEnd { window: window.clone(), gate: gate.clone(), applied: frozen };
+    protocol_chain(window, if frozen { FREEZE } else { THAW }, end);
+}
+
+/// Carried down a freeze or thaw chain and dropped wherever the chain
+/// ends — its last answer, a refused call, a page already gone, a closure
+/// the webview never ran — so the gate hears of every ending, and a wish
+/// that changed meanwhile is applied then.
+struct ChainEnd {
+    window: WebviewWindow,
+    gate: Arc<Gate>,
+    applied: bool,
+}
+
+impl Drop for ChainEnd {
+    fn drop(&mut self) {
+        if let Some(next) = self.gate.ended(self.applied) {
+            start_chain(&self.window, &self.gate, next);
+        }
+    }
+}
+
+/// One call of a chain: the method, its parameters, and whether a refusal
+/// is expected (and so not worth a log line).
+struct ProtocolStep {
+    method: &'static str,
+    params: &'static str,
+    quiet: bool,
 }
 
 /// Each of these is refused unless the one before it has landed — a
 /// `Debugger.pause` sent alongside its `Debugger.enable` is answered
 /// "Debugger agent is not enabled" and the room keeps running while
 /// nobody is looking at it. They go one at a time.
-type ProtocolStep = (&'static str, &'static str);
 const FREEZE: &[ProtocolStep] = &[
-    ("Animation.enable", "{}"),
-    ("Animation.setPlaybackRate", r#"{"playbackRate":0}"#),
-    ("Debugger.enable", "{}"),
-    ("Debugger.pause", "{}"),
+    ProtocolStep { method: "Animation.enable", params: "{}", quiet: false },
+    ProtocolStep { method: "Animation.setPlaybackRate", params: r#"{"playbackRate":0}"#, quiet: false },
+    ProtocolStep { method: "Debugger.enable", params: "{}", quiet: false },
+    ProtocolStep { method: "Debugger.pause", params: "{}", quiet: false },
 ];
 const THAW: &[ProtocolStep] = &[
+    // Off the breakpoint first, should the debugger outlive the disable
+    // (another DevTools client on the page keeps it enabled). Refused,
+    // harmlessly, when the page is not paused — the usual case.
+    ProtocolStep { method: "Debugger.resume", params: "{}", quiet: true },
     // Disabling the debugger is what resumes the page.
-    ("Debugger.disable", "{}"),
-    ("Animation.setPlaybackRate", r#"{"playbackRate":1}"#),
+    ProtocolStep { method: "Debugger.disable", params: "{}", quiet: false },
+    ProtocolStep { method: "Animation.setPlaybackRate", params: r#"{"playbackRate":1}"#, quiet: false },
 ];
 
-/// Fire protocol calls in order, each from the answer to the one before.
-fn protocol_chain(window: &WebviewWindow, steps: &'static [ProtocolStep]) {
-    let Some(((method, params), rest)) = steps.split_first() else { return };
-    let (method, params) = (*method, *params);
+/// Fire protocol calls in order, each from the answer to the one before;
+/// `end` goes along and is dropped where the chain stops.
+fn protocol_chain(window: &WebviewWindow, steps: &'static [ProtocolStep], end: ChainEnd) {
+    let Some((step, rest)) = steps.split_first() else { return };
     let follow = window.clone();
     let _ = window.with_webview(move |webview| unsafe {
         let Ok(core) = webview.controller().CoreWebView2() else { return };
         let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, answer| {
-            if result.is_err() || answer.contains("\"error\"") {
-                log(&format!("{method} failed: {result:?} {answer}"));
+            if !step.quiet && (result.is_err() || answer.contains("\"error\"")) {
+                log(&format!("{} failed: {result:?} {answer}", step.method));
             }
-            protocol_chain(&follow, rest);
+            protocol_chain(&follow, rest, end);
             Ok(())
         }));
-        if let Err(error) = core.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(params), &done) {
-            log(&format!("{method}: {error}"));
+        if let Err(error) = core.CallDevToolsProtocolMethod(&HSTRING::from(step.method), &HSTRING::from(step.params), &done) {
+            log(&format!("{}: {error}", step.method));
         }
     });
 }
@@ -1071,11 +2484,12 @@ fn protocol_chain(window: &WebviewWindow, steps: &'static [ProtocolStep]) {
 /// which is why it is opt-in and reserved for long covers). The script
 /// must be running for the page to take the suspend, so the breakpoint is
 /// lifted first.
-fn set_suspended(window: &WebviewWindow, paused: bool) {
+fn set_suspended(window: &WebviewWindow, gate: &Arc<Gate>, paused: bool) {
     if paused {
         protocol(window, "Debugger.disable", json!({}));
     }
     let page = window.clone();
+    let gate = gate.clone();
     let _ = window.with_webview(move |webview| unsafe {
         let controller = webview.controller();
         let Ok(core) = controller.CoreWebView2() else { return };
@@ -1085,11 +2499,21 @@ fn set_suspended(window: &WebviewWindow, paused: bool) {
             let shown = controller.clone();
             let _ = core3.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(move |result, suspended| {
                 // Declined (a navigation or dialog in flight): back to the
-                // plain pause rather than a hidden page left running.
+                // plain pause rather than a hidden page left running — if
+                // a pause is still the wish. Uncovered while the suspend
+                // was pending, the page was resumed and thawed meanwhile,
+                // and a freeze now would park it in plain view.
                 if result.is_err() || !suspended {
-                    log(&format!("{}: suspend declined ({result:?}, {suspended}); staying frozen", page.label()));
+                    let still_covered = gate.frozen.load(Ordering::SeqCst);
+                    log(&format!(
+                        "{}: suspend declined ({result:?}, {suspended}); {}",
+                        page.label(),
+                        if still_covered { "staying frozen" } else { "uncovered meanwhile, left running" }
+                    ));
                     let _ = shown.SetIsVisible(true);
-                    set_frozen(&page, true);
+                    if still_covered {
+                        set_frozen(&page, &gate, true);
+                    }
                 }
                 Ok(())
             })));
@@ -1104,16 +2528,26 @@ fn set_suspended(window: &WebviewWindow, paused: bool) {
 /// it stops answering, wake it, then reload it. A page that has gone dark
 /// answers nothing at all, so silence is the signal; a page that answers
 /// "hidden" while nothing covers it is shown again.
-fn watch_alive(index: usize, layer: &Layer, beat: &mut Heartbeat) {
+///
+/// An answer is not the whole story: a page whose frame never made it to
+/// the screen answers like any other. What people see is checked by
+/// looking at it (`sample_screen`).
+///
+/// With the display off (`display_on` false) a hidden page is left be:
+/// Chromium may well take a dark panel for "hidden", and showing a page
+/// nobody can see proves nothing. It is shown again once the display is on.
+fn watch_alive(index: usize, layer: &Layer, beat: &mut Heartbeat, display_on: bool) {
     if beat.asked.is_none_or(|asked| asked.elapsed() >= HEARTBEAT_EVERY) {
         beat.asked = Some(Instant::now());
-        let _ = layer.window.eval_with_callback("document.visibilityState", move |answer| {
+        let _ = layer.window.eval_with_callback(HEARTBEAT_SCRIPT, move |answer| {
             if let Ok(mut beats) = HEARTBEATS.lock() {
                 if let Some(beat) = beats.get_mut(index) {
                     beat.answered = Instant::now();
-                    beat.visible = answer.contains("visible");
+                    (beat.visible, beat.video) = heartbeat_answer(&answer);
                     if beat.visible {
                         beat.recovery = 0;
+                        beat.reshows = 0;
+                        beat.reshow_at = None;
                     }
                 }
             }
@@ -1122,12 +2556,19 @@ fn watch_alive(index: usize, layer: &Layer, beat: &mut Heartbeat) {
     let quiet = beat.answered.elapsed();
     if quiet < QUIET_BEFORE_WAKE {
         // It answered recently; the only thing left to put right is a page
-        // that is hidden while nothing covers it.
-        if !beat.visible && beat.recovery == 0 {
-            beat.recovery = 1;
-            log(&format!("{}: hidden with nothing over it; showing it again", layer.window.label()));
-            set_suspended(&layer.window, false);
-            set_frozen(&layer.window, false);
+        // that is hidden while nothing covers it. Showing an already
+        // visible controller does nothing, so it is hidden and shown — and
+        // tried again, ever less often, until it says it is visible.
+        if display_on && !beat.visible && beat.reshow_at.is_none_or(|at| Instant::now() >= at) {
+            log(&format!(
+                "{}: hidden with nothing over it; hiding and showing it again (try {})",
+                layer.window.label(),
+                beat.reshows as u32 + 1
+            ));
+            reshow(&layer.window);
+            set_frozen(&layer.window, &layer.gate, false);
+            beat.reshow_at = Some(Instant::now() + reshow_backoff(beat.reshows));
+            beat.reshows = beat.reshows.saturating_add(1);
         }
         return;
     }
@@ -1135,8 +2576,8 @@ fn watch_alive(index: usize, layer: &Layer, beat: &mut Heartbeat) {
         0 => {
             beat.recovery = 1;
             log(&format!("{}: no answer for {} s; waking it", layer.window.label(), quiet.as_secs()));
-            set_suspended(&layer.window, false);
-            set_frozen(&layer.window, false);
+            set_suspended(&layer.window, &layer.gate, false);
+            set_frozen(&layer.window, &layer.gate, false);
         }
         1 if quiet >= QUIET_BEFORE_RELOAD => {
             beat.recovery = 2;
@@ -1152,21 +2593,275 @@ fn watch_alive(index: usize, layer: &Layer, beat: &mut Heartbeat) {
     }
 }
 
-/// Send a layer's page back to the room, whatever state it got into.
+/// How long after its `tries`-th hide-and-show a hidden page waits for the
+/// next: twice the heartbeat, doubling, up to `RESHOW_BACKOFF_MAX`.
+fn reshow_backoff(tries: u8) -> Duration {
+    (HEARTBEAT_EVERY * 2u32.pow(u32::from(tries.min(8)) + 1)).min(RESHOW_BACKOFF_MAX)
+}
+
+/// The heartbeat's question; WebView2 hands back the answer as JSON.
+const HEARTBEAT_SCRIPT: &str = "({ visibility: document.visibilityState, video: !!document.querySelector('video') })";
+
+/// Read the heartbeat's answer: whether the page is visible, and whether it
+/// plays a video. Anything unreadable counts as neither.
+fn heartbeat_answer(answer: &str) -> (bool, bool) {
+    let answer: serde_json::Value = serde_json::from_str(answer).unwrap_or_default();
+    let visible = answer.get("visibility").and_then(|value| value.as_str()) == Some("visible");
+    let video = answer.get("video").and_then(|value| value.as_bool()).unwrap_or(false);
+    (visible, video)
+}
+
+/// Load a layer's room afresh, whatever state its page got into. On the
+/// room already (`#/room`, or a module open over it) it is reloaded in
+/// place: navigating to the very URL it shows is a same-document fragment
+/// change, which reloads nothing — the old way, the ladder's "reload" and
+/// the heartbeat's did nothing at all on the bare room, and on
+/// `#/room/<module>` only closed the module. Anywhere else it is sent back
+/// to the room. On the main thread: asking a webview for its URL waits for
+/// that thread, and the main thread's script callbacks may be waiting for
+/// `HEARTBEATS` — held by the power tick that calls this.
 fn reload(window: &WebviewWindow) {
-    if let Ok(url) = format!("{}/#/room", crate::APP_URL).parse() {
-        let _ = window.navigate(url);
+    let page = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if page.url().is_ok_and(|url| on_the_room(&url)) {
+            let _ = page.reload();
+        } else if let Ok(url) = room_url() {
+            let _ = page.navigate(url);
+        }
+    });
+}
+
+/// Whether a page is on the room: the app's own origin, at `#/room` or
+/// anywhere under it.
+fn on_the_room(url: &tauri::Url) -> bool {
+    url.origin().ascii_serialization() == crate::APP_URL && url.fragment().is_some_and(|fragment| fragment.starts_with("/room"))
+}
+
+/// Hide a layer's page and show it again. `SetIsVisible(true)` on a
+/// controller WebView2 already takes for visible does nothing at all;
+/// only a false → true round trip makes it show the page afresh
+/// (tasks/lessons.md, 2026-09-19). Resumed too, in case something
+/// suspended it. On the controller's thread, like every WebView2 call.
+fn reshow(window: &WebviewWindow) {
+    let _ = window.with_webview(|webview| unsafe {
+        let _ = webview.controller().SetIsVisible(false);
+    });
+    let page = window.clone();
+    thread::spawn(move || {
+        thread::sleep(RESHOW_HIDDEN);
+        let _ = page.with_webview(|webview| unsafe {
+            let controller = webview.controller();
+            if let Ok(core3) = controller.CoreWebView2().and_then(|core| core.cast::<ICoreWebView2_3>()) {
+                let _ = core3.Resume();
+            }
+            let _ = controller.SetIsVisible(true);
+            let _ = controller.NotifyParentWindowPositionChanged();
+        });
+    });
+}
+
+/// What a layer does about one of WebView2's processes failing under it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Failure {
+    /// The GPU process: the frame on screen went with it. A running page
+    /// draws a new one by itself; a frozen one cannot until it is thawed —
+    /// so the screen is looked at once the layer is next uncovered.
+    FrameLost,
+    /// The page's renderer died or hung: load the room again.
+    Reload,
+    /// The browser process: every page of it went too; start over.
+    Reattach,
+    /// "Unresponsive" while the page is parked at the breakpoint: that is
+    /// the pause, not a hang (Lively ignores these while paused as well).
+    Paused,
+    /// Anything else (a utility or sandbox process, an iframe's renderer).
+    Noted,
+}
+
+impl Failure {
+    fn describe(self) -> &'static str {
+        match self {
+            Failure::FrameLost => "its frame went too; the screen is looked at once it is uncovered",
+            Failure::Reload => "reloading the room",
+            Failure::Reattach => "re-attaching the wallpaper",
+            Failure::Paused => "ignored: a page parked at the breakpoint is meant to look hung",
+            Failure::Noted => "nothing to do",
+        }
     }
 }
 
-/// The lock screen (or another secure desktop) is up: nobody sees the wallpaper.
-unsafe fn session_locked() -> bool {
-    let desktop = OpenInputDesktop(0, 0, DESKTOP_READOBJECTS);
-    if desktop.is_null() {
-        return true;
+fn failure_reaction(kind: COREWEBVIEW2_PROCESS_FAILED_KIND, frozen: bool) -> Failure {
+    match kind {
+        COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED => Failure::FrameLost,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => Failure::Reattach,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE if frozen => Failure::Paused,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+        | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => Failure::Reload,
+        _ => Failure::Noted,
     }
-    CloseDesktop(desktop);
-    false
+}
+
+fn failure_kind_name(kind: COREWEBVIEW2_PROCESS_FAILED_KIND) -> &'static str {
+    match kind {
+        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => "browser process exited",
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => "render process exited",
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => "render process unresponsive",
+        COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED => "frame render process exited",
+        COREWEBVIEW2_PROCESS_FAILED_KIND_UTILITY_PROCESS_EXITED => "utility process exited",
+        COREWEBVIEW2_PROCESS_FAILED_KIND_SANDBOX_HELPER_PROCESS_EXITED => "sandbox helper process exited",
+        COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED => "GPU process exited",
+        _ => "other process exited",
+    }
+}
+
+fn failure_reason_name(reason: COREWEBVIEW2_PROCESS_FAILED_REASON) -> &'static str {
+    match reason {
+        COREWEBVIEW2_PROCESS_FAILED_REASON_UNRESPONSIVE => "unresponsive",
+        COREWEBVIEW2_PROCESS_FAILED_REASON_TERMINATED => "terminated",
+        COREWEBVIEW2_PROCESS_FAILED_REASON_CRASHED => "crashed",
+        COREWEBVIEW2_PROCESS_FAILED_REASON_LAUNCH_FAILED => "failed to launch",
+        COREWEBVIEW2_PROCESS_FAILED_REASON_OUT_OF_MEMORY => "out of memory",
+        COREWEBVIEW2_PROCESS_FAILED_REASON_PROFILE_DELETED => "profile deleted",
+        _ => "unexpected",
+    }
+}
+
+/// Hear about WebView2's processes failing under a layer. Nothing did
+/// before: a GPU-process crash 96 s after a wake from standby, with the
+/// room frozen and its frame in that process, left no trace in the log.
+/// The handler runs on the main thread and never takes `STATE`; news
+/// about a layer of an attach already taken down is ignored.
+fn watch_processes(window: &WebviewWindow, gate: Arc<Gate>, index: usize, generation: u32) {
+    let page = window.clone();
+    let _ = window.with_webview(move |webview| unsafe {
+        let Ok(core) = webview.controller().CoreWebView2() else { return };
+        let failed = page.clone();
+        let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND_UNKNOWN_PROCESS_EXITED;
+            if args.ProcessFailedKind(&mut kind).is_err() || LIVE_GEN.load(Ordering::SeqCst) != generation {
+                return Ok(());
+            }
+            // Reason and exit code came with a later version of the interface.
+            let (mut reason, mut code) = (COREWEBVIEW2_PROCESS_FAILED_REASON_UNEXPECTED, 0i32);
+            if let Ok(details) = args.cast::<ICoreWebView2ProcessFailedEventArgs2>() {
+                let _ = details.Reason(&mut reason);
+                let _ = details.ExitCode(&mut code);
+            }
+            let reaction = failure_reaction(kind, gate.frozen.load(Ordering::SeqCst));
+            log(&format!(
+                "{}: WebView2 {} ({}, exit code {:#x}); {}",
+                failed.label(),
+                failure_kind_name(kind),
+                failure_reason_name(reason),
+                code as u32,
+                reaction.describe()
+            ));
+            match reaction {
+                Failure::FrameLost => {
+                    FRAME_LOST.fetch_or(1u64 << (index % 64), Ordering::SeqCst);
+                }
+                Failure::Reload => reload(&failed),
+                Failure::Reattach => request_reattach(&format!("{}: WebView2's browser process exited", failed.label())),
+                Failure::Paused | Failure::Noted => {}
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        if let Err(error) = core.add_ProcessFailed(&handler, &mut token) {
+            log(&format!("{}: not told of WebView2 process failures: {error}", page.label()));
+        }
+    });
+}
+
+/// The lock screen (or another secure desktop) is up: nobody sees the
+/// wallpaper. (main.rs asks too: monitors seen on the lock screen are no
+/// reason to re-attach.)
+///
+/// The session is asked first (`session_says_locked`). The input desktop
+/// alone missed most of a lock: only the password prompt is a desktop of
+/// its own (Winlogon's, which `OpenInputDesktop` cannot open) — the lock
+/// screen picture before it runs on the ordinary desktop, so a locked
+/// session read as unlocked until someone touched a key, and "unlocked"
+/// again when the prompt closed back to the picture. The input desktop
+/// is still asked, after: for UAC's secure desktop, and for when the
+/// session can't say.
+pub fn session_locked() -> bool {
+    unsafe {
+        if session_says_locked() == Some(true) {
+            return true;
+        }
+        let desktop = OpenInputDesktop(0, 0, DESKTOP_READOBJECTS);
+        if desktop.is_null() {
+            return true;
+        }
+        CloseDesktop(desktop);
+        false
+    }
+}
+
+/// Whether this session is locked, as the session manager has it
+/// (`WTSSessionInfoEx`'s `SessionFlags`) — `None` when it can't be asked
+/// or doesn't know. A local call that waits on nothing of ours; the power
+/// thread asks once a second, never while holding a lock. (The flags were
+/// the wrong way round on Windows 7, which WebView2 no longer runs on.)
+unsafe fn session_says_locked() -> Option<bool> {
+    let mut buffer: *mut u16 = ptr::null_mut();
+    let mut size = 0u32;
+    let asked = WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut buffer, &mut size);
+    if asked == 0 || buffer.is_null() {
+        return None;
+    }
+    let info = (size as usize >= mem::size_of::<WTSINFOEXW>()).then(|| ptr::read_unaligned(buffer as *const WTSINFOEXW));
+    WTSFreeMemory(buffer.cast());
+    let info = info.filter(|info| info.Level == 1)?;
+    match info.Data.WTSInfoExLevel1.SessionFlags as u32 {
+        WTS_SESSIONSTATE_LOCK => Some(true),
+        WTS_SESSIONSTATE_UNLOCK => Some(false),
+        _ => None, // WTS_SESSIONSTATE_UNKNOWN
+    }
+}
+
+/// Whether the display shows anything, by `GUID_CONSOLE_DISPLAY_STATE`:
+/// 0 off, 1 on, 2 dimmed — and dimmed is still on.
+fn display_shows(state: u32) -> bool {
+    state != 0
+}
+
+fn display_on() -> bool {
+    display_shows(DISPLAY.load(Ordering::SeqCst))
+}
+
+/// Hear the display go off and on (into `DISPLAY`) — once per process; the
+/// registration lasts as long as it does. No window needed: Windows calls
+/// back on a thread of its own, which only stores the state. Without this
+/// a display turned off by its timeout — no lock, so nothing else noticed —
+/// had the room looked at once a minute in the dark.
+fn watch_display() {
+    unsafe extern "system" fn changed(_context: *const c_void, kind: u32, setting: *const c_void) -> u32 {
+        if kind == PBT_POWERSETTINGCHANGE && !setting.is_null() {
+            let setting = &*(setting as *const POWERBROADCAST_SETTING);
+            if setting.DataLength as usize >= mem::size_of::<u32>() {
+                DISPLAY.store(ptr::read_unaligned(setting.Data.as_ptr() as *const u32), Ordering::SeqCst);
+            }
+        }
+        0
+    }
+    DISPLAY_WATCH.call_once(|| unsafe {
+        // Handed over by address and kept for the life of the process.
+        let recipient: &'static mut DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS =
+            Box::leak(Box::new(DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS { Callback: Some(changed), Context: ptr::null_mut() }));
+        let mut registration = ptr::null_mut();
+        let error = PowerSettingRegisterNotification(
+            &GUID_CONSOLE_DISPLAY_STATE,
+            DEVICE_NOTIFY_CALLBACK,
+            recipient as *mut DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS as HANDLE,
+            &mut registration,
+        );
+        if error != 0 {
+            log(&format!("not told when the display goes off (error {error}); looks go on regardless"));
+        }
+    });
 }
 
 unsafe fn on_battery() -> bool {
@@ -1946,6 +3641,360 @@ mod tests {
         assert!(!take_kept(VK_OEM_CLEAR), "a passed down's up passes too");
     }
 
+    const CELLS: usize = (SAMPLE_COLUMNS * SAMPLE_ROWS) as usize;
+
+    fn flat(colour: [u8; 3], cells: usize) -> Vec<Option<[u8; 3]>> {
+        vec![Some(colour); cells]
+    }
+
+    #[test]
+    fn a_flat_screen_is_flat_whatever_its_colour() {
+        for colour in [[0, 0, 0], [0x18, 0x14, 0x0f], [0x1e, 0x17, 0x10], [70, 110, 160]] {
+            assert_eq!(judge(&flat(colour, CELLS)), Verdict::Flat { colour, percent: 100 });
+        }
+    }
+
+    #[test]
+    fn halftone_noise_does_not_hide_a_lost_frame() {
+        let cells: Vec<_> = (0..CELLS)
+            .map(|cell| {
+                // 0 to 4 over black, the first cell at 4 — beyond the tolerance.
+                let wobble = ((cell + 4) % 5) as u8;
+                Some([wobble; 3])
+            })
+            .collect();
+        let verdict = judge(&cells);
+        assert!(matches!(verdict, Verdict::Flat { percent: 100, .. }), "{verdict:?}");
+        // Named by the middle of the noise, not by whichever cell came first.
+        assert_eq!(finding(verdict, false, false), Finding::Lost);
+    }
+
+    #[test]
+    fn a_flat_colour_is_named_by_its_average() {
+        let cells = [[10, 10, 10], [14, 14, 14], [12, 12, 12], [12, 12, 12]].map(Some);
+        assert_eq!(judge(&cells), Verdict::Flat { colour: [12, 12, 12], percent: 100 });
+        assert_eq!(average([[0, 0, 0], [1, 1, 1]].into_iter()), [1, 1, 1], "halves round up");
+        assert_eq!(average(std::iter::empty()), [0, 0, 0]);
+    }
+
+    #[test]
+    fn a_dark_night_room_is_not_blank() {
+        // Every cell dark (no channel above 40), but not one colour.
+        let palette = [[8, 6, 10], [30, 22, 16], [14, 18, 34], [40, 30, 20]];
+        let cells: Vec<_> = (0..CELLS).map(|cell| Some(palette[(cell / 7) % palette.len()])).collect();
+        assert!(matches!(judge(&cells), Verdict::Fine { .. }), "{:?}", judge(&cells));
+    }
+
+    #[test]
+    fn flat_starts_at_85_percent_of_the_cells() {
+        // The rest in five colours far apart, so no other patch competes.
+        let screen = |flat_cells: usize| -> Vec<Option<[u8; 3]>> {
+            (0..100)
+                .map(|cell| Some(if cell < flat_cells { [0, 0, 0] } else { [200, 40 + (cell % 5) as u8 * 30, 90] }))
+                .collect()
+        };
+        assert_eq!(judge(&screen(85)), Verdict::Flat { colour: [0, 0, 0], percent: 85 });
+        assert_eq!(judge(&screen(84)), Verdict::Fine { colour: [0, 0, 0], percent: 84 });
+    }
+
+    #[test]
+    fn cells_under_a_window_are_left_out() {
+        let mut cells = flat([0, 0, 0], 100);
+        for cell in cells.iter_mut().skip(60) {
+            *cell = None; // a window over that part of the monitor
+        }
+        assert_eq!(judge(&cells), Verdict::Flat { colour: [0, 0, 0], percent: 100 });
+    }
+
+    #[test]
+    fn a_monitor_mostly_under_windows_cannot_be_judged() {
+        let mut cells = flat([0, 0, 0], 100);
+        for cell in cells.iter_mut().take(51) {
+            *cell = None;
+        }
+        assert_eq!(judge(&cells), Verdict::Inconclusive { considered: 49, total: 100 });
+        cells[50] = Some([0, 0, 0]); // half of them is enough
+        assert!(matches!(judge(&cells), Verdict::Flat { .. }));
+        assert_eq!(judge(&[]), Verdict::Inconclusive { considered: 0, total: 0 });
+    }
+
+    /// Every solid colour token in src/styles/index.css as of 2026-10-07:
+    /// the light theme (`@theme`) and the dark one
+    /// (`:root[data-theme='dark']`), and clear mode's quiet backdrop. A
+    /// token added there that a flat screen could show belongs here too.
+    /// (Clear mode's translucent glass is `GLASS`, below.)
+    const THEME_TOKENS: &[(&str, [u8; 3])] = &[
+        ("canvas", [0xf6, 0xf1, 0xe8]),
+        ("surface", [0xff, 0xfd, 0xf8]),
+        ("surface-2", [0xef, 0xe8, 0xdb]),
+        ("ink", [0x32, 0x29, 0x1e]),
+        ("ink-soft", [0x70, 0x63, 0x4f]),
+        ("line", [0xe3, 0xd8, 0xc4]),
+        ("line-strong", [0xcf, 0xc0, 0xa6]),
+        ("ideas", [0xa8, 0x77, 0x0e]),
+        ("habits", [0x41, 0x84, 0x5a]),
+        ("tasks", [0x3d, 0x6c, 0xb4]),
+        ("goals", [0x7a, 0x58, 0xb8]),
+        ("quotes", [0xbb, 0x5c, 0x52]),
+        ("schedule", [0x40, 0x76, 0x7f]),
+        ("room-bg", [0x1e, 0x17, 0x10]),
+        ("room-wall", [0x36, 0x2a, 0x1e]),
+        ("room-wall-lit", [0x4d, 0x3c, 0x29]),
+        ("room-floor", [0x2a, 0x20, 0x16]),
+        ("room-glow", [0xff, 0xb9, 0x5e]),
+        ("room-ink", [0xf3, 0xe7, 0xd3]),
+        ("dark canvas", [0x18, 0x14, 0x0f]),
+        ("dark surface", [0x22, 0x1c, 0x15]),
+        ("dark surface-2", [0x2d, 0x25, 0x1c]),
+        ("dark ink", [0xec, 0xe3, 0xd3]),
+        ("dark ink-soft", [0xa4, 0x94, 0x81]),
+        ("dark line", [0x3a, 0x31, 0x28]),
+        ("dark line-strong", [0x55, 0x48, 0x3a]),
+        ("dark ideas", [0xd9, 0xa4, 0x39]),
+        ("dark habits", [0x63, 0xb2, 0x83]),
+        ("dark tasks", [0x7a, 0xa3, 0xdd]),
+        ("dark goals", [0xa9, 0x8f, 0xdd]),
+        ("dark quotes", [0xd9, 0x8a, 0x80]),
+        ("dark schedule", [0x6f, 0xad, 0xb8]),
+        ("quiet backdrop", [0xfb, 0xf6, 0xec]),
+        ("quiet backdrop middle", [0xef, 0xe6, 0xd6]),
+        ("quiet backdrop edge", [0xe2, 0xd5, 0xbf]),
+        ("dark quiet backdrop", [0x3a, 0x2d, 0x20]),
+        ("dark quiet backdrop middle", [0x23, 0x1a, 0x12]),
+        ("dark quiet backdrop edge", [0x15, 0x10, 0x0b]),
+    ];
+
+    /// Clear mode's glass as src/styles/index.css has it (2026-10-07): a
+    /// tint and its opacity, light and dark, over a picture or see-through.
+    const GLASS: &[(&str, [u8; 3], f64)] = &[
+        ("glass", [255, 253, 248], 0.7),
+        ("glass see-through", [255, 253, 248], 0.82),
+        ("dark glass", [24, 20, 15], 0.7),
+        ("dark glass see-through", [24, 20, 15], 0.82),
+        ("dark glass hover", [34, 28, 21], 0.82),
+    ];
+
+    /// `top` at `alpha` over `under`, as the compositor blends it.
+    fn over(top: [u8; 3], alpha: f64, under: [u8; 3]) -> [u8; 3] {
+        let mut blended = [0; 3];
+        for ((out, top), under) in blended.iter_mut().zip(top).zip(under) {
+            *out = (f64::from(top) * alpha + f64::from(under) * (1.0 - alpha)).round() as u8;
+        }
+        blended
+    }
+
+    #[test]
+    fn no_colour_of_the_room_or_of_clear_mode_reads_as_a_lost_frame() {
+        // Well clear of black, not merely beyond the tolerance: a capture
+        // reads a step off, and a flat colour is an average.
+        for &(name, token) in THEME_TOKENS {
+            let apart = distance(token, [0, 0, 0]);
+            assert!(apart >= 16, "{name} {} is only {apart} from black", hex(token));
+            assert_eq!(failure_colour(token), None, "{name} {} would be taken for a failure", hex(token));
+        }
+        // Glass over the darkest desktop picture there is: still no black.
+        for &(name, tint, alpha) in GLASS {
+            let seen = over(tint, alpha, [0, 0, 0]);
+            assert!(distance(seen, [0, 0, 0]) >= 10, "{name} over black reads {}", hex(seen));
+            assert_eq!(failure_colour(seen), None, "{name} over black reads {}", hex(seen));
+        }
+    }
+
+    #[test]
+    fn only_black_means_failure() {
+        assert!(failure_colour([0, 0, 0]).is_some_and(|meaning| meaning.starts_with("black")));
+        assert!(failure_colour([1, 0, 2]).is_some_and(|meaning| meaning.starts_with("black")), "a step or two off");
+        // The layers are see-through: the old WebView2 background (#040614)
+        // can no longer be on screen, and reads as nothing in particular.
+        assert_eq!(failure_colour([0x04, 0x06, 0x14]), None);
+        // The dark theme's canvas: content.
+        assert_eq!(failure_colour([0x18, 0x14, 0x0f]), None);
+        assert_eq!(failure_colour([0x17, 0x14, 0x10]), None, "as the capture read it");
+        // A near-black that is not black: a dark picture, averaged.
+        assert_eq!(failure_colour([3, 3, 4]), None);
+        assert_eq!(failure_colour([6, 6, 8]), None);
+        assert_eq!(failure_colour([90, 120, 160]), None);
+    }
+
+    /// A photo as the sample grid sees it: every cell a different patch
+    /// (`texture`, 0 to 1, from the cell's place), between `dark` and `light`.
+    fn photo(dark: [u8; 3], light: [u8; 3], texture: impl Fn(usize, usize) -> f64) -> Vec<Option<[u8; 3]>> {
+        let columns = SAMPLE_COLUMNS as usize;
+        (0..CELLS)
+            .map(|cell| {
+                let shade = texture(cell % columns, cell / columns).clamp(0.0, 1.0);
+                let mut colour = [0; 3];
+                for ((out, dark), light) in colour.iter_mut().zip(dark).zip(light) {
+                    *out = (f64::from(dark) + (f64::from(light) - f64::from(dark)) * shade).round() as u8;
+                }
+                Some(colour)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_desktop_picture_behind_clear_mode_is_never_a_lost_frame() {
+        // Detail everywhere, by day: the room, as far as a look can tell
+        // (the owner's Spotlight photo, a forest stream, in clear/c-webview.png).
+        let ripple = |column: usize, row: usize| ((column * 7 + row * 13) % 17) as f64 / 16.0;
+        let day = photo([22, 30, 18], [200, 210, 190], ripple);
+        assert_eq!(finding(judge(&day), false, false), Finding::Room, "{:?}", judge(&day));
+        // A column of glass tiles over it, light or dark: the same.
+        let columns = SAMPLE_COLUMNS as usize;
+        for &(name, tint, alpha) in GLASS {
+            let mut tiled = day.clone();
+            for (cell, colour) in tiled.iter_mut().enumerate() {
+                if cell % columns < 6 && cell / columns < 20 {
+                    *colour = colour.map(|under| over(tint, alpha, under));
+                }
+            }
+            assert_eq!(finding(judge(&tiled), false, false), Finding::Room, "{name}: {:?}", judge(&tiled));
+        }
+        // A night sky graded down to a dark horizon: dark, even flat to a
+        // look — but its own colour, not black.
+        let dusk_to_night = |column: usize, row: usize| row as f64 / 29.0 * 0.8 + ((column * 5) % 7) as f64 / 30.0;
+        let night = photo([3, 4, 12], [14, 18, 40], dusk_to_night);
+        assert!(matches!(finding(judge(&night), false, false), Finding::Room | Finding::Content), "{:?}", judge(&night));
+        // Stars on black, every cell a little above it: flat and nearly
+        // black, yet a picture — the old tolerance (4) took it for a lost frame.
+        let stars = photo([2, 2, 3], [4, 4, 5], |column, row| ((column + row) % 3) as f64 / 2.0);
+        let verdict = judge(&stars);
+        assert!(matches!(verdict, Verdict::Flat { colour: [3, 3, 4], .. }), "{verdict:?}");
+        assert_eq!(finding(verdict, false, false), Finding::Content);
+    }
+
+    #[test]
+    fn a_flat_screen_is_repaired_only_when_it_means_failure() {
+        let black = Verdict::Flat { colour: [0, 0, 0], percent: 100 };
+        let canvas = Verdict::Flat { colour: [0x18, 0x14, 0x0f], percent: 97 };
+        assert_eq!(finding(black, false, false), Finding::Lost);
+        assert_eq!(finding(canvas, false, false), Finding::Content, "a module open full screen, simple mode");
+        assert_eq!(finding(canvas, true, true), Finding::Content);
+        // A video can be black for a while — unless its frame went with the GPU process.
+        assert_eq!(finding(black, true, false), Finding::Video);
+        assert_eq!(finding(black, true, true), Finding::Lost);
+        assert_eq!(finding(Verdict::Fine { colour: [0, 0, 0], percent: 30 }, false, true), Finding::Room);
+        assert_eq!(finding(Verdict::Inconclusive { considered: 3, total: 10 }, false, true), Finding::Unknown);
+    }
+
+    #[test]
+    fn a_look_says_what_it_found() {
+        let black = Verdict::Flat { colour: [0, 0, 0], percent: 100 };
+        assert_eq!(describe_look(black, Finding::Lost), "BLANK, 100% #000000 = black: nothing of ours is on screen");
+        let canvas = Verdict::Flat { colour: [0x18, 0x14, 0x0f], percent: 97 };
+        assert_eq!(describe_look(canvas, Finding::Content), "flat #18140f — the room's own content, left alone");
+        assert!(describe_look(black, Finding::Video).contains("video"));
+        assert!(describe_look(Verdict::Fine { colour: [1, 2, 3], percent: 9 }, Finding::Room).starts_with("fine"));
+    }
+
+    #[test]
+    fn a_monitor_reshape_counts_once_it_holds() {
+        let attached = rect(0, 0, 2880, 1800);
+        let other = rect(0, 0, 1920, 1200);
+        let mut pending = None;
+        assert!(!reshape_settled(&attached, &attached, &mut pending));
+        assert!(!reshape_settled(&attached, &other, &mut pending), "one tick is a display waking up");
+        assert!(reshape_settled(&attached, &other, &mut pending), "two in a row is a change");
+        // Passing through shapes, or back to the old one, never settles.
+        let mut pending = None;
+        assert!(!reshape_settled(&attached, &other, &mut pending));
+        assert!(!reshape_settled(&attached, &rect(0, 0, 1024, 768), &mut pending));
+        assert!(!reshape_settled(&attached, &attached, &mut pending));
+        assert!(pending.is_none());
+        assert!(!reshape_settled(&attached, &other, &mut pending));
+    }
+
+    #[test]
+    fn the_repair_ladder_climbs_once_and_stops() {
+        let steps: Vec<u8> = std::iter::successors(ladder_next(0), |&step| ladder_next(step)).collect();
+        assert_eq!(steps, [STEP_THAW, STEP_RESHOW, STEP_REHOME, STEP_RELOAD, LADDER_STEPS]);
+        assert_eq!(ladder_next(LADDER_SPENT), None);
+        assert!(repair_wait(STEP_RELOAD) > repair_wait(STEP_RESHOW), "a reload has a page to load");
+    }
+
+    #[test]
+    fn a_spent_ladder_starts_over_on_news() {
+        for why in [Check::Awake, Check::GpuLost, Check::DisplayOn, Check::Attached] {
+            assert_eq!(ladder_step(LADDER_SPENT, why, false, false), Some(STEP_THAW), "{why:?}");
+        }
+        // Uncovered, only once something that can lose a frame happened
+        // since it ran out: a mostly black picture is not climbed at
+        // every un-maximize.
+        assert_eq!(ladder_step(LADDER_SPENT, Check::Resumed, false, false), None);
+        assert_eq!(ladder_step(LADDER_SPENT, Check::Resumed, false, true), Some(STEP_THAW));
+        // A routine look only once the re-attach may be taken again.
+        assert_eq!(ladder_step(LADDER_SPENT, Check::Routine, false, true), None);
+        assert_eq!(ladder_step(LADDER_SPENT, Check::Routine, true, false), Some(STEP_THAW));
+        // A repair's own look never starts it over: that is how it ends.
+        assert_eq!(ladder_step(LADDER_SPENT, Check::Repair(LADDER_STEPS), true, true), None);
+        // Waiting on the last step's look when a lock came between: the look
+        // after resuming decides, as for a ladder already spent.
+        assert_eq!(ladder_step(LADDER_STEPS, Check::Resumed, false, true), Some(STEP_THAW));
+        assert_eq!(ladder_step(LADDER_STEPS, Check::Resumed, false, false), None);
+        assert_eq!(ladder_step(LADDER_STEPS, Check::Repair(LADDER_STEPS), false, true), None);
+        assert_eq!(ladder_step(LADDER_STEPS, Check::Repair(LADDER_STEPS), true, true), None);
+        // A ladder on its way just goes on, whatever the look was for.
+        assert_eq!(ladder_step(0, Check::Routine, false, false), Some(STEP_THAW));
+        assert_eq!(ladder_step(STEP_REHOME, Check::Resumed, false, false), Some(STEP_RELOAD));
+    }
+
+    #[test]
+    fn standby_a_dark_display_or_a_long_pause_can_lose_a_frame() {
+        assert!(!risks_the_frame(false, true, None));
+        assert!(risks_the_frame(true, true, None), "standby");
+        assert!(risks_the_frame(false, false, None), "the display off");
+        assert!(!risks_the_frame(false, true, Some(secs(59))), "a window maximized for a moment");
+        assert!(risks_the_frame(false, true, Some(LONG_PAUSE)), "a long cover, a lock");
+    }
+
+    #[test]
+    fn a_layer_the_ladder_re_attached_is_not_climbed_again_for_the_same_failure() {
+        let black = [0, 0, 0];
+        let asked = Some(secs(40));
+        assert!(reattach_cured_nothing(Check::Attached, black, asked));
+        assert!(reattach_cured_nothing(Check::Attached, [1, 0, 2], asked), "black read a step or two off");
+        // Only the look after attaching; any other look climbs as before.
+        assert!(!reattach_cured_nothing(Check::Resumed, black, asked));
+        assert!(!reattach_cured_nothing(Check::Routine, black, asked));
+        // A first attach, or one long after the ladder's, climbs.
+        assert!(!reattach_cured_nothing(Check::Attached, black, None));
+        assert!(!reattach_cured_nothing(Check::Attached, black, Some(LADDER_REATTACH_COOLDOWN)));
+        // A colour that means no failure never counts.
+        assert!(!reattach_cured_nothing(Check::Attached, [0x18, 0x14, 0x0f], asked));
+    }
+
+    #[test]
+    fn one_freeze_or_thaw_runs_at_a_time_and_the_last_wish_wins() {
+        let gate = Gate::default();
+        assert!(gate.want(true), "an idle gate runs the freeze");
+        assert!(!gate.want(false), "a thaw while it runs waits");
+        assert_eq!(gate.ended(true), Some(false), "and runs as the freeze ends");
+        assert!(!gate.want(true));
+        assert!(!gate.want(false), "wishes that cancel out run nothing more");
+        assert_eq!(gate.ended(false), None);
+        assert!(gate.want(false), "asked again for what is so, it runs again");
+        assert_eq!(gate.ended(false), None);
+        assert!(!gate.busy.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn webview2_process_failures_each_get_their_repair() {
+        assert_eq!(failure_reaction(COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED, true), Failure::FrameLost);
+        assert_eq!(failure_reaction(COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED, true), Failure::Reload);
+        assert_eq!(failure_reaction(COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE, false), Failure::Reload);
+        assert_eq!(failure_reaction(COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE, true), Failure::Paused);
+        assert_eq!(failure_reaction(COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, false), Failure::Reattach);
+        assert_eq!(failure_reaction(COREWEBVIEW2_PROCESS_FAILED_KIND_UTILITY_PROCESS_EXITED, false), Failure::Noted);
+        assert_eq!(failure_reaction(COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED, false), Failure::Noted);
+    }
+
+    #[test]
+    fn a_hidden_page_is_reshown_ever_less_often() {
+        let waits: Vec<u64> = (0..8).map(|tries| reshow_backoff(tries).as_secs()).collect();
+        assert_eq!(waits, [10, 20, 40, 80, 160, 300, 300, 300]);
+        assert_eq!(reshow_backoff(u8::MAX), RESHOW_BACKOFF_MAX);
+    }
+
     #[test]
     fn a_key_down_with_no_key_up_between_is_a_repeat() {
         const VK_OEM_ATTN: u32 = 0xF0; // no other test touches it
@@ -1954,5 +4003,152 @@ mod tests {
         assert!(!note_key(VK_OEM_ATTN, false));
         assert!(!note_key(VK_OEM_ATTN, true));
         note_key(VK_OEM_ATTN, false);
+    }
+
+    const fn secs(seconds: u64) -> Duration {
+        Duration::from_secs(seconds)
+    }
+
+    #[test]
+    fn re_attaches_back_off_from_10_s_to_10_min() {
+        let waits: Vec<u64> = (1..=8).map(|streak| reattach_backoff(streak).as_secs()).collect();
+        assert_eq!(waits, [10, 20, 40, 80, 160, 320, 600, 600]);
+        assert_eq!(reattach_backoff(u32::MAX), REATTACH_BACKOFF_MAX);
+    }
+
+    #[test]
+    fn the_first_re_attach_goes_at_once_and_the_next_ones_wait() {
+        let start = Instant::now();
+        let mut pacing = Pacing::new();
+        assert!(!pacing.grant(start), "nothing asked, nothing granted");
+        assert!(pacing.request(false, start), "news");
+        assert!(!pacing.request(false, start), "asked again before it went: the same news");
+        assert!(pacing.grant(start), "the first goes at once");
+        assert!(pacing.request(false, start + secs(1)));
+        assert_eq!(pacing.wait(start + secs(4)), secs(6));
+        assert!(!pacing.grant(start + secs(9)));
+        assert!(pacing.grant(start + secs(10)), "the second 10 s after the first");
+        assert!(pacing.request(false, start + secs(11)));
+        assert!(!pacing.grant(start + secs(29)));
+        assert!(pacing.grant(start + secs(30)), "the third 20 s after that");
+        assert_eq!(pacing.streak, 3);
+    }
+
+    #[test]
+    fn the_pace_starts_over_only_after_a_quiet_spell() {
+        let start = Instant::now();
+        let mut pacing = Pacing { pending: None, granted: Some(start), streak: 4 };
+        // Asked again half a minute after a re-attach — whatever the look
+        // 10 s after it found — it waits its turn.
+        assert!(pacing.request(false, start + secs(30)));
+        assert!(!pacing.grant(start + secs(79)));
+        assert!(pacing.grant(start + secs(80)), "80 s after the fourth");
+        assert_eq!(pacing.streak, 5);
+        // Asked only after ten quiet minutes: at once, counted from one again.
+        let later = start + secs(80) + REATTACH_QUIET;
+        assert!(pacing.request(false, later));
+        assert!(pacing.grant(later));
+        assert_eq!(pacing.streak, 1);
+    }
+
+    #[test]
+    fn a_failure_after_every_attach_settles_at_one_re_attach_per_10_min() {
+        let mut at = Instant::now();
+        let mut pacing = Pacing::new();
+        let (mut last, mut gaps) = (None, Vec::new());
+        for _ in 0..10 {
+            pacing.request(false, at);
+            while !pacing.grant(at) {
+                at += secs(1);
+            }
+            if let Some(last) = last {
+                gaps.push(at.duration_since(last).as_secs());
+            }
+            last = Some(at);
+            at += secs(30); // the failure comes back half a minute after each attach
+        }
+        // Waiting out a 10-min pace is not ten quiet minutes: it holds there.
+        assert_eq!(gaps, [30, 30, 40, 80, 160, 320, 600, 600, 600]);
+    }
+
+    #[test]
+    fn a_monitor_change_is_never_held_back() {
+        let start = Instant::now();
+        let mut pacing = Pacing::new();
+        pacing.request(false, start);
+        pacing.grant(start);
+        pacing.request(false, start);
+        assert!(!pacing.grant(start + secs(1)));
+        assert!(pacing.request(true, start + secs(1)), "one that may not wait is news");
+        assert!(pacing.grant(start + secs(1)));
+        assert_eq!(pacing.streak, 1, "and does not count against the pace");
+        // A fresh attach answers what was asked before it.
+        pacing.request(false, start + secs(2));
+        pacing.attached();
+        assert!(!pacing.grant(start + REATTACH_QUIET));
+    }
+
+    #[test]
+    fn the_heartbeat_hears_visibility_and_video() {
+        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":false}"#), (true, false));
+        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":true}"#), (true, true));
+        assert_eq!(heartbeat_answer(r#"{"visibility":"hidden","video":true}"#), (false, true));
+        assert_eq!(heartbeat_answer("null"), (false, false));
+        assert_eq!(heartbeat_answer(""), (false, false));
+        assert!(HEARTBEAT_SCRIPT.starts_with('('), "an object literal, not a block");
+    }
+
+    #[test]
+    fn every_page_hears_its_insets_and_that_it_is_see_through() {
+        // The owner's monitor at 200%: a 76 px bar on top, the 96 px taskbar below.
+        let pushed = layer_push(&rect(0, 0, 2880, 1800), &rect(0, 76, 2880, 1704), 2.0);
+        assert_eq!(
+            pushed,
+            "window.wallpaperPropertyListener && window.wallpaperPropertyListener.applyUserProperties({ \
+             insettop: { value: 38 }, insetright: { value: 0 }, insetbottom: { value: 48 }, insetleft: { value: 0 }, \
+             seethrough: { value: true } })"
+        );
+    }
+
+    #[test]
+    fn a_reload_on_the_room_reloads_it_in_place() {
+        let on = |url: &str| on_the_room(&url.parse().unwrap());
+        assert!(on("http://127.0.0.1:13180/#/room"));
+        assert!(on("http://127.0.0.1:13180/#/room/ideas"));
+        assert!(on(room_url().unwrap().as_str()));
+        assert!(!on("http://127.0.0.1:13180/#/simple"));
+        assert!(!on("http://127.0.0.1:13180/"));
+        assert!(!on("http://127.0.0.1:13181/#/room"));
+        assert!(!on("about:blank"));
+    }
+
+    #[test]
+    fn a_dimmed_display_is_still_on() {
+        assert!(!display_shows(0));
+        assert!(display_shows(1));
+        assert!(display_shows(2));
+    }
+
+    #[test]
+    fn spotlight_and_slideshows_are_repainted_never_set_again() {
+        // Setting "the picture" again would freeze Spotlight's photo of the
+        // day, or the slideshow's current slide, as a fixed picture.
+        for raised in [false, true] {
+            assert_eq!(restore_by(Some(2), raised), Restore::Repaint, "slideshow, raised {raised}");
+            assert_eq!(restore_by(Some(3), raised), Restore::Repaint, "Spotlight, raised {raised}");
+        }
+        // The old layout keeps its WorkerW's last frame until a plain
+        // picture or colour is set again: the one case it is needed.
+        assert_eq!(restore_by(Some(0), false), Restore::Reapply);
+        assert_eq!(restore_by(Some(1), false), Restore::Reapply);
+        // The newer layout composes the wallpaper itself: nothing to set.
+        assert_eq!(restore_by(Some(0), true), Restore::Repaint);
+        assert_eq!(restore_by(Some(1), true), Restore::Repaint);
+        // Unknown or unreadable is never taken for a plain picture.
+        assert_eq!(restore_by(None, true), Restore::Repaint);
+        assert_eq!(restore_by(None, false), Restore::Repaint);
+        assert_eq!(restore_by(Some(4), false), Restore::Repaint);
+        assert!(background_name(Some(3)).contains("Spotlight"));
+        assert!(background_name(None).contains("unreadable"));
     }
 }

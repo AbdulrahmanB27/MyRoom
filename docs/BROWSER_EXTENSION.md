@@ -30,6 +30,10 @@ IndexedDB:
   (docs/COMPANION.md): the new tab pings `localhost:13180` at boot and
   uses that dataset whenever it's running — same PC, so no sync
   password is involved.
+- In clear mode (Settings → Room → Background → Clear) the new tab
+  shows your desktop picture behind the modules, borrowed from that
+  same companion (`/api/desktop-picture`, docs/COMPANION.md). Without a
+  companion it can't see the picture and shows a quiet gradient.
 - Its data survives "clear browsing data" by default (extension storage
   is only removed when the extension is uninstalled), which makes the
   new-tab copy one of the most durable homes for local data.

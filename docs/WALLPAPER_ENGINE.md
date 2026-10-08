@@ -2,7 +2,9 @@
 
 Room mode is designed to live on the desktop: the wallpaper is the
 interface, and hotspot regions mapped onto it open the modules as
-floating overlays. This document covers packaging it for
+floating overlays — or, in clear mode, your own desktop picture sits
+behind the modules as glass tiles, a dock or widget cards. This
+document covers packaging it for
 [Wallpaper Engine](https://www.wallpaperengine.io/).
 
 **No Wallpaper Engine?** The MyRoom desktop app does this itself: it
@@ -58,11 +60,17 @@ overwrites the app's own stored settings.
   resolution with no OS display scaling, so high-DPI screens need zoom.
   Applied as CSS zoom; hotspot alignment is unaffected.
 - **Theme**: App setting / Light / Dark / Auto / Daylight.
+- **Room style**: App setting / Illustrated room / Clear — clear mode
+  for this wallpaper only, whatever Settings → Room says. Wallpaper
+  Engine can't lend a web wallpaper the Windows desktop picture, so
+  clear mode borrows it from MyRoom for Windows (or the companion) when
+  that runs on the same PC, and shows a quiet gradient otherwise.
 - **Room artwork**: App setting or force a preset.
-- **Show Ideas/Habits/Tasks/Goals/Quotes**: hide a module's hotspot and
-  dashboard widget on the wallpaper.
-- **Show clock on the monitor**: the live clock rendered in the
-  dashboard (monitor) hotspot.
+- **Show Ideas/Habits/Tasks/Goals/Quotes**: hide a module's hotspot (in
+  clear mode its tile, dock button or card) and dashboard widget on the
+  wallpaper.
+- **Show clock**: the live clock rendered in the dashboard (monitor)
+  hotspot — in clear mode on the dashboard's tile, dock button or card.
 - **Weather** + **latitude/longitude**: rain, snow, thunderstorm,
   cloudy, or sunny behind the preset windows (particle kinds only,
   sparse and full-scene, on custom art). Each preset declares what fits
@@ -108,6 +116,12 @@ mouse-only. The shortcut list is still one click away — Settings →
   widget dashboard). **Save room** persists everything locally.
 - The **eye** toggles the always-on faint outlines; without them,
   hotspots only reveal themselves on hover.
+- **Clear mode** (the editor's first dropdown, or Settings → Room →
+  Background → Clear): no artwork — your desktop picture behind the
+  modules, as glass tiles, a dock or widget cards. Tiles start where the
+  room's hotspots are; drag them in the editor (arrow keys nudge a
+  focused one) and **Save room**. The room's own artwork and hotspots
+  are kept, so switching back restores it exactly.
 
 Note: uploading a custom image stores it inside the wallpaper's local
 database (as a data URL), so it survives restarts without touching your

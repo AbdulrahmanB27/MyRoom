@@ -51,6 +51,18 @@ export function useWallpaperEngineBridge(storage: StorageInterface): void {
         if (typeof value === 'boolean') useWeOverrides.getState().setModuleHidden(moduleId, !value)
       }
 
+      // Room style: the illustrated room or clear mode ('app' = the room's own setting).
+      const roomStyle = properties.roomstyle?.value
+      if (typeof roomStyle === 'string') {
+        useWeOverrides
+          .getState()
+          .setBackground(roomStyle === 'room' || roomStyle === 'clear' ? roomStyle : undefined)
+      }
+      // Pushed only by the desktop app, and only when its layer really is
+      // see-through: the desktop's own wallpaper is behind the page.
+      const seeThrough = properties.seethrough?.value
+      if (typeof seeThrough === 'boolean') useWeOverrides.getState().setSeeThrough(seeThrough)
+
       const showClock = properties.showclock?.value
       if (typeof showClock === 'boolean') useWeOverrides.getState().setShowClock(showClock)
 

@@ -54,6 +54,17 @@ monitors get the wallpaper, turn the wallpaper off, performance options.
    → untick those monitors (or untick **Run as wallpaper** for all of
    them). Two wallpapers on one monitor get in each other's way.
 
+## Your own wallpaper instead
+
+Prefer your usual desktop picture — Windows Spotlight, a slideshow, a
+photo? **Settings → Room → Background → Clear** puts it behind your
+modules instead of the illustrated room, as small glass tiles (drag them
+where you like with the pencil), a tidy dock along one edge, or live
+widget cards. It changes whenever Windows changes your wallpaper, and
+switching back brings the room back exactly as it was. The extension and
+Wallpaper Engine borrow the picture from MyRoom for Windows, so they show
+it while the app is running (a plain backdrop otherwise).
+
 ## One room everywhere
 
 The Windows app holds your data. While it's running, the extension and

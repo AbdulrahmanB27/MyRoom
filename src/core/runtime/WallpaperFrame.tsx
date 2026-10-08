@@ -35,10 +35,13 @@ export function WallpaperFrame({ shell, children }: { shell: ShellKind; children
 
   // Always the same element: switching wrappers would remount every shell.
   // The band matches the room's own dark tone in room mode — a bar that
-  // isn't there should reveal night, not a white strip.
+  // isn't there should reveal night, not a white strip. In clear mode the
+  // room has no tone of its own: `room-frame` lets the backdrop rules in
+  // src/styles/index.css make the band transparent, so the desktop picture
+  // (or the desktop itself) runs under the taskbar too.
   return (
     <div
-      className={shell === 'room' ? 'h-full bg-room-bg' : 'h-full bg-canvas'}
+      className={shell === 'room' ? 'room-frame h-full bg-room-bg' : 'h-full bg-canvas'}
       style={{ paddingTop: top || undefined, paddingRight: right || undefined, paddingBottom: bottom || undefined, paddingLeft: left || undefined }}
     >
       {children}

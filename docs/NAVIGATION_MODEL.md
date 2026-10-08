@@ -77,6 +77,39 @@ No camera travel is required for basic navigation.
 ### Rule 5
 Global controls like search and settings remain clearly accessible.
 
+### Clear mode
+The room can step aside for the desktop's own wallpaper: Settings →
+Room → Background → **Clear** (or the room editor's first dropdown; a
+Wallpaper Engine property for that wallpaper alone). No artwork,
+hotspots, day phases or weather — the user's picture (Windows
+Spotlight, a slideshow, a photo) shows behind the modules, which float
+on glass in one of three layouts:
+
+- **Glass tiles** — a small tile per module, starting where its hotspot
+  sits on the illustrated room at this screen size; drag them anywhere
+  in the room editor (arrow keys nudge a focused tile, Shift for bigger
+  steps; *Reset tiles* puts them back).
+- **Dock** — one bar of modules along the chosen edge (left by default;
+  right, top or bottom), the room's controls at its far end. Short of
+  room along its edge (a laptop at 150%, a small window) it folds to its
+  icons — each still named by its tooltip and accessible name — so six
+  modules and the controls stay on screen down to a window about 490px
+  tall.
+- **Widget cards** — each module's live widget on a glass card, stacked
+  down the chosen side and wrapping inward when the screen runs out.
+
+Every shown module gets a tile, dock button or card — registry-driven,
+so a module no hotspot maps (Schedule) still appears — in the same order
+the digits open them (`1`–`9`; the clock, or *Dashboard* with the clock
+off, is `0` and opens the dashboard like the monitor does). Everything
+else is the room's: the same overlays growing out of what was clicked,
+the same keys, the same global controls. Switching back restores the
+illustrated room exactly; its artwork and hotspots are kept. What is
+behind the modules depends on the surface (docs/COMPANION.md → "The
+desktop picture"): the desktop app's wallpaper layer lets Windows draw
+the real desktop; other surfaces on the same PC borrow the picture from
+the companion; anything else shows a quiet gradient.
+
 ## Suggested Room Objects
 
 - file cabinet -> Ideas
@@ -234,7 +267,8 @@ seconds. The global keys that leave the view (Ctrl+K and /, the digits,
 ### Room editor
 
 `Esc` cancels (with the unsaved guard), `Ctrl+S` or `Ctrl+Enter` saves
-the room. The global keys are off while editing; `?` still works.
+the room. The global keys are off while editing; `?` still works. In
+clear mode the arrow keys move a focused tile (Shift for bigger steps).
 
 ### On the desktop wallpaper
 

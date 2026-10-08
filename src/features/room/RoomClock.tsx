@@ -1,39 +1,17 @@
-import { useEffect, useState } from 'react'
+import { cn } from '@/design/cn'
+import { useMinuteNow } from './useMinuteNow'
 import type { RoomHotspot } from './roomConfig'
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
-
-function useMinuteTime(): string {
-  const [now, setNow] = useState(() => timeFormat.format(new Date()))
-  useEffect(() => {
-    const tick = () => setNow(timeFormat.format(new Date()))
-    // Land the first update on the minute boundary, then tick per minute.
-    let interval: ReturnType<typeof setInterval> | undefined
-    const align = setTimeout(() => {
-      tick()
-      interval = setInterval(tick, 60_000)
-    }, (60 - new Date().getSeconds()) * 1000)
-    // A paused wallpaper (desktop app behind a fullscreen app) wakes with
-    // a stale minute; catch up the moment it is visible again.
-    const wake = () => {
-      if (document.visibilityState === 'visible') tick()
-    }
-    document.addEventListener('visibilitychange', wake)
-    return () => {
-      clearTimeout(align)
-      if (interval) clearInterval(interval)
-      document.removeEventListener('visibilitychange', wake)
-    }
-  }, [])
-  return now
-}
+const shortDate = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
 
 /**
  * The live clock on the monitor: a quiet glowing readout centered in the
  * dashboard hotspot, non-interactive so the hotspot underneath still opens.
  */
 export function RoomClock({ hotspot }: { hotspot: RoomHotspot }) {
-  const now = useMinuteTime()
+  const now = timeFormat.format(useMinuteNow())
   return (
     <span
       aria-hidden
@@ -54,6 +32,39 @@ export function RoomClock({ hotspot }: { hotspot: RoomHotspot }) {
         }}
       >
         {now}
+      </span>
+    </span>
+  )
+}
+
+/**
+ * Clear mode's clock: the time over the date, sized for where it sits — a
+ * glass tile, the dock (a narrow column or a row) or the first widget card.
+ * Presentation only; the tile or button around it opens the dashboard.
+ */
+export function ClockFace({ variant }: { variant: 'tile' | 'dock' | 'card' }) {
+  const now = useMinuteNow()
+  return (
+    <span className="flex flex-col items-center leading-none">
+      <span
+        className={cn(
+          'font-display whitespace-nowrap tabular-nums',
+          variant === 'tile' && 'text-[28px]',
+          variant === 'dock' && 'text-[18px]',
+          variant === 'card' && 'text-[34px]',
+        )}
+      >
+        {timeFormat.format(now)}
+      </span>
+      <span
+        className={cn(
+          'whitespace-nowrap text-ink-soft',
+          variant === 'tile' && 'mt-1.5 text-xs',
+          variant === 'dock' && 'mt-1 text-[10px]',
+          variant === 'card' && 'mt-2 text-sm',
+        )}
+      >
+        {(variant === 'card' ? longDate : shortDate).format(now)}
       </span>
     </span>
   )

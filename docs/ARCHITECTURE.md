@@ -203,6 +203,28 @@ Examples:
 - quick add
 - export/import
 - keyboard (the hub's global keys and the shortcut sheet)
+- room (everything room mode draws inside `RoomShell`)
+
+#### `/src/features/room`
+The room's presentation, shell-side only — it never reaches into a
+module (tiles, dock buttons and cards come from the registry and each
+manifest's `widget`). `roomConfig.ts` is the room's config (the
+`core.settings` record with scope `room`, shared by every surface that
+shares storage) and `roomConfigStore.ts` the store every writer in the
+window goes through — Settings → Room, the editor, the hints toggle —
+so the room behind an overlay follows at once; other windows reload it
+on the change feed. The illustrated room: `useRoomStage` (the
+cover-fit stage hotspots are placed on), `RoomStageEditor` (drawing
+hotspots), weather, day phases, overlays. `RoomEditor` is the editor's
+frame and toolbar for both looks, `RoomControls` the global controls,
+`RoomStyleFields` the background/layout/side choices shared by Settings
+and the editor. `clear/` is clear mode: `clearLayout.ts` (pure:
+settings repair, tile geometry, unit-tested), `useClearBackdrop` (what
+is behind the modules on this surface — see-through, the desktop
+picture from the companion via `core/storage/desktopPicture.ts`, or a
+quiet gradient — marked on `<html data-backdrop>`), `ClearBackdrop`,
+and one component per layout (`ClearTiles`, `ClearDock`, `ClearCards`)
+plus `ClearRoom` and `ClearEditorSurface` choosing between them.
 
 ### `/src/adapters`
 Concrete storage implementations.

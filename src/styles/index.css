@@ -34,6 +34,17 @@
   --color-room-glow: #ffb95e;
   --color-room-ink: #f3e7d3;
 
+  /* Glass — clear mode's one material: modules floating over the user's
+     own desktop picture (docs/DESIGN_SYSTEM.md, "Glass"). Tinted enough to
+     stay readable over any photo even where blur is unavailable. */
+  --color-glass: rgb(255 253 248 / 0.7);
+  --color-glass-hover: rgb(255 253 248 / 0.82);
+  --color-glass-edge: rgb(255 255 255 / 0.55);
+  --color-glass-ink: #32291e;
+  --color-glass-ink-soft: #4a3f31;
+  --color-glass-line: rgb(50 41 30 / 0.16);
+  --color-glass-well: rgb(50 41 30 / 0.07);
+
   /* Shape */
   --radius-control: 0.625rem;
   --radius-panel: 1rem;
@@ -41,6 +52,7 @@
   /* Depth */
   --shadow-soft: 0 1px 2px rgb(50 41 30 / 0.05), 0 4px 14px rgb(50 41 30 / 0.07);
   --shadow-lift: 0 2px 4px rgb(50 41 30 / 0.07), 0 10px 28px rgb(50 41 30 / 0.12);
+  --shadow-glass: 0 1px 2px rgb(0 0 0 / 0.1), 0 10px 30px rgb(0 0 0 / 0.18);
 
   /* Motion: fast for interaction, slow for environment, never blocking */
   --duration-interact: 150ms;
@@ -73,6 +85,139 @@
 
   --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px rgb(0 0 0 / 0.4);
   --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.55);
+
+  --color-glass: rgb(24 20 15 / 0.7);
+  --color-glass-hover: rgb(34 28 21 / 0.82);
+  --color-glass-edge: rgb(255 255 255 / 0.12);
+  --color-glass-ink: #f3e7d3;
+  --color-glass-ink-soft: #e2d4be;
+  --color-glass-line: rgb(255 255 255 / 0.14);
+  --color-glass-well: rgb(255 255 255 / 0.08);
+  --shadow-glass: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 30px rgb(0 0 0 / 0.4);
+}
+
+/*
+ * Clear mode (src/features/room/clear). The page paints no room: the
+ * backdrop component says what is behind the modules on <html
+ * data-backdrop> — 'see-through' (the desktop app's layer shows the real
+ * desktop), 'picture' (the desktop picture, borrowed from the companion),
+ * 'quiet' (a plain gradient), or 'boot' (clear mode is expected; nothing
+ * is decided yet) — and the page's own backgrounds step aside.
+ */
+:root {
+  --backdrop-quiet: radial-gradient(130% 90% at 25% 15%, #fbf6ec, #efe6d6 55%, #e2d5bf);
+}
+:root[data-theme='dark'] {
+  --backdrop-quiet: radial-gradient(130% 90% at 25% 15%, #3a2d20, #231a12 55%, #15100b);
+}
+:root[data-backdrop] body,
+:root[data-backdrop] .room-frame {
+  background: transparent;
+}
+/* Over the real desktop there is no page picture for blur to work on, so
+   the tint alone carries readability: a little more of it. */
+:root[data-backdrop='see-through'] {
+  --color-glass: rgb(255 253 248 / 0.82);
+  --color-glass-hover: rgb(255 253 248 / 0.9);
+}
+:root[data-theme='dark'][data-backdrop='see-through'] {
+  --color-glass: rgb(24 20 15 / 0.82);
+  --color-glass-hover: rgb(34 28 21 / 0.9);
+}
+/* Windows' "Transparency effects" off: glass becomes the plain surface. */
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  :root[data-backdrop] {
+    --color-glass: #fffdf8;
+    --color-glass-hover: #efe8db;
+    --color-glass-edge: #e3d8c4;
+  }
+  :root[data-theme='dark'],
+  :root[data-theme='dark'][data-backdrop] {
+    --color-glass: #221c15;
+    --color-glass-hover: #2d251c;
+    --color-glass-edge: #3a3128;
+  }
+  .glass {
+    backdrop-filter: none;
+  }
+}
+
+/* The module accents as glass shows them: drawn toward the glass ink, so
+   an accent-coloured line ("2 overdue") stays readable over a black night
+   photo (light glass) or a white beach (dark glass). Declared here, on
+   the root, so they mix each theme's own accent and ink; the glass
+   utility points the accent tokens at them (a token can't mix itself). */
+:root {
+  --glass-ideas: color-mix(in oklab, var(--color-ideas) 55%, var(--color-glass-ink));
+  --glass-habits: color-mix(in oklab, var(--color-habits) 55%, var(--color-glass-ink));
+  --glass-tasks: color-mix(in oklab, var(--color-tasks) 55%, var(--color-glass-ink));
+  --glass-goals: color-mix(in oklab, var(--color-goals) 55%, var(--color-glass-ink));
+  --glass-quotes: color-mix(in oklab, var(--color-quotes) 55%, var(--color-glass-ink));
+  --glass-schedule: color-mix(in oklab, var(--color-schedule) 55%, var(--color-glass-ink));
+}
+:root[data-theme='dark'] {
+  --glass-ideas: color-mix(in oklab, var(--color-ideas) 60%, var(--color-glass-ink));
+  --glass-habits: color-mix(in oklab, var(--color-habits) 60%, var(--color-glass-ink));
+  --glass-tasks: color-mix(in oklab, var(--color-tasks) 60%, var(--color-glass-ink));
+  --glass-goals: color-mix(in oklab, var(--color-goals) 60%, var(--color-glass-ink));
+  --glass-quotes: color-mix(in oklab, var(--color-quotes) 60%, var(--color-glass-ink));
+  --glass-schedule: color-mix(in oklab, var(--color-schedule) 60%, var(--color-glass-ink));
+}
+
+/* Clear mode's material. Re-points the ink, line, well and accent tokens
+   too, so whatever sits on glass (a module's widget) re-skins without
+   knowing — the same technique as the room's overlay materials. */
+@utility glass {
+  --color-ink: var(--color-glass-ink);
+  --color-ink-soft: var(--color-glass-ink-soft);
+  --color-line: var(--color-glass-line);
+  --color-surface-2: var(--color-glass-well);
+  --color-ideas: var(--glass-ideas);
+  --color-habits: var(--glass-habits);
+  --color-tasks: var(--glass-tasks);
+  --color-goals: var(--glass-goals);
+  --color-quotes: var(--glass-quotes);
+  --color-schedule: var(--glass-schedule);
+  background-color: var(--color-glass);
+  border: 1px solid var(--color-glass-edge);
+  box-shadow: var(--shadow-glass);
+  color: var(--color-glass-ink);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  backdrop-filter: blur(18px) saturate(1.35);
+
+  /* Faded secondary text (text-ink-soft/70, /80) shows at full strength:
+     the photo behind can be as dark (or as bright) as the ink, so there
+     is no contrast to spare for fading. The plain class only — not
+     placeholder: or hover: variants, which colour something else. */
+  & [class^='text-ink-soft/'],
+  & [class*=' text-ink-soft/'] {
+    color: var(--color-ink-soft);
+  }
+
+  /* Keyboard focus that reads on any photo: the ink ring, with a band of
+     the glass on either side of it (the outline paints over the band). */
+  &:focus-visible {
+    outline: 2px solid var(--color-glass-ink);
+    outline-offset: 2px;
+    box-shadow:
+      0 0 0 6px var(--color-glass-hover),
+      var(--shadow-glass);
+  }
+}
+
+/* The clear-mode dock (ClearDock) short of room along its edge — a laptop
+   screen at 150%, a small window: it folds to its icons. Queried on the
+   room box, inside the taskbar's strip. */
+@custom-variant dock-short {
+  @container clear-dock (max-height: 720px) {
+    @slot;
+  }
+}
+@custom-variant dock-narrow {
+  @container clear-dock (max-width: 960px) {
+    @slot;
+  }
 }
 
 /* Room overlays grow out of the hotspot that opened them. */
@@ -97,12 +242,17 @@
 .room-overlay-panel {
   animation: room-overlay-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+/* Clear mode: a new desktop picture fades in over the last one. */
+.clear-backdrop-in {
+  animation: room-fade-in var(--duration-ambient) ease-out both;
+}
 .room-overlay-backdrop {
   animation: room-fade-in 240ms ease-out both;
 }
 @media (prefers-reduced-motion: reduce) {
   .room-overlay-panel,
-  .room-overlay-backdrop {
+  .room-overlay-backdrop,
+  .clear-backdrop-in {
     animation: none;
   }
 }
@@ -192,7 +342,8 @@
 :root[data-motion='reduced'] .room-weather {
   display: none;
 }
-:root[data-motion='reduced'] .room-glow-pulse {
+:root[data-motion='reduced'] .room-glow-pulse,
+:root[data-motion='reduced'] .clear-backdrop-in {
   animation: none;
 }
 
@@ -235,6 +386,25 @@
 [data-tip][data-tip-side='top']::after {
   top: auto;
   bottom: calc(100% + 7px);
+}
+/* Beside the control, for controls stacked against a screen edge (the clear-mode dock). */
+[data-tip][data-tip-side='right']::after,
+[data-tip][data-tip-side='left']::after {
+  top: 50%;
+  transform: translate(0, -50%);
+}
+[data-tip][data-tip-side='right']::after {
+  left: calc(100% + 9px);
+}
+[data-tip][data-tip-side='left']::after {
+  left: auto;
+  right: calc(100% + 9px);
+}
+[data-tip][data-tip-side='right']:hover::after,
+[data-tip][data-tip-side='right']:focus-visible::after,
+[data-tip][data-tip-side='left']:hover::after,
+[data-tip][data-tip-side='left']:focus-visible::after {
+  transform: translate(0, -50%);
 }
 [data-tip][data-tip-align='end']::after {
   left: auto;

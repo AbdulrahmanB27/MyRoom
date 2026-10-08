@@ -130,7 +130,55 @@ Avoid:
 
 - harsh enterprise cards
 - toy-like over-rounding
-- heavy glass effects everywhere
+- heavy glass effects everywhere — glass is clear mode's material only
+  (see "Glass" below), never a general surface
+
+### Glass
+
+Clear mode (docs/NAVIGATION_MODEL.md) floats the modules over the
+user's own desktop picture, which MyRoom neither chose nor can predict:
+a bright beach, a black night sky, a busy forest. One material carries
+that, defined in `src/styles/index.css`:
+
+- **Tokens** (`@theme`, redefined for dark): `--color-glass` (a warm
+  paper tint at 70% — `rgb(255 253 248 / .7)` light, `rgb(24 20 15 / .7)`
+  dark), `--color-glass-hover` (82%), `--color-glass-edge` (the 1px
+  rim), `--color-glass-ink` / `--color-glass-ink-soft`, `--color-glass-line`,
+  `--color-glass-well`, `--shadow-glass`.
+- **`glass` utility** — the tint, rim and shadow plus
+  `backdrop-filter: blur(18px) saturate(1.35)`, and it re-points
+  `--color-ink`, `--color-ink-soft`, `--color-line`, `--color-surface-2`
+  and the six module accents to glass values, so a module's widget
+  dropped on glass re-skins without knowing (the overlay materials'
+  technique). `WidgetShell` takes `variant="glass"`.
+- **Readable without blur.** Blur isn't always there: over the desktop
+  app's see-through layer the picture is drawn by Windows outside the
+  page, so nothing exists for `backdrop-filter` to blur. There
+  (`:root[data-backdrop='see-through']`) the tint rises to 82%. Measured
+  at the 70% tint over the worst photo (pure black under light glass,
+  pure white under dark), no blur: ink 6.7:1 light / 5.6:1 dark, and
+  full-strength `ink-soft` 4.8:1 / 4.7:1. Faded secondary text
+  (`text-ink-soft/70`, `/80`) would fall to 2.8–3.6:1, so inside glass
+  it shows at full strength. Module accents are drawn toward the glass
+  ink (`color-mix` in oklab: 55% accent light, 60% dark), which lifts an
+  accent-coloured line such as Tasks' "2 overdue" from 1.9–3.0:1 to
+  3.3–4.0:1 there and to 4.6:1 or better at the 82% tint — enough for a
+  short label or an icon, not for body text; keep sentences in ink or
+  `ink-soft`.
+- **Focus that reads on any photo.** A focused glass element draws a
+  two-tone ring: a 2px ink outline with a band of the glass tint on
+  both sides (`box-shadow`), so it shows over a black sky and a white
+  beach alike. Controls *inside* a glass bar (the dock) ring on the
+  glass itself.
+- **Reduced transparency** (`prefers-reduced-transparency`, Windows'
+  *Transparency effects* off): glass becomes the plain opaque surface.
+- **Follows the theme, not the hour.** Light/dark glass and the quiet
+  backdrop (`--backdrop-quiet`, the gradient shown when no picture can
+  be borrowed) follow the applied theme — *Daylight* gives day and night
+  for free. The user's picture is never tinted.
+- The accent hairline on top (2px tiles, 3px cards) carries each
+  module's identity, live-tinted by `roomGlow` as on the room's
+  hotspots.
 
 ## Motion Philosophy
 
@@ -239,6 +287,9 @@ Requirements:
 - hit areas should be larger than visible objects
 - only important objects should be clickable
 - global controls should remain outside the fiction of the room
+- in clear mode there is no fiction to stay outside of: the controls
+  turn to glass, float top-right (tiles, cards) or end the dock, and
+  there are no invisible regions to reveal, so no hints toggle
 
 ## Simple Mode Rules
 

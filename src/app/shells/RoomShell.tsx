@@ -1,5 +1,4 @@
-import { Eye, EyeOff, LayoutList, Pencil, Plus, Settings } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
@@ -8,22 +7,27 @@ import { useDayPhase } from '@/core/theme/useDayPhase'
 import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { useWeOverrides } from '@/core/we/weOverrides'
 import { cn } from '@/design/cn'
-import { comboAria, comboText } from '@/design/keyboard'
 import { ShortcutSheetHost } from '@/features/keyboard/ShortcutSheet'
 import { useHubShortcuts } from '@/features/keyboard/useHubShortcuts'
 import { QuickAddHost } from '@/features/quickadd/QuickAddHost'
-import { useQuickAdd } from '@/features/quickadd/quickAddStore'
+import { ClearBackdrop } from '@/features/room/clear/ClearBackdrop'
+import { readClearSettings } from '@/features/room/clear/clearLayout'
+import { ClearRoom } from '@/features/room/clear/ClearRoom'
+import { backdropPending, rememberRoomBackground, unmarkBackdrop } from '@/features/room/clear/useClearBackdrop'
 import { overlayOriginFrom, RoomDashboardOverlay, RoomModuleOverlay, RoomSettingsOverlay, type OverlayOrigin } from '@/features/room/RoomOverlay'
 import { RoomClock } from '@/features/room/RoomClock'
+import { RoomControls } from '@/features/room/RoomControls'
 import { RoomEditor } from '@/features/room/RoomEditor'
 import { defaultRoomConfig, phaseScrims, resolveWallpaper } from '@/features/room/presets'
 import { quadClipPath, quadSvgPoints } from '@/features/room/quad'
-import { createRoomConfigService, DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
+import { DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
+import { loadRoomConfig, saveRoomConfig, updateRoomConfig, useRoomConfig } from '@/features/room/roomConfigStore'
 import { getRoomTarget, type RoomTarget } from '@/features/room/targets'
 import { useAutoWeather } from '@/features/room/useAutoWeather'
 import { useRoomCards } from '@/features/room/useRoomCards'
 import { useRoomGlows } from '@/features/room/useRoomGlows'
 import { useRoomStage } from '@/features/room/useRoomStage'
+import { useShownModules } from '@/features/room/useShownModules'
 import { FULL_SCENE_KINDS, WeatherLayer } from '@/features/room/WeatherLayer'
 import type { RoomCardContent } from '@/core/types'
 
@@ -211,25 +215,29 @@ function HotspotButton({ hotspot, showHint, glow, card, onOpen }: {
  * Room mode: the wallpaper IS the interface. A full-bleed image (preset
  * or user-supplied) with interactive hotspot regions mapped onto it that
  * open modules as floating overlays. Designed to run as a Wallpaper
- * Engine web wallpaper (docs/WALLPAPER_ENGINE.md).
+ * Engine web wallpaper (docs/WALLPAPER_ENGINE.md). In clear mode the
+ * room draws no picture of its own: the desktop's wallpaper shows behind
+ * the modules, laid out as glass tiles, a dock or widget cards
+ * (src/features/room/clear) — same overlays, same keys.
  */
 export function RoomShell() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const storage = useStorage()
-  const configService = useMemo(() => createRoomConfigService(storage, defaultRoomConfig), [storage])
-  const [config, setConfig] = useState<RoomConfig | null>(null)
+  // Shared with Settings → Room and the editor, so a change there shows here at once.
+  const config = useRoomConfig((state) => state.config)
   const [editing, setEditing] = useState(false)
-  const showQuickAdd = useQuickAdd((state) => state.show)
   const glows = useRoomGlows(storage)
   const cards = useRoomCards(storage, LIVE_CARDS)
+  // The boot hint said "clear": hold a see-through blank, not a dark one.
+  const [bootClear] = useState(backdropPending)
 
   // The room's config, reloaded when another window (the desktop app's
   // window, where editing is comfortable) saves it.
   const settingsRevision = useRemoteChanges((state) => state.settings)
   useEffect(() => {
-    void configService.load().then(setConfig)
-  }, [configService, settingsRevision])
+    void loadRoomConfig(storage)
+  }, [storage, settingsRevision])
 
   // Presentation overrides from Wallpaper Engine's properties panel.
   const weHidden = useWeOverrides((state) => state.hiddenModules)
@@ -238,18 +246,23 @@ export function RoomShell() {
   const weWeatherMode = useWeOverrides((state) => state.weatherMode)
   const weWeatherLat = useWeOverrides((state) => state.weatherLat)
   const weWeatherLon = useWeOverrides((state) => state.weatherLon)
+  const weBackground = useWeOverrides((state) => state.background)
   const appHidden = useModuleVisibility((state) => state.hiddenModules)
 
   const baseConfig = config ?? defaultRoomConfig
   const effectiveConfig = weWallpaperId ? { ...baseConfig, wallpaperId: weWallpaperId } : baseConfig
-  const followDaylight = effectiveConfig.followDaylight
+  const clearSettings = readClearSettings(effectiveConfig)
+  const clear = (weBackground ?? clearSettings.background) === 'clear'
+  // Clear mode has no artwork to light: no day phases, no weather, no polling for either.
+  const followDaylight = effectiveConfig.followDaylight && !clear
   const phase = useDayPhase(followDaylight)
   const wallpaper = resolveWallpaper(effectiveConfig, followDaylight ? phase : undefined)
   const scrim = followDaylight && !wallpaper.phaseArt ? phaseScrims[phase] : undefined
-  const { containerRef, stageStyle } = useRoomStage(wallpaper.aspect)
+  // Clear mode measures the stage too: undragged tiles sit where the hotspots are.
+  const { containerRef, stage, stageStyle } = useRoomStage(wallpaper.aspect)
   const modules = registry.getAll().filter((module) => module.supportsHub)
   // What 1–9 open: the modules this room shows, in registry order.
-  const shownModules = modules.filter((module) => !appHidden.includes(module.id) && !weHidden.includes(module.id))
+  const shownModules = useShownModules()
   const section = pathname.split('/')[2] ?? ''
   const overlayOpen =
     section === 'dashboard' || section === 'settings' || modules.some((module) => module.basePath === section)
@@ -262,7 +275,7 @@ export function RoomShell() {
   // support (sun over the midnight study) clamps to that default too.
   const weatherMode = weWeatherMode ?? effectiveConfig.weatherMode
   const autoKind = useAutoWeather(
-    weatherMode === 'auto',
+    weatherMode === 'auto' && !clear,
     weWeatherLat ?? effectiveConfig.weatherLat,
     weWeatherLon ?? effectiveConfig.weatherLon,
   )
@@ -285,17 +298,25 @@ export function RoomShell() {
     enabled: !editing,
   })
 
+  // The next boot's hint (public/boot.js): a clear room starts see-through
+  // instead of dark. The illustrated room drops the hint's mark itself; in
+  // clear mode the backdrop replaces it with what it found.
+  const loaded = config !== null
+  useEffect(() => {
+    if (!loaded) return
+    rememberRoomBackground(clear ? 'clear' : 'room')
+    if (!clear) unmarkBackdrop('boot')
+  }, [loaded, clear])
+  useEffect(() => () => unmarkBackdrop('boot'), [])
+
   async function saveConfig(next: RoomConfig) {
-    setConfig(next)
     setEditing(false)
-    await configService.save(next)
+    await saveRoomConfig(storage, next)
   }
 
   async function toggleHints() {
     if (!config) return
-    const next = { ...config, showHints: !config.showHints }
-    setConfig(next)
-    await configService.save(next)
+    await updateRoomConfig(storage, { showHints: !config.showHints })
   }
 
   // The room is a desktop surface; small screens live in simple mode.
@@ -306,15 +327,58 @@ export function RoomShell() {
   // Hold a calm blank until the stored room arrives — never flash the
   // default wallpaper (or its clock) before the real one on a new tab.
   if (config === null) {
-    return <div className="h-full bg-room-bg" />
+    return <div className={cn('h-full', !bootClear && 'bg-room-bg')} />
   }
 
-  if (editing && config) {
+  if (editing) {
     return (
       <>
-        <RoomEditor config={config} onSave={saveConfig} onCancel={() => setEditing(false)} />
+        <RoomEditor
+          config={config}
+          forcedBackground={weBackground}
+          onSave={saveConfig}
+          onCancel={() => setEditing(false)}
+        />
         <ShortcutSheetHost wallpaperNote />
       </>
+    )
+  }
+
+  // Overlay routes — /room/dashboard and /room/<module>/* — and the hosts both looks share.
+  const overlays = (
+    <>
+      <Routes>
+        <Route index element={null} />
+        <Route path="dashboard" element={<RoomDashboardOverlay />} />
+        <Route path="settings" element={<RoomSettingsOverlay />} />
+        {modules.map((module) => (
+          <Route key={module.id} path={`${module.basePath}/*`} element={<RoomModuleOverlay module={module} />} />
+        ))}
+        <Route path="*" element={null} />
+      </Routes>
+
+      <QuickAddHost />
+      <ShortcutSheetHost wallpaperNote />
+    </>
+  )
+
+  if (clear) {
+    return (
+      // No room tone: the backdrop (or the desktop itself) is the background.
+      <div ref={containerRef} className="relative h-full overflow-hidden">
+        <ClearBackdrop />
+        <ClearRoom
+          settings={clearSettings}
+          config={effectiveConfig}
+          stage={stage}
+          modules={shownModules}
+          glows={glows}
+          showClock={showClock}
+          onEdit={() => setEditing(true)}
+          inert={overlayOpen}
+        />
+        {overlays}
+      </div>
     )
   }
 
@@ -348,7 +412,7 @@ export function RoomShell() {
           />
         )}
         {weatherKind && <WeatherLayer kind={weatherKind} regions={wallpaper.weather?.regions} />}
-        {config?.hotspots.filter((hotspot) => !weHidden.includes(hotspot.target) && !appHidden.includes(hotspot.target)).map((hotspot) => (
+        {config.hotspots.filter((hotspot) => !weHidden.includes(hotspot.target) && !appHidden.includes(hotspot.target)).map((hotspot) => (
           <HotspotButton
             key={hotspot.id}
             hotspot={hotspot}
@@ -369,75 +433,14 @@ export function RoomShell() {
       </div>
 
       {/* Global controls: quiet until hovered, outside the fiction of the room */}
-      <div
+      <RoomControls
+        tone="room"
+        hints={{ shown: config.showHints, onToggle: () => void toggleHints() }}
+        onEdit={() => setEditing(true)}
         inert={overlayOpen}
-        className="absolute top-3 right-3 z-10 flex gap-1.5 opacity-40 transition-opacity duration-300 hover:opacity-100"
-      >
-        <button
-          type="button"
-          data-tip={`Quick add — capture an idea, task, or quote · ${comboText('n')}`}
-          aria-label="Quick add"
-          aria-keyshortcuts={comboAria('n')}
-          onClick={showQuickAdd}
-          className="flex size-9 items-center justify-center rounded-control border border-white/15 bg-black/35 transition-colors duration-150 hover:bg-black/55"
-        >
-          <Plus className="size-4" />
-        </button>
-        <button
-          type="button"
-          data-tip="Edit room — wallpaper and hotspots"
-          aria-label="Edit room"
-          onClick={() => setEditing(true)}
-          className="flex size-9 items-center justify-center rounded-control border border-white/15 bg-black/35 transition-colors duration-150 hover:bg-black/55"
-        >
-          <Pencil className="size-4" />
-        </button>
-        <button
-          type="button"
-          data-tip={config?.showHints ? 'Hide hotspot outlines' : 'Show hotspot outlines'}
-          aria-label="Toggle hotspot hints"
-          onClick={toggleHints}
-          className="flex size-9 items-center justify-center rounded-control border border-white/15 bg-black/35 transition-colors duration-150 hover:bg-black/55"
-        >
-          {config?.showHints ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
-        </button>
-        <button
-          type="button"
-          data-tip={`Settings · ${comboText(',')}`}
-          data-tip-align="end"
-          aria-label="Open settings"
-          aria-keyshortcuts={comboAria(',')}
-          onClick={() => navigate('/room/settings')}
-          className="flex size-9 items-center justify-center rounded-control border border-white/15 bg-black/35 transition-colors duration-150 hover:bg-black/55"
-        >
-          <Settings className="size-4" />
-        </button>
-        <button
-          type="button"
-          data-tip={`Simple mode — the same modules as a fast list · ${comboText('m')}`}
-          data-tip-align="end"
-          aria-label="Open simple mode"
-          aria-keyshortcuts={comboAria('m')}
-          onClick={() => navigate('/simple')}
-          className="flex size-9 items-center justify-center rounded-control border border-white/15 bg-black/35 transition-colors duration-150 hover:bg-black/55"
-        >
-          <LayoutList className="size-4" />
-        </button>
-      </div>
+      />
 
-      {/* Overlay routes: /room/dashboard and /room/<module>/* */}
-      <Routes>
-        <Route index element={null} />
-        <Route path="dashboard" element={<RoomDashboardOverlay />} />
-        <Route path="settings" element={<RoomSettingsOverlay />} />
-        {modules.map((module) => (
-          <Route key={module.id} path={`${module.basePath}/*`} element={<RoomModuleOverlay module={module} />} />
-        ))}
-        <Route path="*" element={null} />
-      </Routes>
-
-      <QuickAddHost />
-      <ShortcutSheetHost wallpaperNote />
+      {overlays}
     </div>
   )
 }

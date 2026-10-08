@@ -102,6 +102,115 @@ WebView2's composited output), not by evaluating script in it — and
 `document.visibilityState` after every state change is the first thing
 to check. Lifecycle-state commands are not visibility-neutral.
 
+## A paused wallpaper could lose its frame, and nothing looked at the screen (2026-10-01)
+
+### Problem
+The desktop wallpaper turned black "after locking the laptop or long
+periods of not using it", and stayed black. Nothing in `desktop.log`
+said so: every check the app had passed.
+
+### Root Cause
+A covered room is frozen at a debugger breakpoint, and its last frame
+lives in WebView2's GPU process — which standby, a lock or a driver
+hiccup can take away (a GPU-process crash 96 s after a wake, with the
+room frozen, left no trace). Every check asked the *page* — the
+heartbeat, `document.visibilityState` — and a page with no frame on
+screen answers like a healthy one. Nothing looked at what people see.
+The first fix (sample the screen, repair a flat one) then hit two traps
+of its own in review:
+- **A flat screen can be the content.** Simple mode, a module opened
+  full screen (`bg-canvas`), the room's loading blank and dark video
+  frames are flat on purpose — and the WebView2 background was
+  `#18140f`, exactly the dark theme's canvas, so a module being read was
+  logged as "no frame up", reloaded and re-attached.
+- **Reloading by navigating to the URL the page already shows does
+  nothing.** `navigate(".../#/room")` on a page at `.../#/room` is a
+  same-document fragment change; on `#/room/ideas` it only closes the
+  module. The ladder's "reload" and the heartbeat's had never reloaded.
+Around them: a ladder that ran out never started again, the display
+going off (no lock) went unnoticed so looks ran on a dark panel, an
+attach that failed gave up for the session, and re-attach requests had
+no pace.
+
+### Correct Solution
+`wallpaper.rs` samples the screen (GDI, plain `SRCCOPY`) after every
+un-pause, standby, GPU-process loss, display-on and attach, and once a
+minute. Only two flat colours climb the repair ladder — black and the
+WebView2 background, now `#040614`, at least 16 per channel from every
+theme token (a unit test holds the token list); any other flat colour,
+or black over a playing video without a GPU loss, is logged once and
+left alone. `reload` uses `WebviewWindow::reload()` when the page is on
+`#/room…` and navigates only from elsewhere (asking the URL on the main
+thread: from the power thread it would wait on a thread that may be
+waiting on `HEARTBEATS`). A spent ladder restarts on news that can lose
+a frame (standby, GPU loss, display on), on an uncover only if such news
+or a pause of a minute or more came since it ran out, or after the
+re-attach cooldown — and a layer the ladder's own re-attach put up that
+shows the same failure colour goes straight to spent;
+`GUID_CONSOLE_DISPLAY_STATE` pauses looks while the display is off;
+re-attaches back off 10 s → 10 min, starting over only for a request ten
+quiet minutes after the last re-attach (a look finding the room used to
+reset it — and the look 10 s after every attach always did); a failed
+attach is retried every 5 s with no WorkerW, backing off 10 s → 10 min
+when the WorkerW is there but a webview won't build, with the static
+picture restored meanwhile.
+
+The lock screen picture is not a separate desktop — ask the session, not
+`OpenInputDesktop`. Only the password prompt runs on Winlogon's desktop,
+which `OpenInputDesktop` cannot open; the picture before it is an app on
+the ordinary desktop. So `session_locked()` saw a locked laptop as
+unlocked until a key opened the prompt, and logged "session unlocked"
+when the prompt closed back to the picture (the laptop going back to
+sleep) while Windows still said locked. It now asks `WTSQuerySessionInformationW(WTSSessionInfoEx)`
+(`SessionFlags == WTS_SESSIONSTATE_LOCK`) first and keeps
+`OpenInputDesktop` as the fallback (UAC's secure desktop, or the session
+not answering).
+
+### Rule
+A self-check that acts on what it sees needs two lists, not one: what a
+failure looks like, and what the product legitimately shows that looks
+the same — and the app's own fallback colours must be chosen *outside*
+the design tokens, with a test that says so. A "reload" is verified by
+the page actually reloading (a fresh `load` event), never by the call
+returning: navigating to the current URL is not a reload. A backoff is
+reset only by the thing it paces going quiet, never by a check that
+runs after every attempt. "Is the session locked?" is the session's
+question (WTS), not the input desktop's.
+
+## A desktop picture that failed once stayed failed until Windows changed it (2026-10-08)
+
+### Problem
+Review of clear mode: if the borrowed desktop picture didn't load (the
+companion restarting, the file caught mid-rewrite), the backdrop kept
+the old picture — or the plain gradient on a first load — until the
+next wallpaper change, about a day with Spotlight. Settings also said
+"Windows isn't showing a picture" when the real cause was an older
+companion without the route.
+
+### Root Cause
+Three places each assumed the happy path. The page retried only when
+the picture URL changed, and polling returned the same version, so the
+URL never did. Both servers marked a read that raced Windows rewriting
+the file `immutable`, so even a retry would have got the cached bad
+bytes back. And the client folded "404 from an older companion" and "no
+answer" into the same `{ available: false }` as "no picture".
+
+### Correct Solution
+`ClearBackdrop` retries a failed decode with backoff (2 s doubling to a
+minute, a cache-busting query) and keeps the last good picture up. The
+image route sends `immutable` and an `etag` only for a settled read (as
+many bytes as the size said, the file still that version afterwards),
+`no-cache` otherwise — Node and Rust alike, with a Rust race test.
+`getDesktopPicture` maps 404 to `outdated`, the hook keeps
+`unreachable` for no answer, and Settings → Room has copy for each.
+
+### Rule
+A response marked `immutable` must be proven to be the thing its URL
+names — check what was read against what was promised. A loader that
+retries only on a new input never retries a transient failure of the
+same input. A status line has one reason per cause; "unavailable" is
+not a bucket for every failure.
+
 ## A byte-order mark turned `companion.json` into "corrupt", and the next save dropped the password (2026-09-19)
 
 ### Problem

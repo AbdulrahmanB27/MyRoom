@@ -25,6 +25,14 @@ interface WeOverridesState {
   weatherMode?: 'off' | 'rain' | 'snow' | 'thunder' | 'cloudy' | 'sunny' | 'auto'
   weatherLat?: number
   weatherLon?: number
+  /** Room style forced by the WE panel ('Room style'); undefined = app setting. */
+  background?: 'room' | 'clear'
+  /**
+   * The host draws the desktop's own wallpaper behind this page: the
+   * desktop app's wallpaper layer, when its see-through check passed.
+   * Clear mode then paints no backdrop of its own.
+   */
+  seeThrough: boolean
   setHosted: () => void
   setModuleHidden: (moduleId: string, hidden: boolean) => void
   setWallpaperId: (wallpaperId?: string) => void
@@ -32,6 +40,8 @@ interface WeOverridesState {
   setShowClock: (showClock?: boolean) => void
   setWeatherMode: (weatherMode?: 'off' | 'rain' | 'snow' | 'thunder' | 'cloudy' | 'sunny' | 'auto') => void
   setWeatherCoords: (coords: { lat?: number; lon?: number }) => void
+  setBackground: (background?: 'room' | 'clear') => void
+  setSeeThrough: (seeThrough: boolean) => void
 }
 
 export const useWeOverrides = create<WeOverridesState>((set) => ({
@@ -42,6 +52,7 @@ export const useWeOverrides = create<WeOverridesState>((set) => ({
   insetRight: 0,
   insetBottom: 0,
   insetLeft: 0,
+  seeThrough: false,
   setHosted: () => set({ hosted: true }),
   setModuleHidden: (moduleId, hidden) =>
     set((state) => ({
@@ -52,6 +63,8 @@ export const useWeOverrides = create<WeOverridesState>((set) => ({
   setWallpaperId: (wallpaperId) => set({ wallpaperId }),
   setShowClock: (showClock) => set({ showClock }),
   setWeatherMode: (weatherMode) => set({ weatherMode }),
+  setBackground: (background) => set({ background }),
+  setSeeThrough: (seeThrough) => set({ seeThrough }),
   // WE pushes lat/lon as separate properties — merge per axis so one
   // push never clobbers the other ('in' lets an empty field clear).
   setWeatherCoords: (coords) =>

@@ -8,6 +8,7 @@ import { randomInt, timingSafeEqual } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { createServer } from 'node:http'
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync, existsSync } from 'node:fs'
+import { open } from 'node:fs/promises'
 import { hostname, networkInterfaces } from 'node:os'
 import { dirname, extname, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -310,7 +311,53 @@ export function isAllowedOrigin(origin, hostHeader) {
   }
 }
 
-export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, staticDir, lan, discoverCandidates } = {}) {
+// ---- the desktop picture ---------------------------------------------------
+// Clear mode shows the modules over the desktop's own wallpaper. Pages
+// that cannot see through to the desktop (the new tab, Wallpaper Engine, a
+// browser tab, the desktop app when see-through fails) borrow it from here.
+// Windows keeps a copy of whatever the desktop shows — Spotlight, a
+// slideshow, a picture — in TranscodedWallpaper and rewrites it on every
+// change. Read-only (never writes, never touches the registry), answered
+// to this PC only and never relayed: it is this PC's picture, not room data.
+
+/** Windows' own copy of the current desktop picture; undefined off Windows. */
+function defaultDesktopPicture() {
+  return process.platform === 'win32' && process.env.APPDATA
+    ? join(process.env.APPDATA, 'Microsoft', 'Windows', 'Themes', 'TranscodedWallpaper')
+    : undefined
+}
+
+/** Whether `bytes` holds this ASCII text at `at` — byte by byte, so a Uint8Array works as well as a Buffer. */
+const asciiAt = (bytes, at, text) => [...text].every((char, index) => bytes[at + index] === char.charCodeAt(0))
+
+/** The image type a file's first bytes announce (the file has no extension), or undefined. */
+export function sniffImageType(head) {
+  if (!head || head.length < 2) return undefined
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'image/jpeg'
+  if (head.length >= 4 && head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) return 'image/png'
+  if (head.length >= 12 && asciiAt(head, 0, 'RIFF') && asciiAt(head, 8, 'WEBP')) return 'image/webp'
+  if (head[0] === 0x42 && head[1] === 0x4d) return 'image/bmp'
+  return undefined
+}
+
+/** Whether an If-None-Match header names this entity tag (weak or strong, or `*`). */
+function etagMatches(header, etag) {
+  if (typeof header !== 'string') return false
+  return header.split(',').some((tag) => {
+    const value = tag.trim().replace(/^W\//, '')
+    return value === '*' || value === etag
+  })
+}
+
+export function createCompanionServer({
+  port = DEFAULT_PORT,
+  host,
+  dataFile,
+  staticDir,
+  lan,
+  discoverCandidates,
+  desktopPictureFile = defaultDesktopPicture(),
+} = {}) {
   // ---- LAN sharing -------------------------------------------------------
   // Off = localhost only (nothing on the network can see the server).
   // On = bound to 0.0.0.0 so devices on the same Wi-Fi share this data,
@@ -452,6 +499,46 @@ export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, sta
   async function readBody(req) {
     const raw = await readRawBody(req)
     return raw.length ? JSON.parse(raw.toString('utf8')) : undefined
+  }
+
+  /**
+   * The picture on this PC's desktop right now: `{ version, type, size,
+   * bytes?, settled }` (bytes only when asked for), or undefined when there
+   * is none to show — no file, an empty one, or a format browsers can't
+   * draw. The version is the file's modified time and size, so it moves on
+   * every Spotlight rotation or slideshow step. `settled`: the read didn't
+   * race Windows rewriting the file — as many bytes as the size said, and
+   * the file still that version once read.
+   */
+  async function readDesktopPicture(withBytes) {
+    if (!desktopPictureFile) return undefined
+    let handle
+    try {
+      handle = await open(desktopPictureFile, 'r')
+      const stats = await handle.stat()
+      if (!stats.isFile() || stats.size === 0) return undefined
+      let bytes
+      let head
+      if (withBytes) {
+        bytes = await handle.readFile()
+        head = bytes
+      } else {
+        head = Buffer.alloc(12)
+        const { bytesRead } = await handle.read(head, 0, 12, 0)
+        head = head.subarray(0, bytesRead)
+      }
+      const type = sniffImageType(head)
+      if (!type) return undefined
+      const version = `${Math.trunc(stats.mtimeMs)}-${stats.size}`
+      const after = await handle.stat()
+      const settled =
+        (bytes === undefined || bytes.length === stats.size) && `${Math.trunc(after.mtimeMs)}-${after.size}` === version
+      return { version, type, size: bytes?.length ?? stats.size, bytes, settled }
+    } catch {
+      return undefined
+    } finally {
+      await handle?.close().catch(() => undefined)
+    }
   }
 
   /**
@@ -646,6 +733,35 @@ export function createCompanionServer({ port = DEFAULT_PORT, host, dataFile, sta
     if (pathname === '/api/discover' && req.method === 'GET') {
       return json(res, 200, { found: await discover() })
     }
+    // The desktop picture (clear mode) belongs to the PC it is on: never to
+    // another device, however paired, and never relayed to a followed PC.
+    if (pathname === '/api/desktop-picture' || pathname === '/api/desktop-picture/image') {
+      if (!local) return json(res, 403, { error: 'the desktop picture stays on its own PC' })
+      if (pathname === '/api/desktop-picture' && req.method === 'GET') {
+        const picture = await readDesktopPicture(false)
+        return json(res, 200, picture ? { available: true, version: picture.version, type: picture.type } : { available: false })
+      }
+      if (pathname === '/api/desktop-picture/image' && (req.method === 'GET' || req.method === 'HEAD')) {
+        const picture = await readDesktopPicture(req.method === 'GET')
+        if (!picture) return json(res, 404, { error: 'no desktop picture' })
+        const etag = `"${picture.version}"`
+        // A URL naming this version can be kept for good; anything else must ask again.
+        const asked = new URL(req.url, 'http://localhost').searchParams.get('v')
+        const headers = {
+          etag,
+          'cache-control': asked === picture.version ? 'private, max-age=31536000, immutable' : 'no-cache',
+        }
+        if (etagMatches(req.headers['if-none-match'], etag)) {
+          res.writeHead(304, headers)
+          return res.end()
+        }
+        // A read that raced a rewrite is sent but never named or kept: no
+        // entity tag to revalidate it by, and asked about again next time.
+        const caching = picture.settled ? headers : { 'cache-control': 'no-cache' }
+        res.writeHead(200, { ...caching, 'content-type': picture.type, 'content-length': picture.size })
+        return res.end(picture.bytes)
+      }
+    }
     if (pathname === '/api/lan' && req.method === 'POST') {
       const body = await readBody(req)
       if (body?.password !== undefined) {
@@ -793,6 +909,8 @@ if (isMain) {
     lan: process.argv.includes('--lan') ? true : undefined,
     dataFile: arg('--data') ?? join(appData, 'MyRoom', 'data.json'),
     staticDir: arg('--dir') ?? resolve(dirname(fileURLToPath(import.meta.url)), '..', 'dist'),
+    // Clear mode's desktop picture; defaults to Windows' own copy (TranscodedWallpaper).
+    desktopPictureFile: arg('--desktop-picture'),
   })
   companion
     .start()
