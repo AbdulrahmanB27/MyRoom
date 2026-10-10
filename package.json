@@ -1,7 +1,7 @@
 {
   "name": "myroom",
   "private": true,
-  "version": "0.1.7",
+  "version": "0.1.8",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -17,7 +17,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "check:lock": "npx -y npm@10 ci --dry-run --ignore-scripts"
   },
   "dependencies": {
     "idb": "^8.0.0",

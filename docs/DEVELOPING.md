@@ -59,7 +59,14 @@ the companion. Details in [COMPANION.md](COMPANION.md).
 ## Publishing a version
 
 1. Raise `version` in `package.json`, `desktop/src-tauri/tauri.conf.json`
-   and `desktop/src-tauri/Cargo.toml`; run `npm test`; commit.
+   and `desktop/src-tauri/Cargo.toml`; run `npm test` and
+   `npm run check:lock`; commit. The release build starts with `npm ci`
+   (npm 10, Node 22), which refuses a lock file out of step with
+   `package.json` — and an `npm install` on this Windows machine can
+   leave one so: it never downloads Tailwind's WebAssembly fallback, so
+   two of the packages bundled inside it went unrecorded (from 0.1.2
+   on), and `npm ci` stopped the release builds. `check:lock` runs CI's
+   exact check.
 2. Tag and push the tag:
 
    ```powershell

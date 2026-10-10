@@ -1035,3 +1035,34 @@ Before trusting what the session's shell says about per-user state —
 registry, startup entries, a process's lifetime — check it from outside
 that shell. Keep a user's wish in the app's own data, never read back
 from a system entry that something else can remove.
+
+## Release builds stopped at `npm ci`: the lock file was missing packages bundled in a fallback (2026-10-10)
+
+### Problem
+GitHub's release build failed at its first step for the owner's recent
+versions: `npm ci` — "package.json and package-lock.json … are in sync
+… Missing: @emnapi/core@1.11.3, @emnapi/runtime, @emnapi/wasi-threads,
+tslib from lock file". Nobody saw it: the build can't be watched from
+the dev machine (private repo, no `gh`), and the local build uses
+`npm install`, which doesn't care.
+
+### Root Cause
+`@tailwindcss/oxide-wasm32-wasi`, an optional platform fallback, bundles
+its dependencies. An `npm install` on this Windows machine never
+downloads it (wrong CPU), so it recorded only some of the bundled
+packages; `@emnapi/core` and `@emnapi/runtime` were missing from the
+lock since 0.1.2. `npm ci` (npm 10 on CI, npm 11 here alike) builds its
+own idea of the tree and refuses the gap. Regenerating with
+`npm install --package-lock-only` reproduced the same gap; only a lock
+resolved from scratch recorded them.
+
+### Correct Solution
+The two entries, taken from a lock resolved from scratch in a scratch
+folder, spliced into the real one (versions otherwise untouched);
+verified with a real `npm@10 ci` in a clean folder. `npm run
+check:lock` (`npx npm@10 ci --dry-run`) is now a release step.
+
+### Rule
+A release is not done when the tag is pushed: run CI's own install
+check (`npm run check:lock`) before tagging, and ask the owner whether
+the downloads appeared when the run can't be seen.
