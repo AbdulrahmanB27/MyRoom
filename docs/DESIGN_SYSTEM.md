@@ -228,6 +228,15 @@ All modules should prefer shared components for:
 - key caps: `Kbd` for one key, `KbdCombo` for a combo in the platform's
   words (`mod+k` reads Ctrl K, ⌘ K on a Mac); in a tooltip or placeholder,
   `comboText()` from `@/design/keyboard`
+- reordering: every drag-to-reorder goes through `useDragReorder`
+  (`src/design/useDragReorder.ts`) — rows, chips and wrapping cards
+  alike. The dragged item follows the pointer and the others make room;
+  a press that hasn't moved 4px is still a click; the arrow keys move a
+  focused handle's item. A list that is sorted some other way (by date,
+  by priority) shows no grips at all, rather than grips that do nothing.
+  A grip is a `GripVertical` icon with `data-tip="Drag to reorder"` and
+  an `aria-label` naming the item ("Move Reading"); while dragging, the
+  item is lifted (`data-dragging` → the lift shadow).
 
 ## Keyboard
 
