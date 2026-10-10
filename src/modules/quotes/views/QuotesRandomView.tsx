@@ -59,7 +59,7 @@ export function QuotesRandomView() {
         </blockquote>
       </Panel>
       <div className="flex items-center justify-center gap-2">
-        <Button variant="primary" onClick={() => draw(quote.id)}>
+        <Button variant="primary" onClick={() => draw(quote.id)} data-tip="Draw another quote at random">
           <Shuffle className="size-4" /> Another
         </Button>
         <Button
@@ -77,7 +77,7 @@ export function QuotesRandomView() {
         </Button>
         <Button
           variant="ghost"
-          title="A pinned quote holds the board until you unpin it"
+          data-tip="A pinned quote holds the board until you unpin it"
           onClick={async () => {
             const updated = await service.togglePinned(quote.id)
             setQuote(updated)

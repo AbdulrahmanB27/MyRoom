@@ -258,11 +258,13 @@ One step back per press — the first that applies:
 5. the shell: a room overlay closes; simple mode goes Home
 6. otherwise whatever has focus is let go.
 
-Unsaved work takes one more press: the first Escape over unsaved changes
-(a detail view, the room editor, a day's note, a quote being added) only
-says *Unsaved changes — Esc again to discard, Ctrl+S to save* for three
-seconds. The global keys that leave the view (Ctrl+K and /, the digits,
-`,`, `M`) wait the same way.
+Leaving never loses typing: detail views, a day's note and every
+capture field keep what was typed as a draft and bring it back next time
+(a detail view says *Draft restored* and offers Discard). So Escape just
+leaves them. The room editor is the exception — its unsaved changes take
+one more press: the first Escape only says *Unsaved changes — Esc again
+to discard, Ctrl+S to save* for three seconds, and the global keys that
+leave the view (Ctrl+K and /, the digits, `,`, `M`) wait the same way.
 
 ### Room editor
 
@@ -274,7 +276,11 @@ clear mode the arrow keys move a focused tile (Shift for bigger steps).
 
 The desktop app forwards keys to the room after a click on it; they stay
 the room's until a click lands anywhere else (an icon, the taskbar,
-another window). Wallpaper Engine blocks keyboard input to an imported
+another window). A right-click on one of the room's text fields opens
+its menu — spelling suggestions for a misspelt word, *Add to
+dictionary*, undo, cut, copy, paste — drawn in the page; arrows, Enter
+and Escape work in it. With the desktop icons shown, a click where the
+room has nothing is the desktop's (the keyboard goes to Explorer). Wallpaper Engine blocks keyboard input to an imported
 wallpaper (docs/WALLPAPER_ENGINE.md): there the room is mouse-only, and
 the sheet opens from Settings.
 

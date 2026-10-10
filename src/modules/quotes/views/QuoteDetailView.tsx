@@ -1,14 +1,23 @@
 import { Archive, ArchiveRestore, ArrowLeft, Check, Heart, Pin } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { LinkedItemsPanel } from '@/core/links/LinkedItemsPanel'
-import { Button, Input, Panel, SectionHeader, TagInput, Textarea, UnsavedNotice } from '@/design/components'
+import { useDraftedForm } from '@/core/drafts/useDraft'
+import { Button, DraftNotice, Input, Panel, SectionHeader, TagInput, Textarea } from '@/design/components'
 import { cn } from '@/design/cn'
-import { keepTyped } from '@/core/utils/drafts'
 import { useUnsavedEscape } from '@/design/keyboard'
 import { useQuotesService } from '../hooks/useQuotes'
+
+interface Draft {
+  text: string
+  author: string
+  source: string
+  theme: string
+  occasion: string
+  tags: string[]
+}
 
 export function QuoteDetailView() {
   const { quoteId = '' } = useParams()
@@ -25,58 +34,46 @@ export function QuoteDetailView() {
     { keepPrevious: true },
   )
 
-  const [text, setText] = useState('')
-  const [author, setAuthor] = useState('')
-  const [source, setSource] = useState('')
-  const [theme, setTheme] = useState('')
-  const [occasion, setOccasion] = useState('')
-  const [tags, setTags] = useState<string[]>([])
-  const [saved, setSaved] = useState(false)
   const themes = useAsyncValue(() => service.listThemes(), [service]) ?? []
   const occasions = useAsyncValue(() => service.listOccasions(), [service]) ?? []
 
-  // What the last save sent: its reload keeps anything typed since (keepTyped).
-  const sent = useRef<{ text: string; author: string; source: string }>(undefined)
-
-  useEffect(() => {
-    if (quote) {
-      const snapshot = sent.current
-      sent.current = undefined
-      setText((current) => keepTyped(current, snapshot?.text, quote.text))
-      setAuthor((current) => keepTyped(current, snapshot?.author, quote.author))
-      setSource((current) => keepTyped(current, snapshot?.source, quote.source))
-      setTheme(quote.theme)
-      setOccasion(quote.occasion)
-      setTags(quote.tags)
-    }
-  }, [quote])
-
-  const dirty = Boolean(
-    quote &&
-      (text !== quote.text ||
-        author !== quote.author ||
-        source !== quote.source ||
-        theme !== quote.theme ||
-        occasion !== quote.occasion ||
-        tags.join('\u0000') !== quote.tags.join('\u0000')),
+  // The stored quote in the form's shape; unsaved edits stay a draft if you leave.
+  const stored = useMemo<Draft | null>(
+    () =>
+      quote
+        ? {
+            text: quote.text,
+            author: quote.author,
+            source: quote.source,
+            theme: quote.theme,
+            occasion: quote.occasion,
+            tags: quote.tags,
+          }
+        : null,
+    [quote],
   )
+  const { draft, setDraft, dirty, restored, discard, save: saveDraft } = useDraftedForm('quotes.quote', quote?.id, stored)
+  const [saved, setSaved] = useState(false)
+  const edit = (patch: Partial<Draft>) => draft && setDraft({ ...draft, ...patch })
+  // A quote needs its words: until it has them, the edit waits as a draft.
+  const savable = dirty && Boolean(draft?.text.trim())
 
   async function save() {
-    if (!quote || !dirty) return
-    sent.current = { text, author, source }
-    await service.updateQuote(quote.id, { text, author, source, theme, occasion, tags })
+    if (!quote || !savable) return
+    await saveDraft((value) => service.updateQuote(quote.id, value))
     refresh()
     setSaved(true)
     setTimeout(() => setSaved(false), 1500)
   }
 
-  // Esc goes back to the library like the Quotes button does; Ctrl+S saves.
-  const confirming = useUnsavedEscape({ dirty, onLeave: () => navigate(base), onSave: () => void save() })
+  // Esc goes back to the library like the Quotes button does — an unsaved edit stays as a draft; Ctrl+S saves.
+  useUnsavedEscape({ dirty, kept: true, onLeave: () => navigate(base), onSave: () => void save() })
 
-  if (quote === undefined) {
+  // Loading — and for the moment between the record arriving and its form filling in.
+  if (quote === undefined || (quote && !draft)) {
     return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
   }
-  if (quote === null) {
+  if (quote === null || !draft) {
     return (
       <div className="py-10 text-center text-sm text-ink-soft">
         This quote no longer exists.{' '}
@@ -115,7 +112,7 @@ export function QuoteDetailView() {
           <Button
             size="sm"
             variant="ghost"
-            title="A pinned quote holds the board until you unpin it"
+            data-tip="A pinned quote holds the board until you unpin it"
             onClick={async () => {
               await service.togglePinned(quote.id)
               refresh()
@@ -131,6 +128,8 @@ export function QuoteDetailView() {
             <Button
               size="sm"
               variant="ghost"
+              data-tip="Back onto the lists"
+              data-tip-align="end"
               onClick={async () => {
                 await service.restoreQuote(quote.id)
                 refresh()
@@ -142,6 +141,8 @@ export function QuoteDetailView() {
             <Button
               size="sm"
               variant="ghost"
+              data-tip="Off the lists, never deleted — Archived has it if you want it back"
+              data-tip-align="end"
               onClick={async () => {
                 await service.archiveQuote(quote.id)
                 navigate(base)
@@ -150,11 +151,16 @@ export function QuoteDetailView() {
               <Archive className="size-4" /> Archive
             </Button>
           )}
-          <Button size="sm" variant="primary" disabled={!dirty} onClick={save}>
+          <Button size="sm" variant="primary" disabled={!savable} onClick={save}>
             {saved ? <Check className="size-4" /> : null}
             {saved ? 'Saved' : 'Save'}
           </Button>
-          <UnsavedNotice show={confirming} className="absolute top-full right-0 z-10 mt-2" />
+          <DraftNotice
+            show={dirty}
+            restored={restored}
+            onDiscard={discard}
+            className="absolute top-full right-0 z-10 mt-1.5"
+          />
         </div>
       </div>
 
@@ -162,8 +168,8 @@ export function QuoteDetailView() {
         <div>
           <span className="mb-1.5 block text-xs font-medium text-ink-soft">The words</span>
           <Textarea
-            value={text}
-            onChange={(event) => setText(event.target.value)}
+            value={draft.text}
+            onChange={(event) => edit({ text: event.target.value })}
             rows={4}
             aria-label="Quote text"
             className="font-display text-lg leading-snug"
@@ -172,13 +178,13 @@ export function QuoteDetailView() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <span className="mb-1.5 block text-xs font-medium text-ink-soft">Author</span>
-            <Input value={author} onChange={(event) => setAuthor(event.target.value)} aria-label="Author" />
+            <Input value={draft.author} onChange={(event) => edit({ author: event.target.value })} aria-label="Author" />
           </div>
           <div>
             <span className="mb-1.5 block text-xs font-medium text-ink-soft">Source</span>
             <Input
-              value={source}
-              onChange={(event) => setSource(event.target.value)}
+              value={draft.source}
+              onChange={(event) => edit({ source: event.target.value })}
               placeholder="Book, talk, letter…"
               aria-label="Source"
             />
@@ -186,8 +192,8 @@ export function QuoteDetailView() {
           <div>
             <span className="mb-1.5 block text-xs font-medium text-ink-soft">Theme</span>
             <Input
-              value={theme}
-              onChange={(event) => setTheme(event.target.value)}
+              value={draft.theme}
+              onChange={(event) => edit({ theme: event.target.value })}
               list="quote-themes"
               placeholder="discipline, craft, patience…"
               aria-label="Theme"
@@ -201,8 +207,8 @@ export function QuoteDetailView() {
           <div>
             <span className="mb-1.5 block text-xs font-medium text-ink-soft">Occasion</span>
             <Input
-              value={occasion}
-              onChange={(event) => setOccasion(event.target.value)}
+              value={draft.occasion}
+              onChange={(event) => edit({ occasion: event.target.value })}
               list="quote-occasions"
               placeholder="hard days, starting something…"
               aria-label="Occasion"
@@ -216,7 +222,7 @@ export function QuoteDetailView() {
         </div>
         <div>
           <span className="mb-1.5 block text-xs font-medium text-ink-soft">Tags</span>
-          <TagInput tags={tags} onChange={setTags} />
+          <TagInput tags={draft.tags} onChange={(tags) => edit({ tags })} draftKey={`quotes.quote.${quote.id}.tag`} />
         </div>
       </Panel>
 

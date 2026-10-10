@@ -327,7 +327,7 @@ export function RoomShell() {
   // Hold a calm blank until the stored room arrives — never flash the
   // default wallpaper (or its clock) before the real one on a new tab.
   if (config === null) {
-    return <div className={cn('h-full', !bootClear && 'bg-room-bg')} />
+    return <div data-desktop="" className={cn('h-full', !bootClear && 'bg-room-bg')} />
   }
 
   if (editing) {
@@ -365,7 +365,7 @@ export function RoomShell() {
   if (clear) {
     return (
       // No room tone: the backdrop (or the desktop itself) is the background.
-      <div ref={containerRef} className="relative h-full overflow-hidden">
+      <div ref={containerRef} data-desktop="" className="relative h-full overflow-hidden">
         <ClearBackdrop />
         <ClearRoom
           settings={clearSettings}
@@ -384,9 +384,11 @@ export function RoomShell() {
 
   return (
     // Safe-area strips for desktop bars come from the WallpaperFrame around every shell.
-    <div ref={containerRef} className="relative h-full overflow-hidden bg-room-bg text-room-ink">
+    // `data-desktop`: the artwork around the hotspots is bare desktop to the
+    // desktop app when the icons are shown (see WallpaperFrame).
+    <div ref={containerRef} data-desktop="" className="relative h-full overflow-hidden bg-room-bg text-room-ink">
       {/* Behind an open overlay the room is scenery: no Tab stops, no clicks. */}
-      <div style={stageStyle} inert={overlayOpen}>
+      <div style={stageStyle} inert={overlayOpen} data-desktop="">
         {wallpaper.kind === 'video' ? (
           <video
             src={wallpaper.src}
@@ -394,6 +396,7 @@ export function RoomShell() {
             muted
             loop
             playsInline
+            data-desktop=""
             className="absolute inset-0 h-full w-full object-fill select-none"
           />
         ) : (
@@ -401,6 +404,7 @@ export function RoomShell() {
             src={wallpaper.src}
             alt=""
             draggable={false}
+            data-desktop=""
             className="absolute inset-0 h-full w-full select-none"
           />
         )}

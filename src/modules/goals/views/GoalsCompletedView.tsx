@@ -33,7 +33,7 @@ export function GoalsCompletedView() {
           actions={
             <button
               type="button"
-              title="Reactivate goal"
+              data-tip="Make it active again" data-tip-align="end"
               aria-label="Reactivate goal"
               onClick={async () => {
                 await service.setGoalStatus(summary.goal.id, 'active')

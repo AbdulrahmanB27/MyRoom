@@ -264,6 +264,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
               size="sm"
               variant="ghost"
               data-tip="Wallpaper follows the time of day"
+              data-tip-side={barAtBottom ? 'top' : undefined}
               className={cn(
                 'text-room-ink hover:bg-white/10 hover:text-room-ink',
                 draft.followDaylight && 'bg-white/15',
@@ -278,6 +279,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
           size="sm"
           variant="ghost"
           data-tip={clear ? 'The time on the way to the dashboard' : 'Live clock on the monitor hotspot'}
+          data-tip-side={barAtBottom ? 'top' : undefined}
           className={cn(
             'text-room-ink hover:bg-white/10 hover:text-room-ink',
             (draft.showClock ?? true) && 'bg-white/15',
@@ -291,6 +293,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
             size="sm"
             variant="ghost"
             data-tip="Put every tile back where its hotspot is"
+            data-tip-side={barAtBottom ? 'top' : undefined}
             disabled={Object.keys(clearSettings.tiles).length === 0}
             className="text-room-ink hover:bg-white/10 hover:text-room-ink"
             onClick={() => setDraft((prev) => ({ ...prev, clearTiles: {} }))}
@@ -379,7 +382,8 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
                 <Button
                   size="sm"
                   variant="ghost"
-                  title={`Upload art for the ${previewPhase} hours; without it the base image gets an ambient tint`}
+                  data-tip={`Upload art for the ${previewPhase} hours; without it the base image gets an ambient tint`}
+                  data-tip-side={barAtBottom ? 'top' : undefined}
                   className="text-room-ink hover:bg-white/10 hover:text-room-ink"
                   onClick={() => {
                     uploadTarget.current = previewPhase
@@ -392,7 +396,8 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
                   <button
                     type="button"
                     aria-label={`Remove ${previewPhase} art`}
-                    title={`Remove ${previewPhase} art`}
+                    data-tip={`Remove ${previewPhase} art`}
+                    data-tip-side={barAtBottom ? 'top' : undefined}
                     onClick={() =>
                       setDraft((prev) => ({ ...prev, customByPhase: { ...prev.customByPhase, [previewPhase]: undefined } }))
                     }
@@ -409,6 +414,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
                 variant="ghost"
                 className="text-room-ink hover:bg-white/10 hover:text-room-ink"
                 data-tip="Restore this preset's default hotspots"
+                data-tip-side={barAtBottom ? 'top' : undefined}
                 onClick={() =>
                   setDraft((prev) => ({ ...prev, hotspots: activePreset.defaultHotspots.map((h) => ({ ...h })) }))
                 }
@@ -464,6 +470,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
           type="button"
           aria-label="Move this bar to the other edge"
           data-tip="Move this bar to the other edge"
+          data-tip-side={barAtBottom ? 'top' : undefined}
           onClick={() => setBarAtBottom((value) => !value)}
           className="flex size-7 items-center justify-center rounded-md text-room-ink/50 hover:bg-white/10 hover:text-room-ink"
         >

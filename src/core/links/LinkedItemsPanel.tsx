@@ -77,7 +77,7 @@ export function LinkedItemsPanel({ module, type, id }: { module: string; type: s
                 {manifest && item && (
                   <button
                     type="button"
-                    title={`Open in ${manifest.name}`}
+                    data-tip={`Open in ${manifest.name}`} data-tip-align="end"
                     aria-label={`Open linked ${otherRef.type}`}
                     onClick={() => navigate(links.buildPath(manifest.basePath, item.path))}
                     className="flex size-7 items-center justify-center rounded-control text-ink-soft/60 hover:bg-surface-2 hover:text-ink"

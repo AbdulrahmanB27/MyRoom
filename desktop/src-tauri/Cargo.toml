@@ -1,6 +1,6 @@
 [package]
 name = "myroom-desktop"
-version = "0.1.5"
+version = "0.1.6"
 description = "MyRoom companion - tray app serving one local dataset to every surface"
 edition = "2021"
 
@@ -40,6 +40,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_SystemServices",
   "Win32_System_StationsAndDesktops",
   "Win32_System_Threading",
+  "Win32_UI_Input",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
@@ -47,6 +48,9 @@ windows-sys = { version = "0.61", features = [
 # Input forwarding rides WebView2's DevTools protocol (also in the tree via wry).
 webview2-com = "0.38"
 windows-core = "0.61"
+# Spelling suggestions for the wallpaper's text-field menu: Windows' spell
+# checker (COM), the one WebView2 itself uses. Already in the tree via webview2-com.
+windows = { version = "0.61", features = ["Win32_Globalization", "Win32_System_Com"] }
 
 [profile.release]
 strip = true

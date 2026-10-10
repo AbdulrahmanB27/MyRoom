@@ -155,9 +155,11 @@ The conventions:
   'New task', scope: 'view' })`). A view with no capture field registers
   nothing, and the hub's Quick add answers.
 - `/` focuses the module's own search, on the view that has one.
-- A detail view goes back to its list on Escape and saves on Ctrl/⌘+S
-  (and Ctrl/⌘+Enter) through `useUnsavedEscape`, which also guards
-  unsaved changes; place its `UnsavedNotice` near the Save button.
+- A detail view keeps its unsaved edits as a draft (`useDraftedForm` in
+  `core/drafts`), goes back to its list on Escape and saves on Ctrl/⌘+S
+  (and Ctrl/⌘+Enter) through `useUnsavedEscape({ kept: true, … })`;
+  place its `DraftNotice` near the Save button. Capture fields keep their
+  text with `useDraftState`.
 - Modules never bind digits, `,`, `?`, `m` or any other modifier-free
   global key, nor `Ctrl+K` — those are the hub's (docs/NAVIGATION_MODEL.md).
 

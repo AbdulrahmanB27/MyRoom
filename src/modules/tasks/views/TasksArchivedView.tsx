@@ -25,7 +25,7 @@ export function TasksArchivedView() {
           <>
             <button
               type="button"
-              title="Restore"
+              data-tip="Restore from the archive" data-tip-align="end"
               aria-label="Restore task"
               onClick={async () => {
                 await service.restoreTask(task.id)
@@ -37,7 +37,7 @@ export function TasksArchivedView() {
             </button>
             <button
               type="button"
-              title="Delete permanently"
+              data-tip="Delete permanently — can't be undone" data-tip-align="end"
               aria-label="Delete task permanently"
               onClick={async () => {
                 if (window.confirm(`Delete "${task.title}" permanently? This cannot be undone.`)) {

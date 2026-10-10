@@ -13,7 +13,7 @@ export function IdeasCompletedView() {
       cardActions={(idea) => (
         <button
           type="button"
-          title="Reopen as active"
+          data-tip="Reopen as active" data-tip-align="end"
           aria-label="Reopen idea"
           onClick={async () => {
             await service.setStatus(idea.id, 'active')

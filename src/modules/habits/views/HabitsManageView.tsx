@@ -1,5 +1,6 @@
 import { Archive, ArchiveRestore, Check, Pause, Pencil, Play, X } from 'lucide-react'
-import { useState, type KeyboardEvent } from 'react'
+import { useMemo, useState, type KeyboardEvent } from 'react'
+import { useDraftedForm } from '@/core/drafts/useDraft'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { Button, Card, IconButton, Input, Tag } from '@/design/components'
 import { HabitForm } from '../components/HabitForm'
@@ -9,18 +10,23 @@ import type { Habit } from '../schema'
 function HabitRow({ habit, onChanged }: { habit: Habit; onChanged: () => void }) {
   const service = useHabitsService()
   const [editing, setEditing] = useState(false)
-  const [name, setName] = useState(habit.name)
-  const [category, setCategory] = useState(habit.category)
+  const stored = useMemo(() => ({ name: habit.name, category: habit.category }), [habit.name, habit.category])
+  const { draft, setDraft, discard, restored, save: saveDraft } = useDraftedForm('habits.habit', habit.id, stored)
+  // An edit left half-done reopens with what was typed.
+  if (restored && !editing) setEditing(true)
+  const name = draft?.name ?? habit.name
+  const category = draft?.category ?? habit.category
 
   async function save() {
-    await service.updateHabit(habit.id, { name, category })
+    // A habit needs its name: until it has one, the edit stays open.
+    if (!name.trim()) return
+    await saveDraft((value) => service.updateHabit(habit.id, value))
     setEditing(false)
     onChanged()
   }
 
   function cancel() {
-    setName(habit.name)
-    setCategory(habit.category)
+    discard()
     setEditing(false)
   }
 
@@ -42,15 +48,16 @@ function HabitRow({ habit, onChanged }: { habit: Habit; onChanged: () => void })
         <>
           <Input
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => setDraft({ name: event.target.value, category })}
             onKeyDown={onFieldKey}
             aria-label="Habit name"
             className="flex-1"
           />
           <Input
             value={category}
-            onChange={(event) => setCategory(event.target.value)}
+            onChange={(event) => setDraft({ name, category: event.target.value })}
             onKeyDown={onFieldKey}
+            placeholder="Category (optional)"
             aria-label="Habit category"
             className="w-36"
           />

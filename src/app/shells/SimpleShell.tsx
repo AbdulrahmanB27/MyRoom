@@ -5,7 +5,7 @@ import { useRuntime } from '@/core/runtime/RuntimeProvider'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { cn } from '@/design/cn'
 import { ErrorBoundary, Kbd } from '@/design/components'
-import { comboAria, useEscapeLayer } from '@/design/keyboard'
+import { comboAria, comboText, useEscapeLayer } from '@/design/keyboard'
 import { ShortcutSheetHost } from '@/features/keyboard/ShortcutSheet'
 import { useHubShortcuts } from '@/features/keyboard/useHubShortcuts'
 import { QuickAddHost } from '@/features/quickadd/QuickAddHost'
@@ -87,6 +87,8 @@ export function SimpleShell() {
               type="button"
               onClick={() => navigate('/room')}
               aria-keyshortcuts={comboAria('m')}
+              data-tip={`Back to the room · ${comboText('m')}`}
+              data-tip-side="top"
               className="hidden items-center gap-2.5 rounded-control px-3 py-2 text-sm text-ink-soft transition-colors duration-150 hover:bg-surface-2/60 hover:text-ink md:flex"
             >
               <Armchair className="size-4" />

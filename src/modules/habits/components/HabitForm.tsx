@@ -1,5 +1,6 @@
 import { Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { useDraftState } from '@/core/drafts/useDraft'
 import { Button, Input } from '@/design/components'
 import { cn } from '@/design/cn'
 import { comboAria, useShortcut } from '@/design/keyboard'
@@ -9,17 +10,22 @@ import { HABIT_COLORS } from '../schema'
 export function HabitForm({ onCreate }: {
   onCreate: (input: { name: string; category: string; color: string }) => Promise<void>
 }) {
-  const [name, setName] = useState('')
-  const [category, setCategory] = useState('')
+  // Typed and not added yet: kept if you leave.
+  const [name, setName, clearName] = useDraftState('habits.new.name', '')
+  const [category, setCategory, clearCategory] = useDraftState('habits.new.category', '')
   const [color, setColor] = useState<string>(HABIT_COLORS[0])
   const nameRef = useRef<HTMLInputElement>(null)
   useShortcut('n', () => nameRef.current?.focus(), { label: 'New habit', scope: 'view' })
 
   async function submit() {
     if (!name.trim()) return
-    await onCreate({ name, category, color })
-    setName('')
-    setCategory('')
+    clearName()
+    clearCategory()
+    await onCreate({ name, category, color }).catch((error: unknown) => {
+      setName((current) => (current.trim() ? current : name))
+      setCategory((current) => (current.trim() ? current : category))
+      throw error
+    })
   }
 
   return (

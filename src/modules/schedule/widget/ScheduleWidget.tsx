@@ -1,13 +1,13 @@
 import { MoonStar } from 'lucide-react'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
-import { useAsyncValue } from '@/core/hooks/useAsyncValue'
+import { useWidgetValue } from '@/core/hooks/useWidgetValue'
 import { createScheduleService } from '../services/schedule.service'
 import { formatHours } from '../utils/time'
 
 /** Today's column as a thin strip: the day filling up, hour by hour. */
 export function ScheduleWidget() {
   const storage = useStorage()
-  const overview = useAsyncValue(() => createScheduleService(storage).getWidgetOverview(), [storage])
+  const overview = useWidgetValue(() => createScheduleService(storage).getWidgetOverview(), [storage])
   return (
     <span className="block">
       <span className="text-2xl font-semibold tabular-nums">

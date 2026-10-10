@@ -1,6 +1,6 @@
 import { Pin } from 'lucide-react'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
-import { useAsyncValue } from '@/core/hooks/useAsyncValue'
+import { useWidgetValue } from '@/core/hooks/useWidgetValue'
 import { createSettingsService } from '@/core/settings/settingsService'
 import { createQuotesService } from '../services/quotes.service'
 import { quotesSettingsDefaults, type QuotesSettings } from '../settings'
@@ -14,7 +14,7 @@ function fitText(text: string): string {
 
 export function QuotesWidget() {
   const storage = useStorage()
-  const overview = useAsyncValue(async () => {
+  const overview = useWidgetValue(async () => {
     const prefs = (await createSettingsService(storage).getModuleSettings(
       'quotes',
       quotesSettingsDefaults,

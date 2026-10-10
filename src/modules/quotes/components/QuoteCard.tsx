@@ -47,7 +47,7 @@ export function QuoteCard({ quote, onChanged, actions }: {
           <button
             type="button"
             aria-label={quote.pinned ? 'Unpin from board' : 'Pin to board'}
-            title={quote.pinned ? 'Unpin from board' : 'Pin to board'}
+            data-tip={quote.pinned ? 'Unpin from the board' : 'Pin to the board — it stays up until you unpin it'} data-tip-align="end"
             onClick={async () => {
               await service.togglePinned(quote.id)
               onChanged()
@@ -62,7 +62,7 @@ export function QuoteCard({ quote, onChanged, actions }: {
           <button
             type="button"
             aria-label={quote.favorite ? 'Unfavorite quote' : 'Favorite quote'}
-            title={quote.favorite ? 'Unfavorite' : 'Favorite'}
+            data-tip={quote.favorite ? 'Remove from favorites' : 'Add to favorites'} data-tip-align="end"
             onClick={async () => {
               await service.toggleFavorite(quote.id)
               onChanged()

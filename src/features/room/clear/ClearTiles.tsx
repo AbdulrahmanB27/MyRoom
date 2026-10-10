@@ -113,7 +113,13 @@ export function ClearTiles({ modules, positions, glows, showClock, onOpen, edit 
 
   const clockHalf = showClock ? HALF.clock : HALF.dashboard
   return (
-    <nav ref={boxRef} aria-label="Modules" className={cn('absolute inset-0', edit && 'touch-none select-none')}>
+    <nav
+      ref={boxRef}
+      aria-label="Modules"
+      // In the editor the whole surface is the room's (tiles are dragged there).
+      data-desktop={edit ? undefined : ''}
+      className={cn('absolute inset-0', edit && 'touch-none select-none')}
+    >
       <span className="absolute" style={placeStyle(positions[DASHBOARD_TARGET] ?? { x: 50, y: 50 }, clockHalf)}>
         <button
           type="button"

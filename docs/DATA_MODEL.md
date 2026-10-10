@@ -139,11 +139,17 @@ Fields:
 - `archived`
 
 #### `Milestone`
+A step on a goal's roadmap. Steps nest: `parentId` points at the step a
+sub-step breaks down (absent for the goal's own steps), as deep as needed;
+`orderIndex` counts among siblings. A step with sub-steps keeps
+`completed` in line with them — done exactly when they all are.
+
 Fields:
 
 - `id`
 - `userId`
 - `goalId`
+- `parentId` (optional)
 - `title`
 - `description`
 - `orderIndex`

@@ -47,7 +47,7 @@ export function ScheduleWeekView() {
           description={`${loggedHours}h logged across the week`}
         />
         <div className="flex items-center gap-1">
-          <Button size="sm" variant="ghost" onClick={() => setStart(addDays(start, -7))} aria-label="Previous week">
+          <Button size="sm" variant="ghost" onClick={() => setStart(addDays(start, -7))} aria-label="Previous week" data-tip="Previous week">
             <ChevronLeft className="size-4" />
           </Button>
           {start !== weekStart(today) && (
@@ -61,6 +61,7 @@ export function ScheduleWeekView() {
             onClick={() => setStart(addDays(start, 7))}
             disabled={start >= weekStart(today)}
             aria-label="Next week"
+            data-tip="Next week"
           >
             <ChevronRight className="size-4" />
           </Button>

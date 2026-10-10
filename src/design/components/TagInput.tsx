@@ -1,10 +1,15 @@
 import { X } from 'lucide-react'
-import { useState } from 'react'
+import { useDraftState } from '@/core/drafts/useDraft'
 import { Input } from './Input'
 import { Tag } from './Tag'
 
-export function TagInput({ tags, onChange }: { tags: string[]; onChange: (tags: string[]) => void }) {
-  const [draft, setDraft] = useState('')
+/** Tags as chips plus a field for the next one; with `draftKey`, a half-typed tag survives leaving. */
+export function TagInput({ tags, onChange, draftKey = '' }: {
+  tags: string[]
+  onChange: (tags: string[]) => void
+  draftKey?: string
+}) {
+  const [draft, setDraft] = useDraftState(draftKey, '')
 
   function add() {
     const tag = draft.trim().replace(/,+$/, '')

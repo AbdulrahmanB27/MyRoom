@@ -322,6 +322,13 @@ The Tasks module should have these V1 views.
 > each card (a date that has arrived moves to tomorrow). Later lists the
 > soonest date first, undated last, with a one-click **Today**. The
 > detail view's status control is Today | Later | Done.
+>
+> **Today's progress (2026-10-09):** under Today's heading a bar shows
+> how far through the day you are — tasks finished today (from Today,
+> Later or anywhere) against those plus what is still on Today, as
+> "2 of 5 done today · 40%". The bar fills as the list empties; pulling a
+> task in from Later grows the day instead of shrinking it. The widget
+> shows the same bar.
 
 ### 1. Inbox
 

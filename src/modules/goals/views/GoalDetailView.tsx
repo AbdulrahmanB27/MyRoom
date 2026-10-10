@@ -1,15 +1,24 @@
 import { Archive, ArchiveRestore, ArrowLeft, Check, ChevronRight, RotateCcw } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { LinkedItemsPanel } from '@/core/links/LinkedItemsPanel'
 import { formatShortDate } from '@/core/utils/dates'
-import { Button, Input, Panel, ProgressBar, SectionHeader, Select, Textarea, UnsavedNotice } from '@/design/components'
-import { keepTyped } from '@/core/utils/drafts'
+import { useDraftedForm } from '@/core/drafts/useDraft'
+import { Button, DraftNotice, Input, Panel, ProgressBar, SectionHeader, Select, Textarea } from '@/design/components'
 import { useUnsavedEscape } from '@/design/keyboard'
-import { MilestoneList } from '../components/MilestoneList'
+import { StepList } from '../components/StepList'
 import { useGoalsService } from '../hooks/useGoals'
+import type { GoalWidgetMode } from '../schema'
+
+interface Draft {
+  title: string
+  vision: string
+  targetDate: string
+  priority: number
+  widgetMode: GoalWidgetMode
+}
 
 /** The goal poster: motivational up top, operational below. */
 export function GoalDetailView() {
@@ -27,60 +36,43 @@ export function GoalDetailView() {
     { keepPrevious: true },
   )
 
-  const [title, setTitle] = useState('')
-  const [vision, setVision] = useState('')
-  const [targetDate, setTargetDate] = useState('')
-  const [priority, setPriority] = useState(3)
-  const [widgetMode, setWidgetMode] = useState<'final-goal' | 'next-milestone'>('next-milestone')
-  const [saved, setSaved] = useState(false)
-
-  // What the last save sent: its reload keeps anything typed since (keepTyped).
-  const sent = useRef<{ title: string; vision: string; targetDate: string }>(undefined)
-
-  useEffect(() => {
-    if (detail) {
-      const snapshot = sent.current
-      sent.current = undefined
-      setTitle((current) => keepTyped(current, snapshot?.title, detail.goal.title))
-      setVision((current) => keepTyped(current, snapshot?.vision, detail.goal.vision))
-      setTargetDate((current) => keepTyped(current, snapshot?.targetDate, detail.goal.targetDate ?? ''))
-      setPriority(detail.goal.priority)
-      setWidgetMode(detail.goal.widgetMode)
-    }
-  }, [detail])
-
+  // The stored goal in the form's shape; unsaved edits stay a draft if you leave.
   const loaded = detail?.goal
-  const dirty = Boolean(
-    loaded &&
-      (title !== loaded.title ||
-        vision !== loaded.vision ||
-        targetDate !== (loaded.targetDate ?? '') ||
-        priority !== loaded.priority ||
-        widgetMode !== loaded.widgetMode),
+  const stored = useMemo<Draft | null>(
+    () =>
+      loaded
+        ? {
+            title: loaded.title,
+            vision: loaded.vision,
+            targetDate: loaded.targetDate ?? '',
+            priority: loaded.priority,
+            widgetMode: loaded.widgetMode,
+          }
+        : null,
+    [loaded],
   )
+  const { draft, setDraft, dirty, restored, discard, save: saveDraft } = useDraftedForm('goals.goal', loaded?.id, stored)
+  const [saved, setSaved] = useState(false)
+  const edit = (patch: Partial<Draft>) => draft && setDraft({ ...draft, ...patch })
+  // A goal needs its title: until it has one, the edit waits as a draft.
+  const savable = dirty && Boolean(draft?.title.trim())
 
   async function save() {
-    if (!loaded || !dirty) return
-    sent.current = { title, vision, targetDate }
-    await service.updateGoal(loaded.id, {
-      title,
-      vision,
-      targetDate: targetDate || undefined,
-      priority,
-      widgetMode,
-    })
+    if (!loaded || !savable) return
+    await saveDraft((value) => service.updateGoal(loaded.id, { ...value, targetDate: value.targetDate || undefined }))
     refresh()
     setSaved(true)
     setTimeout(() => setSaved(false), 1500)
   }
 
-  // Esc goes back to the list like the Goals button does; Ctrl+S saves.
-  const confirming = useUnsavedEscape({ dirty, onLeave: () => navigate(base), onSave: () => void save() })
+  // Esc goes back to the list like the Goals button does — an unsaved edit stays as a draft; Ctrl+S saves.
+  useUnsavedEscape({ dirty, kept: true, onLeave: () => navigate(base), onSave: () => void save() })
 
-  if (detail === undefined) {
+  // Loading — and for the moment between the record arriving and its form filling in.
+  if (detail === undefined || (detail && !draft)) {
     return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
   }
-  if (detail === null) {
+  if (detail === null || !draft) {
     return (
       <div className="py-10 text-center text-sm text-ink-soft">
         This goal no longer exists.{' '}
@@ -91,7 +83,7 @@ export function GoalDetailView() {
     )
   }
 
-  const { goal, milestones, doneCount, totalCount, nextMilestone } = detail
+  const { goal, steps, percent, stepCount, nextMilestone } = detail
 
   return (
     <div className="mx-auto max-w-3xl space-y-5 p-1 md:p-4">
@@ -129,6 +121,8 @@ export function GoalDetailView() {
             <Button
               size="sm"
               variant="ghost"
+              data-tip="Back onto the lists"
+              data-tip-align="end"
               onClick={async () => {
                 await service.restoreGoal(goal.id)
                 refresh()
@@ -140,6 +134,8 @@ export function GoalDetailView() {
             <Button
               size="sm"
               variant="ghost"
+              data-tip="Off the lists, never deleted — Archived has it if you want it back"
+              data-tip-align="end"
               onClick={async () => {
                 await service.archiveGoal(goal.id)
                 navigate(base)
@@ -155,11 +151,11 @@ export function GoalDetailView() {
       <Panel className="space-y-4 py-8 text-center">
         <h2 className="font-display text-3xl tracking-wide text-balance">{goal.title}</h2>
         {goal.vision && <p className="mx-auto max-w-xl text-base text-ink-soft italic">{goal.vision}</p>}
-        {totalCount > 0 && (
+        {stepCount > 0 && (
           <div className="mx-auto max-w-md space-y-2">
-            <ProgressBar value={doneCount} max={totalCount} accent="var(--color-goals)" />
+            <ProgressBar value={percent} max={100} accent="var(--color-goals)" label="Goal progress" />
             <p className="text-xs text-ink-soft tabular-nums">
-              {doneCount} of {totalCount} milestones
+              <span className="font-semibold text-ink">{percent}%</span> · {stepCount} step{stepCount === 1 ? '' : 's'}
               {goal.targetDate && ` · target ${formatShortDate(goal.targetDate)}`}
             </p>
           </div>
@@ -174,8 +170,11 @@ export function GoalDetailView() {
 
       {/* The roadmap */}
       <Panel className="space-y-3">
-        <SectionHeader title="Roadmap" description="Ordered steps. Check them off as you go." />
-        <MilestoneList goalId={goal.id} milestones={milestones} editable onChanged={refresh} />
+        <SectionHeader
+          title="Roadmap"
+          description="Ordered steps — break any of them down into sub-steps, as far as it takes. Check them off as you go."
+        />
+        <StepList goalId={goal.id} steps={steps} editable onChanged={refresh} />
       </Panel>
 
       {/* The editor */}
@@ -183,13 +182,13 @@ export function GoalDetailView() {
         <SectionHeader title="Edit goal" />
         <div>
           <span className="mb-1.5 block text-xs font-medium text-ink-soft">Title</span>
-          <Input value={title} onChange={(event) => setTitle(event.target.value)} aria-label="Goal title" />
+          <Input value={draft.title} onChange={(event) => edit({ title: event.target.value })} aria-label="Goal title" />
         </div>
         <div>
           <span className="mb-1.5 block text-xs font-medium text-ink-soft">Vision — why it matters</span>
           <Textarea
-            value={vision}
-            onChange={(event) => setVision(event.target.value)}
+            value={draft.vision}
+            onChange={(event) => edit({ vision: event.target.value })}
             rows={3}
             placeholder="The picture of done, in a sentence or two"
             aria-label="Goal vision"
@@ -200,14 +199,14 @@ export function GoalDetailView() {
             <span className="mb-1.5 block text-xs font-medium text-ink-soft">Target date</span>
             <Input
               type="date"
-              value={targetDate}
-              onChange={(event) => setTargetDate(event.target.value)}
+              value={draft.targetDate}
+              onChange={(event) => edit({ targetDate: event.target.value })}
               aria-label="Target date"
             />
           </div>
           <div>
             <span className="mb-1.5 block text-xs font-medium text-ink-soft">Priority</span>
-            <Select value={priority} onChange={(event) => setPriority(Number(event.target.value))} aria-label="Priority">
+            <Select value={draft.priority} onChange={(event) => edit({ priority: Number(event.target.value) })} aria-label="Priority">
               <option value={1}>1 — front of mind</option>
               <option value={2}>2</option>
               <option value={3}>3</option>
@@ -218,20 +217,20 @@ export function GoalDetailView() {
           <div>
             <span className="mb-1.5 block text-xs font-medium text-ink-soft">Widget shows</span>
             <Select
-              value={widgetMode}
-              onChange={(event) => setWidgetMode(event.target.value as typeof widgetMode)}
+              value={draft.widgetMode}
+              onChange={(event) => edit({ widgetMode: event.target.value as GoalWidgetMode })}
               aria-label="Widget display mode"
             >
-              <option value="next-milestone">Next milestone</option>
+              <option value="next-milestone">Next step</option>
               <option value="final-goal">Final goal</option>
             </Select>
           </div>
-          <div className="relative ml-auto">
-            <Button variant="primary" disabled={!dirty} onClick={save}>
+          <div className="ml-auto flex items-center gap-3">
+            <DraftNotice show={dirty} restored={restored} onDiscard={discard} />
+            <Button variant="primary" disabled={!savable} onClick={save}>
               {saved ? <Check className="size-4" /> : null}
               {saved ? 'Saved' : 'Save'}
             </Button>
-            <UnsavedNotice show={confirming} className="absolute right-0 bottom-full z-10 mb-2" />
           </div>
         </div>
       </Panel>

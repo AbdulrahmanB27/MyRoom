@@ -211,6 +211,171 @@ retries only on a new input never retries a transient failure of the
 same input. A status line has one reason per cause; "unavailable" is
 not a bucket for every failure.
 
+## Black after standby: only a new window brings it back, and the ladder climbed one step per glance (2026-10-09)
+
+### Problem
+After unlocking on Oct 8 the wallpaper was black twice. The self-check
+saw it at once, but the repair ladder spent one step per look, and while
+the owner kept covering the desktop each look came only when they glanced
+at it: twenty minutes of black before the last step, the re-attach, fixed
+it.
+
+### Root Cause
+Both blacks followed real standby (the tick gap). In-window steps — thaw,
+re-show, re-home, even reload — never cured that black; only a new window
+and controller did (most likely the window's composition target lost
+with the graphics stack's sleep). The ladder did not tell "black after
+standby" from a page hiccup, and the 30-minute re-attach cooldown would
+also have blocked a second cure after a quick second standby.
+
+### Correct Solution
+`Layer::slept` (standby or display-off since the room was last seen) sends
+the first black look straight to the re-attach (`ladder_jump`); other
+blacks keep the thaw first and then skip to the step that last cured one
+(`LADDER_CURED`). A look that finds the room lifts the cooldown. The first
+black look logs the windows left inside the layer (`inside its window`),
+evidence for the root cause next time.
+
+### Rule
+Read the log for what actually cured a failure, and repair with that
+first; a cooldown must hold back only a cure that did not work.
+
+## A string-less WebView2 message never reached our handler (2026-10-09)
+
+### Problem
+The page told the host what was under the pointer with
+`chrome.webview.postMessage({...})`; the host's WebMessageReceived
+handler never ran. Strings did arrive.
+
+### Root Cause
+Tauri (wry) registers its IPC handler first. For an object message its
+`TryGetWebMessageAsString` fails and the handler returns an error — and
+WebView2 then calls no further handler. A string reaches us, but Tauri
+answers every string it can't parse with a `console.error` in the page.
+
+### Correct Solution
+A DevTools binding: `Runtime.addBinding({ name: 'myroomHost' })` on every
+load and a `Runtime.bindingCalled` receiver. Nothing of Tauri's sees it;
+the page checks the binding at each call (it may arrive just after the
+page script).
+
+### Rule
+WebView2's `postMessage` channel belongs to Tauri. Talk to the host
+through a DevTools binding.
+
+## WebView2 hands over spelling items without their words (2026-10-09)
+
+### Problem
+The page drew the text field's menu from WebView2's ContextMenuRequested
+items: the suggestion entries came out blank.
+
+### Root Cause
+WebView2 gives its `spellcheck` items an empty label (and the field's
+own `type="search"` box is never spell-checked at all, which first hid
+the problem).
+
+### Correct Solution
+The host asks Windows' spell checker (`ISpellChecker`, the engine
+WebView2 itself uses on Windows) for suggestions on the word the
+right-click selected (`ContextMenuTarget.SelectionText`), and the page
+types the chosen one over the selection (`execCommand('insertText')`,
+so Ctrl+Z undoes it). WebView2's menu contributes only its editing items
+(an allowlist). *Add to dictionary* writes Windows' user dictionary.
+
+### Rule
+Treat WebView2's context-menu items as opaque except their ids; test
+spelling on a plain text field, never a search box.
+
+## Refreshing widgets by remounting them replayed every card's entrance (2026-10-09)
+
+### Problem
+In clear mode's widget cards, every return from a module overlay made all
+the cards flash back to their loading state and animate in again — the
+owner saw "a reset animation" each time they backed out of a module.
+
+### Root Cause
+Widgets loaded their numbers once on mount, so the card list refreshed by
+changing a React `key` (data written elsewhere, a quick add, every return
+from an overlay, midnight). A new key unmounts and remounts everything:
+each widget showed "–" until its load finished and each progress bar grew
+from zero.
+
+### Correct Solution
+`useWidgetValue` (src/core/hooks) loads with `keepPrevious` and adds the
+host's refresh value to its dependencies; hosts provide that value through
+`WidgetRefreshProvider` instead of a `key`. Widgets reload in place, the
+old numbers stay up until the new ones arrive, and a changed bar slides.
+
+### Rule
+Refresh data, not components: never use a `key` to make something load
+again. A `key` is for a different thing, not for newer numbers.
+
+## The shared Input's `w-full` beat the width its caller asked for (2026-10-09)
+
+### Problem
+Editing a habit, the name field shrank to a sliver beside a full-width
+category field; the new-habit, task quick-add, quote and category forms
+stacked every field on its own line although their classes put them in
+one row.
+
+### Root Cause
+`Input` and `Textarea` always added `w-full`, and `cn` only joins class
+names — it does not merge Tailwind conflicts. A caller's `w-36` or
+`flex-1` sat beside `w-full` and whichever Tailwind emitted later won
+(`w-full`), while `flex-1` gave the name field a zero basis.
+
+### Correct Solution
+`setsWidth(className)` in `src/design/cn.ts`: the field stretches to full
+width only when its caller gave it no width or flex share of its own.
+
+### Rule
+A design-layer component may default a layout property only if a caller's
+class can override it — with no class merging, defaults must step aside
+explicitly.
+
+## Native `title` tooltips never appear on the desktop wallpaper (2026-10-09)
+
+### Problem
+The owner found many buttons ambiguous. Most of them had tooltips — as
+`title` attributes.
+
+### Root Cause
+A `title` tooltip is a separate window the browser opens, and none ever
+surfaces from a WebView2 layer parented into the desktop. The in-page
+`data-tip` system existed for exactly this reason, but a dozen card
+actions (restore, delete, pin, favorite, the task checkbox) predated it
+or were written with `title` anyway.
+
+### Correct Solution
+Every `title` on a control became a `data-tip` (right-edge controls
+anchored with `data-tip-align="end"`), ambiguous labelled buttons
+(Archive, paint brushes, day colours, the schedule's fill buttons) got a
+tip saying what they do, and tips now wrap at 18rem instead of running
+off.
+
+### Rule
+Never `title` on a control — `data-tip` (or `IconButton`). The design
+system says so; grep for `title=` on buttons before a release.
+
+## Clearing a capture field after the save raced the next line typed (2026-10-09)
+
+### Problem
+Adding goal steps quickly ("Train", Enter, "Race day", Enter) produced a
+second step called "TrainRace day".
+
+### Root Cause
+The form cleared its field only after `await onAdd(title)`; characters
+typed while the save was in flight went into the old text, and the next
+Enter submitted both.
+
+### Correct Solution
+Capture fields clear the moment Enter is pressed and put the text back
+only if the save fails.
+
+### Rule
+In a capture field, clear before awaiting the save — the next entry is
+usually typed straight away.
+
 ## A byte-order mark turned `companion.json` into "corrupt", and the next save dropped the password (2026-09-19)
 
 ### Problem

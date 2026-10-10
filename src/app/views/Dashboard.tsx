@@ -1,6 +1,7 @@
 import { Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { WidgetRefreshProvider } from '@/core/hooks/useWidgetValue'
 import { registry } from '@/core/registry/registry'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { Button, SearchInput, SectionHeader, WidgetShell } from '@/design/components'
@@ -17,7 +18,7 @@ export function Dashboard() {
   const widgets = registry.getWidgets().filter(({ module }) => !hidden.includes(module.id))
   const [query, setQuery] = useState('')
   const showQuickAdd = useQuickAdd((state) => state.show)
-  // Each quick add remounts the widget grid so counts reflect it.
+  // Each quick add refreshes the widgets in place so counts reflect it.
   const added = useQuickAdd((state) => state.added)
   const searchRef = useRef<HTMLInputElement>(null)
   useSearchFocusRequest(searchRef)
@@ -42,20 +43,22 @@ export function Dashboard() {
         />
         <GlobalSearchResults query={query} pathPrefix="/simple" onNavigate={() => setQuery('')} />
       </div>
-      <div key={added} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {widgets.map(({ module, widget }) => (
-          <WidgetShell
-            key={module.id}
-            title={widget.title}
-            icon={module.icon}
-            accent={module.accentColor}
-            onOpen={() => navigate(`/simple/${module.basePath}`)}
-            className={cn(widget.size === 'large' && 'lg:col-span-2')}
-          >
-            <widget.Component />
-          </WidgetShell>
-        ))}
-      </div>
+      <WidgetRefreshProvider value={added}>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {widgets.map(({ module, widget }) => (
+            <WidgetShell
+              key={module.id}
+              title={widget.title}
+              icon={module.icon}
+              accent={module.accentColor}
+              onOpen={() => navigate(`/simple/${module.basePath}`)}
+              className={cn(widget.size === 'large' && 'lg:col-span-2')}
+            >
+              <widget.Component />
+            </WidgetShell>
+          ))}
+        </div>
+      </WidgetRefreshProvider>
     </div>
   )
 }

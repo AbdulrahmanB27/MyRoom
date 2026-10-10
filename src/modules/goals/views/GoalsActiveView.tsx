@@ -26,7 +26,7 @@ export function GoalsActiveView() {
         icon={Target}
         accent="var(--color-goals)"
         title="No goals on the wall yet"
-        description="Name one above. Break it into milestones when you're ready — the next step stays visible."
+        description="Name one above. Break it into steps when you're ready, and steps into smaller ones — the next one stays visible."
       />
     )
   }
@@ -39,7 +39,7 @@ export function GoalsActiveView() {
           actions={
             <button
               type="button"
-              title="Mark goal completed"
+              data-tip="Mark the goal completed" data-tip-align="end"
               aria-label="Mark goal completed"
               onClick={async () => {
                 await service.setGoalStatus(summary.goal.id, 'completed')

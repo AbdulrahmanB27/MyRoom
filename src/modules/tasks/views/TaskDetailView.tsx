@@ -1,5 +1,5 @@
 import { Archive, ArchiveRestore, ArrowLeft, Check } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
@@ -7,9 +7,9 @@ import { LinkedItemsPanel } from '@/core/links/LinkedItemsPanel'
 import { celebrate } from '@/core/settings/celebrations'
 import { todayKey } from '@/core/utils/dates'
 import { formatDate } from '@/core/utils/formatDate'
-import { Button, Input, Panel, Select, TagInput, Textarea, UnsavedNotice } from '@/design/components'
+import { useDraftedForm } from '@/core/drafts/useDraft'
+import { Button, DraftNotice, Input, Panel, Select, TagInput, Textarea } from '@/design/components'
 import { cn } from '@/design/cn'
-import { keepTypedFields } from '@/core/utils/drafts'
 import { useUnsavedEscape } from '@/design/keyboard'
 import { useTasksService } from '../hooks/useTasks'
 import { PRIORITY_LABELS, type TaskPriority } from '../schema'
@@ -49,64 +49,53 @@ export function TaskDetailView() {
   )
   const projects = useAsyncValue(() => service.listProjects(), [service]) ?? []
 
-  const [draft, setDraft] = useState<Draft | null>(null)
-  const [saved, setSaved] = useState(false)
-  // What the last save sent: its reload keeps anything typed since (keepTyped).
-  const sent = useRef<Draft>(undefined)
-
-  useEffect(() => {
-    if (task) {
-      const snapshot = sent.current
-      sent.current = undefined
-      setDraft((current) =>
-        keepTypedFields(current, snapshot, {
-          title: task.title,
-          description: task.description,
-          priority: task.priority,
-          dueDate: task.dueDate ?? '',
-          projectId: task.projectId ?? '',
-          tags: task.tags,
-        }),
-      )
-    }
-  }, [task])
-
-  const dirty = Boolean(
-    task &&
-      draft &&
-      (draft.title !== task.title ||
-        draft.description !== task.description ||
-        draft.priority !== task.priority ||
-        draft.dueDate !== (task.dueDate ?? '') ||
-        draft.projectId !== (task.projectId ?? '') ||
-        JSON.stringify(draft.tags) !== JSON.stringify(task.tags)),
+  // The stored task in the form's shape; unsaved edits stay a draft if you leave.
+  const stored = useMemo<Draft | null>(
+    () =>
+      task
+        ? {
+            title: task.title,
+            description: task.description,
+            priority: task.priority,
+            dueDate: task.dueDate ?? '',
+            projectId: task.projectId ?? '',
+            tags: task.tags,
+          }
+        : null,
+    [task],
   )
+  const { draft, setDraft, dirty, restored, discard, save: saveDraft } = useDraftedForm('tasks.task', task?.id, stored)
+  const [saved, setSaved] = useState(false)
+  // A task needs its title: until it has one, the edit waits as a draft.
+  const savable = dirty && Boolean(draft?.title.trim())
 
   async function persist() {
-    if (!draft || !dirty) return
-    sent.current = draft
-    await service.updateTask(taskId, {
-      title: draft.title,
-      description: draft.description,
-      priority: draft.priority,
-      dueDate: draft.dueDate || undefined,
-      projectId: draft.projectId || undefined,
-      tags: draft.tags,
-    })
+    if (!task || !savable) return
+    await saveDraft((value) =>
+      service.updateTask(task.id, {
+        title: value.title,
+        description: value.description,
+        priority: value.priority,
+        dueDate: value.dueDate || undefined,
+        projectId: value.projectId || undefined,
+        tags: value.tags,
+      }),
+    )
   }
 
   async function save() {
-    if (!dirty) return
+    if (!savable) return
     await persist()
     refresh()
     setSaved(true)
     setTimeout(() => setSaved(false), 1500)
   }
 
-  // Esc goes back to the list like the link does; Ctrl+S saves.
-  const confirming = useUnsavedEscape({ dirty, onLeave: () => navigate(base), onSave: () => void save() })
+  // Esc goes back to the list like the link does — an unsaved edit stays as a draft; Ctrl+S saves.
+  useUnsavedEscape({ dirty, kept: true, onLeave: () => navigate(base), onSave: () => void save() })
 
-  if (task === undefined) {
+  // Loading — and for the moment between the record arriving and its form filling in.
+  if (task === undefined || (task && !draft)) {
     return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
   }
   if (task === null || !draft) {
@@ -121,16 +110,17 @@ export function TaskDetailView() {
   }
 
   const place = whenOf(task, todayKey())
+  const shownId = task.id
 
   async function moveTo(target: Place, control: HTMLElement) {
     if (target === place) return
     // Unsaved edits go first: a date typed just now counts for the move, and the re-read keeps it.
     // A blank title can't be saved — the move still happens, the edit waits for its title.
-    if (draft?.title.trim()) await persist()
-    if (target === 'today') await service.moveToToday(taskId)
-    else if (target === 'later') await service.moveToLater(taskId)
+    await persist()
+    if (target === 'today') await service.moveToToday(shownId)
+    else if (target === 'later') await service.moveToLater(shownId)
     else {
-      await service.setStatus(taskId, 'completed')
+      await service.setStatus(shownId, 'completed')
       celebrate(control)
     }
     refresh()
@@ -150,8 +140,10 @@ export function TaskDetailView() {
             <Button
               size="sm"
               variant="ghost"
+              data-tip="Back onto the lists"
+              data-tip-align="end"
               onClick={async () => {
-                await service.restoreTask(taskId)
+                await service.restoreTask(task.id)
                 refresh()
               }}
             >
@@ -161,19 +153,26 @@ export function TaskDetailView() {
             <Button
               size="sm"
               variant="ghost"
+              data-tip="Off the lists, never deleted — Archived has it if you want it back"
+              data-tip-align="end"
               onClick={async () => {
-                await service.archiveTask(taskId)
+                await service.archiveTask(task.id)
                 refresh()
               }}
             >
               <Archive className="size-4" /> Archive
             </Button>
           )}
-          <Button size="sm" variant="primary" disabled={!dirty} onClick={save}>
+          <Button size="sm" variant="primary" disabled={!savable} onClick={save}>
             {saved ? <Check className="size-4" /> : null}
             {saved ? 'Saved' : 'Save'}
           </Button>
-          <UnsavedNotice show={confirming} className="absolute top-full right-0 z-10 mt-2" />
+          <DraftNotice
+            show={dirty}
+            restored={restored}
+            onDiscard={discard}
+            className="absolute top-full right-0 z-10 mt-1.5"
+          />
         </div>
       </div>
 
@@ -259,7 +258,11 @@ export function TaskDetailView() {
         </div>
         <div>
           <span className="mb-1 block text-xs font-medium text-ink-soft">Tags</span>
-          <TagInput tags={draft.tags} onChange={(tags) => setDraft({ ...draft, tags })} />
+          <TagInput
+            tags={draft.tags}
+            onChange={(tags) => setDraft({ ...draft, tags })}
+            draftKey={`tasks.task.${task.id}.tag`}
+          />
         </div>
         <p className="text-xs text-ink-soft/70">
           Captured {formatDate(task.createdAt)} · Updated {formatDate(task.updatedAt)}

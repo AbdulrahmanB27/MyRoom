@@ -1,5 +1,6 @@
 import { Check, Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { useDraftState } from '@/core/drafts/useDraft'
 import { Button, Input } from '@/design/components'
 import { comboAria, useShortcut } from '@/design/keyboard'
 import { useIdeasService } from '../hooks/useIdeas'
@@ -10,7 +11,8 @@ import { useIdeasService } from '../hooks/useIdeas'
  */
 export function QuickCapture({ onCaptured }: { onCaptured: () => void }) {
   const service = useIdeasService()
-  const [text, setText] = useState('')
+  // Typed and not captured yet: kept if you leave.
+  const [text, setText, clearText] = useDraftState('ideas.capture', '')
   const [flash, setFlash] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -18,8 +20,12 @@ export function QuickCapture({ onCaptured }: { onCaptured: () => void }) {
 
   async function capture() {
     if (!text.trim()) return
-    await service.captureIdea({ text })
-    setText('')
+    // Cleared at once: the next thought is often typed before this one is stored.
+    clearText()
+    await service.captureIdea({ text }).catch((error: unknown) => {
+      setText((current) => (current.trim() ? current : text))
+      throw error
+    })
     setFlash(true)
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => setFlash(false), 1500)

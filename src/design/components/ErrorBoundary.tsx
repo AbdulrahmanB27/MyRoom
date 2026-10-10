@@ -5,6 +5,12 @@ interface ErrorBoundaryProps {
   /** Named in the fallback message, e.g. a module or view name. */
   label: string
   children: ReactNode
+  /**
+   * A change of this value tries again on its own — a widget card that
+   * failed on half-written data recovers at the next refresh instead of
+   * showing its error until someone clicks.
+   */
+  resetKey?: string | number
 }
 
 interface ErrorBoundaryState {
@@ -20,6 +26,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return { error }
+  }
+
+  componentDidUpdate(previous: ErrorBoundaryProps) {
+    if (this.state.error && previous.resetKey !== this.props.resetKey) this.setState({ error: undefined })
   }
 
   render() {

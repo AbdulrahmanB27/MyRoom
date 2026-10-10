@@ -3,7 +3,8 @@ import { useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { HOME_STATE } from '@/core/settings/DefaultViewRoute'
-import { Button, Input, Tabs, UnsavedNotice } from '@/design/components'
+import { useDraftState } from '@/core/drafts/useDraft'
+import { Button, Input, Tabs } from '@/design/components'
 import { comboAria, useShortcut, useUnsavedEscape } from '@/design/keyboard'
 import { useQuotesService } from '../hooks/useQuotes'
 
@@ -29,8 +30,9 @@ export function QuotesLayout() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const service = useQuotesService()
-  const [text, setText] = useState('')
-  const [author, setAuthor] = useState('')
+  // Typed and not saved yet: kept if you leave, there when you come back.
+  const [text, setText, clearText] = useDraftState('quotes.new.text', '')
+  const [author, setAuthor, clearAuthor] = useDraftState('quotes.new.author', '')
   const [flash, setFlash] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(null)
   const [savedAt, setSavedAt] = useState(0)
@@ -42,9 +44,15 @@ export function QuotesLayout() {
 
   async function save() {
     if (!text.trim()) return
-    await service.captureQuote({ text, author })
-    setText('')
-    setAuthor('')
+    // Cleared at once (no double save on a second Enter); put back if the save fails.
+    const sent = { text, author }
+    clearText()
+    clearAuthor()
+    await service.captureQuote(sent).catch((error: unknown) => {
+      setText((current) => (current.trim() ? current : sent.text))
+      setAuthor((current) => (current.trim() ? current : sent.author))
+      throw error
+    })
     setFlash(true)
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => setFlash(false), 1500)
@@ -52,8 +60,8 @@ export function QuotesLayout() {
     if (activeId !== 'library') navigate(base, { state: HOME_STATE })
   }
 
-  // A quote can be long: leaving with one typed warns first, and Ctrl+S saves it.
-  const confirming = useUnsavedEscape({ dirty: text.trim() !== '', onSave: () => void save(), saveLabel: 'Save quote' })
+  // Ctrl+S saves a typed quote; leaving keeps it as a draft.
+  useUnsavedEscape({ dirty: text.trim() !== '', kept: true, onSave: () => void save(), saveLabel: 'Save quote' })
 
   return (
     <div className="space-y-5">
@@ -86,7 +94,6 @@ export function QuotesLayout() {
           {flash ? <Check className="size-4" /> : <Plus className="size-4" />}
           {flash ? 'Saved' : 'Save quote'}
         </Button>
-        <UnsavedNotice show={confirming} className="basis-full" />
       </form>
       <Tabs
         items={tabs}

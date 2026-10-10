@@ -9,7 +9,7 @@ import type { GoalSummary } from '../services/goals.service'
 export function GoalCard({ summary, actions }: { summary: GoalSummary; actions?: ReactNode }) {
   const navigate = useNavigate()
   const base = useModuleBasePath('goals')
-  const { goal, doneCount, totalCount, nextMilestone } = summary
+  const { goal, percent, stepCount, nextMilestone } = summary
 
   return (
     <Card
@@ -31,12 +31,10 @@ export function GoalCard({ summary, actions }: { summary: GoalSummary; actions?:
           {actions}
         </div>
       </div>
-      {totalCount > 0 && (
+      {stepCount > 0 && (
         <div className="mt-3 flex items-center gap-3">
-          <ProgressBar value={doneCount} max={totalCount} accent="var(--color-goals)" className="flex-1" />
-          <span className="text-xs whitespace-nowrap text-ink-soft tabular-nums">
-            {doneCount}/{totalCount}
-          </span>
+          <ProgressBar value={percent} max={100} accent="var(--color-goals)" label="Goal progress" className="flex-1" />
+          <span className="text-xs whitespace-nowrap text-ink-soft tabular-nums">{percent}%</span>
         </div>
       )}
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">

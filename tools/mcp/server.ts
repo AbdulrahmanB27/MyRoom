@@ -324,13 +324,13 @@ const tools: Tool[] = [
         }`,
         `Habits: ${habitLine}`,
         `Schedule: ${logged}h painted${scheduleDay.sleepStart ? `, sleep logged` : ''}`,
-        `Active goals: ${goalRows.map((row) => `${row.goal.title} (${row.doneCount}/${row.totalCount})`).join('; ') || 'none'}`,
+        `Active goals: ${goalRows.map((row) => `${row.goal.title} (${row.percent}%)`).join('; ') || 'none'}`,
       ].join('\n')
     },
   },
   {
     name: 'list_goals',
-    description: 'Active goals with milestone progress and the next milestone.',
+    description: 'Active goals with their progress (percent of their steps and sub-steps) and the next step.',
     inputSchema: schema({}),
     async run() {
       const rows = await goals.goalSummaries('active')
@@ -338,7 +338,7 @@ const tools: Tool[] = [
       return rows
         .map(
           (row) =>
-            `${row.goal.id} | ${row.goal.title} | ${row.doneCount}/${row.totalCount} milestones${row.nextMilestone ? ` | next: ${row.nextMilestone.title}` : ''}`,
+            `${row.goal.id} | ${row.goal.title} | ${row.percent}% of ${row.stepCount} steps${row.nextMilestone ? ` | next: ${row.nextMilestone.title}` : ''}`,
         )
         .join('\n')
     },

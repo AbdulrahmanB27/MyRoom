@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { useDraftState } from '@/core/drafts/useDraft'
 import { Button, Card, EmptyState, Input } from '@/design/components'
 import { IdeaList } from '../components/IdeaList'
 import { useIdeasList, useIdeasService } from '../hooks/useIdeas'
@@ -10,7 +11,7 @@ import { useIdeasList, useIdeasService } from '../hooks/useIdeas'
 function CollectionsIndex() {
   const service = useIdeasService()
   const base = useModuleBasePath('ideas')
-  const [name, setName] = useState('')
+  const [name, setName, clearName] = useDraftState('ideas.new-collection', '')
   const [version, setVersion] = useState(0)
 
   const collections = useAsyncValue(() => service.listCollections(), [service, version])
@@ -18,8 +19,11 @@ function CollectionsIndex() {
 
   async function create() {
     if (!name.trim()) return
-    await service.createCollection(name)
-    setName('')
+    clearName()
+    await service.createCollection(name).catch((error: unknown) => {
+      setName((current) => (current.trim() ? current : name))
+      throw error
+    })
     setVersion((v) => v + 1)
   }
 

@@ -789,10 +789,43 @@ COMPANION.md → "The desktop picture".
   editor honours Wallpaper Engine's Room style and normalizes its dirty
   check; Settings tells an older or silent companion from "no picture";
   `sniffImageType` reads any Uint8Array; widget cards are named
-- [ ] Desktop app: transparent WebView2 background on the wallpaper
+- [x] Desktop app: transparent WebView2 background on the wallpaper
   layers + `seethrough: { value: true }` pushed with the insets; the
   screen check's navy "no frame" colour can't show there any more;
   Spotlight must keep cycling (BackgroundType 3) across detach/restore
+  (shipped in 0.1.5 with the self-repairing wallpaper and the quoted
+  login entry)
+
+0.1.6 — the owner's list after living with 0.1.5 (2026-10-08):
+- [x] Drafts: anything typed and not saved survives leaving — record
+  editors (`useDraftedForm`), capture fields (`useDraftState`), the day
+  note, habit and step fields; `DraftNotice` with Discard; Escape just
+  leaves kept work (`useUnsavedEscape({ kept })`)
+- [x] Tooltips: every native `title` on a control became `data-tip`
+  (they never showed on the wallpaper); ambiguous controls say what they
+  do; tips wrap
+- [x] Tasks: today's progress bar (view + widget), `todayProgress`
+- [x] Goals: percent progress; steps nest into sub-steps without limit
+  (`parentId`, services/steps.ts, `StepList`)
+- [x] Habit editor: the shared field's `w-full` no longer beats a
+  caller's width (`setsWidth`)
+- [x] Widgets refresh in place (`useWidgetValue`) — no reset animation
+  when backing out of a module
+- [x] Wallpaper black after standby: straight to the re-attach on the
+  first look (`ladder_jump`), learned cures, cooldown lifted by a cure,
+  window-tree evidence in the log
+- [x] Typing that stops until the app is reopened: hooks re-installed
+  after standby and when raw input shows they missed keys or presses
+  (input watch), focus emulation, the heartbeat's key check (counts only)
+- [x] Right-click spelling in the wallpaper's text fields: the page says
+  what is under the pointer (`myroomHost` binding), the right-click goes
+  to the page, Windows' spell checker suggests, the page draws the menu
+- [x] Desktop icons usable when shown: bare desktop is Explorer's, room
+  content is kept from the icon view (`data-desktop`, `press_owner`)
+- Known, not from this work: an injected right-click on bare desktop
+  shows no Explorer menu, in 0.1.5 as well (seen 2026-10-09); and MyRoom
+  vanished overnight Oct 8–9 with nothing logged while its login entry
+  disappeared — ask the owner
 
 ## Active Task Template
 

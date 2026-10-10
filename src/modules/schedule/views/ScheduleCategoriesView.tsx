@@ -1,6 +1,7 @@
 import { Archive, ArchiveRestore, Check, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
+import { useDraftState } from '@/core/drafts/useDraft'
 import { Button, IconButton, Input, Panel, SectionHeader } from '@/design/components'
 import { cn } from '@/design/cn'
 import { useScheduleService } from '../hooks/useSchedule'
@@ -28,15 +29,17 @@ function ColorSwatches({ value, onChange }: { value: string; onChange: (color: s
 
 function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onChanged: () => void }) {
   const service = useScheduleService()
-  const [name, setName] = useState(category.name)
+  // A rename typed and not saved yet is kept, and comes back in the field.
+  const [name, setName, clearName] = useDraftState(`schedule.category.${category.id}`, category.name)
   const isSleep = category.system === 'sleep'
 
   async function saveName() {
     if (!name.trim() || name.trim() === category.name) {
-      setName(category.name)
+      clearName()
       return
     }
     await service.updateCategory(category.id, { name })
+    clearName()
     onChanged()
   }
 
@@ -102,7 +105,7 @@ export function ScheduleCategoriesView() {
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
   const categories = useAsyncValue(() => service.listCategories(true), [service, version])
-  const [newName, setNewName] = useState('')
+  const [newName, setNewName, clearNewName] = useDraftState('schedule.new-category', '')
   const [flash, setFlash] = useState(false)
 
   if (!categories) {
@@ -114,8 +117,11 @@ export function ScheduleCategoriesView() {
 
   async function add() {
     if (!newName.trim()) return
-    await service.createCategory({ name: newName })
-    setNewName('')
+    clearNewName()
+    await service.createCategory({ name: newName }).catch((error: unknown) => {
+      setNewName((current) => (current.trim() ? current : newName))
+      throw error
+    })
     setFlash(true)
     setTimeout(() => setFlash(false), 1500)
     refresh()

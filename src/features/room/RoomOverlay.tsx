@@ -1,6 +1,7 @@
 import { Maximize2, Minimize2, Plus, Settings as SettingsIcon, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { WidgetRefreshProvider } from '@/core/hooks/useWidgetValue'
 import { registry } from '@/core/registry/registry'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { useThemeStore } from '@/core/theme/themeStore'
@@ -152,7 +153,7 @@ export function RoomDashboardOverlay() {
     .filter(({ module }) => !weHidden.includes(module.id) && !appHidden.includes(module.id))
   const [query, setQuery] = useState('')
   const showQuickAdd = useQuickAdd((state) => state.show)
-  // Each quick add remounts the widget grid so counts reflect it.
+  // Each quick add refreshes the widgets in place so counts reflect it.
   const added = useQuickAdd((state) => state.added)
   const searchRef = useRef<HTMLInputElement>(null)
   useSearchFocusRequest(searchRef)
@@ -177,21 +178,23 @@ export function RoomDashboardOverlay() {
           </Button>
         </div>
         <GlobalSearchResults query={query} pathPrefix="/room" onNavigate={() => setQuery('')} />
-        <div key={added} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {widgets.map(({ module, widget }) => (
-            <WidgetShell
-              key={module.id}
-              title={widget.title}
-              icon={module.icon}
-              accent={module.accentColor}
-              onOpen={(event) =>
-                navigate(`/room/${module.basePath}`, { state: { origin: overlayOriginFrom(event.currentTarget) } })
-              }
-            >
-              <widget.Component />
-            </WidgetShell>
-          ))}
-        </div>
+        <WidgetRefreshProvider value={added}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {widgets.map(({ module, widget }) => (
+              <WidgetShell
+                key={module.id}
+                title={widget.title}
+                icon={module.icon}
+                accent={module.accentColor}
+                onOpen={(event) =>
+                  navigate(`/room/${module.basePath}`, { state: { origin: overlayOriginFrom(event.currentTarget) } })
+                }
+              >
+                <widget.Component />
+              </WidgetShell>
+            ))}
+          </div>
+        </WidgetRefreshProvider>
       </div>
     </OverlayFrame>
   )

@@ -56,7 +56,7 @@ export function ScheduleDayView() {
           description={`${dayType === 'weekend' ? 'Weekend' : 'Weekday'} · ${loggedHours}h logged`}
         />
         <div className="flex items-center gap-1">
-          <Button size="sm" variant="ghost" onClick={() => goTo(addDays(date, -1))} aria-label="Previous day">
+          <Button size="sm" variant="ghost" onClick={() => goTo(addDays(date, -1))} aria-label="Previous day" data-tip="Previous day">
             <ChevronLeft className="size-4" />
           </Button>
           {date !== today && (
@@ -70,6 +70,7 @@ export function ScheduleDayView() {
             onClick={() => goTo(addDays(date, 1))}
             disabled={date >= today}
             aria-label="Next day"
+            data-tip="Next day"
           >
             <ChevronRight className="size-4" />
           </Button>
@@ -105,6 +106,7 @@ export function ScheduleDayView() {
             <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
+                data-tip="Paint this day's empty hours the way the day before went"
                 onClick={async () => {
                   await service.copyPreviousDay(date)
                   refresh()
@@ -114,6 +116,7 @@ export function ScheduleDayView() {
               </Button>
               <Button
                 size="sm"
+                data-tip="Paint this day's empty hours from your ideal day (the Ideal tab)"
                 onClick={async () => {
                   await service.applyIdeal(date)
                   refresh()

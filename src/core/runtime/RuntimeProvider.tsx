@@ -4,6 +4,7 @@ import { useCelebrationsController } from '../settings/celebrations'
 import { useModuleVisibilityController } from '../settings/moduleVisibility'
 import { useWallpaperMarginsController } from '../settings/wallpaperMargins'
 import { getStorage } from '../storage/createStorage'
+import { HostContextMenu } from '../desktop/HostContextMenu'
 import { useBootMigrations } from '../storage/migrations'
 import { useThemeController } from '../theme/useThemeController'
 import { useWallpaperEngineBridge } from '../we/useWallpaperEngineBridge'
@@ -33,6 +34,7 @@ export function RuntimeProvider({ shell, children }: { shell: ShellKind; childre
   return (
     <Context.Provider value={value}>
       <WallpaperFrame shell={shell}>{children}</WallpaperFrame>
+      <HostContextMenu />
     </Context.Provider>
   )
 }

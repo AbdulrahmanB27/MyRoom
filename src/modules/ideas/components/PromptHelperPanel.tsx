@@ -33,7 +33,7 @@ export function PromptHelperPanel({ idea }: { idea: Idea }) {
           <button
             key={template.id}
             type="button"
-            title={template.description}
+            data-tip={template.description}
             onClick={() => {
               setActiveId(template.id === activeId ? null : template.id)
               setCopied(false)

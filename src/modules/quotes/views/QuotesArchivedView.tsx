@@ -22,7 +22,7 @@ export function QuotesArchivedView() {
         <>
           <button
             type="button"
-            title="Restore"
+            data-tip="Restore to the library" data-tip-align="end"
             aria-label="Restore quote"
             onClick={async () => {
               await service.restoreQuote(quote.id)
@@ -34,7 +34,7 @@ export function QuotesArchivedView() {
           </button>
           <button
             type="button"
-            title="Delete permanently"
+            data-tip="Delete permanently — can't be undone" data-tip-align="end"
             aria-label="Delete quote permanently"
             onClick={async () => {
               if (window.confirm('Delete this quote permanently? This cannot be undone.')) {

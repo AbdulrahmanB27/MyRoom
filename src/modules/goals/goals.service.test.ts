@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
 import { createGoalsService } from './services/goals.service'
+import { asPercent, stepTree } from './services/steps'
+import { MILESTONES_COLLECTION, type Milestone } from './schema'
 
 function service() {
   return createGoalsService(createMemoryStorage())
@@ -49,7 +51,7 @@ describe('milestones and roadmap order', () => {
 
     await goals.toggleMilestone(detail.milestones[0].id)
     detail = (await goals.getGoalDetail(goal.id))!
-    expect(detail.doneCount).toBe(1)
+    expect(detail.percent).toBe(33)
     expect(detail.nextMilestone?.id).toBe(second.id)
   })
 
@@ -95,6 +97,178 @@ describe('milestones and roadmap order', () => {
   })
 })
 
+describe('sub-steps', () => {
+  it('nests steps and weighs each step the same as its siblings, however broken down', async () => {
+    const goals = service()
+    const goal = await goals.createGoal({ title: 'Run a marathon' })
+    const train = await goals.addMilestone(goal.id, 'Train')
+    await goals.addMilestone(goal.id, 'Race day')
+    const base = await goals.addMilestone(goal.id, 'Base miles', '', train.id)
+    await goals.addMilestone(goal.id, 'Long runs', '', train.id)
+    const first = await goals.addMilestone(goal.id, 'First 10k', '', base.id)
+    await goals.addMilestone(goal.id, 'First 15k', '', base.id)
+
+    let detail = (await goals.getGoalDetail(goal.id))!
+    expect(detail.steps.map((node) => node.step.title)).toEqual(['Train', 'Race day'])
+    expect(detail.steps[0].children.map((node) => [node.step.title, node.step.orderIndex])).toEqual([
+      ['Base miles', 0],
+      ['Long runs', 1],
+    ])
+    expect(detail.stepCount).toBe(6)
+    // The next thing to do is the first step with nothing left to break down.
+    expect(detail.nextMilestone?.id).toBe(first.id)
+
+    // One of four leaves, but: First 10k is half of Base miles, half of Train, half of the goal.
+    await goals.toggleMilestone(first.id)
+    detail = (await goals.getGoalDetail(goal.id))!
+    expect(detail.percent).toBe(13) // 0.5 × 0.5 × 0.5 = 12.5%
+    expect(detail.steps[0].done).toBe(false)
+  })
+
+  it('ticking a step with sub-steps ticks them all, and the last sub-step finishes its parent', async () => {
+    const goals = service()
+    const goal = await goals.createGoal({ title: 'Move house' })
+    const pack = await goals.addMilestone(goal.id, 'Pack')
+    const books = await goals.addMilestone(goal.id, 'Books', '', pack.id)
+    const kitchen = await goals.addMilestone(goal.id, 'Kitchen', '', pack.id)
+
+    await goals.toggleMilestone(books.id)
+    expect((await goals.listMilestones(goal.id)).find((m) => m.id === pack.id)?.completed).toBe(false)
+    await goals.toggleMilestone(kitchen.id)
+    // Stored too, so a flat reader (an older MyRoom, an agent) agrees.
+    expect((await goals.listMilestones(goal.id)).find((m) => m.id === pack.id)?.completed).toBe(true)
+    expect((await goals.getGoalDetail(goal.id))!.percent).toBe(100)
+
+    // All done: the parent's checkbox reopens everything under it.
+    await goals.toggleMilestone(pack.id)
+    expect((await goals.listMilestones(goal.id)).every((m) => !m.completed)).toBe(true)
+    await goals.toggleMilestone(pack.id)
+    expect((await goals.listMilestones(goal.id)).every((m) => m.completed)).toBe(true)
+
+    // A finished step that gains a sub-step has something left to do again.
+    await goals.addMilestone(goal.id, 'Plants', '', pack.id)
+    expect((await goals.listMilestones(goal.id)).find((m) => m.id === pack.id)?.completed).toBe(false)
+    expect((await goals.getGoalDetail(goal.id))!.percent).toBe(67)
+  })
+
+  it('moves among siblings only, and deleting a step takes its sub-steps with it', async () => {
+    const goals = service()
+    const goal = await goals.createGoal({ title: 'Garden' })
+    const dig = await goals.addMilestone(goal.id, 'Dig')
+    const plant = await goals.addMilestone(goal.id, 'Plant')
+    const a = await goals.addMilestone(goal.id, 'Beds', '', dig.id)
+    const b = await goals.addMilestone(goal.id, 'Paths', '', dig.id)
+    await goals.addMilestone(goal.id, 'Edging', '', b.id)
+
+    await goals.moveMilestone(b.id, 'up')
+    let detail = (await goals.getGoalDetail(goal.id))!
+    expect(detail.steps[0].children.map((node) => node.step.title)).toEqual(['Paths', 'Beds'])
+    await goals.moveMilestone(b.id, 'up') // first among its siblings — no-op, never jumps a level
+    expect((await goals.getGoalDetail(goal.id))!.steps[0].children[0].step.id).toBe(b.id)
+
+    await goals.deleteMilestone(b.id)
+    detail = (await goals.getGoalDetail(goal.id))!
+    expect(detail.stepCount).toBe(3) // Dig, Beds, Plant: Paths and its Edging are gone
+    expect(detail.steps[0].children.map((node) => [node.step.id, node.step.orderIndex])).toEqual([[a.id, 0]])
+    void plant
+  })
+
+  it('a sub-step whose parent was deleted elsewhere still shows, at the top', async () => {
+    const goals = service()
+    const goal = await goals.createGoal({ title: 'Orphans' })
+    const parent = await goals.addMilestone(goal.id, 'Parent')
+    await goals.addMilestone(goal.id, 'Child', '', parent.id)
+    // As if another client had removed just the parent.
+    const raw = (await goals.listMilestones(goal.id)).filter((m) => m.id !== parent.id)
+    expect(stepTree(raw).map((node) => node.step.title)).toEqual(['Child'])
+  })
+})
+
+describe('the roadmap as stored by others', () => {
+  // Raw storage, as an older MyRoom or another device leaves it.
+  function withStorage() {
+    const storage = createMemoryStorage()
+    return { goals: createGoalsService(storage), raw: storage.store<Milestone>(MILESTONES_COLLECTION) }
+  }
+
+  it('moves a step whose parent was deleted elsewhere, among the top-level steps it shows with', async () => {
+    const { goals, raw } = withStorage()
+    const goal = await goals.createGoal({ title: 'Orphans' })
+    const race = await goals.addMilestone(goal.id, 'Race day')
+    // An older client deleted only "Train": its sub-step stays, pointing at nothing.
+    const orphan = await raw.create({ goalId: goal.id, parentId: 'gone', title: 'Base miles', description: '', orderIndex: 0, completed: false })
+    // Same position: the older step first.
+    let titles = (await goals.getGoalDetail(goal.id))!.steps.map((node) => node.step.title)
+    expect(titles).toEqual(['Race day', 'Base miles'])
+    await goals.moveMilestone(race.id, 'down')
+    titles = (await goals.getGoalDetail(goal.id))!.steps.map((node) => node.step.title)
+    expect(titles).toEqual(['Base miles', 'Race day'])
+    // A new top-level step goes after both, not beside one of them.
+    await goals.addMilestone(goal.id, 'Recover')
+    titles = (await goals.getGoalDetail(goal.id))!.steps.map((node) => node.step.title)
+    expect(titles[2]).toBe('Recover')
+    void orphan
+  })
+
+  it('moving fixes steps that share a position', async () => {
+    const { goals, raw } = withStorage()
+    const goal = await goals.createGoal({ title: 'Ties' })
+    const a = await raw.create({ goalId: goal.id, title: 'A', description: '', orderIndex: 1, completed: false })
+    const b = await raw.create({ goalId: goal.id, title: 'B', description: '', orderIndex: 1, completed: false })
+    expect((await goals.getGoalDetail(goal.id))!.steps.map((node) => node.step.id)).toEqual([a.id, b.id])
+    await goals.moveMilestone(b.id, 'up')
+    const steps = (await goals.getGoalDetail(goal.id))!.steps.map((node) => [node.step.title, node.step.orderIndex])
+    expect(steps).toEqual([
+      ['B', 0],
+      ['A', 1],
+    ])
+  })
+
+  it('steps in a loop of parents still show, at the top level', async () => {
+    const { goals, raw } = withStorage()
+    const goal = await goals.createGoal({ title: 'Loop' })
+    const a = await raw.create({ goalId: goal.id, title: 'A', description: '', orderIndex: 0, completed: false })
+    const b = await raw.create({ goalId: goal.id, parentId: a.id, title: 'B', description: '', orderIndex: 0, completed: false })
+    await raw.update(a.id, { parentId: b.id })
+    const self = await raw.create({ goalId: goal.id, title: 'Self', description: '', orderIndex: 1, completed: false })
+    await raw.update(self.id, { parentId: self.id })
+    const detail = (await goals.getGoalDetail(goal.id))!
+    expect(detail.stepCount).toBe(3)
+    expect(detail.steps.map((node) => node.step.title).sort()).toEqual(['A', 'Self'].sort())
+  })
+
+  it("a rename keeps the step's description", async () => {
+    const { goals } = withStorage()
+    const goal = await goals.createGoal({ title: 'Words' })
+    const step = await goals.addMilestone(goal.id, 'Draft', 'the first pass')
+    await goals.updateMilestone(step.id, { title: 'First draft' })
+    const [stored] = await goals.listMilestones(goal.id)
+    expect(stored.title).toBe('First draft')
+    expect(stored.description).toBe('the first pass')
+  })
+
+  it('two quick ticks on sibling sub-steps leave the parent agreeing with them', async () => {
+    const { goals } = withStorage()
+    const goal = await goals.createGoal({ title: 'Pack' })
+    const pack = await goals.addMilestone(goal.id, 'Pack')
+    const books = await goals.addMilestone(goal.id, 'Books', '', pack.id)
+    const kitchen = await goals.addMilestone(goal.id, 'Kitchen', '', pack.id)
+    await goals.toggleMilestone(books.id)
+    // Untick one and tick the other at once.
+    await Promise.all([goals.toggleMilestone(books.id), goals.toggleMilestone(kitchen.id)])
+    const stored = (await goals.listMilestones(goal.id)).find((step) => step.id === pack.id)!
+    expect(stored.completed).toBe(false)
+    expect((await goals.getGoalDetail(goal.id))!.steps[0].done).toBe(false)
+  })
+
+  it('a percent is 100 only when all is done and never 0 once anything is', async () => {
+    expect(asPercent(0.996, false)).toBe(99)
+    expect(asPercent(0.004, false)).toBe(1)
+    expect(asPercent(0, false)).toBe(0)
+    expect(asPercent(1, true)).toBe(100)
+  })
+})
+
 describe('summaries and widget', () => {
   it('summaries sort by priority and carry progress', async () => {
     const goals = service()
@@ -105,7 +279,8 @@ describe('summaries and widget', () => {
     await goals.addMilestone(top.id, 'Step one')
     const summaries = await goals.goalSummaries('active')
     expect(summaries[0].goal.title).toBe('Main goal')
-    expect(summaries[0].totalCount).toBe(1)
+    expect(summaries[0].stepCount).toBe(1)
+    expect(summaries[0].percent).toBe(0)
   })
 
   it('widget respects widgetMode: next milestone vs final goal vision', async () => {

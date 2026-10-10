@@ -1,6 +1,7 @@
 import { LayoutGrid } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
+import { WidgetRefreshProvider } from '@/core/hooks/useWidgetValue'
 import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { dateKey } from '@/core/utils/dates'
 import { ErrorBoundary, WidgetShell } from '@/design/components'
@@ -16,10 +17,10 @@ import type { ModuleManifest } from '@/core/types'
 const REFRESH_DEBOUNCE_MS = 1000
 
 /**
- * When the cards should read their numbers again. Widgets load once on
- * mount, so the list remounts on: data written in another window, a quick
- * add here, every return to the room from an overlay (where the data was
- * probably just changed), and midnight (today's counts start over).
+ * When the cards should read their numbers again (useWidgetValue, in
+ * place — the cards never remount): data written in another window, a
+ * quick add here, every return to the room from an overlay (where the
+ * data was probably just changed), and midnight (today's counts start over).
  */
 function useRefreshKey(): string {
   const { pathname } = useLocation()
@@ -61,6 +62,7 @@ export function ClearCards({ side, modules, glows, showClock, onOpen }: ClearCar
   return (
     <nav
       aria-label="Modules"
+      data-desktop=""
       className={cn(
         'absolute inset-4 flex flex-col content-start gap-3',
         // Right: a second column grows leftward, and the first starts under the room's controls.
@@ -90,10 +92,10 @@ export function ClearCards({ side, modules, glows, showClock, onOpen }: ClearCar
           </>
         )}
       </button>
-      <div key={refreshKey} className="contents">
+      <WidgetRefreshProvider value={refreshKey}>
         {modules.map((module) => (
           <div key={module.id} className="w-[272px] shrink-0">
-            <ErrorBoundary label={module.widget.title}>
+            <ErrorBoundary label={module.widget.title} resetKey={refreshKey}>
               <WidgetShell
                 variant="glass"
                 label={`Open ${module.name}`}
@@ -107,7 +109,7 @@ export function ClearCards({ side, modules, glows, showClock, onOpen }: ClearCar
             </ErrorBoundary>
           </div>
         ))}
-      </div>
+      </WidgetRefreshProvider>
     </nav>
   )
 }

@@ -44,7 +44,8 @@ export function TaskCard({ task, onChanged, projectTitle, showLater = false, act
       <button
         type="button"
         aria-label={done ? 'Reopen task' : 'Complete task'}
-        title={done ? 'Reopen' : 'Complete'}
+        data-tip={done ? 'Reopen — back onto Today' : 'Mark done'}
+        data-tip-align="start"
         onClick={async (event) => {
           event.stopPropagation()
           // Captured before awaiting: currentTarget is only valid during dispatch.

@@ -5,8 +5,14 @@ import { registerUnsavedGuard, useEscapeLayer, useShortcut, type EscapeLevel } f
 const CONFIRM_MS = 3000
 
 export interface UnsavedEscapeOptions {
-  /** Whether there is work a leave would throw away. */
+  /** Whether there are unsaved changes. */
   dirty: boolean
+  /**
+   * The changes survive leaving — the editor keeps them as a draft
+   * (core/drafts) and brings them back. Then nothing needs warning about:
+   * Escape just leaves, and the shortcuts that leave are not held back.
+   */
+  kept?: boolean
   /**
    * What Escape does — back to the list, cancel the editor. Without it
    * (an editor with nowhere of its own to go back to) Escape still warns
@@ -25,9 +31,10 @@ export interface UnsavedEscapeOptions {
 
 /**
  * Leaving with unsaved work, by keyboard — for anything with a Save
- * button. Escape leaves; with unsaved changes the first press only warns
- * (the return value turns true for a few seconds — show <UnsavedNotice>)
- * and a second press within that time discards. The shortcuts that leave
+ * button. Escape leaves; with unsaved changes that are not `kept` as a
+ * draft the first press only warns (the return value turns true for a few
+ * seconds — show <UnsavedNotice>) and a second press within that time
+ * discards. Kept work is never warned about. The shortcuts that leave
  * the view (search, the digits, Settings…) are held back the same way.
  * Ctrl/⌘+S and Ctrl/⌘+Enter save, and never open the browser's own Save
  * dialog.
@@ -35,13 +42,16 @@ export interface UnsavedEscapeOptions {
  *   const confirming = useUnsavedEscape({ dirty, onLeave: () => navigate(base), onSave: save })
  */
 export function useUnsavedEscape({
-  dirty,
+  dirty: unsaved,
+  kept = false,
   onLeave,
   onSave,
   level = 'view',
   saveLabel = 'Save',
   group,
 }: UnsavedEscapeOptions): boolean {
+  // Work that is kept is never lost by leaving, so it is never warned about.
+  const dirty = unsaved && !kept
   const [confirming, setConfirming] = useState(false)
   // Saved or undone meanwhile: the warning is moot, and must not arm the next edit's Escape.
   if (confirming && !dirty) setConfirming(false)

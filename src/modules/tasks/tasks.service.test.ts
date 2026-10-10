@@ -287,7 +287,45 @@ describe('widget overview', () => {
     await tasks.archiveTask(shelved.id)
 
     const overview = await tasks.getWidgetOverview()
-    expect(overview).toEqual({ today: 4, overdue: 1, later: 2 })
+    expect(overview).toEqual({ today: 4, overdue: 1, later: 2, doneToday: 1 })
     expect(overview.today).toBe((await tasks.listTasks({ view: 'today' })).length)
+  })
+
+  it("measures today's progress: finished today against that plus what is still on Today", async () => {
+    const { tasks, raw } = withStorage()
+    const a = await tasks.captureTask({ title: 'a' })
+    await tasks.captureTask({ title: 'b' })
+    const fromLater = await tasks.captureTask({ title: 'from later', when: 'later' })
+    await tasks.captureTask({ title: 'still later', when: 'later' })
+    expect(await tasks.todayProgress()).toEqual({ done: 0, total: 2 })
+
+    await tasks.toggleComplete(a.id)
+    // Finished from Later counts for today too.
+    await tasks.toggleComplete(fromLater.id)
+    expect(await tasks.todayProgress()).toEqual({ done: 2, total: 3 })
+
+    // Finished yesterday is not today's.
+    await raw.create({
+      title: 'yesterday',
+      description: '',
+      status: 'completed',
+      priority: 3,
+      tags: [],
+      completedAt: new Date(Date.now() - 86_400_000 * 2).toISOString(),
+    })
+    expect(await tasks.todayProgress()).toEqual({ done: 2, total: 3 })
+
+    // Reopening takes it back off the done side and onto Today.
+    await tasks.toggleComplete(a.id)
+    expect(await tasks.todayProgress()).toEqual({ done: 1, total: 3 })
+  })
+
+  it("archiving a task finished today doesn't take it off today's progress", async () => {
+    const { tasks } = withStorage()
+    const a = await tasks.captureTask({ title: 'a' })
+    await tasks.captureTask({ title: 'b' })
+    await tasks.toggleComplete(a.id)
+    await tasks.archiveTask(a.id)
+    expect(await tasks.todayProgress()).toEqual({ done: 1, total: 2 })
   })
 })

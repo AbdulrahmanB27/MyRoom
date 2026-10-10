@@ -14,7 +14,8 @@
 //!
 //! The room has the keyboard the way a clicked app does: from a left
 //! click on it until a press anywhere else (an icon, another window, a
-//! right or middle click) or another window comes to the front. The
+//! middle click, a right click off its text fields) or another window
+//! comes to the front. The
 //! desktop being "in front" includes nothing being in front at all — a
 //! click on the room leaves Windows with no foreground window. While the
 //! room has the keyboard and Explorer's desktop really is in front, its
@@ -30,8 +31,21 @@
 //! for its auto-repeats and its key-up, so Windows never sees a key go
 //! down and not come up. See `keep_from_explorer` and `forward_key`.
 //!
+//! Right clicks are Explorer's (the desktop menu), except on one of the
+//! room's text fields: the page says what is under the pointer through a
+//! DevTools binding (`PAGE_SCRIPT`, `watch_page`), and a right press on a
+//! field goes to the page and is kept from Explorer, release and all; the
+//! field's menu — Windows' spelling suggestions, then WebView2's editing
+//! items — is drawn by the page (`src/core/desktop/HostContextMenu.tsx`).
+//! With the desktop icons shown, a left press where the room has nothing
+//! is the desktop's alone, and one on the room's content is taken by the
+//! catcher so the icon view never starts a marquee over it
+//! (`press_owner`).
+//!
 //! Every layer is reached the same way, whether the icons are shown or
-//! hidden: through the hooks. Raising the layer above Explorer's icon
+//! hidden: through the hooks — kept alive by an input watch that hears raw
+//! input and re-installs a hook Windows removed (`start_input_watch`).
+//! Raising the layer above Explorer's icon
 //! host instead — so that Windows delivers input to it directly — does
 //! not work: WebView2 drops real mouse input once its window is parented
 //! into the desktop, even when that window is in the foreground and the
@@ -67,7 +81,9 @@
 //! hide and show it, re-home it, reload it, re-attach. Any other flat
 //! colour is the page's own (simple mode, a module opened full screen,
 //! the room still loading) and is left alone, and so is a dark stretch of
-//! a video wallpaper. The layers are see-through (see `make_layer`): a
+//! a video wallpaper. Black after standby goes straight to the re-attach
+//! (`ladder_jump`): only a new window has ever brought it back. The layers
+//! are see-through (see `make_layer`): a
 //! page with no frame up shows Windows' own wallpaper, as clear mode does
 //! on purpose, so no look can tell it — the heartbeat's hidden-page check
 //! does. Asking the page whether it is alive (`watch_alive`) cannot see a
@@ -85,13 +101,14 @@
 //! switching off.
 
 use std::{
+    cell::RefCell,
     ffi::c_void,
     fs::OpenOptions,
     io::Write,
     mem,
     ptr,
     sync::{
-        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering},
         Arc, Mutex, Once,
     },
     thread,
@@ -101,9 +118,13 @@ use std::{
 use serde_json::json;
 use tauri::{webview::PageLoadEvent, AppHandle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use webview2_com::{
-    CallDevToolsProtocolMethodCompletedHandler,
+    take_pwstr, CallDevToolsProtocolMethodCompletedHandler, ContextMenuRequestedEventHandler,
+    DevToolsProtocolEventReceivedEventHandler,
     Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2ProcessFailedEventArgs2, ICoreWebView2_3, COREWEBVIEW2_PROCESS_FAILED_KIND,
+        ICoreWebView2ContextMenuItemCollection, ICoreWebView2ContextMenuRequestedEventArgs, ICoreWebView2Deferral,
+        ICoreWebView2ProcessFailedEventArgs2, ICoreWebView2Settings4, ICoreWebView2_11, ICoreWebView2_3,
+        COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR,
+        COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SUBMENU, COREWEBVIEW2_PROCESS_FAILED_KIND,
         COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED,
         COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
         COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
@@ -116,7 +137,11 @@ use webview2_com::{
     },
     ProcessFailedEventHandler, TrySuspendCompletedHandler,
 };
-use windows_core::{Interface, HSTRING};
+use windows::Win32::{
+    Globalization::{GetUserDefaultUILanguage, ISpellChecker, ISpellCheckerFactory, LCIDToLocaleName, SpellCheckerFactory},
+    System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER},
+};
+use windows_core::{Interface, BOOL, HSTRING, PCWSTR, PWSTR};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{
@@ -143,16 +168,21 @@ use windows_sys::Win32::{
         },
         StationsAndDesktops::{CloseDesktop, OpenInputDesktop, DESKTOP_READOBJECTS},
         SystemServices::GUID_CONSOLE_DISPLAY_STATE,
+        SystemInformation::GetTickCount64,
         Threading::{GetCurrentThreadId, OpenProcess, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE},
     },
     UI::{
-        Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, ToUnicode},
+        Input::{
+            GetRawInputData, RegisterRawInputDevices, HRAWINPUT, KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, ToUnicode},
+            RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_INPUTSINK, RIDEV_REMOVE, RID_INPUT, RIM_TYPEKEYBOARD,
+            RIM_TYPEMOUSE,
+        },
         WindowsAndMessaging::{
-            CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows,
+            CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumChildWindows, EnumWindows,
             DEVICE_NOTIFY_CALLBACK, PBT_POWERSETTINGCHANGE,
             FindWindowExW, FindWindowW, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW, GetParent,
             GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsChild, IsIconic, IsWindow,
-            IsWindowVisible, IsZoomed, LoadCursorW, PostMessageW, PostThreadMessageW, RegisterClassW,
+            IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, PostMessageW, PostThreadMessageW, RegisterClassW, SetTimer,
             SendMessageTimeoutW, SetCursor, SetForegroundWindow, SetLayeredWindowAttributes, SetParent, SetWindowPos,
             SetWindowsHookExW, ShowWindow, SystemParametersInfoW,
             TranslateMessage, UnhookWindowsHookEx, WindowFromPoint, GA_PARENT, GA_ROOT, GWL_EXSTYLE, GW_HWNDNEXT,
@@ -184,6 +214,18 @@ const WM_SETCURSOR: u32 = 0x0020;
 const WM_CONTEXTMENU: u32 = 0x007B;
 const WM_NCHITTEST: u32 = 0x0084;
 const WM_QUIT: u32 = 0x0012;
+const WM_INPUT: u32 = 0x00FF;
+const WM_TIMER: u32 = 0x0113;
+/// To the input thread: re-install the hooks (`wParam`: a `Rehook`).
+const WM_REHOOK: u32 = 0x8000 + 1;
+/// Raw input: a key going up (`RAWKEYBOARD::Flags`), and a button going
+/// down (`RAWMOUSE` button flags: left, right, middle).
+const RI_KEY_BREAK: u16 = 1;
+const RI_BUTTONS_DOWN: u16 = 0x0001 | 0x0004 | 0x0010;
+/// HID usages for raw input: generic desktop page; mouse; keyboard.
+const HID_GENERIC: u16 = 0x01;
+const HID_MOUSE: u16 = 0x02;
+const HID_KEYBOARD: u16 = 0x06;
 /// `WM_NCHITTEST` answers: mine, or "I am not here — keep looking beneath".
 const HTTRANSPARENT: LRESULT = -1;
 const HTCLIENT: LRESULT = 1;
@@ -419,9 +461,17 @@ struct Layer {
     /// Its GPU process went away (`FRAME_LOST`) and no look has found the
     /// room since: a black screen is then a lost frame even over a video.
     frame_lost: bool,
+    /// Standby, or the display off, came since a look last found its room.
+    /// A black screen then is a window whose picture went with the graphics
+    /// stack's sleep, which only a new window has ever brought back
+    /// (2026-10-08, twice: thaw, re-show, re-home and reload all left it
+    /// black); the ladder goes straight to the re-attach (`ladder_jump`).
+    slept: bool,
     /// What the last look that could tell found: a routine look that
     /// finds the same is not news.
     seen: Finding,
+    /// Key-downs sent to its page (see `watch_alive`'s key check).
+    keys_sent: Arc<AtomicU32>,
     /// A monitor rectangle unlike `rect`, and for how many ticks in a row
     /// it has been seen (see `reshape_settled`).
     reshaped: Option<(RECT, u8)>,
@@ -500,6 +550,9 @@ struct State {
     /// Last press, for double-click counting: when, where, and how many so far.
     last_press: Option<(Instant, POINT, u32)>,
     explorer: Option<Explorer>,
+    /// The last left press was on bare desktop with the icons shown: it and
+    /// its release are Explorer's alone.
+    press_to_desktop: bool,
 }
 
 // The hook callbacks are plain C functions, so the state they need is global.
@@ -551,6 +604,12 @@ static FRAME_LOST: AtomicU64 = AtomicU64::new(0);
 /// `LADDER_REATTACH_COOLDOWN`). Outlives the attach it was asked in, which
 /// is the point.
 static LADDER_REATTACHED: Mutex<Option<Instant>> = Mutex::new(None);
+/// The step that last brought a lost frame back in this run — a re-show,
+/// re-home or reload (0: none yet). Later ladders go from the thaw
+/// straight to it (see `ladder_jump`): a failure a reload cures is cured by
+/// a reload the next time too, and the steps before it are only seconds of
+/// black. Per run, never saved.
+static LADDER_CURED: AtomicU8 = AtomicU8::new(0);
 /// Each attach is a generation: window labels carry it (a re-attach right
 /// after a detach must not reuse labels of windows still being torn down),
 /// and the helper threads of an older generation stop themselves.
@@ -590,6 +649,12 @@ struct Heartbeat {
     /// times it has been hidden and shown again, and when the next may be.
     reshows: u8,
     reshow_at: Option<Instant>,
+    /// The key check: key-downs sent and key-downs the page counted, as of
+    /// the last answer, and how many answers in a row found keys sent that
+    /// never arrived.
+    keys_sent: u32,
+    keys_seen: u32,
+    keys_lost: u8,
 }
 
 impl Heartbeat {
@@ -602,6 +667,9 @@ impl Heartbeat {
             recovery: 0,
             reshows: 0,
             reshow_at: None,
+            keys_sent: 0,
+            keys_seen: 0,
+            keys_lost: 0,
         }
     }
 }
@@ -611,6 +679,202 @@ static HEARTBEATS: Mutex<Vec<Heartbeat>> = Mutex::new(Vec::new());
 /// The catcher windows, and the thread whose message loop owns them.
 static CATCHERS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 static CATCHER_THREAD: AtomicU32 = AtomicU32::new(0);
+
+/// What a layer's page says is under the pointer (see `PAGE_SCRIPT`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+enum Under {
+    /// Nothing said yet (a page still loading, a fresh attach): treated as
+    /// the room, which is what every press was before pages could say.
+    Unknown = 0,
+    /// The page's own background — bare desktop, where the room has nothing.
+    Desktop = 1,
+    /// Something of the room's: a card, a tile, the dock, an overlay, a hotspot.
+    Room = 2,
+    /// A text field: right-clicking it brings its menu (spelling suggestions).
+    Text = 3,
+}
+
+impl Under {
+    fn named(name: Option<&str>) -> Under {
+        match name {
+            Some("desktop") => Under::Desktop,
+            Some("room") => Under::Room,
+            Some("text") => Under::Text,
+            _ => Under::Unknown,
+        }
+    }
+
+    fn from_byte(byte: u8) -> Under {
+        match byte {
+            1 => Under::Desktop,
+            2 => Under::Room,
+            3 => Under::Text,
+            _ => Under::Unknown,
+        }
+    }
+}
+
+/// Layers a page can speak for; more monitors than this are "unknown".
+const UNDER_LAYERS: usize = 8;
+/// What each layer's page last said is under the pointer, by layer index.
+/// Written by the page's binding handler on the main thread, which never
+/// takes `STATE`; read by the hooks, which must not wait on anything.
+static UNDER: [AtomicU8; UNDER_LAYERS] = [const { AtomicU8::new(0) }; UNDER_LAYERS];
+/// What the page found under the last left press it was given, cleared at
+/// each press: the hook judged the press by the hover before it, and the
+/// release puts the keyboard right if that was stale.
+static PRESS_UNDER: AtomicU8 = AtomicU8::new(0);
+/// A left press on the room's content while the desktop icons are shown:
+/// the catcher answers the hit-test for it and its drag, so Explorer's icon
+/// view never sees it — no marquee drawn over the room, no icons dropped
+/// from the selection. Cleared when the last button comes up.
+static CATCH_PRESS: AtomicBool = AtomicBool::new(false);
+/// No layer: what `RIGHT_TAKEN` holds while no right press is a page's.
+const NO_LAYER: u32 = u32::MAX;
+/// The layer a right press on a text field went to (see
+/// `State::take_right_press`). Its release follows it whatever happens in
+/// between, kept from Explorer too: a lone release reaching Explorer
+/// becomes its desktop menu, and a press without its release leaves the
+/// icon view waiting to drag.
+static RIGHT_TAKEN: AtomicU32 = AtomicU32::new(NO_LAYER);
+/// Where and when the last right press given to a page went: for the
+/// desktop menu, should the page find no field there after all.
+static RIGHT_AT: Mutex<Option<(POINT, Instant)>> = Mutex::new(None);
+static MENU_SERIAL: AtomicU32 = AtomicU32::new(0);
+
+/// A text field's menu that a page is drawing, waiting for the pick:
+/// WebView2's request, held open by its deferral. Main thread only — the
+/// handlers that open and finish it both run there, and COM objects stay
+/// on their thread.
+struct PendingMenu {
+    layer: usize,
+    serial: u32,
+    offered: Vec<i32>,
+    args: ICoreWebView2ContextMenuRequestedEventArgs,
+    deferral: ICoreWebView2Deferral,
+}
+
+thread_local! {
+    static PENDING_MENU: RefCell<Option<PendingMenu>> = const { RefCell::new(None) };
+    /// Windows' spell checker for the user's language, made on first use
+    /// (`spelling`). Main thread only, like the menus that ask it.
+    static SPELLER: RefCell<Option<Option<ISpellChecker>>> = const { RefCell::new(None) };
+}
+
+/// The editing items of WebView2's menu for a text field that the page
+/// draws. Everything else is left out: its own spelling items (the page
+/// asks Windows' spell checker itself, see `spelling` — WebView2 gives
+/// them no labels), password import, the emoji panel (which types into the
+/// window in front: Explorer), and whatever a later WebView2 may add.
+const KEPT_ITEMS: &[&str] = &["undo", "redo", "cut", "copy", "paste", "pasteAndMatchStyle", "selectAll"];
+
+/// Suggestions offered for a misspelt word, at most.
+const MAX_SUGGESTIONS: usize = 5;
+
+/// What the page under the pointer said, by layer.
+fn page_under(index: usize) -> Under {
+    UNDER.get(index).map_or(Under::Unknown, |slot| Under::from_byte(slot.load(Ordering::SeqCst)))
+}
+
+/// Whose a left press on the room's bare icon view is. With the desktop
+/// icons hidden every press is the room's, as it always was. With them
+/// shown the desktop is Explorer's wherever the room has nothing, and a
+/// press on the room's content is kept from the icon view (the catcher
+/// takes it).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum PressOwner {
+    Room { catch: bool },
+    Desktop,
+}
+
+fn press_owner(icons_shown: bool, under: Under) -> PressOwner {
+    match (icons_shown, under) {
+        (false, _) => PressOwner::Room { catch: false },
+        (true, Under::Desktop) => PressOwner::Desktop,
+        (true, Under::Room | Under::Text) => PressOwner::Room { catch: true },
+        // Not known yet: what every press was before the page could say.
+        (true, Under::Unknown) => PressOwner::Room { catch: false },
+    }
+}
+
+/// Whether Explorer shows the desktop icons. Hiding them (View → Show
+/// desktop icons) hides only the list view; `SHELLDLL_DefView` stays.
+unsafe fn icons_shown() -> bool {
+    let list_view = State::icon_list_window();
+    !list_view.is_null() && IsWindowVisible(list_view) != 0
+}
+
+/// The input watch's window class (see `start_input_watch`).
+const WATCH_CLASS: &str = "MyRoomInputWatch";
+/// How often the watch compares what Windows saw with what the hooks saw,
+/// and how far behind a hook may be before an event counts as missed.
+const WATCH_EVERY_MS: u32 = 500;
+const WATCH_GRACE_MS: u64 = 400;
+/// The watch acts at most this often.
+const WATCH_PAUSE_MS: u64 = 10_000;
+/// When the keyboard hook last ran, and a press last reached the mouse hook
+/// (`GetTickCount64`) — and the latest key-down and press Windows reported
+/// as raw input. A low-level hook that times out once is removed by Windows
+/// without a word (since Windows 7); the room then stops hearing keys, or
+/// clicks, until the hooks are installed again. Raw input still arrives.
+static KEY_HOOK_AT: AtomicU64 = AtomicU64::new(0);
+static PRESS_HOOK_AT: AtomicU64 = AtomicU64::new(0);
+static RAW_KEY_AT: AtomicU64 = AtomicU64::new(0);
+static RAW_PRESS_AT: AtomicU64 = AtomicU64::new(0);
+/// When the watch last acted.
+static WATCH_ACTED_AT: AtomicU64 = AtomicU64::new(0);
+/// The session is locked, as the last power tick found it: the watch stands
+/// down (asking the session from the input thread could keep a hook waiting).
+static SESSION_LOCKED: AtomicBool = AtomicBool::new(false);
+
+/// Why the hooks are being re-installed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(usize)]
+enum Rehook {
+    /// Out of standby: a sluggish system right after waking is exactly
+    /// when a hook call times out.
+    Woke = 1,
+    /// Windows saw keys the room should have had, and the keyboard hook
+    /// was not called for them.
+    KeysMissed = 2,
+    /// Windows saw a press the mouse hook was not called for.
+    PressMissed = 3,
+}
+
+impl Rehook {
+    fn from_wparam(value: usize) -> Rehook {
+        match value {
+            2 => Rehook::KeysMissed,
+            3 => Rehook::PressMissed,
+            _ => Rehook::Woke,
+        }
+    }
+
+    fn describe(self) -> &'static str {
+        match self {
+            Rehook::Woke => "after standby",
+            Rehook::KeysMissed => "keys typed for the room never reached the keyboard hook",
+            Rehook::PressMissed => "a press never reached the mouse hook",
+        }
+    }
+}
+
+/// Ask the input thread to install the hooks afresh.
+fn ask_rehook(why: Rehook) {
+    let thread = CATCHER_THREAD.load(Ordering::SeqCst);
+    if thread != 0 {
+        unsafe { PostThreadMessageW(thread, WM_REHOOK, why as usize, 0) };
+    }
+}
+
+/// What the watch makes of the latest raw input against the hooks' last
+/// calls (all `GetTickCount64`), `now`: a hook that has not run since an
+/// event Windows saw — given its grace — missed it. A raw event already
+/// acted on is not acted on again (`acted`).
+fn missed(raw_at: u64, hook_at: u64, acted: u64, now: u64) -> bool {
+    raw_at != 0 && raw_at > acted && raw_at > hook_at + WATCH_GRACE_MS && now >= raw_at + WATCH_GRACE_MS
+}
 /// The attach that is on the desktop (`u32::MAX` while none is): a catcher
 /// thread that was still starting up when the wallpaper came down finds
 /// out and closes itself, and WebView2 news about a layer already taken
@@ -713,6 +977,12 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
     }
     let catcher_rects: Vec<RECT> = layers.iter().map(|layer| layer.rect).collect();
     *HEARTBEATS.lock().unwrap() = vec![Heartbeat::new(); layers.len()];
+    // A new attach's pages have said nothing yet.
+    for slot in &UNDER {
+        slot.store(Under::Unknown as u8, Ordering::SeqCst);
+    }
+    PRESS_UNDER.store(Under::Unknown as u8, Ordering::SeqCst);
+    CATCH_PRESS.store(false, Ordering::SeqCst);
     // No monitor chosen is a valid choice: wallpaper mode stays on, idle,
     // and picks up again the moment a monitor is ticked or plugged in.
 
@@ -728,6 +998,7 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
         last_move: None,
         last_press: None,
         explorer: None,
+        press_to_desktop: false,
     });
 
     LIVE_GEN.store(generation, Ordering::SeqCst);
@@ -858,9 +1129,13 @@ fn make_layer(
                 // Battery state is pushed on change; a page that (re)loads
                 // afterwards must still hear it.
                 let _ = window.eval(&performance_push(REDUCED.load(Ordering::SeqCst)));
-                // The browser's own context menu has no place on a desktop;
-                // right-clicks go to Explorer's menu instead (see forward_mouse).
-                let _ = window.eval("document.addEventListener('contextmenu', (event) => event.preventDefault(), true)");
+                // What is under the pointer, for the hooks (see `PAGE_SCRIPT`).
+                // The browser's own context menu never shows: `watch_page`
+                // turns a text field's into one the page draws, and drops
+                // the rest (right-clicks elsewhere are Explorer's).
+                protocol(&window, "Runtime.addBinding", json!({ "name": HOST_BINDING }));
+                let _ = window.eval(PAGE_SCRIPT);
+                emulate_focus(&window);
                 // A page that loads while its layer is frozen (a renderer
                 // replaced behind a cover, see `watch_processes`) is
                 // parked again rather than left running unseen.
@@ -883,6 +1158,7 @@ fn make_layer(
         place(hwnd, worker, position.x, position.y, size.width as i32, size.height as i32);
     }
     watch_processes(&window, gate.clone(), index, generation);
+    watch_page(&window, index, generation);
     let now = Instant::now();
     Ok(Layer {
         window,
@@ -902,7 +1178,9 @@ fn make_layer(
         spent_at: None,
         frame_at_risk: false,
         frame_lost: false,
+        slept: false,
         seen: Finding::Room,
+        keys_sent: Arc::new(AtomicU32::new(0)),
         reshaped: None,
     })
 }
@@ -951,6 +1229,7 @@ fn power_tick(generation: u32, ticks: &mut Ticks) -> Option<Vec<Probe>> {
         ticks.locked = locked;
         log(if locked { "session locked" } else { "session unlocked" });
     }
+    SESSION_LOCKED.store(locked, Ordering::SeqCst);
     // A display that is off shows nothing to look at — what a capture
     // reads then is no evidence about the room — so while it is off there
     // are no looks, no reshows and no repairs; once it is on again, every
@@ -972,6 +1251,7 @@ fn power_tick(generation: u32, ticks: &mut Ticks) -> Option<Vec<Probe>> {
     let awake = gap >= STANDBY_GAP;
     if awake {
         log(&format!("awake after {} s (asleep, or held back); heartbeats restarted", gap.as_secs()));
+        ask_rehook(Rehook::Woke);
     }
     let mut due = Vec::new();
     let mut beats = HEARTBEATS.lock().ok();
@@ -1037,6 +1317,11 @@ fn power_tick(generation: u32, ticks: &mut Ticks) -> Option<Vec<Probe>> {
         // once it is uncovered.
         if risks_the_frame(awake, display_on, resumed_after) {
             layer.frame_at_risk = true;
+        }
+        // Covered or not: what a layer wakes into after standby or a dark
+        // display is judged at its first look (see `Layer::slept`).
+        if awake || !display_on {
+            layer.slept = true;
         }
         if let Some(beat) = beats.as_mut().and_then(|beats| beats.get_mut(index)) {
             if pause || awake {
@@ -1300,6 +1585,9 @@ struct Look {
     probe: Probe,
     verdict: Option<Verdict>,
     worker: Option<isize>,
+    /// For the first black look of a failure: the windows inside the layer's
+    /// window, as one line (see `window_tree`).
+    tree: Option<String>,
 }
 
 unsafe fn look(probe: Probe) -> Look {
@@ -1307,7 +1595,35 @@ unsafe fn look(probe: Probe) -> Look {
     let lost = verdict.is_some_and(|verdict| probe.finding(verdict) == Finding::Lost);
     let rehome_next = lost && ladder_next(probe.repair) == Some(STEP_REHOME);
     let worker = if rehome_next { find_worker_w().ok() } else { None };
-    Look { probe, verdict, worker }
+    // What is left inside the window says where its picture went — evidence
+    // for next time; the repair's own looks need not repeat it.
+    let tree = (lost && !matches!(probe.why, Check::Repair(_))).then(|| window_tree(probe.hwnd));
+    Look { probe, verdict, worker, tree }
+}
+
+/// The windows inside a layer's window — WebView2's, from its browser and
+/// GPU processes — as one log line: class, rectangle, visibility, process.
+/// None of these calls sends the window a message, so a hung process
+/// cannot stall the power thread.
+unsafe fn window_tree(hwnd: isize) -> String {
+    unsafe extern "system" fn visit(child: HWND, lparam: LPARAM) -> i32 {
+        let out = &mut *(lparam as *mut Vec<String>);
+        let mut rect: RECT = mem::zeroed();
+        GetWindowRect(child, &mut rect);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(child, &mut pid);
+        out.push(format!(
+            "{} {:#x} {}{} pid {pid}",
+            class_name(child),
+            child as isize,
+            rect_text(&rect),
+            if IsWindowVisible(child) != 0 { "" } else { " hidden" }
+        ));
+        1
+    }
+    let mut out: Vec<String> = Vec::new();
+    EnumChildWindows(hwnd as HWND, Some(visit), &mut out as *mut Vec<String> as LPARAM);
+    if out.is_empty() { "no child windows".into() } else { out.join("; ") }
 }
 
 /// What is on screen over a layer's monitor, as a grid of
@@ -1622,6 +1938,53 @@ fn ladder_restarts(why: Check, reattach_ready: bool, frame_at_risk: bool) -> boo
     }
 }
 
+/// Where a look that found the frame lost really goes, given the step
+/// `ladder_step` chose. A layer that slept since its room was last seen
+/// goes straight to the re-attach: un-pausing thawed it already and a
+/// frozen page keeps its last frame, so black is WebView2's picture gone
+/// from the window, which nothing done inside that window has ever brought
+/// back. Not while the cooldown holds: right after a re-attach that cured
+/// nothing the lighter steps get their turn instead. Otherwise, once the
+/// thaw is done (kept first: a page left parked is cured by it), the ladder
+/// skips ahead to the step that last cured a lost frame (`cured_by`, 0 for
+/// none) — never back, never to the re-attach.
+fn ladder_jump(step: u8, slept: bool, reattach_ready: bool, cured_by: u8) -> u8 {
+    if slept && reattach_ready {
+        LADDER_STEPS
+    } else if step > STEP_THAW && cured_by > step && cured_by < LADDER_STEPS {
+        cured_by
+    } else {
+        step
+    }
+}
+
+/// The step worth remembering when a look `why` finds the room back: a
+/// repair's own look after a re-show, re-home or reload. Not the thaw
+/// (always taken first anyway) and not the re-attach (the ladder's end).
+fn cure_learned(why: Check) -> Option<u8> {
+    match why {
+        Check::Repair(step) if (STEP_RESHOW..=STEP_RELOAD).contains(&step) => Some(step),
+        _ => None,
+    }
+}
+
+/// Whether a finding shows the page drawing — not a video's dark stretch
+/// (which can't be told from a lost frame), nor a look that could not tell.
+fn room_seen(finding: Finding) -> bool {
+    matches!(finding, Finding::Room | Finding::Content)
+}
+
+/// The room is on screen: whatever re-attach the ladder asked for last did
+/// its job, so the cooldown — there so a screen a fresh window does not
+/// cure is not re-attached in a loop — no longer holds back the next one.
+/// Two standbys half an hour apart each get theirs.
+fn forgive_ladder_reattach(label: &str) {
+    let Ok(mut last) = LADDER_REATTACHED.lock() else { return };
+    if last.take().is_some_and(|when| when.elapsed() < LADDER_REATTACH_COOLDOWN) {
+        log(&format!("{label}: the room is on screen since the last re-attach; a blank screen may be re-attached again at once"));
+    }
+}
+
 /// Whether something a tick saw can have taken a layer's frame away (see
 /// `Layer::frame_at_risk`): standby, the display off, or the end of a
 /// pause of `LONG_PAUSE` or more (`resumed_after`). A GPU-process loss is
@@ -1679,7 +2042,7 @@ fn after_looks(generation: u32, looks: Vec<Look>) -> bool {
     if unseen {
         return true;
     }
-    for Look { probe, verdict, worker } in looks {
+    for Look { probe, verdict, worker, tree } in looks {
         let Some(verdict) = verdict else { continue };
         let current_worker = state.worker;
         let Some(layer) = state.layers.get_mut(probe.index).filter(|layer| layer.hwnd == probe.hwnd) else { continue };
@@ -1697,11 +2060,18 @@ fn after_looks(generation: u32, looks: Vec<Look>) -> bool {
         // that re-attach was for: climbing again would cure nothing.
         let uncured = layer.repair == 0
             && lost_as.is_some_and(|colour| reattach_cured_nothing(probe.why, colour, ladder_reattached()));
-        let step = if lost_as.is_some() && !uncured {
-            ladder_step(layer.repair, probe.why, ladder_reattach_ready(), layer.frame_at_risk)
+        // Asked before anything below takes LADDER_REATTACHED (it is not re-entrant).
+        let ready = ladder_reattach_ready();
+        // What the ladder would take, then where it really goes (`ladder_jump`).
+        let climbed = if lost_as.is_some() && !uncured {
+            ladder_step(layer.repair, probe.why, ready, layer.frame_at_risk)
         } else {
             None
         };
+        let step = climbed.map(|step| ladder_jump(step, layer.slept, ready, LADDER_CURED.load(Ordering::SeqCst)));
+        if let Some(tree) = tree.as_deref().filter(|_| lost_as.is_some()) {
+            log(&format!("{label}: inside its window: {tree}"));
+        }
         // A routine look that finds what the last one did, and does
         // nothing about it, is not news.
         let news = probe.why != Check::Routine || step.is_some() || (finding != Finding::Unknown && finding != layer.seen);
@@ -1718,11 +2088,16 @@ fn after_looks(generation: u32, looks: Vec<Look>) -> bool {
                 // from one that is): nothing to repair.
                 if layer.repair != 0 && finding != Finding::Video {
                     log(&format!("{label}: the room is back on screen"));
+                    if let Some(cure) = cure_learned(probe.why) {
+                        LADDER_CURED.store(cure, Ordering::SeqCst);
+                    }
                 }
                 layer.repair = 0;
                 layer.spent_at = None;
-                if finding != Finding::Video {
+                if room_seen(finding) {
                     layer.frame_lost = false;
+                    layer.slept = false;
+                    forgive_ladder_reattach(&label);
                 }
             }
             Finding::Lost => match step {
@@ -1733,11 +2108,21 @@ fn after_looks(generation: u32, looks: Vec<Look>) -> bool {
                             spent.elapsed().as_secs() / 60
                         ));
                     }
-                    if step == STEP_THAW {
-                        // A ladder starting: only what happens from now on
-                        // can start it over once it runs out — a lock while
-                        // it climbs included.
+                    if climbed == Some(STEP_THAW) {
+                        // A ladder starting (wherever it jumps to): only what
+                        // happens from now on can start it over once it runs
+                        // out — a lock while it climbs included.
                         layer.frame_at_risk = false;
+                    }
+                    if Some(step) != climbed {
+                        log(&format!(
+                            "{label}: {}",
+                            if step == LADDER_STEPS {
+                                "black after standby or a dark display: straight to the re-attach (only a new window has brought such a frame back)".to_string()
+                            } else {
+                                format!("skipping ahead to repair {step}/{LADDER_STEPS}, which brought the room back last time")
+                            }
+                        ));
                     }
                     layer.repair = step;
                     layer.spent_at = None;
@@ -1792,13 +2177,13 @@ fn repair(layer: &Layer, step: u8, worker: isize) {
             unsafe { raise_catchers() };
         }
         STEP_RELOAD => reload(&layer.window),
-        _ => ladder_reattach(label),
+        _ => ladder_reattach(label, if layer.slept { "black after standby or a dark display" } else { "still blank after a reload" }),
     }
 }
 
 /// The ladder's last step, held back if it was taken not long ago (see
 /// `LADDER_REATTACH_COOLDOWN`).
-fn ladder_reattach(label: &str) {
+fn ladder_reattach(label: &str, why: &str) {
     let Ok(mut last) = LADDER_REATTACHED.lock() else { return };
     if let Some(when) = last.filter(|when| when.elapsed() < LADDER_REATTACH_COOLDOWN) {
         log(&format!(
@@ -1808,7 +2193,7 @@ fn ladder_reattach(label: &str) {
         return;
     }
     *last = Some(Instant::now());
-    request_reattach(&format!("{label} is still blank after a reload"));
+    request_reattach(&format!("{label} is {why}"));
 }
 
 /// Take the room off the desktop and let the static wallpaper show again.
@@ -1985,9 +2370,10 @@ fn registry_dword(key: &str, name: &str) -> Option<u32> {
 fn start_catchers(rects: Vec<RECT>, generation: u32) {
     thread::spawn(move || unsafe {
         let module = GetModuleHandleW(ptr::null());
-        let mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), module, 0);
-        let key_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), module, 0);
+        let mut mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), module, 0);
+        let mut key_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), module, 0);
         log(&format!("hooks: mouse {mouse_hook:?} keyboard {key_hook:?}"));
+        let watch = start_input_watch(module);
         let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
         if progman.is_null() {
             log("no Progman: touchpad scrolling stays with Explorer");
@@ -2044,6 +2430,21 @@ fn start_catchers(rects: Vec<RECT>, generation: u32) {
         if LIVE_GEN.load(Ordering::SeqCst) == generation {
             let mut message: MSG = mem::zeroed();
             while GetMessageW(&mut message, ptr::null_mut(), 0, 0) > 0 {
+                if message.hwnd.is_null() && message.message == WM_REHOOK {
+                    // Out with the old (gone already, if Windows removed it),
+                    // in with the new: this thread's hooks are called first.
+                    UnhookWindowsHookEx(mouse_hook);
+                    UnhookWindowsHookEx(key_hook);
+                    mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), module, 0);
+                    key_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), module, 0);
+                    // Keys let go while no hook listened would count as held.
+                    forget_keys_down();
+                    log(&format!(
+                        "hooks re-installed ({}): mouse {mouse_hook:?} keyboard {key_hook:?}",
+                        Rehook::from_wparam(message.wParam).describe()
+                    ));
+                    continue;
+                }
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
@@ -2052,6 +2453,7 @@ fn start_catchers(rects: Vec<RECT>, generation: u32) {
         for hwnd in created {
             DestroyWindow(hwnd as HWND);
         }
+        stop_input_watch(watch);
         UnhookWindowsHookEx(mouse_hook);
         UnhookWindowsHookEx(key_hook);
         CATCHERS.lock().unwrap().clear();
@@ -2064,6 +2466,130 @@ fn stop_catchers() {
     let thread = CATCHER_THREAD.swap(0, Ordering::SeqCst);
     if thread != 0 {
         unsafe { PostThreadMessageW(thread, WM_QUIT, 0, 0) };
+    }
+}
+
+/// The input watch: a hidden window of the input thread that hears every
+/// key-down and button press as raw input (`RIDEV_INPUTSINK`: whatever is
+/// in front) and, twice a second, asks whether the hooks heard them too.
+/// Typing on the room sometimes stopped until MyRoom's window was opened
+/// and closed again — the signs of a hook Windows had removed, or of keys
+/// with nowhere to go (with nothing in front they never reach a low-level
+/// hook). The watch keeps only *when* a key went down, never which, and
+/// the log names none. Registering it takes over the process's raw input
+/// from Tauri's event loop, which only turns it into device events MyRoom
+/// never listens to.
+unsafe fn start_input_watch(module: windows_sys::Win32::Foundation::HMODULE) -> HWND {
+    let class = wide(WATCH_CLASS);
+    let mut template: WNDCLASSW = mem::zeroed();
+    template.lpfnWndProc = Some(watch_proc);
+    template.hInstance = module;
+    template.lpszClassName = class.as_ptr();
+    RegisterClassW(&template); // already registered on a re-attach: fine
+    // Never shown, never activated: a window only so raw input has a target.
+    let hwnd = CreateWindowExW(
+        WS_EX_TOOLWINDOW,
+        class.as_ptr(),
+        ptr::null(),
+        WS_POPUP,
+        0,
+        0,
+        0,
+        0,
+        ptr::null_mut(),
+        ptr::null_mut(),
+        module,
+        ptr::null(),
+    );
+    if hwnd.is_null() {
+        log("no input watch: a hook Windows removes stays removed until the next attach");
+        return hwnd;
+    }
+    let devices = [
+        RAWINPUTDEVICE { usUsagePage: HID_GENERIC, usUsage: HID_MOUSE, dwFlags: RIDEV_INPUTSINK, hwndTarget: hwnd },
+        RAWINPUTDEVICE { usUsagePage: HID_GENERIC, usUsage: HID_KEYBOARD, dwFlags: RIDEV_INPUTSINK, hwndTarget: hwnd },
+    ];
+    if RegisterRawInputDevices(devices.as_ptr(), devices.len() as u32, mem::size_of::<RAWINPUTDEVICE>() as u32) == 0 {
+        log("no input watch: raw input could not be registered");
+    }
+    SetTimer(hwnd, 1, WATCH_EVERY_MS, None);
+    hwnd
+}
+
+fn stop_input_watch(hwnd: HWND) {
+    if hwnd.is_null() {
+        return;
+    }
+    unsafe {
+        KillTimer(hwnd, 1);
+        let devices = [
+            RAWINPUTDEVICE { usUsagePage: HID_GENERIC, usUsage: HID_MOUSE, dwFlags: RIDEV_REMOVE, hwndTarget: ptr::null_mut() },
+            RAWINPUTDEVICE { usUsagePage: HID_GENERIC, usUsage: HID_KEYBOARD, dwFlags: RIDEV_REMOVE, hwndTarget: ptr::null_mut() },
+        ];
+        RegisterRawInputDevices(devices.as_ptr(), devices.len() as u32, mem::size_of::<RAWINPUTDEVICE>() as u32);
+        DestroyWindow(hwnd);
+    }
+}
+
+unsafe extern "system" fn watch_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match msg {
+        WM_INPUT => {
+            let mut raw: RAWINPUT = mem::zeroed();
+            let mut size = mem::size_of::<RAWINPUT>() as u32;
+            let read = GetRawInputData(
+                lparam as HRAWINPUT,
+                RID_INPUT,
+                &mut raw as *mut RAWINPUT as *mut c_void,
+                &mut size,
+                mem::size_of::<RAWINPUTHEADER>() as u32,
+            );
+            if read != u32::MAX && read != 0 {
+                let now = GetTickCount64();
+                if raw.header.dwType == RIM_TYPEKEYBOARD && raw.data.keyboard.Flags & RI_KEY_BREAK == 0 {
+                    RAW_KEY_AT.store(now, Ordering::SeqCst);
+                } else if raw.header.dwType == RIM_TYPEMOUSE
+                    && raw.data.mouse.Anonymous.Anonymous.usButtonFlags & RI_BUTTONS_DOWN != 0
+                {
+                    RAW_PRESS_AT.store(now, Ordering::SeqCst);
+                }
+            }
+            // Raw input asks for the default handling, which frees it.
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_TIMER => {
+            check_hooks();
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+/// Twice a second: did the hooks hear what Windows did? A press they missed
+/// means the mouse hook is gone — installed again. Keys they missed matter
+/// while the room has the keyboard: with nothing in front they went nowhere
+/// (and no hook hears such keys), so the desktop is handed the keyboard;
+/// otherwise the keyboard hook is gone — installed again. The keys already
+/// missed stay missed: replaying them could type them twice.
+unsafe fn check_hooks() {
+    let now = GetTickCount64();
+    let acted = WATCH_ACTED_AT.load(Ordering::SeqCst);
+    // On the lock screen no hook hears the keys (a PIN typed there), by design.
+    if now < acted + WATCH_PAUSE_MS || SESSION_LOCKED.load(Ordering::SeqCst) {
+        return;
+    }
+    let raw_press = RAW_PRESS_AT.load(Ordering::SeqCst);
+    let raw_key = RAW_KEY_AT.load(Ordering::SeqCst);
+    if missed(raw_press, PRESS_HOOK_AT.load(Ordering::SeqCst), acted, now) {
+        WATCH_ACTED_AT.store(now, Ordering::SeqCst);
+        ask_rehook(Rehook::PressMissed);
+    } else if missed(raw_key, KEY_HOOK_AT.load(Ordering::SeqCst), acted, now) && ROOM_HAS_KEYS.load(Ordering::SeqCst) {
+        WATCH_ACTED_AT.store(now, Ordering::SeqCst);
+        if GetForegroundWindow().is_null() {
+            log("keys typed for the room went nowhere (nothing in front); the desktop was handed the keyboard");
+            desktop_takes_keyboard();
+        } else {
+            ask_rehook(Rehook::KeysMissed);
+        }
     }
 }
 
@@ -2106,7 +2632,9 @@ unsafe extern "system" fn catcher_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpa
         // it, and the keyboard hook leaves the keys with whatever is in
         // front. So hand the desktop the focus the click would have given it.
         WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
-            desktop_takes_focus(msg == WM_RBUTTONDOWN, point_of(lparam));
+            // A right press the room took (a text field's) brings no desktop menu.
+            let menu = msg == WM_RBUTTONDOWN && !CATCH_PRESS.load(Ordering::SeqCst);
+            desktop_takes_focus(menu, point_of(lparam));
             0
         }
         WM_SETCURSOR => {
@@ -2142,7 +2670,12 @@ unsafe fn desktop_takes_focus(menu: bool, pt: POINT) {
 /// forwards them), for an icon, and for a room nobody can see.
 unsafe fn catcher_wants(pt: POINT) -> bool {
     if BUTTONS.load(Ordering::SeqCst) != 0 {
-        return false;
+        // A held button is Explorer's (clicks, drags, the desktop menu) —
+        // except a press the hook kept from the icon view (the room's content
+        // with the icons shown, a text field's right-click): that one and its
+        // drag are answered here, so the icon view never starts a marquee
+        // over the room. Hidden icons never set it.
+        return CATCH_PRESS.load(Ordering::SeqCst);
     }
     let Ok(mut guard) = STATE.try_lock() else { return false };
     let Some(state) = guard.as_mut() else { return false };
@@ -2329,12 +2862,40 @@ fn performance_push(reduced: bool) -> String {
 
 /// Protocol `buttons` bitmask straight from the system, so a release the
 /// hook happened to skip can never leave a phantom drag behind.
+/// The release of a right press a page was given: to that page even if the
+/// pointer wandered off it — Chromium raises a field's menu on the release
+/// (Windows' way). Then, as after a left click, the desktop takes the
+/// keyboard, so the menu's arrows, Enter and Escape reach the hook.
+unsafe fn release_right(index: usize, pt: POINT) {
+    if let Ok(guard) = STATE.try_lock() {
+        if let Some(layer) = guard.as_ref().and_then(|state| state.layers.get(index)) {
+            protocol(&layer.window, "Input.dispatchMouseEvent", right_press(layer, pt, false));
+        }
+    } // busy: the page misses the release and shows no menu; a second right-click does
+    desktop_takes_keyboard();
+}
+
+fn right_press(layer: &Layer, pt: POINT, down: bool) -> serde_json::Value {
+    json!({
+        "type": if down { "mousePressed" } else { "mouseReleased" },
+        "x": (pt.x - layer.rect.left) as f64 / layer.scale,
+        "y": (pt.y - layer.rect.top) as f64 / layer.scale,
+        "button": "right",
+        // Windows never saw this button go down (the hook kept it), so
+        // `buttons_held` cannot know — say it here.
+        "buttons": if down { 2 } else { 0 },
+        "clickCount": 1,
+        "modifiers": modifiers(),
+    })
+}
+
 fn buttons_held() -> u32 {
     let mut bits = 0;
     if key_held(VK_LBUTTON) {
         bits |= 1;
     }
-    if key_held(VK_RBUTTON) {
+    // A right button the hook kept from Windows is held all the same.
+    if key_held(VK_RBUTTON) || RIGHT_TAKEN.load(Ordering::SeqCst) != NO_LAYER {
         bits |= 2;
     }
     if key_held(VK_MBUTTON) {
@@ -2539,6 +3100,9 @@ fn set_suspended(window: &WebviewWindow, gate: &Arc<Gate>, paused: bool) {
 fn watch_alive(index: usize, layer: &Layer, beat: &mut Heartbeat, display_on: bool) {
     if beat.asked.is_none_or(|asked| asked.elapsed() >= HEARTBEAT_EVERY) {
         beat.asked = Some(Instant::now());
+        // Keys sent so far — counted before asking, so the page has had them first.
+        let sent = layer.keys_sent.load(Ordering::SeqCst);
+        let page = layer.window.clone();
         let _ = layer.window.eval_with_callback(HEARTBEAT_SCRIPT, move |answer| {
             if let Ok(mut beats) = HEARTBEATS.lock() {
                 if let Some(beat) = beats.get_mut(index) {
@@ -2548,6 +3112,9 @@ fn watch_alive(index: usize, layer: &Layer, beat: &mut Heartbeat, display_on: bo
                         beat.recovery = 0;
                         beat.reshows = 0;
                         beat.reshow_at = None;
+                    }
+                    if let Some((seen, focused)) = heartbeat_keys(&answer) {
+                        check_keys(&page, beat, sent, seen, focused);
                     }
                 }
             }
@@ -2599,8 +3166,67 @@ fn reshow_backoff(tries: u8) -> Duration {
     (HEARTBEAT_EVERY * 2u32.pow(u32::from(tries.min(8)) + 1)).min(RESHOW_BACKOFF_MAX)
 }
 
-/// The heartbeat's question; WebView2 hands back the answer as JSON.
-const HEARTBEAT_SCRIPT: &str = "({ visibility: document.visibilityState, video: !!document.querySelector('video') })";
+/// The heartbeat's question; WebView2 hands back the answer as JSON. It
+/// also counts the page's key-downs (a listener it puts in on first asking,
+/// and again after a reload), for the key check — how many, never which.
+const HEARTBEAT_SCRIPT: &str = "(() => { const w = window; if (!w.__myroomKeys) { w.__myroomKeys = { n: 0 }; \
+     addEventListener('keydown', () => { w.__myroomKeys.n++ }, true) } \
+     return { visibility: document.visibilityState, video: !!document.querySelector('video'), \
+     keys: w.__myroomKeys.n, focused: document.hasFocus() } })()";
+
+/// The heartbeat's key count and whether the page thinks it has focus.
+fn heartbeat_keys(answer: &str) -> Option<(u32, bool)> {
+    let answer: serde_json::Value = serde_json::from_str(answer).ok()?;
+    let keys = answer.get("keys")?.as_u64()? as u32;
+    Some((keys, answer.get("focused").and_then(|value| value.as_bool()).unwrap_or(false)))
+}
+
+/// What the key check makes of an answer: keys sent since the last one
+/// (`sent_now - sent_before`), keys the page counted since (`seen_now -
+/// seen_before`; a count that went down is a reloaded page, starting
+/// over). Lost: three or more sent and none arrived.
+fn keys_lost(sent_before: u32, sent_now: u32, seen_before: u32, seen_now: u32) -> bool {
+    let sent = sent_now.wrapping_sub(sent_before);
+    let seen = if seen_now < seen_before { seen_now } else { seen_now - seen_before };
+    sent >= 3 && seen == 0
+}
+
+/// Keys the room was sent that its page never heard: said in the log (how
+/// many, never which), then put right — the page is told again that it has
+/// focus; if the next answer still finds keys lost, it is reloaded (drafts
+/// survive a reload).
+fn check_keys(page: &WebviewWindow, beat: &mut Heartbeat, sent: u32, seen: u32, focused: bool) {
+    let lost = keys_lost(beat.keys_sent, sent, beat.keys_seen, seen);
+    let count = sent.wrapping_sub(beat.keys_sent);
+    beat.keys_sent = sent;
+    beat.keys_seen = seen;
+    if !lost {
+        if seen != 0 || count == 0 {
+            beat.keys_lost = 0;
+        }
+        return;
+    }
+    beat.keys_lost = beat.keys_lost.saturating_add(1);
+    if beat.keys_lost == 1 {
+        log(&format!(
+            "{}: {count} keys sent to the room never reached the page (it thinks it {} focus); telling it again that it has",
+            page.label(),
+            if focused { "has" } else { "has no" }
+        ));
+        emulate_focus(page);
+    } else if beat.keys_lost == 2 {
+        log(&format!("{}: keys still not reaching the page; reloading the room", page.label()));
+        reload(page);
+    }
+}
+
+/// The page counts as focused whatever Windows has in front: the room's
+/// keys arrive through the DevTools protocol, never through focus, and a
+/// page that thinks itself in the background has no business deciding
+/// otherwise. On every load (and when the key check asks).
+fn emulate_focus(window: &WebviewWindow) {
+    protocol(window, "Emulation.setFocusEmulationEnabled", json!({ "enabled": true }));
+}
 
 /// Read the heartbeat's answer: whether the page is visible, and whether it
 /// plays a video. Anything unreadable counts as neither.
@@ -2724,6 +3350,334 @@ fn failure_reason_name(reason: COREWEBVIEW2_PROCESS_FAILED_REASON) -> &'static s
         COREWEBVIEW2_PROCESS_FAILED_REASON_PROFILE_DELETED => "profile deleted",
         _ => "unexpected",
     }
+}
+
+/// The page's voice: a DevTools binding (`Runtime.addBinding`) the layer's
+/// page calls with JSON — never WebView2's `postMessage`, whose channel is
+/// Tauri's IPC: Tauri's handler, called first, fails on anything but its
+/// own messages and WebView2 then calls no other handler; a string it
+/// can't parse comes back as a console error, once per message.
+const HOST_BINDING: &str = "myroomHost";
+
+/// Put into every page a layer loads: tells the host what is under the
+/// pointer as it changes, and at every press — bare desktop (the page's
+/// own background, and whatever the app marks `data-desktop`), a text
+/// field, or the room.
+const PAGE_SCRIPT: &str = r#"(() => {
+  if (window.__myroomUnder) return;
+  window.__myroomUnder = true;
+  // The binding is added as the page loads, maybe just after this runs.
+  const send = (message) => typeof window.myroomHost === 'function' && window.myroomHost(JSON.stringify(message));
+  const text = 'textarea, [contenteditable]:not([contenteditable="false"]), input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="tel"]';
+  const under = (target) => {
+    const element = target instanceof Element ? target : null;
+    if (!element || element === document.documentElement || element === document.body || element.id === 'root' || element.hasAttribute('data-desktop')) return 'desktop';
+    const field = element.closest(text);
+    if (field && !field.disabled && !field.readOnly) return 'text';
+    return 'room';
+  };
+  let last = '';
+  addEventListener('pointermove', (event) => {
+    const what = under(event.target);
+    if (what !== last) { last = what; send({ myroom: 'over', what }); }
+  }, { capture: true, passive: true });
+  addEventListener('pointerdown', (event) => {
+    last = under(event.target);
+    send({ myroom: 'down', what: last });
+  }, { capture: true, passive: true });
+})()"#;
+
+/// Hear a layer's page: what it says is under the pointer (`PAGE_SCRIPT`),
+/// the pick from a menu it drew — and every context menu Chromium raises
+/// for it. The browser's own menu never shows (a window of WebView2's over
+/// the desktop, which the hooks would have to tell from everything else):
+/// a text field's menu — spelling suggestions, cut, copy, paste — is handed
+/// to the page to draw (src/core/desktop/HostContextMenu.tsx), any other is
+/// dropped. Both handlers run on the main thread, which never takes
+/// `STATE`; news for an attach already taken down is ignored.
+fn watch_page(window: &WebviewWindow, index: usize, generation: u32) {
+    let page = window.clone();
+    let _ = window.with_webview(move |webview| unsafe {
+        let Ok(core) = webview.controller().CoreWebView2() else { return };
+        // No saved passwords or form autofill on a wallpaper — and none of
+        // their entries ("Import passwords") in a text field's menu.
+        if let Ok(settings) = core.Settings().and_then(|settings| settings.cast::<ICoreWebView2Settings4>()) {
+            let _ = settings.SetIsPasswordAutosaveEnabled(false);
+            let _ = settings.SetIsGeneralAutofillEnabled(false);
+        }
+        let heard = DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            if LIVE_GEN.load(Ordering::SeqCst) != generation {
+                return Ok(());
+            }
+            let mut json = PWSTR::null();
+            args.ParameterObjectAsJson(&mut json)?;
+            if let Some(said) = binding_payload(&take_pwstr(json)) {
+                page_said(index, &said);
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        let receiver = core.GetDevToolsProtocolEventReceiver(&HSTRING::from("Runtime.bindingCalled"));
+        if let Err(error) = receiver.and_then(|receiver| receiver.add_DevToolsProtocolEventReceived(&heard, &mut token)) {
+            log(&format!("{}: not told what is under the pointer: {error}", page.label()));
+        }
+        let Ok(core11) = core.cast::<ICoreWebView2_11>() else {
+            log(&format!("{}: WebView2 too old for text-field menus; right-clicks stay with Explorer", page.label()));
+            return;
+        };
+        let menu_page = page.clone();
+        let asked = ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            args.SetHandled(true)?;
+            finish_menu(None, None, -1); // one still open, from before
+            if LIVE_GEN.load(Ordering::SeqCst) != generation {
+                return Ok(());
+            }
+            let target = args.ContextMenuTarget()?;
+            let mut editable = BOOL::default();
+            target.IsEditable(&mut editable)?;
+            let pressed_at = RIGHT_AT
+                .lock()
+                .ok()
+                .and_then(|mut at| at.take())
+                .filter(|(_, when)| when.elapsed() < Duration::from_secs(2));
+            if !editable.as_bool() {
+                // The field had moved from under the pointer since the page
+                // last said: what Explorer would have shown there.
+                if let Some((pt, _)) = pressed_at {
+                    desktop_takes_focus(true, pt);
+                }
+                return Ok(());
+            }
+            let (items, offered, names) = menu_items(&args.MenuItems()?);
+            // Right-clicking a misspelt word selects it (Chromium does): that
+            // word's suggestions, from the spell checker WebView2 itself uses.
+            let mut selected = PWSTR::null();
+            let _ = target.SelectionText(&mut selected);
+            let word = take_pwstr(selected);
+            let suggestions = spelling(word.trim());
+            if DEBUG_INPUT.load(Ordering::SeqCst) {
+                // Counts and names only: the words are the user's own.
+                log(&format!(
+                    "{}: text-field menu, {} items {names:?}, {}",
+                    menu_page.label(),
+                    offered.len(),
+                    match &suggestions {
+                        Some(list) => format!("a misspelt word with {} suggestions", list.len()),
+                        None => "no misspelt word".into(),
+                    }
+                ));
+            }
+            if offered.is_empty() && suggestions.is_none() {
+                return Ok(());
+            }
+            let spelling = suggestions.map_or(serde_json::Value::Null, |list| json!({ "word": word.trim(), "suggestions": list }));
+            let serial = MENU_SERIAL.fetch_add(1, Ordering::SeqCst);
+            let deferral = args.GetDeferral()?;
+            PENDING_MENU.with(|slot| {
+                *slot.borrow_mut() = Some(PendingMenu { layer: index, serial, offered, args: args.clone(), deferral })
+            });
+            let _ = menu_page.eval(format!(
+                "window.__myroomMenu ? window.__myroomMenu.open({serial}, {items}, {spelling}) \
+                 : window.{HOST_BINDING}(JSON.stringify({{ myroom: 'menu', serial: {serial}, pick: -1 }}))"
+            ));
+            Ok(())
+        }));
+        let mut token = 0i64;
+        if let Err(error) = core11.add_ContextMenuRequested(&asked, &mut token) {
+            log(&format!("{}: not told of context menus: {error}", page.label()));
+        }
+    });
+}
+
+/// What the page passed to its binding, out of `Runtime.bindingCalled`'s
+/// parameters — only calls of ours (another binding's are not).
+fn binding_payload(event: &str) -> Option<String> {
+    let event: serde_json::Value = serde_json::from_str(event).ok()?;
+    (event.get("name")?.as_str()? == HOST_BINDING).then(|| event.get("payload")?.as_str().map(str::to_string))?
+}
+
+/// What a page said through its binding: what is under the pointer, or the
+/// pick from the menu it drew.
+fn page_said(index: usize, json: &str) {
+    if DEBUG_INPUT.load(Ordering::SeqCst) {
+        log(&format!("page {index} says {json}"));
+    }
+    let Ok(said) = serde_json::from_str::<serde_json::Value>(json) else { return };
+    match said.get("myroom").and_then(|value| value.as_str()) {
+        Some("over") | Some("down") => {
+            let what = Under::named(said.get("what").and_then(|value| value.as_str())) as u8;
+            if let Some(slot) = UNDER.get(index) {
+                slot.store(what, Ordering::SeqCst);
+            }
+            if said["myroom"] == "down" {
+                PRESS_UNDER.store(what, Ordering::SeqCst);
+            }
+        }
+        Some("menu") => {
+            let serial = said.get("serial").and_then(|value| value.as_u64()).map(|serial| serial as u32);
+            let pick = said.get("pick").and_then(|value| value.as_i64()).unwrap_or(-1) as i32;
+            finish_menu(Some(index), serial, pick);
+        }
+        // "Add to dictionary": Windows' own user dictionary, which WebView2
+        // checks too — the word is never marked again, here or anywhere.
+        Some("learn") => {
+            if let Some(word) = said.get("word").and_then(|value| value.as_str()).filter(|word| plain_word(word)) {
+                SPELLER.with(|speller| {
+                    if let Some(Some(checker)) = speller.borrow().as_ref() {
+                        let _ = unsafe { checker.Add(&HSTRING::from(word)) };
+                    }
+                });
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The page's menu closed: run the pick if it was one it was offered, and
+/// let WebView2 go on. `serial`: the menu the answer is for — a late answer
+/// to a menu already replaced is ignored. Taken out of its slot before
+/// completing, in case completing comes back here.
+fn finish_menu(layer: Option<usize>, serial: Option<u32>, pick: i32) {
+    let menu = PENDING_MENU.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let answers = slot
+            .as_ref()
+            .is_some_and(|menu| layer.is_none_or(|layer| layer == menu.layer) && serial.is_none_or(|serial| serial == menu.serial));
+        if answers { slot.take() } else { None }
+    });
+    if let Some(menu) = menu {
+        unsafe {
+            if menu.offered.contains(&pick) {
+                let _ = menu.args.SetSelectedCommandId(pick);
+            }
+            let _ = menu.deferral.Complete();
+        }
+    }
+}
+
+/// WebView2's menu for a text field, for the page to draw: its editing
+/// items (`KEPT_ITEMS`) — undo, cut, copy, paste… — separators never doubled
+/// or at an end. The ids of the enabled items are what the page may pick.
+unsafe fn menu_items(items: &ICoreWebView2ContextMenuItemCollection) -> (String, Vec<i32>, Vec<String>) {
+    let (mut shown, mut offered, mut names) = (Vec::<serde_json::Value>::new(), Vec::new(), Vec::new());
+    let mut count = 0u32;
+    let _ = items.Count(&mut count);
+    for at in 0..count {
+        let Ok(item) = items.GetValueAtIndex(at) else { continue };
+        let mut kind = COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND;
+        let _ = item.Kind(&mut kind);
+        if kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR {
+            if shown.last().is_some_and(|last| last.get("separator").is_none()) {
+                shown.push(json!({ "separator": true }));
+            }
+            continue;
+        }
+        if kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SUBMENU {
+            continue;
+        }
+        let (mut name, mut label, mut keys) = (PWSTR::null(), PWSTR::null(), PWSTR::null());
+        let _ = item.Name(&mut name);
+        let name = take_pwstr(name);
+        if !KEPT_ITEMS.contains(&name.as_str()) {
+            continue;
+        }
+        let _ = item.Label(&mut label);
+        let _ = item.ShortcutKeyDescription(&mut keys);
+        let (mut id, mut enabled) = (-1i32, BOOL::default());
+        let _ = item.CommandId(&mut id);
+        let _ = item.IsEnabled(&mut enabled);
+        if enabled.as_bool() {
+            offered.push(id);
+        }
+        let label = take_pwstr(label);
+        names.push(name.clone());
+        shown.push(json!({
+            "id": id,
+            "name": name,
+            "label": menu_label(&label),
+            "shortcut": take_pwstr(keys),
+            "enabled": enabled.as_bool(),
+        }));
+    }
+    while shown.last().is_some_and(|last| last.get("separator").is_some()) {
+        shown.pop();
+    }
+    (serde_json::Value::Array(shown).to_string(), offered, names)
+}
+
+/// A menu label without its access-key ampersands ("&Copy" → "Copy",
+/// "&&" → "&"): the page draws no access keys.
+fn menu_label(label: &str) -> String {
+    let mut out = String::new();
+    let mut chars = label.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '&' {
+            if chars.peek() == Some(&'&') {
+                out.push('&');
+                chars.next();
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A single word worth spell-checking: no spaces, not absurdly long.
+fn plain_word(word: &str) -> bool {
+    !word.is_empty() && word.chars().count() <= 64 && !word.chars().any(char::is_whitespace)
+}
+
+/// The suggestions Windows' spell checker — the one WebView2 uses on
+/// Windows — has for `word`, in its own order; `None` when it is no
+/// misspelt word (spelt right, more than one word, or no checker for the
+/// user's language).
+fn spelling(word: &str) -> Option<Vec<String>> {
+    if !plain_word(word) {
+        return None;
+    }
+    SPELLER.with(|speller| unsafe {
+        let mut speller = speller.borrow_mut();
+        let checker = speller.get_or_insert_with(|| new_speller()).as_ref()?;
+        let text = HSTRING::from(word);
+        // Spelt right: no error to enumerate.
+        let mut error = None;
+        let errors = checker.Check(&text).ok()?;
+        if errors.Next(&mut error).is_err() || error.is_none() {
+            return None;
+        }
+        let found = checker.Suggest(&text).ok()?;
+        let mut suggestions = Vec::new();
+        let mut slot = [PWSTR::null()];
+        while suggestions.len() < MAX_SUGGESTIONS {
+            let mut fetched = 0u32;
+            if found.Next(&mut slot, Some(&mut fetched)).is_err() || fetched == 0 {
+                break;
+            }
+            if let Ok(suggestion) = slot[0].to_string() {
+                suggestions.push(suggestion);
+            }
+            CoTaskMemFree(Some(slot[0].0 as *const c_void));
+        }
+        Some(suggestions)
+    })
+}
+
+/// Windows' spell checker for the user's display language — the language
+/// WebView2 is started in (wry sets it from the same setting).
+unsafe fn new_speller() -> Option<ISpellChecker> {
+    let mut name = [0u16; 85];
+    let length = LCIDToLocaleName(u32::from(GetUserDefaultUILanguage()), Some(&mut name), 0);
+    let language = if length > 1 { String::from_utf16_lossy(&name[..length as usize - 1]) } else { "en-US".into() };
+    let factory: ISpellCheckerFactory = CoCreateInstance(&SpellCheckerFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+    let tag = HSTRING::from(language.as_str());
+    if !factory.IsSupported(PCWSTR(tag.as_ptr())).is_ok_and(|supported| supported.as_bool()) {
+        log(&format!("no spell checker for {language}: text-field menus offer no suggestions"));
+        return None;
+    }
+    factory.CreateSpellChecker(PCWSTR(tag.as_ptr())).ok()
 }
 
 /// Hear about WebView2's processes failing under a layer. Nothing did
@@ -3088,6 +4042,38 @@ impl State {
     /// The room loses the keyboard (a press went elsewhere, another window
     /// came to the front): keys go back to Windows, and the page drops its
     /// focus so no field is left looking as if it were still being typed in.
+    /// A right press on one of the room's text fields goes to its page — a
+    /// field's menu is where spelling suggestions, cut, copy and paste live
+    /// (drawn by the page, see `watch_page`) — and is kept from Explorer,
+    /// release and all. Anywhere else it stays Explorer's: the desktop
+    /// menu, an icon's. The page says what is under the pointer; the icon
+    /// list has the last word, since icons draw over the room.
+    unsafe fn take_right_press(&mut self, pt: POINT) -> bool {
+        let Some(index) = self.layers.iter().position(|layer| contains(&layer.rect, pt)) else { return false };
+        if page_under(index) != Under::Text || self.layers[index].paused || !self.over_bare_desktop(pt) {
+            return false;
+        }
+        if self.key_layer != index {
+            self.release_keys("a press on another monitor's room");
+            self.key_layer = index;
+        }
+        // The press focuses the field, as a left one would: the keyboard follows.
+        ROOM_HAS_KEYS.store(true, Ordering::SeqCst);
+        self.last_press = None; // not the first half of a double-click
+        // The catcher must not take the press away from the hook's verdict.
+        CATCH_PRESS.store(true, Ordering::SeqCst);
+        RIGHT_TAKEN.store(index as u32, Ordering::SeqCst);
+        if let Ok(mut at) = RIGHT_AT.lock() {
+            *at = Some((pt, Instant::now()));
+        }
+        let layer = &self.layers[index];
+        if DEBUG_INPUT.load(Ordering::SeqCst) {
+            log(&format!("right press on a text field -> {} (kept from Explorer)", layer.window.label()));
+        }
+        protocol(&layer.window, "Input.dispatchMouseEvent", right_press(layer, pt, true));
+        true
+    }
+
     fn release_keys(&self, why: &str) {
         if ROOM_HAS_KEYS.swap(false, Ordering::SeqCst) {
             if DEBUG_INPUT.load(Ordering::SeqCst) {
@@ -3159,6 +4145,9 @@ unsafe fn icon_list_window() -> HWND {
 
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
+        if matches!(wparam as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
+            PRESS_HOOK_AT.store(GetTickCount64(), Ordering::SeqCst);
+        }
         // Before anything that might bail out: the catcher reads this.
         match wparam as u32 {
             WM_LBUTTONDOWN => BUTTONS.fetch_or(1, Ordering::SeqCst),
@@ -3169,12 +4158,32 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
             WM_MBUTTONUP => BUTTONS.fetch_and(!4, Ordering::SeqCst),
             _ => 0,
         };
-        forward_mouse(wparam as u32, &*(lparam as *const MSLLHOOKSTRUCT));
+        // The press the catcher took is over once nothing is held: the
+        // next hit-test is the usual one again.
+        if matches!(wparam as u32, WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP) && BUTTONS.load(Ordering::SeqCst) == 0 {
+            CATCH_PRESS.store(false, Ordering::SeqCst);
+        }
+        if forward_mouse(wparam as u32, &*(lparam as *const MSLLHOOKSTRUCT)) {
+            // A right-click on one of the room's text fields: the page's
+            // alone, Explorer sees neither half (see `RIGHT_TAKEN`).
+            return 1;
+        }
     }
     CallNextHookEx(ptr::null_mut(), code, wparam, lparam)
 }
 
-unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) {
+/// Forward a mouse event to the room; true when Explorer must not see it
+/// (only ever a right-click on a text field, see `take_right_press`).
+unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) -> bool {
+    // A release whose press went to a page goes there too — even with the
+    // state busy: Explorer must never get a release without its press.
+    if msg == WM_RBUTTONUP {
+        let index = RIGHT_TAKEN.swap(NO_LAYER, Ordering::SeqCst);
+        if index != NO_LAYER {
+            release_right(index as usize, info.pt);
+            return true;
+        }
+    }
     let Ok(mut guard) = STATE.try_lock() else {
         // Busy for a moment (the power check): this press reaches no page,
         // so it can't leave the room holding the keyboard — the next Enter
@@ -3182,31 +4191,45 @@ unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) {
         if matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
             ROOM_HAS_KEYS.store(false, Ordering::SeqCst);
         }
-        return;
+        return false;
     };
-    let Some(state) = guard.as_mut() else { return };
-    // Only the left button, moves and the wheel go through: a forwarded
-    // right-click would raise the browser's own context menu on top of
-    // Explorer's, and the room has no use for either.
+    let Some(state) = guard.as_mut() else { return false };
+    // The left button, moves and the wheel go through. A right press goes
+    // to the page only on one of its text fields — for the field's menu,
+    // spelling suggestions and all; anywhere else it is Explorer's (the
+    // desktop menu, an icon's), and the room has no use for a middle one.
     let (kind, button, bit) = match msg {
         WM_MOUSEMOVE => ("mouseMoved", "none", 0),
         WM_LBUTTONDOWN => ("mousePressed", "left", 1),
         WM_LBUTTONUP => ("mouseReleased", "left", 1),
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => ("mouseWheel", "none", 0),
-        WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
-            state.release_keys("a right or middle press");
-            return;
+        WM_RBUTTONDOWN => {
+            if state.take_right_press(info.pt) {
+                return true;
+            }
+            state.release_keys("a right press off the room's text fields");
+            return false;
         }
-        _ => return,
+        WM_MBUTTONDOWN => {
+            state.release_keys("a middle press");
+            return false;
+        }
+        _ => return false,
     };
     let _ = bit;
     let pt = info.pt;
     let now = Instant::now();
+    if kind == "mouseReleased" && mem::take(&mut state.press_to_desktop) {
+        // A desktop click, Explorer's keys and all. But a click there can
+        // leave nothing in front, and keys with nowhere to go reach no one.
+        desktop_takes_keyboard();
+        return false;
+    }
     // Moves are throttled to a frame before the (cross-process) hit-test
     // below, so the hook stays cheap at any polling rate.
     if kind == "mouseMoved" {
         if state.last_move.is_some_and(|last| now.duration_since(last) < MOVE_INTERVAL) {
-            return;
+            return false;
         }
         state.last_move = Some(now);
     }
@@ -3228,7 +4251,7 @@ unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) {
         if kind == "mousePressed" {
             state.release_keys("a press elsewhere");
         }
-        return;
+        return false;
     }
     let index = over_layer.unwrap();
     if state.layers[index].paused {
@@ -3237,10 +4260,28 @@ unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) {
         if kind == "mousePressed" {
             state.release_keys("a press on a paused room");
         }
-        return;
+        return false;
     }
     let click_count = match kind {
         "mousePressed" => {
+            PRESS_UNDER.store(Under::Unknown as u8, Ordering::SeqCst);
+            match press_owner(icons_shown(), page_under(index)) {
+                PressOwner::Desktop => {
+                    // Bare desktop with its icons shown: Explorer selects, drags
+                    // its marquee and keeps the keyboard; the page is not sent
+                    // the press (a drag from here would select text in the cards
+                    // it crosses).
+                    state.press_to_desktop = true;
+                    state.release_keys("a press on bare desktop");
+                    if DEBUG_INPUT.load(Ordering::SeqCst) {
+                        log(&format!("press at ({},{}) is the desktop's (icons shown)", pt.x, pt.y));
+                    }
+                    return false;
+                }
+                // Not the icon view's: the catcher answers for this press and
+                // its drag (see `catcher_wants`).
+                PressOwner::Room { catch } => CATCH_PRESS.store(catch, Ordering::SeqCst),
+            }
             let count = match state.last_press {
                 Some((when, at, count))
                     if now.duration_since(when) < DOUBLE_CLICK
@@ -3286,9 +4327,18 @@ unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) {
         params["deltaY"] = json!(dy);
     }
     protocol(&layer.window, "Input.dispatchMouseEvent", params);
-    if kind == "mouseReleased" && ROOM_HAS_KEYS.load(Ordering::SeqCst) {
-        desktop_takes_keyboard();
+    if kind == "mouseReleased" {
+        // The hover the press was judged by can trail the pointer by a frame;
+        // the page saw the press itself. Bare desktop after all (only ever
+        // with the icons shown): the keys are Explorer's.
+        if Under::from_byte(PRESS_UNDER.swap(Under::Unknown as u8, Ordering::SeqCst)) == Under::Desktop && icons_shown() {
+            state.release_keys("the page found bare desktop under the press");
+            desktop_takes_keyboard();
+        } else if ROOM_HAS_KEYS.load(Ordering::SeqCst) {
+            desktop_takes_keyboard();
+        }
     }
+    false
 }
 
 /// After a click on the room Windows usually has no foreground window, and
@@ -3313,6 +4363,9 @@ unsafe fn desktop_takes_keyboard() {
 }
 
 unsafe extern "system" fn key_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 {
+        KEY_HOOK_AT.store(GetTickCount64(), Ordering::SeqCst);
+    }
     if code >= 0 && forward_key(wparam as u32, &*(lparam as *const KBDLLHOOKSTRUCT)) {
         // Swallowed: the room has the keyboard, the desktop must not act on it.
         return 1;
@@ -3402,6 +4455,9 @@ unsafe fn route_key(vk: u32, down: bool, repeat: bool, scan: u32) -> bool {
         return skip(&format!("{} is paused", layer.window.label()));
     }
     let modifiers = dispatch_key(&layer.window, down, repeat, vk, scan);
+    if down {
+        layer.keys_sent.fetch_add(1, Ordering::SeqCst);
+    }
     // Only Explorer itself needs keeping from: with nothing in front no
     // window would get the key, and passing it on lets other apps' global
     // hotkeys (a push-to-talk, a clipboard manager) keep working.
@@ -3552,6 +4608,136 @@ mod tests {
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT { left, top, right, bottom }
+    }
+
+    #[test]
+    fn with_the_icons_hidden_every_press_is_the_rooms_as_before() {
+        for under in [Under::Unknown, Under::Desktop, Under::Room, Under::Text] {
+            assert_eq!(press_owner(false, under), PressOwner::Room { catch: false });
+        }
+    }
+
+    #[test]
+    fn with_the_icons_shown_bare_room_is_desktop_and_content_is_kept_from_the_icon_view() {
+        assert_eq!(press_owner(true, Under::Desktop), PressOwner::Desktop);
+        assert_eq!(press_owner(true, Under::Room), PressOwner::Room { catch: true });
+        assert_eq!(press_owner(true, Under::Text), PressOwner::Room { catch: true });
+        assert_eq!(press_owner(true, Under::Unknown), PressOwner::Room { catch: false });
+    }
+
+    #[test]
+    fn what_the_page_says_is_read_strictly() {
+        assert_eq!(Under::named(Some("desktop")), Under::Desktop);
+        assert_eq!(Under::named(Some("text")), Under::Text);
+        assert_eq!(Under::named(Some("x")), Under::Unknown);
+        assert_eq!(Under::named(None), Under::Unknown);
+        assert_eq!(Under::from_byte(Under::Text as u8), Under::Text);
+        assert_eq!(Under::from_byte(42), Under::Unknown);
+    }
+
+    #[test]
+    fn only_our_binding_is_heard() {
+        assert_eq!(
+            binding_payload(r#"{"name":"myroomHost","payload":"{\"myroom\":\"over\"}","executionContextId":1}"#),
+            Some(r#"{"myroom":"over"}"#.to_string())
+        );
+        assert_eq!(binding_payload(r#"{"name":"other","payload":"x","executionContextId":1}"#), None);
+        assert_eq!(binding_payload("not json"), None);
+    }
+
+    #[test]
+    fn only_single_words_are_spell_checked() {
+        assert!(plain_word("recieve"));
+        assert!(!plain_word(""));
+        assert!(!plain_word("two words"));
+        assert!(!plain_word(&"x".repeat(65)));
+    }
+
+    #[test]
+    fn menu_labels_lose_their_access_keys() {
+        assert_eq!(menu_label("&Copy"), "Copy");
+        assert_eq!(menu_label("Fish && chips"), "Fish & chips");
+        assert_eq!(menu_label("Add to dictionary"), "Add to dictionary");
+    }
+
+    #[test]
+    fn the_watch_calls_an_event_missed_only_when_the_hook_has_not_run_since() {
+        // The hook ran with the key (a few ms either side): heard.
+        assert!(!missed(10_000, 9_995, 0, 20_000));
+        assert!(!missed(10_000, 10_003, 0, 20_000));
+        // No hook since well before it: missed — once its grace is over.
+        assert!(missed(10_000, 5_000, 0, 20_000));
+        assert!(!missed(10_000, 5_000, 0, 10_100), "still within its grace");
+        // Nothing seen yet, or acted on already.
+        assert!(!missed(0, 0, 0, 20_000));
+        assert!(!missed(10_000, 5_000, 10_000, 20_000));
+    }
+
+    #[test]
+    fn keys_count_as_lost_only_when_several_were_sent_and_none_arrived() {
+        assert!(keys_lost(10, 14, 50, 50));
+        assert!(!keys_lost(10, 14, 50, 52), "some arrived");
+        assert!(!keys_lost(10, 12, 50, 50), "two may still be on their way");
+        // A reloaded page counts from zero.
+        assert!(!keys_lost(10, 14, 50, 3));
+        assert!(keys_lost(10, 14, 50, 0));
+        assert!(keys_lost(u32::MAX - 1, 3, 7, 7), "the count wraps");
+    }
+
+    #[test]
+    fn the_heartbeat_answer_carries_the_key_count() {
+        assert_eq!(heartbeat_keys(r#"{"visibility":"visible","video":false,"keys":12,"focused":true}"#), Some((12, true)));
+        assert_eq!(heartbeat_keys(r#"{"visibility":"visible","video":false}"#), None);
+        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":true,"keys":1,"focused":false}"#), (true, true));
+    }
+
+    #[test]
+    fn black_after_standby_goes_straight_to_the_re_attach() {
+        // The look after resuming, on a fresh ladder or one started over.
+        assert_eq!(ladder_jump(ladder_step(0, Check::Resumed, true, true).unwrap(), true, true, 0), LADDER_STEPS);
+        assert_eq!(ladder_jump(ladder_step(LADDER_SPENT, Check::Resumed, true, true).unwrap(), true, true, 0), LADDER_STEPS);
+        // A ladder already on its way when the machine slept (13:48: one step per uncover).
+        assert_eq!(ladder_jump(STEP_REHOME, true, true, 0), LADDER_STEPS);
+        assert_eq!(ladder_jump(STEP_THAW, true, true, STEP_RELOAD), LADDER_STEPS, "the standby rule beats a learned cure");
+    }
+
+    #[test]
+    fn right_after_a_re_attach_that_cured_nothing_the_lighter_steps_get_their_turn() {
+        assert_eq!(ladder_jump(STEP_THAW, true, false, 0), STEP_THAW);
+        assert_eq!(ladder_jump(STEP_RESHOW, true, false, STEP_RELOAD), STEP_RELOAD);
+    }
+
+    #[test]
+    fn a_plain_freeze_still_gets_the_thaw_first() {
+        assert_eq!(ladder_jump(STEP_THAW, false, true, 0), STEP_THAW);
+        assert_eq!(ladder_jump(STEP_THAW, false, true, STEP_RELOAD), STEP_THAW);
+    }
+
+    #[test]
+    fn past_the_thaw_the_ladder_skips_to_what_cured_it_last() {
+        assert_eq!(ladder_jump(STEP_RESHOW, false, true, STEP_RELOAD), STEP_RELOAD);
+        assert_eq!(ladder_jump(STEP_RESHOW, false, true, 0), STEP_RESHOW, "nothing learned yet: climb");
+        assert_eq!(ladder_jump(STEP_RELOAD, false, true, STEP_RESHOW), STEP_RELOAD, "never back down");
+        assert_eq!(ladder_jump(LADDER_STEPS, false, true, STEP_RELOAD), LADDER_STEPS);
+    }
+
+    #[test]
+    fn only_a_re_show_re_home_or_reload_is_learned_as_the_cure() {
+        assert_eq!(cure_learned(Check::Repair(STEP_RELOAD)), Some(STEP_RELOAD));
+        assert_eq!(cure_learned(Check::Repair(STEP_RESHOW)), Some(STEP_RESHOW));
+        assert_eq!(cure_learned(Check::Repair(STEP_THAW)), None);
+        assert_eq!(cure_learned(Check::Repair(LADDER_STEPS)), None);
+        assert_eq!(cure_learned(Check::Resumed), None);
+        assert_eq!(cure_learned(Check::Attached), None);
+    }
+
+    #[test]
+    fn only_a_drawing_page_counts_as_the_room_seen() {
+        assert!(room_seen(Finding::Room));
+        assert!(room_seen(Finding::Content));
+        assert!(!room_seen(Finding::Video), "a dark video can hide a lost frame");
+        assert!(!room_seen(Finding::Unknown));
+        assert!(!room_seen(Finding::Lost));
     }
 
     #[test]

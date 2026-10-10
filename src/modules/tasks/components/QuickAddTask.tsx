@@ -2,6 +2,7 @@ import { Check, Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
+import { useDraftState } from '@/core/drafts/useDraft'
 import { Button, Input, Select } from '@/design/components'
 import { comboAria, useShortcut } from '@/design/keyboard'
 import { useTasksService } from '../hooks/useTasks'
@@ -13,7 +14,8 @@ const listNames: Record<TaskWhen, string> = { today: 'Today', later: 'Later' }
 /** Add a task in seconds: title, optional priority and project. Lands on `when`; nothing navigates. */
 export function QuickAddTask({ when, onCaptured }: { when: TaskWhen; onCaptured: () => void }) {
   const service = useTasksService()
-  const [title, setTitle] = useState('')
+  // Typed and not added yet: kept if you leave.
+  const [title, setTitle, clearTitle] = useDraftState('tasks.quick-add', '')
   const [priority, setPriority] = useState<TaskPriority>(3)
   const [projectId, setProjectId] = useState('')
   const [addedTo, setAddedTo] = useState<TaskWhen | null>(null)
@@ -26,8 +28,12 @@ export function QuickAddTask({ when, onCaptured }: { when: TaskWhen; onCaptured:
 
   async function capture() {
     if (!title.trim()) return
-    await service.captureTask({ title, priority, projectId: projectId || undefined, when })
-    setTitle('')
+    // Cleared at once: the next task is often typed before this one is stored.
+    clearTitle()
+    await service.captureTask({ title, priority, projectId: projectId || undefined, when }).catch((error: unknown) => {
+      setTitle((current) => (current.trim() ? current : title))
+      throw error
+    })
     setPriority(3)
     setAddedTo(when)
     if (timer.current) clearTimeout(timer.current)

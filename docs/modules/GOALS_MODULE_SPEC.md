@@ -49,7 +49,7 @@ V1 must include:
 V1 does not need to include:
 
 - dependency graphs between milestones
-- automated progress scoring
+- automated progress scoring beyond the steps' own percentage (shipped 2026-10-09: progress is the share of steps done, sub-steps included)
 - review history timeline
 - collaboration
 - AI-generated roadmaps
@@ -206,10 +206,20 @@ Controls whether the widget and room object emphasize:
 
 ### `Milestone`
 
+Shipped as nested steps (2026-10-09): any step can be broken into
+sub-steps, and those into theirs, until the goal is broken down
+completely. Progress shows as a percentage: each step weighs the same as
+its siblings, and a step with sub-steps is as far along as they are on
+average — so breaking one step down never makes the others count for less.
+Ticking a step with sub-steps ticks them all (or reopens them all when
+they are all done); the last sub-step ticked finishes its parent. The
+"next" step is the first unfinished one with nothing left to break down.
+
 Required fields:
 
 - `id`
 - `goalId`
+- `parentId` (optional — the step this one breaks down)
 - `title`
 - `description`
 - `orderIndex`
@@ -489,7 +499,6 @@ Possible later additions:
 
 - progress notes
 - review history
-- automated progress percentage
 - goal templates
 - linked habit summaries
 - linked task summaries

@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { HOME_STATE } from '@/core/settings/DefaultViewRoute'
+import { useDraftState } from '@/core/drafts/useDraft'
 import { Button, Input, Tabs } from '@/design/components'
 import { comboAria, useShortcut } from '@/design/keyboard'
 import { useGoalsService } from '../hooks/useGoals'
@@ -28,7 +29,8 @@ export function GoalsLayout() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const service = useGoalsService()
-  const [title, setTitle] = useState('')
+  // Typed and not created yet: kept if you leave.
+  const [title, setTitle, clearTitle] = useDraftState('goals.new', '')
   const [flash, setFlash] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(null)
   const [createdAt, setCreatedAt] = useState(0)
@@ -40,8 +42,11 @@ export function GoalsLayout() {
 
   async function create() {
     if (!title.trim()) return
-    await service.createGoal({ title })
-    setTitle('')
+    clearTitle()
+    await service.createGoal({ title }).catch((error: unknown) => {
+      setTitle((current) => (current.trim() ? current : title))
+      throw error
+    })
     setFlash(true)
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => setFlash(false), 1500)

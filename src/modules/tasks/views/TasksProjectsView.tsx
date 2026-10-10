@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { useDraftState } from '@/core/drafts/useDraft'
 import { Button, Card, EmptyState, Input, SectionHeader, Tag } from '@/design/components'
 import { TaskList } from '../components/TaskList'
 import { useCapturedAt, useTasksList, useTasksService } from '../hooks/useTasks'
@@ -10,15 +11,18 @@ import { useCapturedAt, useTasksList, useTasksService } from '../hooks/useTasks'
 function ProjectsIndex() {
   const service = useTasksService()
   const base = useModuleBasePath('tasks')
-  const [title, setTitle] = useState('')
+  const [title, setTitle, clearTitle] = useDraftState('tasks.new-project', '')
   const [version, setVersion] = useState(0)
   const capturedAt = useCapturedAt()
   const summaries = useAsyncValue(() => service.projectSummaries(), [service, version, capturedAt])
 
   async function create() {
     if (!title.trim()) return
-    await service.createProject(title)
-    setTitle('')
+    clearTitle()
+    await service.createProject(title).catch((error: unknown) => {
+      setTitle((current) => (current.trim() ? current : title))
+      throw error
+    })
     setVersion((v) => v + 1)
   }
 

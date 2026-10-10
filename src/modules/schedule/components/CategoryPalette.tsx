@@ -22,6 +22,8 @@ export function CategoryPalette({ categories, brush, onBrushChange }: {
           className={chip(brush === category.id)}
           onClick={() => onBrushChange(category.id)}
           aria-pressed={brush === category.id}
+          data-tip={`Paint hours as ${category.name}: click or drag`}
+          data-tip-align="start"
         >
           <span className="size-2.5 rounded-full" style={{ backgroundColor: category.color }} />
           {category.name}
@@ -32,6 +34,8 @@ export function CategoryPalette({ categories, brush, onBrushChange }: {
         className={chip(brush === null)}
         onClick={() => onBrushChange(null)}
         aria-pressed={brush === null}
+        data-tip="Clear hours: click or drag"
+        data-tip-align="start"
       >
         <Eraser className="size-3" />
         Erase

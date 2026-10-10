@@ -14,7 +14,7 @@ export function IdeasArchivedView() {
         <>
           <button
             type="button"
-            title="Restore"
+            data-tip="Restore from the archive" data-tip-align="end"
             aria-label="Restore idea"
             onClick={async () => {
               await service.restoreIdea(idea.id)
@@ -26,7 +26,7 @@ export function IdeasArchivedView() {
           </button>
           <button
             type="button"
-            title="Delete permanently"
+            data-tip="Delete permanently — can't be undone" data-tip-align="end"
             aria-label="Delete idea permanently"
             onClick={async () => {
               if (window.confirm(`Delete "${idea.title}" permanently? This cannot be undone.`)) {

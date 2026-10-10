@@ -183,10 +183,39 @@ shell mounts the one window listener through `RuntimeProvider`
 mounted — `useShortcut` / `useShortcuts` (scope `'view'` for a module's
 own keys beats `'shell'` for the hub's), `useEscapeLayer` (a rung on the
 Escape ladder: dialog → editor → a focused field → view → shell), and
-`useUnsavedEscape` (Escape leaves, but warns once over unsaved work;
-Ctrl/⌘+S saves). The help sheet (`src/features/keyboard`) lists whatever
-is registered right now, so it can't go stale. The rules live at the top
-of `shortcuts.ts`; the keys themselves in NAVIGATION_MODEL.md.
+`useUnsavedEscape` (Escape leaves — warning once over unsaved work that
+is not kept as a draft; Ctrl/⌘+S saves). The help sheet
+(`src/features/keyboard`) lists whatever is registered right now, so it
+can't go stale. The rules live at the top of `shortcuts.ts`; the keys
+themselves in NAVIGATION_MODEL.md.
+
+**Drafts** (`src/core/drafts`): whatever was typed into an editor and not
+saved yet is kept per editor — `useDraftState` for forms that create
+something (a quick add, a new goal), `useDraftedForm` for a record's
+detail view (it restores the edits next time, laid over the record as it
+is then: fields typed into keep what was typed, the rest follow the
+record). Drafts are device-local UI state, like the theme hint: they live
+in the origin's localStorage (memory where that is blocked), never in the
+synced data, and are forgotten after a month. Leaving mid-edit therefore
+loses nothing, which is why those editors pass `kept` to
+`useUnsavedEscape` and show a `DraftNotice` (with Discard) instead of the
+discard warning.
+
+**The desktop app's text-field menu** (`src/core/desktop/HostContextMenu.tsx`,
+mounted by `RuntimeProvider`): on the desktop wallpaper the app takes a
+right-click on a text field and hands the page that field's menu —
+Windows' spelling suggestions, then WebView2's editing items — to draw,
+since the browser's own menu cannot work over the desktop. The page
+answers through the `myroomHost` DevTools binding. Elsewhere nothing
+calls it and the browser's menu shows. Elements that are the room's bare
+background carry `data-desktop` (the app reads it to give such presses
+to the desktop when its icons are shown).
+
+**Widgets** load through `useWidgetValue` (`src/core/hooks`): a host that
+wants fresh numbers changes the value of its `WidgetRefreshProvider` and
+every widget under it reloads in place — never remounted, so nothing
+flashes back to a loading state (clear mode's widget cards refresh on
+every return from an overlay).
 
 ### `/src/modules`
 All real product modules.

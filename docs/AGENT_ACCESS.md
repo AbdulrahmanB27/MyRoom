@@ -53,7 +53,7 @@ protocol (newline-delimited JSON-RPC 2.0 — `initialize`, `tools/list`,
 | `set_sleep` | Log sleep times (+quality); hours auto-paint. |
 | `get_schedule_day` | A day's painted runs, coverage, sleep. |
 | `today_overview` | Digest: tasks due, habits state, schedule, goals. |
-| `list_goals` | Active goals with milestone progress. |
+| `list_goals` | Active goals with their progress (percent) and next step. |
 | `search` | Ideas + tasks + quotes at once. |
 
 Unknown habit or category names answer with the valid options — agents

@@ -22,7 +22,7 @@ export function IdeasInboxView() {
       cardActions={(idea) => (
         <button
           type="button"
-          title="Mark active"
+          data-tip="Mark active — you're working on it" data-tip-align="end"
           aria-label="Mark idea active"
           onClick={async () => {
             await service.setStatus(idea.id, 'active')

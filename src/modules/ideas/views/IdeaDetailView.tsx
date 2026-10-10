@@ -1,14 +1,14 @@
 import { Archive, ArchiveRestore, ArrowLeft, Check, Star } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { LinkedItemsPanel } from '@/core/links/LinkedItemsPanel'
 import { useModuleSettings } from '@/core/settings/useModuleSettings'
 import { formatDate } from '@/core/utils/formatDate'
-import { Button, Input, Panel, Select, TagInput, Textarea, UnsavedNotice } from '@/design/components'
+import { useDraftedForm } from '@/core/drafts/useDraft'
+import { Button, DraftNotice, Input, Panel, Select, TagInput, Textarea } from '@/design/components'
 import { cn } from '@/design/cn'
-import { keepTypedFields } from '@/core/utils/drafts'
 import { useUnsavedEscape } from '@/design/keyboard'
 import { PromptHelperPanel } from '../components/PromptHelperPanel'
 import { useIdeasService } from '../hooks/useIdeas'
@@ -50,59 +50,48 @@ export function IdeaDetailView() {
   const collections = useAsyncValue(() => service.listCollections(), [service]) ?? []
   const categories = useAsyncValue(() => service.listCategories(), [service]) ?? []
 
-  const [draft, setDraft] = useState<Draft | null>(null)
-  const [saved, setSaved] = useState(false)
-  // What the last save sent: its reload keeps anything typed since (keepTyped).
-  const sent = useRef<Draft>(undefined)
-
-  useEffect(() => {
-    if (idea) {
-      const snapshot = sent.current
-      sent.current = undefined
-      setDraft((current) =>
-        keepTypedFields(current, snapshot, {
-          title: idea.title,
-          quickNote: idea.quickNote,
-          details: idea.details,
-          category: idea.category,
-          tags: idea.tags,
-          collectionId: idea.collectionId ?? '',
-        }),
-      )
-    }
-  }, [idea])
-
-  const dirty = Boolean(
-    idea &&
-      draft &&
-      (draft.title !== idea.title ||
-        draft.quickNote !== idea.quickNote ||
-        draft.details !== idea.details ||
-        draft.category !== idea.category ||
-        draft.collectionId !== (idea.collectionId ?? '') ||
-        JSON.stringify(draft.tags) !== JSON.stringify(idea.tags)),
+  // The stored idea in the form's shape; unsaved edits stay a draft if you leave.
+  const stored = useMemo<Draft | null>(
+    () =>
+      idea
+        ? {
+            title: idea.title,
+            quickNote: idea.quickNote,
+            details: idea.details,
+            category: idea.category,
+            tags: idea.tags,
+            collectionId: idea.collectionId ?? '',
+          }
+        : null,
+    [idea],
   )
+  const { draft, setDraft, dirty, restored, discard, save: saveDraft } = useDraftedForm('ideas.idea', idea?.id, stored)
+  const [saved, setSaved] = useState(false)
+  // An idea needs its title: until it has one, the edit waits as a draft.
+  const savable = dirty && Boolean(draft?.title.trim())
 
   async function save() {
-    if (!draft || !dirty) return
-    sent.current = draft
-    await service.updateIdea(ideaId, {
-      title: draft.title,
-      quickNote: draft.quickNote,
-      details: draft.details,
-      category: draft.category,
-      tags: draft.tags,
-      collectionId: draft.collectionId || undefined,
-    })
+    if (!idea || !savable) return
+    await saveDraft((value) =>
+      service.updateIdea(idea.id, {
+        title: value.title,
+        quickNote: value.quickNote,
+        details: value.details,
+        category: value.category,
+        tags: value.tags,
+        collectionId: value.collectionId || undefined,
+      }),
+    )
     refresh()
     setSaved(true)
     setTimeout(() => setSaved(false), 1500)
   }
 
-  // Esc goes back to the list like the link does; Ctrl+S saves.
-  const confirming = useUnsavedEscape({ dirty, onLeave: () => navigate(base), onSave: () => void save() })
+  // Esc goes back to the list like the link does — an unsaved edit stays as a draft; Ctrl+S saves.
+  useUnsavedEscape({ dirty, kept: true, onLeave: () => navigate(base), onSave: () => void save() })
 
-  if (idea === undefined) {
+  // Loading — and for the moment between the record arriving and its form filling in.
+  if (idea === undefined || (idea && !draft)) {
     return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
   }
   if (idea === null || !draft) {
@@ -129,8 +118,9 @@ export function IdeaDetailView() {
           <Button
             size="sm"
             variant="ghost"
+            data-tip={idea.pinned ? 'Unpin it' : 'Pinned ideas stay at the top of the lists'}
             onClick={async () => {
-              await service.togglePinned(ideaId)
+              await service.togglePinned(idea.id)
               refresh()
             }}
             className={cn(idea.pinned && 'text-[color:var(--color-ideas)]')}
@@ -142,8 +132,10 @@ export function IdeaDetailView() {
             <Button
               size="sm"
               variant="ghost"
+              data-tip="Back onto the lists"
+              data-tip-align="end"
               onClick={async () => {
-                await service.restoreIdea(ideaId)
+                await service.restoreIdea(idea.id)
                 refresh()
               }}
             >
@@ -153,19 +145,26 @@ export function IdeaDetailView() {
             <Button
               size="sm"
               variant="ghost"
+              data-tip="Off the lists, never deleted — Archived has it if you want it back"
+              data-tip-align="end"
               onClick={async () => {
-                await service.archiveIdea(ideaId)
+                await service.archiveIdea(idea.id)
                 refresh()
               }}
             >
               <Archive className="size-4" /> Archive
             </Button>
           )}
-          <Button size="sm" variant="primary" disabled={!dirty} onClick={save}>
+          <Button size="sm" variant="primary" disabled={!savable} onClick={save}>
             {saved ? <Check className="size-4" /> : null}
             {saved ? 'Saved' : 'Save'}
           </Button>
-          <UnsavedNotice show={confirming} className="absolute top-full right-0 z-10 mt-2" />
+          <DraftNotice
+            show={dirty}
+            restored={restored}
+            onDiscard={discard}
+            className="absolute top-full right-0 z-10 mt-1.5"
+          />
         </div>
       </div>
 
@@ -224,7 +223,11 @@ export function IdeaDetailView() {
         </div>
         <div>
           <span className="mb-1 block text-xs font-medium text-ink-soft">Tags</span>
-          <TagInput tags={draft.tags} onChange={(tags) => setDraft({ ...draft, tags })} />
+          <TagInput
+            tags={draft.tags}
+            onChange={(tags) => setDraft({ ...draft, tags })}
+            draftKey={`ideas.idea.${idea.id}.tag`}
+          />
         </div>
         <div>
           <span className="mb-1 block text-xs font-medium text-ink-soft">Status</span>
@@ -234,7 +237,7 @@ export function IdeaDetailView() {
                 key={option.value}
                 type="button"
                 onClick={async () => {
-                  await service.setStatus(ideaId, option.value)
+                  await service.setStatus(idea.id, option.value)
                   refresh()
                 }}
                 className={cn(

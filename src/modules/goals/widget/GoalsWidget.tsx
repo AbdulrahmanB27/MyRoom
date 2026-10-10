@@ -1,11 +1,11 @@
 import { useStorage } from '@/core/runtime/RuntimeProvider'
-import { useAsyncValue } from '@/core/hooks/useAsyncValue'
+import { useWidgetValue } from '@/core/hooks/useWidgetValue'
 import { ProgressBar } from '@/design/components'
 import { createGoalsService } from '../services/goals.service'
 
 export function GoalsWidget() {
   const storage = useStorage()
-  const overview = useAsyncValue(() => createGoalsService(storage).getWidgetOverview(), [storage])
+  const overview = useWidgetValue(() => createGoalsService(storage).getWidgetOverview(), [storage])
   return (
     <span className="block">
       <span className="text-2xl font-semibold tabular-nums">{overview?.activeCount ?? '–'}</span>
@@ -14,12 +14,17 @@ export function GoalsWidget() {
         <span className="mt-2 block space-y-1.5">
           <span className="block truncate text-xs font-medium">{overview.featured.title}</span>
           <span className="block truncate text-xs text-ink-soft/80">{overview.featured.display}</span>
-          {overview.featured.totalCount > 0 && (
-            <ProgressBar
-              value={overview.featured.doneCount}
-              max={overview.featured.totalCount}
-              accent="var(--color-goals)"
-            />
+          {overview.featured.stepCount > 0 && (
+            <span className="flex items-center gap-2">
+              <ProgressBar
+                value={overview.featured.percent}
+                max={100}
+                accent="var(--color-goals)"
+                label="Goal progress"
+                className="flex-1"
+              />
+              <span className="text-xs text-ink-soft tabular-nums">{overview.featured.percent}%</span>
+            </span>
           )}
         </span>
       )}

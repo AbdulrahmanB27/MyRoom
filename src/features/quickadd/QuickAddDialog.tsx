@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
+import { useDraftState } from '@/core/drafts/useDraft'
 import { Button, Input, Modal } from '@/design/components'
 import { cn } from '@/design/cn'
 
@@ -22,14 +23,18 @@ export function QuickAddDialog({ open, onClose, onAdded }: {
     [hidden],
   )
   const [targetId, setTargetId] = useState(targets[0]?.id ?? '')
-  const [text, setText] = useState('')
+  // Typed and not added yet: kept if the dialog closes.
+  const [text, setText, clearText] = useDraftState('quick-add', '')
   const [flash, setFlash] = useState(false)
   const target = targets.find((module) => module.id === targetId) ?? targets[0]
 
   async function add() {
     if (!text.trim() || !target) return
-    await target.capabilities!.quickAdd!.add(storage, text.trim())
-    setText('')
+    clearText()
+    await target.capabilities!.quickAdd!.add(storage, text.trim()).catch((error: unknown) => {
+      setText((current) => (current.trim() ? current : text))
+      throw error
+    })
     setFlash(true)
     setTimeout(() => setFlash(false), 1200)
     onAdded()

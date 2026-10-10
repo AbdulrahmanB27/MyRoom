@@ -111,3 +111,9 @@ closes or goes back, one step per press. **N** adds something new, **/**
 or **Ctrl+K** searches, and **1**–**9** open your modules. On the desktop
 wallpaper, click the room first — its keys are the room's until you
 click something else. (Wallpaper Engine gives wallpapers no keyboard.)
+
+Anything you type and don't save is kept as a draft: leave a task, an
+idea or a note half-written and it's there when you come back. On the
+desktop wallpaper, right-click a misspelt word for suggestions. If you
+show your desktop icons, they work as usual: clicks where the room has
+nothing belong to the desktop.

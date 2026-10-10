@@ -1,11 +1,11 @@
 import { CalendarCheck, Check } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { celebrate } from '@/core/settings/celebrations'
-import { Button, EmptyState, Panel, SectionHeader, Textarea, UnsavedNotice } from '@/design/components'
-import { keepTyped } from '@/core/utils/drafts'
+import { useDraftedForm } from '@/core/drafts/useDraft'
+import { Button, DraftNotice, EmptyState, Panel, SectionHeader, Textarea } from '@/design/components'
 import { useUnsavedEscape } from '@/design/keyboard'
 import { useHabitsService } from '../hooks/useHabitsService'
 import { DayColorPicker } from './DayColorPicker'
@@ -16,8 +16,8 @@ import { HabitToggleRow } from './HabitToggleRow'
  * note. Today and past days share this — editing history is a
  * first-class flow. (Sleep lives in the Schedule module.)
  *
- * Ctrl+S saves the note. With `onLeave` (a past day's page) Escape
- * leaves too — guarding an unsaved note.
+ * Ctrl+S saves the note; an unsaved one is kept as a draft. With
+ * `onLeave` (a past day's page) Escape leaves too.
  */
 export function DayEditor({ date, onLeave }: { date: string; onLeave?: () => void }) {
   const service = useHabitsService()
@@ -27,29 +27,27 @@ export function DayEditor({ date, onLeave }: { date: string; onLeave?: () => voi
   // A refresh (a check-off, a saved note) keeps the editor mounted and focus where it was.
   const overview = useAsyncValue(() => service.getDayOverview(date), [service, date, version], { keepPrevious: true })
 
-  const [note, setNote] = useState('')
+  // The day's note; an unsaved one stays a draft if you leave. The form
+  // follows the day that is loaded — past midnight the old day can still
+  // be the one on screen, and its note must not move onto the new one.
+  const shownDate = overview?.date
+  const savedNote = overview?.dayLog?.note ?? ''
+  const stored = useMemo(() => (shownDate ? { note: savedNote } : null), [shownDate, savedNote])
+  const { draft, setDraft, dirty: noteDirty, restored, discard, save } = useDraftedForm('habits.note', shownDate, stored)
+  const note = draft?.note ?? ''
   const [noteSaved, setNoteSaved] = useState(false)
-  // What the last save sent: its reload keeps anything typed since (keepTyped).
-  const sent = useRef<string>(undefined)
-  useEffect(() => {
-    const snapshot = sent.current
-    sent.current = undefined
-    setNote((current) => keepTyped(current, snapshot, overview?.dayLog?.note ?? ''))
-  }, [overview?.dayLog?.note])
-
-  const noteDirty = overview !== undefined && note !== (overview.dayLog?.note ?? '')
 
   async function saveNote() {
-    if (!noteDirty) return
-    sent.current = note
-    await service.setNote(date, note)
+    if (!noteDirty || !shownDate) return
+    await save((value) => service.setNote(shownDate, value.note))
     refresh()
     setNoteSaved(true)
     setTimeout(() => setNoteSaved(false), 1500)
   }
 
-  const confirming = useUnsavedEscape({
+  useUnsavedEscape({
     dirty: noteDirty,
+    kept: true,
     onLeave,
     onSave: () => void saveNote(),
     saveLabel: 'Save note',
@@ -111,7 +109,7 @@ export function DayEditor({ date, onLeave }: { date: string; onLeave?: () => voi
           <span className="mb-1.5 block text-xs font-medium text-ink-soft">Note</span>
           <Textarea
             value={note}
-            onChange={(event) => setNote(event.target.value)}
+            onChange={(event) => setDraft({ note: event.target.value })}
             placeholder="One honest line about the day"
             rows={3}
           />
@@ -120,7 +118,7 @@ export function DayEditor({ date, onLeave }: { date: string; onLeave?: () => voi
               {noteSaved ? <Check className="size-4" /> : null}
               {noteSaved ? 'Saved' : 'Save note'}
             </Button>
-            <UnsavedNotice show={confirming} />
+            <DraftNotice show={noteDirty} restored={restored} onDiscard={discard} />
           </div>
         </div>
       </Panel>

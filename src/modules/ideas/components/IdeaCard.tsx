@@ -51,7 +51,7 @@ export function IdeaCard({ idea, onChanged, showStatus = false, actions }: IdeaC
           <button
             type="button"
             aria-label={idea.pinned ? 'Unpin idea' : 'Pin idea'}
-            title={idea.pinned ? 'Unpin' : 'Pin'}
+            data-tip={idea.pinned ? 'Unpin' : 'Pin — keeps it at the top'} data-tip-align="end"
             onClick={togglePin}
             className={cn(
               'flex size-8 items-center justify-center rounded-control transition-colors duration-150 hover:bg-surface-2',

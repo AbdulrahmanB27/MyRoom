@@ -250,18 +250,34 @@ nothing adds its own `keydown` listener to the window. The rules:
   ladder goes on. A control that uses Escape itself (an open `Select`
   list, a field's own draft: a half-typed tag, a rename) calls
   `preventDefault` in its `onKeyDown` and the ladder skips that press.
-- **Unsaved work is never lost to a key.** Anything with a Save button
-  uses `useUnsavedEscape`: the first Escape over unsaved changes only
-  shows `UnsavedNotice` ("Unsaved changes — Esc again to discard, Ctrl+S
-  to save") for three seconds — with or without somewhere to go back to
-  — and the shortcuts that leave the view (registered with `leaves`:
-  search, the digits, Settings, M) are held the same way. Ctrl/⌘+S and
-  Ctrl/⌘+Enter save from anywhere, fields included, and keep focus where
-  it was; a reload after a save keeps whatever was typed since
-  (`keepTyped` in `core/utils/drafts`).
+- **Unsaved work is never lost — to a key or anything else.** Editors
+  keep what was typed as a draft (`core/drafts`): leave mid-edit by any
+  route — Escape, a click outside, closing the overlay, a reload — and it
+  is there when you come back. A detail view shows `DraftNotice` beside
+  Save while it holds unsaved changes ("Unsaved — kept if you leave ·
+  Discard", or "Draft restored · Discard"); Discard is the one way to
+  throw them away. An editor whose work is not kept (the room editor)
+  uses `useUnsavedEscape` without `kept`: the first Escape over unsaved
+  changes only shows `UnsavedNotice` ("Unsaved changes — Esc again to
+  discard, Ctrl+S to save") for three seconds, and the shortcuts that
+  leave the view (registered with `leaves`: search, the digits,
+  Settings, M) are held the same way. Ctrl/⌘+S and Ctrl/⌘+Enter save from
+  anywhere, fields included, and keep focus where it was; a reload after
+  a save — or any other reload — keeps whatever was typed since
+  (`keepTyped` in `core/utils/drafts`). Capture fields clear the moment
+  Enter is pressed, before the save finishes: the next line is often
+  typed straight away.
 - **Say the key where the control is.** Buttons and fields with a
   shortcut carry `aria-keyshortcuts` (`comboAria()`); icon buttons add the
   key to their `data-tip` (`Settings · ,`).
+- **Every control says what it does.** Icon-only buttons always carry a
+  `data-tip` (`IconButton` does it for you), and so does any control
+  whose label alone leaves the effect unclear — Archive ("Off the lists,
+  never deleted…"), a paint brush, a checkbox that ticks sub-steps too.
+  Never the native `title` attribute: its tooltip is a separate window
+  that never appears on the desktop wallpaper. Tips wrap at 18rem; put
+  `data-tip-align="end"` on controls at a right edge and
+  `data-tip-side="top"` on ones near the bottom.
 
 `Modal` is the reference: Escape closes it (the top rung), focus moves in
 on open (an `autoFocus` field keeps it, else the body's first control),

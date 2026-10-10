@@ -41,6 +41,9 @@ export function WallpaperFrame({ shell, children }: { shell: ShellKind; children
   // (or the desktop itself) runs under the taskbar too.
   return (
     <div
+      // The room's bare background: with desktop icons shown, a press here is
+      // the desktop's (the desktop app reads `data-desktop`; wallpaper.rs).
+      data-desktop={shell === 'room' ? '' : undefined}
       className={shell === 'room' ? 'room-frame h-full bg-room-bg' : 'h-full bg-canvas'}
       style={{ paddingTop: top || undefined, paddingRight: right || undefined, paddingBottom: bottom || undefined, paddingLeft: left || undefined }}
     >

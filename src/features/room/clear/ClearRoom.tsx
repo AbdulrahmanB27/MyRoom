@@ -41,7 +41,7 @@ export function ClearRoom({ settings, config, stage, modules, glows, showClock, 
   }
 
   return (
-    <div className="absolute inset-0" inert={inert}>
+    <div className="absolute inset-0" inert={inert} data-desktop="">
       {settings.layout === 'dock' ? (
         <ClearDock
           edge={settings.dockEdge}

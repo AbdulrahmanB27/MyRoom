@@ -1,10 +1,10 @@
 import { useStorage } from '@/core/runtime/RuntimeProvider'
-import { useAsyncValue } from '@/core/hooks/useAsyncValue'
+import { useWidgetValue } from '@/core/hooks/useWidgetValue'
 import { createIdeasService } from '../services/ideas.service'
 
 export function IdeasWidget() {
   const storage = useStorage()
-  const overview = useAsyncValue(() => createIdeasService(storage).getOverview(), [storage])
+  const overview = useWidgetValue(() => createIdeasService(storage).getOverview(), [storage])
   return (
     <span className="block">
       <span className="text-2xl font-semibold tabular-nums">{overview?.inboxCount ?? '–'}</span>

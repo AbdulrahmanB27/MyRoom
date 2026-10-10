@@ -17,8 +17,8 @@ const toItemRef = (goal: Goal) => ({
 export const goalsManifest: ModuleManifest = {
   id: 'goals',
   name: 'Goals',
-  version: '0.2.0',
-  description: 'Long-range goals with visible next milestones.',
+  version: '0.3.0',
+  description: 'Long-range goals, broken down step by step, the next one always in view.',
   icon: Target,
   accentColor: 'var(--color-goals)',
   category: 'direction',

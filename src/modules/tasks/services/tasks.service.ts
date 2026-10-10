@@ -33,6 +33,19 @@ export interface TasksWidgetOverview {
   /** The Today tasks whose date has passed. */
   overdue: number
   later: number
+  /** Tasks finished today, wherever they were (todayProgress). */
+  doneToday: number
+}
+
+/** Today's progress: tasks finished today against those plus what is still on Today. */
+export interface TodayProgress {
+  done: number
+  total: number
+}
+
+/** Finished today — by the local calendar, like every other "today" here. */
+export function doneOn(task: Task, today = todayKey()): boolean {
+  return task.status === 'completed' && Boolean(task.completedAt) && dateKey(new Date(task.completedAt!)) === today
 }
 
 export function isOverdue(task: Task, today = todayKey()): boolean {
@@ -248,8 +261,11 @@ export function createTasksService(storage: StorageInterface) {
     /** Counts by the same rule as the tabs, so the widget and Today never disagree. */
     async getWidgetOverview(): Promise<TasksWidgetOverview> {
       const today = todayKey()
-      const overview: TasksWidgetOverview = { today: 0, overdue: 0, later: 0 }
-      for (const task of await repository.listTasks(false)) {
+      const overview: TasksWidgetOverview = { today: 0, overdue: 0, later: 0, doneToday: 0 }
+      for (const task of await repository.listTasks(true)) {
+        // Work finished today stays today's, filed away or not.
+        if (doneOn(task, today)) overview.doneToday += 1
+        if (task.archived) continue
         const when = whenOf(task, today)
         if (when === 'later') overview.later += 1
         if (when !== 'today') continue
@@ -257,6 +273,17 @@ export function createTasksService(storage: StorageInterface) {
         if (isOverdue(task, today)) overview.overdue += 1
       }
       return overview
+    },
+
+    /**
+     * How far through today you are: what you finished today — from Today,
+     * Later or anywhere — against that plus what is still on Today. So the
+     * bar fills as the list empties, and a task pulled in from Later grows
+     * the day instead of shrinking it.
+     */
+    async todayProgress(): Promise<TodayProgress> {
+      const { today, doneToday } = await this.getWidgetOverview()
+      return { done: doneToday, total: doneToday + today }
     },
   }
 }

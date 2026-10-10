@@ -386,9 +386,26 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   moves, left clicks, drags and the mouse wheel are replayed into the
   page through WebView2's DevTools protocol
   (`Input.dispatchMouseEvent`), which is trusted input: hover, focus
-  and clicks behave as if the pointer were really there. Right and
-  middle clicks stay with Explorer, so the desktop menu is its usual
-  self. This is the same whether the icons are shown or hidden.
+  and clicks behave as if the pointer were really there. Middle clicks
+  stay with Explorer, and so do right clicks — except on one of the
+  room's text fields: there the right-click goes to the page (Explorer
+  sees neither half of it) and the field's menu opens, drawn by the page
+  itself (`src/core/desktop/HostContextMenu.tsx`) — the misspelt word's
+  suggestions from Windows' spell checker (the one WebView2 uses) and
+  *Add to dictionary*, then WebView2's undo, cut, copy and paste. The
+  browser's own menu never shows over the desktop.
+  The page tells the app what is under the pointer — bare desktop, room
+  content or a text field — through a DevTools binding (`myroomHost`),
+  never `postMessage`: that channel is Tauri's IPC, whose handler fails
+  on anything but its own messages and WebView2 then calls no other.
+  **Desktop icons shown:** a press where the room has nothing (the
+  page's background, marked `data-desktop` — clear mode's empty glass,
+  the illustrated room's artwork around its hotspots) is the desktop's
+  alone, keyboard and all, so icons select, drag, marquee and take their
+  keys as on any desktop; a press on the room's content is taken by the
+  catcher instead of Explorer's icon view (no marquee drawn over a card,
+  no icon selection dropped). With the icons hidden every press is the
+  room's, as before.
 - **Scrolling**, including two fingers on a precision touchpad. Windows
   hands those gestures to the window under the pointer instead of
   injecting them into the input stream, so no hook can see them — which
@@ -504,7 +521,14 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
     process just went. A failure walks a **repair ladder**, looking again
     after each step: make sure the page runs → hide and show it → re-home
     it in the WorkerW (every layer, if Explorer handed out a new one) →
-    reload it → re-attach the wallpaper (at most once per 30 minutes).
+    reload it → re-attach the wallpaper. **Black after standby** (or
+    with the display having been off) goes straight to the re-attach,
+    on the first look: on 2026-10-08 that black came back twice and only
+    a new window cured it, while the ladder climbed one step per glance
+    for twenty minutes. Past the first step the ladder also skips ahead
+    to the step that last cured a black screen in this run. A re-attach
+    may come at most once per 30 minutes — unless the one before brought
+    the room back, which lifts the limit.
     A ladder that runs out starts over when the machine wakes, the GPU
     process goes or the display comes on; on being uncovered only if one
     of those, or a pause of a minute or more, happened since it ran out;
@@ -565,12 +589,22 @@ what was attached where (`attaching
 attach has succeeded), every freeze, suspend and wake, and `session
 locked` / `session unlocked`; the screen check writes `on screen <why>:
 fine (…)`, `BLANK, <n>% #rrggbb = black: …`
-followed by `repair <step>/5: …` and `the room is back on screen` (or
+followed by `inside its window: …` (the windows left in the layer's
+window — evidence for what took the picture), `black after standby or a
+dark display: straight to the re-attach` or `skipping ahead to repair
+<step>/5, …`, `repair <step>/5: …` and `the room is back on screen` (or
 `still blank after every repair` — or `after the re-attach that was
 asked for it` — then `starting the repairs over`), or
 `flat #rrggbb — the room's own content, left alone`; a routine look
 that finds what the last one did stays quiet. Also `display off` /
-`display on`, `re-attach needed: <why>` (with `— in <n> s` when
+`display on`, `hooks re-installed (<why>)` — after standby, or when
+Windows saw keys or a press the input hooks did not (Windows removes a
+hook that once answered too slowly, without a word; a hidden window
+receives every key-down as raw input to notice) —, `keys typed for the
+room went nowhere (nothing in front); …`, `<n> keys sent to the room
+never reached the page …` (the heartbeat counts the page's key-downs;
+the page is told again that it has focus, and reloaded if keys still
+go missing; only counts are logged, never keys), `re-attach needed: <why>` (with `— in <n> s` when
 paced), and for a failed attach `<error> - trying again every 5 s` (or
 `trying again in <n> s, then ever less often` when the room's window
 would not build), then `still trying (<n> s without the wallpaper)`

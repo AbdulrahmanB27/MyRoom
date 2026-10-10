@@ -304,7 +304,7 @@ export function RoomStageEditor({
               <button
                 type="button"
                 aria-label="Free corners"
-                title={
+                data-tip={
                   hotspot.quad ? 'Back to a simple rectangle' : 'Free corners - drag each corner onto an angled surface'
                 }
                 onClick={() => toggleFreeform(hotspot)}

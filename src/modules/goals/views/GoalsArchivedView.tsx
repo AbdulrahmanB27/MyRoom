@@ -34,7 +34,7 @@ export function GoalsArchivedView() {
             <>
               <button
                 type="button"
-                title="Restore"
+                data-tip="Restore to Active" data-tip-align="end"
                 aria-label="Restore goal"
                 onClick={async () => {
                   await service.restoreGoal(summary.goal.id)
@@ -46,12 +46,12 @@ export function GoalsArchivedView() {
               </button>
               <button
                 type="button"
-                title="Delete permanently"
+                data-tip="Delete permanently — can't be undone" data-tip-align="end"
                 aria-label="Delete goal permanently"
                 onClick={async () => {
                   if (
                     window.confirm(
-                      `Delete "${summary.goal.title}" and its milestones permanently? This cannot be undone.`,
+                      `Delete "${summary.goal.title}" and its steps permanently? This cannot be undone.`,
                     )
                   ) {
                     await service.deleteGoal(summary.goal.id)
