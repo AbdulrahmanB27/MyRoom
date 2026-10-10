@@ -31,8 +31,8 @@ export function createMemoryStorage(): StorageInterface {
       async getById(id) {
         return table(collection).get(id) as T | undefined
       },
-      async create(input) {
-        const entity = newEntity<T>(input)
+      async create(input, options) {
+        const entity = newEntity<T>(input, options?.id)
         table(collection).set(entity.id, entity)
         return entity
       },

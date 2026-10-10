@@ -46,6 +46,21 @@ export function describeStorageConformance(
       expect(updated.updatedAt >= note.updatedAt).toBe(true)
     })
 
+    it('creates with a chosen id: the same id twice, even at once, is one record', async () => {
+      const storage = await fresh()
+      const notes = storage.store<Note>('test.notes')
+      // Two surfaces seeding the same natural-key record concurrently.
+      await Promise.all([
+        notes.create({ title: 'Seeded', body: '' }, { id: 'module:seeded' }),
+        notes.create({ title: 'Seeded', body: '' }, { id: 'module:seeded' }),
+      ])
+      const all = await notes.list()
+      expect(all.map((n) => n.id)).toEqual(['module:seeded'])
+      expect((await notes.getById('module:seeded'))?.title).toBe('Seeded')
+      const updated = await notes.update('module:seeded', { title: 'Renamed' })
+      expect(updated.id).toBe('module:seeded')
+    })
+
     it('rejects updates to missing entities', async () => {
       const storage = await fresh()
       const notes = storage.store<Note>('test.notes')

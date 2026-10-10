@@ -923,3 +923,115 @@ An offline cache must allowlist what it caches (shell + hashed assets),
 never blanket-cache same-origin GETs — and any comment of the form
 "X can never happen here" is an invariant to re-verify whenever a new
 adapter or transport is added.
+
+## Boot-time writes ran once per surface: seeds and migration flags duplicated (2026-10-08)
+
+### Problem
+A fresh companion dataset ended up with Schedule's defaults seeded
+twice (Sleep, Deep work, Leisure ×2), and the owner's `core.settings`
+held two `migrations` records. Reproduced in tests: three Schedule
+surfaces loading at once seeded nine categories, three boots wrote
+three markers, two ideal reads made four templates, and the sleep
+migration racing a first load made two Sleeps.
+
+### Root Cause
+Every boot-time write was read-then-create with random ids, guarded at
+best by a per-instance flag. But "one boot" is many concurrent runs:
+each Schedule surface (room preview, widget, view) builds its own
+service, StrictMode runs the boot effect twice, and the window,
+wallpaper and new tab are separate JS realms on one companion data
+file. Each run read "nothing yet" before any other wrote, then each
+created its own record. (The owner's two markers were a variant: made
+two months apart — a fresh dataset wrote its own flag, then a merge
+import of a backup kept both, since merge dedupes only by id.)
+Found on the way: `applyPatch` stamped `updatedAt` from the wall clock
+while creates used the monotonic clock, so within one millisecond an
+update could sort *older* than a sibling's create — breaking every
+"most recently updated record wins" lookup (settings, templates, days).
+
+### Correct Solution
+`create(input, { id })` (CreateOptions): records with a natural key get
+a fixed id, so a concurrent second create rewrites the same record —
+seeds `seed-sleep` / `seed-deep-work` / `seed-leisure`, templates by
+day type, settings by scope, migrated days by date (the sleep
+migration shares `seed-sleep`). `runBootMigrations` is single-flight per
+storage (a WeakMap of in-flight promises), writes its flags once per
+run, and every migration is safe to re-run. Two flagged migrations fold
+existing copies: Schedule seed copies (repoint painted hours, then
+delete — interrupted runs just finish) and inert settings copies (keep
+the record reads already resolve to). `updatedAt` now uses the same
+monotonic clock as `createdAt`. The companion adapter URL-encodes ids.
+
+### Rule
+A write that happens by itself at boot or first load must converge when
+two surfaces do it at the same moment: give the record a natural-key
+id instead of guarding with a flag, and make migrations idempotent, not
+merely flagged. Test it by firing the path concurrently — `{ ...storage }`
+is a second surface on the same memory dataset.
+
+## "Not here" from WM_NCHITTEST never let a press through to Explorer (2026-10-10)
+
+### Problem
+With MyRoom on, right-clicking the desktop opened no Windows menu (with
+it off it did), and with the icons shown, clicking an icon did nothing.
+Our own test had seen the missing menu in 0.1.5 as well and written it
+off as an artefact of injected input.
+
+### Root Cause
+The touchpad catcher sits above Explorer's icon view and answered the
+hit-test with `HTTRANSPARENT` whenever a press was not its own, trusting
+that to pass the press on. It only does among windows of the *same
+thread*: Explorer's are in another process, so Windows handed the press
+to the catcher anyway, as a non-client one (it became the foreground
+window and nothing else happened). Making it click-through from inside
+the low-level hook came too late as well — by then the press's window
+is already chosen.
+
+### Correct Solution
+The catchers are click-through (`WS_EX_TRANSPARENT` on the layered
+window) wherever the page says there is bare desktop, or the icon list
+says there is an icon — decided on each move and whenever the page
+reports what is under the pointer, never while a button is held. Over
+the room's content they stay solid (touchpad scrolling), and a
+right-click that lands on one opens the desktop menu through the
+catcher's own `WM_CONTEXTMENU` (posting `WM_CONTEXTMENU` to
+`SHELLDLL_DefView` does open Explorer's menu).
+
+### Rule
+`HTTRANSPARENT` is a same-thread courtesy, not a way through; only a
+click-through layered window is passed over across processes — and that
+must be settled before the press. A test result that "also fails on the
+old version" is a long-standing bug to fix, not an excuse.
+
+## A shell inside the Claude app sees its own copy of the registry, and its children die with the app (2026-10-10)
+
+### Problem
+Twice MyRoom "vanished overnight" with nothing in its log, and the next
+start said `login entry before this start: run=none` — while every
+registry check from the session's shell found the entry right there.
+
+### Root Cause
+Two artefacts of where the session's commands run. The Claude desktop
+app is a packaged app: shells it starts see a private copy of
+`HKCU\…\Run`, so entries written from them (and by any MyRoom they
+started) never reached the real registry, and checks from them saw the
+copy. And a MyRoom started from such a shell belongs to the Claude app's
+process tree: it died when the app updated itself (00:13 and 20:33 on
+Oct 9, each half a minute after MyRoom's last log line). The owner then
+opened MyRoom from the Start menu, in the real context, which found no
+entry — and since 0.1.5 read the entry itself as the "Start with
+Windows" wish, a missing entry stayed missing. (The 0.1.5 theory, that
+Windows skipped an unquoted entry, was wrong: the path has no spaces.)
+
+### Correct Solution
+"Start with Windows" is kept in `companion.json` (`startWithWindows`)
+and the entry rewritten at every start of an installed copy while it is
+on. To read the real registry, or to start the installed app so it
+outlives the session, go through a process the Claude app did not start:
+WMI `Win32_Process.Create`.
+
+### Rule
+Before trusting what the session's shell says about per-user state —
+registry, startup entries, a process's lifetime — check it from outside
+that shell. Keep a user's wish in the app's own data, never read back
+from a system entry that something else can remove.

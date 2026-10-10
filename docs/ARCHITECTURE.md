@@ -301,6 +301,18 @@ Use this flow:
 
 This is what preserves compatibility between standalone and hub-connected modes.
 
+Several surfaces share one dataset at once — the desktop window, the
+wallpaper and the new tab are separate JS realms on one companion data
+file, and each module surface makes its own service. So any write that
+happens on its own at boot or first load (seeded defaults, lazily
+created records, migration flags) must converge when it runs twice
+concurrently: a record with a natural key is created under a fixed id
+(`create(input, { id })` rewrites that one record instead of adding a
+second — seeded categories, ideal templates, one settings record per
+scope), and boot migrations run single-flight per storage and are each
+safe to re-run (`src/core/storage/migrations.ts`). A per-instance "already
+seeded" flag never protects against another surface.
+
 ## Future Direction
 
 The architecture should remain compatible with a later module-builder product.

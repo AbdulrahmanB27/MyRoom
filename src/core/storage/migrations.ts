@@ -1,13 +1,19 @@
 import { useEffect } from 'react'
-import { createSettingsService } from '../settings/settingsService'
-import type { BaseEntity, StorageInterface } from '../types'
+import { createSettingsService, SETTINGS_COLLECTION } from '../settings/settingsService'
+import type { BaseEntity, SettingsRecord, StorageInterface } from '../types'
 
 /**
  * One-time boot migrations, flagged in the settings scope 'migrations'
- * so each runs exactly once per dataset (the flag travels with exports).
+ * so each runs once per dataset (the flag travels with exports).
  * Collection names and shapes are pinned here as plain strings/types —
  * migrations describe data as it was, so core never imports module
  * internals (and modules can evolve without breaking old migrations).
+ *
+ * Several surfaces boot against one dataset at once (window, wallpaper,
+ * new tab — each its own JS realm), and a flag can be read before
+ * another surface writes it. So every migration must be safe to run
+ * twice, even concurrently: creates use fixed ids (see CreateOptions),
+ * everything else is a no-op once done.
  */
 
 const MIGRATIONS_SCOPE = 'migrations'
@@ -28,7 +34,7 @@ interface ScheduleDayRecord extends BaseEntity {
   sleepQuality?: number
 }
 
-interface SleepCategoryRecord extends BaseEntity {
+interface ScheduleCategoryRecord extends BaseEntity {
   name: string
   color: string
   system?: 'sleep'
@@ -71,9 +77,10 @@ async function migrateSleepToSchedule(storage: StorageInterface): Promise<void> 
   const withSleep = dayLogs.filter((log) => log.sleepStart || log.sleepEnd || log.sleepQuality)
   if (withSleep.length === 0) return
 
-  const categories = storage.store<SleepCategoryRecord>('schedule.categories')
+  const categories = storage.store<ScheduleCategoryRecord>('schedule.categories')
   let sleep = (await categories.list({ includeArchived: true })).find((category) => category.system === 'sleep')
-  sleep ??= await categories.create({ name: 'Sleep', color: '#5c6199', system: 'sleep' })
+  // Schedule seeds its Sleep under this id too, so a first load racing this lands on one Sleep.
+  sleep ??= await categories.create({ name: 'Sleep', color: '#5c6199', system: 'sleep' }, { id: 'seed-sleep' })
 
   const days = storage.store<ScheduleDayRecord>('schedule.days')
   const existing = new Map((await days.list({ includeArchived: true })).map((day) => [day.date, day]))
@@ -94,17 +101,115 @@ async function migrateSleepToSchedule(storage: StorageInterface): Promise<void> 
       sleepQuality: log.sleepQuality,
     }
     if (target) await days.update(target.id, patch)
-    else await days.create({ date: log.date, ...patch })
+    // One day per date, so the date is the id: two surfaces migrating at once write one record.
+    else await days.create({ date: log.date, ...patch }, { id: log.date })
   }
 }
 
-/** Runs every pending migration once. Cheap when already done. */
-export async function runBootMigrations(storage: StorageInterface): Promise<void> {
+interface SlotsRecord extends BaseEntity {
+  slots: (string | null)[]
+}
+
+/** Schedule's starter categories as seeded before they had fixed ids (2026-10-08). */
+const SCHEDULE_STARTERS = [
+  { name: 'Deep work', color: '#40767f' },
+  { name: 'Leisure', color: '#a8770e' },
+]
+
+/** The keeper sorts first: a copy the user kept active, then the most recently edited (the Sleep in use). */
+const keeperFirst = (a: BaseEntity, b: BaseEntity) =>
+  Number(a.archived) - Number(b.archived) || b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id)
+
+/**
+ * Before seeds had fixed ids (2026-10-08), surfaces loading Schedule at
+ * once on a fresh dataset each seeded their own Sleep / Deep work /
+ * Leisure. Fold each set of copies into one: Sleep by its system role
+ * (there must be exactly one), the others only while name and color are
+ * still the seed's — a renamed or recolored copy is the user's own now.
+ * Painted hours (days and ideal templates) are repointed before any copy
+ * is deleted, so a re-run after an interruption simply finishes the job.
+ */
+async function foldScheduleSeedCopies(storage: StorageInterface): Promise<void> {
+  const categories = storage.store<ScheduleCategoryRecord>('schedule.categories')
+  const all = await categories.list({ includeArchived: true })
+  const groups = [
+    all.filter((category) => category.system === 'sleep'),
+    ...SCHEDULE_STARTERS.map((starter) =>
+      all.filter((category) => !category.system && category.name === starter.name && category.color === starter.color),
+    ),
+  ]
+  const keeperOf = new Map<string, string>()
+  for (const group of groups) {
+    if (group.length < 2) continue
+    const [keeper, ...copies] = [...group].sort(keeperFirst)
+    for (const copy of copies) keeperOf.set(copy.id, keeper.id)
+  }
+  if (keeperOf.size === 0) return
+
+  for (const collection of ['schedule.days', 'schedule.templates']) {
+    const records = storage.store<SlotsRecord>(collection)
+    for (const record of await records.list({ includeArchived: true })) {
+      if (!record.slots?.some((slot) => slot !== null && keeperOf.has(slot))) continue
+      const slots = record.slots.map((slot) => (slot === null ? null : (keeperOf.get(slot) ?? slot)))
+      await records.update(record.id, { slots })
+    }
+  }
+  for (const copyId of keeperOf.keys()) await categories.delete(copyId)
+}
+
+/**
+ * Settings are one record per scope, but before the scope became the id
+ * (2026-10-08) two windows writing a scope's first value at once — or a
+ * fresh dataset that boots and then merge-imports a backup — left two
+ * records for a scope. Reads and writes only ever use the most recently
+ * updated one, so the others are inert: drop them, keeping exactly the
+ * record the settings service resolves. Nothing a user sees changes.
+ */
+async function foldSettingsCopies(storage: StorageInterface): Promise<void> {
+  const records = storage.store<SettingsRecord>(SETTINGS_COLLECTION)
+  const seen = new Set<string>()
+  // Same query order as settingsService's lookup: newest update first.
+  for (const record of await records.list()) {
+    if (seen.has(record.scope)) await records.delete(record.id)
+    else seen.add(record.scope)
+  }
+}
+
+/** In order; the key is the flag in the 'migrations' scope. */
+const MIGRATIONS: [key: string, migrate: (storage: StorageInterface) => Promise<void>][] = [
+  ['sleepToSchedule', migrateSleepToSchedule],
+  ['foldScheduleSeedCopies', foldScheduleSeedCopies],
+  ['foldSettingsCopies', foldSettingsCopies],
+]
+
+async function runPending(storage: StorageInterface): Promise<void> {
   const settings = createSettingsService(storage)
   const done = await settings.getScoped(MIGRATIONS_SCOPE, {})
-  if (done.sleepToSchedule === true) return
-  await migrateSleepToSchedule(storage)
-  await settings.updateScoped(MIGRATIONS_SCOPE, { sleepToSchedule: true })
+  const ran: Record<string, true> = {}
+  try {
+    for (const [key, migrate] of MIGRATIONS) {
+      if (done[key] === true) continue
+      await migrate(storage)
+      ran[key] = true
+    }
+  } finally {
+    // One write — every settings write makes each open window re-read its settings.
+    if (Object.keys(ran).length > 0) await settings.updateScoped(MIGRATIONS_SCOPE, ran)
+  }
+}
+
+// One run per storage at a time: StrictMode's doubled boot effect and
+// sibling providers in this realm share it instead of racing each other.
+const running = new WeakMap<StorageInterface, Promise<void>>()
+
+/** Runs every pending migration once. Cheap when already done. */
+export function runBootMigrations(storage: StorageInterface): Promise<void> {
+  let run = running.get(storage)
+  if (!run) {
+    run = runPending(storage).finally(() => running.delete(storage))
+    running.set(storage, run)
+  }
+  return run
 }
 
 /** Fire-and-forget boot migrations; mounted by RuntimeProvider. */

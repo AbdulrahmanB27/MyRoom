@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
+import { runBootMigrations } from '@/core/storage/migrations'
 import { addDays, parseDateKey, todayKey } from '@/core/utils/dates'
+import type { BaseEntity } from '@/core/types'
+import { SCHEDULE_TEMPLATES_COLLECTION, type ScheduleTemplate } from './schema'
 import { createScheduleService } from './services/schedule.service'
 import { formatHour, sleepHoursOnDate, sleepMinutes } from './utils/time'
 
@@ -23,6 +26,36 @@ describe('categories', () => {
     expect(categories[0].system).toBe('sleep')
     // A second read never re-seeds.
     expect((await schedule.listCategories()).length).toBe(3)
+  })
+
+  it('seeds once when several surfaces load at the same time', async () => {
+    const storage = createMemoryStorage()
+    // The room preview, the widget and the open view each make their own service.
+    const surfaces = [createScheduleService(storage), createScheduleService(storage), createScheduleService(storage)]
+    await Promise.all(surfaces.map((surface) => surface.listCategories()))
+    const categories = await createScheduleService(storage).listCategories(true)
+    expect(categories.map((c) => c.name)).toEqual(['Sleep', 'Deep work', 'Leisure'])
+  })
+
+  it('a first load racing the boot migration still ends with one Sleep', async () => {
+    // Stagger the first load by 0..7 microtask hops to cover every interleaving.
+    for (let hops = 0; hops < 8; hops++) {
+      const storage = createMemoryStorage()
+      // Sleep logged in the Habits day tracker before it moved here.
+      await storage
+        .store<BaseEntity & { date: string; sleepStart: string; sleepEnd: string }>('habits.day-logs')
+        .create({ date: '2026-07-01', sleepStart: '23:00', sleepEnd: '07:00' })
+      let firstLoad = Promise.resolve()
+      for (let i = 0; i < hops; i++) firstLoad = firstLoad.then()
+      await Promise.all([
+        runBootMigrations(storage),
+        firstLoad.then(() => createScheduleService(storage).listCategories()),
+      ])
+      const categories = await createScheduleService(storage).listCategories(true)
+      const sleep = categories.filter((c) => c.system === 'sleep')
+      expect(sleep, `${hops} hops`).toHaveLength(1)
+      expect((await createScheduleService(storage).getDay('2026-07-01')).slots[2]).toBe(sleep[0].id)
+    }
   })
 
   it('creates, renames, archives — but never archives sleep', async () => {
@@ -107,6 +140,14 @@ describe('fill helpers', () => {
     day = await schedule.applyIdeal(date)
     expect(day.slots[10]).toBe(work.id) // copied cell wins over ideal
     expect(day.slots[11]).toBe(leisure.id)
+  })
+
+  it('keeps one ideal per day type when surfaces load at once', async () => {
+    const storage = createMemoryStorage()
+    // The ideal view and the balance view both read the templates on open.
+    await Promise.all([createScheduleService(storage).getTemplates(), createScheduleService(storage).getBalance()])
+    const templates = await storage.store<ScheduleTemplate>(SCHEDULE_TEMPLATES_COLLECTION).list({})
+    expect(templates.map((t) => t.dayType).sort()).toEqual(['weekday', 'weekend'])
   })
 })
 

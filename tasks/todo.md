@@ -821,11 +821,71 @@ COMPANION.md → "The desktop picture".
   what is under the pointer (`myroomHost` binding), the right-click goes
   to the page, Windows' spell checker suggests, the page draws the menu
 - [x] Desktop icons usable when shown: bare desktop is Explorer's, room
-  content is kept from the icon view (`data-desktop`, `press_owner`)
+  content is kept from the icon view (`data-desktop`, `press_owner`) —
+  but the owner found they still weren't (2026-10-10): the press logic
+  was right, the catcher ate every press. Working in 0.1.7, below
 - Known, not from this work: an injected right-click on bare desktop
   shows no Explorer menu, in 0.1.5 as well (seen 2026-10-09); and MyRoom
   vanished overnight Oct 8–9 with nothing logged while its login entry
-  disappeared — ask the owner
+  disappeared — both explained in 0.1.7
+
+0.1.7 — the owner's answers to 0.1.6 (2026-10-10):
+- [x] Right-click on the desktop with MyRoom on showed no Windows menu
+  (with it off it did): the catcher took every press — "not here" from
+  `WM_NCHITTEST` only passes a press to windows of its own thread. The
+  catchers now step aside (click-through) over bare desktop and icons,
+  decided from the hover before any press; a right-click on a card opens
+  the desktop menu through the catcher's `WM_CONTEXTMENU`
+- [x] The same fix makes desktop icons work with the wallpaper on —
+  verified on the owner's desktop with the icon view shown for a moment:
+  a click on an icon selected it (Explorer's selection count 0 → 1), a
+  click on bare desktop cleared it, a card still opened its module. The
+  owner may still want more here (hover, drag-and-drop onto the room):
+  come back when they ask
+- [x] "MyRoom vanished overnight" was not MyRoom: both times it had been
+  started from a shell inside the Claude app (testing, installing) and
+  died with that app's own update (Claude 2.31226.0.0 at 00:13 on Oct 9,
+  2.31226.1.0 at 20:33; MyRoom's last lines 23:59 and 20:32:57). Install
+  and restart the owner's copy outside that shell (WMI)
+- [x] Its login entry was never in the real registry: a shell inside the
+  Claude app sees a private copy of HKCU\…\Run that still had it, while
+  Explorer (and MyRoom opened from the Start menu) saw none — the
+  `run=none` lines. Windows' Oct 2 sign-in ran Edge, MathWorks,
+  SmartConnect and Lenovo, never MyRoom. Start with Windows is now kept
+  in companion.json (`startWithWindows`) and the entry rewritten at every
+  start while it is on. (The 0.1.5 "quotes" theory was wrong: the path
+  has no spaces.)
+- [x] The duplicate-seeding fix (boot-time writes converge, below) merged
+  from the other session's worktree
+- [x] Review (two agents) fixes: the icon probe only where the desktop is
+  under the pointer (`desk_spot`), a last look once the pointer rests
+  (`look_again_soon`), Task Manager's "off" left alone but never stored
+  as the wish
+- Known limits of the merged fix, none worse than before it: a merge
+  import replaces records with the same id, so a backup's settings
+  scopes, Schedule starter categories and ideal days now take the place
+  of the dataset's own (before: they sat side by side as copies); an
+  older backup (UUID seeds) imported into a fresh dataset still leaves
+  two sets of starter categories, since the folds ran at its first boot;
+  the fold also merges a category the user made with exactly a starter's
+  name and colour. Following another PC never merges, so it's untouched
+
+## Completed: Boot-time writes converge across surfaces (2026-10-08)
+
+Fresh datasets got Schedule's defaults seeded once per surface and the
+`migrations` marker written more than once. Every boot-time write now
+converges: fixed natural-key ids through `create(input, { id })`
+(seeds, ideal templates, settings scopes, migrated days), single-flight
+boot migrations with one flag write per run, and two idempotent
+migrations folding existing copies. See tasks/lessons.md (2026-10-08).
+
+- [x] Reproduced in tests first (memory adapter; `{ ...storage }` as a
+  second surface), then fixed; conformance covers `create` with an id
+  on memory, IndexedDB and companion
+- [x] `updatedAt` on the monotonic clock (same-ms updates sorted older)
+- [x] Verified live: four app frames booting at once on a fresh
+  companion dataset → 3 categories, 2 templates, 1 marker; a copy of
+  the owner's data.json → only the inert July marker copy removed
 
 ## Active Task Template
 

@@ -246,25 +246,31 @@ fn started_quietly() -> bool {
     std::env::args().any(|arg| arg == QUIET_START)
 }
 
-/// Turn the login entry on, written the way Windows actually runs it.
-/// The autostart library writes `C:\…\myroom-desktop.exe --autostart`
-/// with no quotes, and Windows' login run skipped exactly that entry at
-/// every boot on record (Shell-Core log: SmartConnect, MathWorks and Edge
-/// ran — all quoted — MyRoom never did). So after enabling, the entry is
-/// rewritten with the path quoted, like every other app's.
+/// Turn the login entry on. The autostart library writes
+/// `C:\…\myroom-desktop.exe --autostart` with no quotes; it is rewritten
+/// with the path quoted, like every other app's, so a path with spaces
+/// still runs. (Quotes were once taken for why Windows never started
+/// MyRoom at login. They were not: the entry was missing from the real
+/// registry — see `start_with_windows`.)
 ///
 /// The library's `enable` also sets Explorer's StartupApproved entry to
-/// "enabled" — overriding a "disabled" made in Task Manager or Settings,
-/// which is said in the log when it happens.
-fn enable_login_entry(app: &tauri::App<tauri::Wry>, before: &LoginEntry) {
-    if before.switched_off() {
-        wallpaper::log(&format!(
-            "Windows had the login entry switched off (StartupApproved {}); turning it back on",
-            before.approved_text()
-        ));
-    }
+/// "enabled", so a start never calls this for an entry switched off in
+/// Task Manager or Settings — only the tray's tick turns that back on.
+fn enable_login_entry(app: &tauri::App<tauri::Wry>) {
     let _ = app.autolaunch().enable();
     quote_login_entry(&app.package_info().name);
+}
+
+/// Whether MyRoom is to start with Windows: the tray item's tick, kept in
+/// the data file (see `start_with_windows`).
+const AUTOSTART_SETTING: &str = "startWithWindows";
+
+/// The owner's wish, on unless the tray turned it off. Before 0.1.7 only
+/// `autostartConfigured` was kept and the entry itself was the wish; such a
+/// data file counts as "on" — the entry may have been lost without anyone
+/// asking for that, which is exactly what happened.
+fn start_with_windows(store: &server::Store) -> bool {
+    store.setting(AUTOSTART_SETTING).and_then(|value| value.as_bool()).unwrap_or(true)
 }
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -425,7 +431,12 @@ fn main() {
             }
 
             // Start with Windows from the first run on; the tray item still
-            // turns it off. Remembered so a later "off" stays off.
+            // turns it off. The wish is kept in the data file and the entry
+            // written again at every start while it is on: read back from
+            // the entry itself (as until 0.1.7), an entry that went missing
+            // looked like "off" and stayed missing. The owner's was missing
+            // from the real registry while a sandboxed shell's private copy
+            // still showed it, so Windows never started MyRoom at login.
             //
             // The entry names one executable, and it must be *this* one: an
             // entry left pointing at another copy (an older install, a
@@ -436,12 +447,19 @@ fn main() {
             // directory) never touches the entry at all.
             if !is_development_build() {
                 if let Some(store) = app.try_state::<Arc<server::Store>>() {
-                    let manager = app.autolaunch();
-                    if store.setting("autostartConfigured").is_none() {
-                        enable_login_entry(app, &login_entry);
-                        store.set_setting("autostartConfigured", serde_json::Value::Bool(true));
-                    } else if manager.is_enabled().unwrap_or(false) {
-                        enable_login_entry(app, &login_entry);
+                    let wish = start_with_windows(&store);
+                    if wish && login_entry.switched_off() {
+                        // Switched off in Task Manager or Settings: left as it is, and not
+                        // taken for the wish — switched on there again, it is looked after.
+                        wallpaper::log("Start with Windows is switched off in Task Manager or Settings: left off");
+                    } else if wish {
+                        if login_entry.run.is_none() {
+                            wallpaper::log("no login entry, and Start with Windows is on: writing it");
+                        }
+                        enable_login_entry(app);
+                    }
+                    if store.setting(AUTOSTART_SETTING).is_none() {
+                        store.set_setting(AUTOSTART_SETTING, serde_json::Value::Bool(wish));
                     }
                 }
             }
@@ -549,12 +567,17 @@ fn main() {
                     }
                     "autostart" => {
                         let manager = app.autolaunch();
-                        if manager.is_enabled().unwrap_or(false) {
-                            let _ = manager.disable();
-                        } else {
+                        let on = !manager.is_enabled().unwrap_or(false);
+                        if on {
                             let _ = manager.enable();
-                            quote_login_entry(&app.package_info().name);
+                            quote_login_entry(&app.package_info().name); // as `enable_login_entry`
+                        } else {
+                            let _ = manager.disable();
                         }
+                        if let Some(store) = app.try_state::<Arc<server::Store>>() {
+                            store.set_setting(AUTOSTART_SETTING, serde_json::Value::Bool(on));
+                        }
+                        wallpaper::log(if on { "Start with Windows: on (tray)" } else { "Start with Windows: off (tray)" });
                     }
                     "quit" => {
                         wallpaper::log("quit from the tray");

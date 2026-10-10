@@ -33,8 +33,10 @@ export function createCompanionStorage(baseUrl: string, options: CompanionStorag
   }
   const rows = <T extends BaseEntity>(collection: string) =>
     request<T[]>(`/api/collection/${collection}`)
+  // Ids are opaque (natural keys like 'module:schedule', not only UUIDs); the server decodes them.
+  const recordPath = (collection: string, id: string) => `/api/collection/${collection}/${encodeURIComponent(id)}`
   const put = async <T extends BaseEntity>(collection: string, entity: T) => {
-    const saved = await request<T>(`/api/collection/${collection}/${entity.id}`, { method: 'PUT', body: JSON.stringify(entity) })
+    const saved = await request<T>(recordPath(collection, entity.id), { method: 'PUT', body: JSON.stringify(entity) })
     options.onWrite?.(collection)
     return saved
   }
@@ -53,14 +55,14 @@ export function createCompanionStorage(baseUrl: string, options: CompanionStorag
       async getById(id) {
         return (await rows<T>(collection)).find((row) => row.id === id)
       },
-      async create(input) {
-        return put(collection, newEntity<T>(input))
+      async create(input, options) {
+        return put(collection, newEntity<T>(input, options?.id))
       },
       async update(id, patch) {
         return put(collection, applyPatch(await mustGet(id), patch))
       },
       async delete(id) {
-        await request(`/api/collection/${collection}/${id}`, { method: 'DELETE' })
+        await request(recordPath(collection, id), { method: 'DELETE' })
         options.onWrite?.(collection)
       },
       async archive(id, archived = true) {

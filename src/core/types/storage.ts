@@ -14,6 +14,16 @@ export interface ListQuery {
 export type CreateInput<T extends BaseEntity> = Omit<T, keyof BaseEntity> &
   Partial<Pick<BaseEntity, 'archived'>>
 
+export interface CreateOptions {
+  /**
+   * A fixed id for a record with a natural key — a seeded default, the one
+   * settings record per scope. Creating that id again rewrites the same
+   * record instead of adding a second, so surfaces that seed at the same
+   * time converge on one record. Ordinary records omit it and get a UUID.
+   */
+  id?: string
+}
+
 export interface ExportBundle {
   format: 'myroom-export'
   version: 1
@@ -25,7 +35,7 @@ export interface ExportBundle {
 export interface EntityStore<T extends BaseEntity> {
   list(query?: ListQuery): Promise<T[]>
   getById(id: string): Promise<T | undefined>
-  create(input: CreateInput<T>): Promise<T>
+  create(input: CreateInput<T>, options?: CreateOptions): Promise<T>
   update(id: string, patch: Partial<Omit<T, 'id' | 'userId' | 'createdAt'>>): Promise<T>
   delete(id: string): Promise<void>
   archive(id: string, archived?: boolean): Promise<T>

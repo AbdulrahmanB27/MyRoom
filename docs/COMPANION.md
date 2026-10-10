@@ -400,23 +400,29 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   on anything but its own messages and WebView2 then calls no other.
   **Desktop icons shown:** a press where the room has nothing (the
   page's background, marked `data-desktop` — clear mode's empty glass,
-  the illustrated room's artwork around its hotspots) is the desktop's
-  alone, keyboard and all, so icons select, drag, marquee and take their
-  keys as on any desktop; a press on the room's content is taken by the
-  catcher instead of Explorer's icon view (no marquee drawn over a card,
-  no icon selection dropped). With the icons hidden every press is the
-  room's, as before.
+  the illustrated room's artwork around its hotspots) or on an icon is
+  the desktop's alone, keyboard and all, so icons select, drag, marquee
+  and take their keys as on any desktop; a press on the room's content is
+  taken by the catcher instead of Explorer's icon view (no marquee drawn
+  over a card, no icon selection dropped). With the icons hidden every
+  left press is the room's, as before. A right-click on the room's
+  content (a card, not a field) opens the desktop menu too.
 - **Scrolling**, including two fingers on a precision touchpad. Windows
   hands those gestures to the window under the pointer instead of
   injecting them into the input stream, so no hook can see them — which
   is why each monitor also gets a *catcher*: an empty window of ours,
   one pixel of alpha short of invisible, sitting above the icon view
   purely to be that window. What it receives it replays into the page
-  like any other scroll. It answers Windows' hit-test with "not here"
-  whenever a mouse button is down or the pointer is over an icon, so
-  clicks, drags, icons and the desktop menu never touch it; and a wheel
-  the hook has just forwarded is ignored, so a mouse notch scrolls once,
-  not twice. It is deliberately an ordinary, activatable window: one
+  like any other scroll. Over bare desktop and over icons it steps aside
+  — click-through (`WS_EX_TRANSPARENT`), decided from what the page says
+  is under the pointer before any press — so the desktop menu, the icons
+  and their marquee are Explorer's own. (Until 0.1.7 it answered Windows'
+  hit-test with "not here" instead, which only passes a click on to
+  windows of the catcher's own thread: Explorer saw no right-click and no
+  click on an icon. And the hook hears of a press too late to step aside
+  for it: its window is chosen by then.) A wheel the hook has just
+  forwarded is ignored, so a mouse notch scrolls once, not twice. It is
+  deliberately an ordinary, activatable window: one
   marked no-activate swallows the activation a click on the desktop
   carries, and the app you were in before would keep the keyboard.
 - **Keyboard.** A left click on the room gives it the keyboard, the way
@@ -476,8 +482,18 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   this start: run=<Run value or none> approved=<StartupApproved bytes in
   hex or none>` — so a login that never started the app leaves word of
   what Explorer saw. (StartupApproved's first byte odd, `03`/`07`, means
-  switched off in Task Manager or Settings; re-enabling such an entry is
-  logged as well.)
+  switched off in Task Manager or Settings — the owner's word too: such
+  an entry is left off, and only the tray's tick turns it back on.) The
+  wish itself is the tray's tick, kept in
+  `companion.json` (`startWithWindows`); while it is on, every start of
+  an installed copy writes the entry again — `no login entry, and Start
+  with Windows is on: writing it` when it had gone. Until 0.1.7 the entry
+  was its own record of the wish, so a lost entry read as "off" and
+  stayed lost: the owner's was missing from the real registry for weeks
+  while every check run from a shell inside the Claude app — which sees
+  its own private copy of that key — still found it. To see the entry as
+  Windows does, read it from a process started outside that shell (for
+  example through WMI, `Win32_Process.Create`).
 - **Power.** Tray → **Performance** holds the Wallpaper Engine knobs
   that matter for a web page, each remembered in `companion.json`
   (`wallpaperPower`):
@@ -582,7 +598,8 @@ display coming back on, or uncovering it after a pause of a minute or
 more). Troubleshooting:
 `%APPDATA%\MyRoom\desktop.log` records every start (`MyRoom <version>
 started`, and `login entry before this start: …` — what Windows' login
-entry held), a quit from the tray, every exit (`exiting`) and any panic
+entry held — and `Start with Windows: on/off (tray)`), a quit from the
+tray, every exit (`exiting`) and any panic
 (`panic on thread …`), so an app that is simply gone says why. It says
 what was attached where (`attaching
 <n> monitor(s) to WorkerW …` and a line per monitor, written once the

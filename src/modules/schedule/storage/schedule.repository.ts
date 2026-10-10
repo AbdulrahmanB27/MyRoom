@@ -1,4 +1,4 @@
-import type { CreateInput, StorageInterface } from '@/core/types'
+import type { CreateInput, CreateOptions, StorageInterface } from '@/core/types'
 import {
   SCHEDULE_CATEGORIES_COLLECTION,
   SCHEDULE_DAYS_COLLECTION,
@@ -17,7 +17,8 @@ export function createScheduleRepository(storage: StorageInterface) {
 
   return {
     listCategories: (includeArchived = false) => categories.list({ includeArchived }),
-    createCategory: (input: CreateInput<ScheduleCategory>) => categories.create(input),
+    createCategory: (input: CreateInput<ScheduleCategory>, options?: CreateOptions) =>
+      categories.create(input, options),
     updateCategory: (id: string, patch: Partial<Pick<ScheduleCategory, 'name' | 'color'>>) =>
       categories.update(id, patch),
     archiveCategory: (id: string, archived = true) => categories.archive(id, archived),
@@ -36,7 +37,8 @@ export function createScheduleRepository(storage: StorageInterface) {
       return (await templates.list({ filter: { dayType } }))[0]
     },
     listTemplates: () => templates.list({}),
-    createTemplate: (input: CreateInput<ScheduleTemplate>) => templates.create(input),
+    createTemplate: (input: CreateInput<ScheduleTemplate>, options?: CreateOptions) =>
+      templates.create(input, options),
     updateTemplate: (id: string, patch: Partial<Pick<ScheduleTemplate, 'slots'>>) => templates.update(id, patch),
   }
 }

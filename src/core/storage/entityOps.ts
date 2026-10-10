@@ -7,20 +7,23 @@ import type { BaseEntity, CreateInput, ListQuery } from '../types'
  * can never drift in behavior.
  */
 
-// Monotonic creation clock: entities created within the same millisecond
-// would otherwise share createdAt, making "newest first" ordering unstable.
-let lastCreationMs = 0
-function nextCreationTimestamp(): string {
+// Monotonic clock for createdAt and updatedAt: writes within the same
+// millisecond would otherwise share (or, after a bump, reverse) their
+// timestamps, making "newest first" ordering — and "the most recently
+// updated record wins" lookups like settings' — unstable.
+let lastMs = 0
+function nextTimestamp(): string {
   const now = Date.now()
-  lastCreationMs = now > lastCreationMs ? now : lastCreationMs + 1
-  return new Date(lastCreationMs).toISOString()
+  lastMs = now > lastMs ? now : lastMs + 1
+  return new Date(lastMs).toISOString()
 }
 
-export function newEntity<T extends BaseEntity>(input: CreateInput<T>): T {
-  const now = nextCreationTimestamp()
+/** `id` is a caller-chosen natural key (see CreateOptions); otherwise a fresh UUID. */
+export function newEntity<T extends BaseEntity>(input: CreateInput<T>, id: string = randomUUID()): T {
+  const now = nextTimestamp()
   return {
     ...input,
-    id: randomUUID(),
+    id,
     userId: LOCAL_USER_ID,
     createdAt: now,
     updatedAt: now,
@@ -38,7 +41,7 @@ export function applyPatch<T extends BaseEntity>(
     id: entity.id,
     userId: entity.userId,
     createdAt: entity.createdAt,
-    updatedAt: new Date().toISOString(),
+    updatedAt: nextTimestamp(),
   }
 }
 

@@ -63,8 +63,8 @@ export function createIndexedDbStorage(dbName = DB_NAME): StorageInterface {
         const row = await (await db()).get('records', [collection, id])
         return row?.data as T | undefined
       },
-      async create(input) {
-        const entity = newEntity<T>(input)
+      async create(input, options) {
+        const entity = newEntity<T>(input, options?.id)
         await put(collection, entity)
         return entity
       },

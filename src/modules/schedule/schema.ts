@@ -52,6 +52,21 @@ export const SCHEDULE_COLORS = ['#40767f', '#a8770e', '#41845a', '#3d6cb4', '#7a
 /** The built-in sleep category's fixed accent. */
 export const SLEEP_COLOR = '#5c6199'
 
+type SeededCategory = Pick<ScheduleCategory, 'id' | 'name' | 'color' | 'system'>
+
+/**
+ * Seeded on first use under fixed ids, so surfaces that seed at the same
+ * moment (preview, widget and view; wallpaper and window) rewrite these
+ * same records instead of adding copies. Core's boot migration creates
+ * Sleep under the same id (src/core/storage/migrations.ts).
+ */
+export const SEEDED_SLEEP: SeededCategory = { id: 'seed-sleep', name: 'Sleep', color: SLEEP_COLOR, system: 'sleep' }
+export const SEEDED_CATEGORIES: SeededCategory[] = [
+  SEEDED_SLEEP,
+  { id: 'seed-deep-work', name: 'Deep work', color: SCHEDULE_COLORS[0] },
+  { id: 'seed-leisure', name: 'Leisure', color: SCHEDULE_COLORS[1] },
+]
+
 export const SCHEDULE_CATEGORIES_COLLECTION = 'schedule.categories'
 export const SCHEDULE_DAYS_COLLECTION = 'schedule.days'
 export const SCHEDULE_TEMPLATES_COLLECTION = 'schedule.templates'

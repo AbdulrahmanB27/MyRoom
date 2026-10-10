@@ -34,7 +34,9 @@ export function useAppSettingsMirror(
 
 /**
  * One record per scope ('app' or 'module:<id>'), merged over defaults on
- * read so new settings keys never require a migration.
+ * read so new settings keys never require a migration. Records created
+ * since 2026-10 use the scope as their id; older ones keep a UUID, which
+ * is why lookup goes by the scope field.
  */
 export function createSettingsService(storage: StorageInterface) {
   const records = storage.store<SettingsRecord>(SETTINGS_COLLECTION)
@@ -54,7 +56,8 @@ export function createSettingsService(storage: StorageInterface) {
     if (record) {
       await records.update(record.id, { values: { ...record.values, ...values } })
     } else {
-      await records.create({ scope, values })
+      // The scope is the id: two windows creating it at once write one record, not two.
+      await records.create({ scope, values }, { id: scope })
     }
     // Every scope: the room's config and module settings matter to the
     // wallpaper as much as app settings do.

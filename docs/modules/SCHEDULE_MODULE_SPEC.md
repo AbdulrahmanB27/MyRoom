@@ -60,11 +60,20 @@ the idea was deferred through V1.
   sleepEnd?, sleepQuality? }
 - `schedule.templates` — { dayType: 'weekday' | 'weekend', slots }
 
-Seeded on first use: Sleep (system), Deep work, Leisure.
+Seeded on first use: Sleep (system), Deep work, Leisure — under fixed
+ids (`seed-sleep`, `seed-deep-work`, `seed-leisure`), and each ideal
+template uses its day type as its id. Every surface (room preview,
+widget, open view; wallpaper and window) seeds on its own first load,
+so fixed ids are what make concurrent seeding write one set instead of
+one per surface.
 
 A one-time core boot migration (`src/core/storage/migrations.ts`)
 copied sleep fields from `habits.day-logs` into `schedule.days` and
-painted the hours; old day-log records keep dormant sleep fields.
+painted the hours; old day-log records keep dormant sleep fields. A
+second one (2026-10-08) folds the copies that racing seeds left before
+the ids were fixed: one Sleep, and one Deep work / Leisure per set
+still carrying the seed's name and color, with painted hours repointed
+to the kept copy.
 
 ## Platform notes
 

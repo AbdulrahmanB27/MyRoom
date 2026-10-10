@@ -7,7 +7,8 @@ import { sleepHoursOnDate, sleepMinutes } from '../utils/time'
 import {
   HOURS_PER_DAY,
   SCHEDULE_COLORS,
-  SLEEP_COLOR,
+  SEEDED_CATEGORIES,
+  SEEDED_SLEEP,
   emptySlots,
   type ScheduleCategory,
   type ScheduleDay,
@@ -68,14 +69,14 @@ export function createScheduleService(storage: StorageInterface) {
   const repository = createScheduleRepository(storage)
   const settings = createSettingsService(storage)
 
+  // Every surface makes its own service, so this flag only saves re-reads;
+  // the fixed seed ids are what keep racing first loads to one set.
   let seeded = false
   async function ensureSeeded(): Promise<void> {
     if (seeded) return
     const existing = await repository.listCategories(true)
     if (existing.length === 0) {
-      await repository.createCategory({ name: 'Sleep', color: SLEEP_COLOR, system: 'sleep' })
-      await repository.createCategory({ name: 'Deep work', color: SCHEDULE_COLORS[0] })
-      await repository.createCategory({ name: 'Leisure', color: SCHEDULE_COLORS[1] })
+      for (const { id, ...seed } of SEEDED_CATEGORIES) await repository.createCategory(seed, { id })
     }
     seeded = true
   }
@@ -86,7 +87,8 @@ export function createScheduleService(storage: StorageInterface) {
     const found = all.find((category) => category.system === 'sleep')
     if (found) return found
     // Data predating the seed (e.g. partial imports) heals itself.
-    return repository.createCategory({ name: 'Sleep', color: SLEEP_COLOR, system: 'sleep' })
+    const { id, ...seed } = SEEDED_SLEEP
+    return repository.createCategory(seed, { id })
   }
 
   async function getDayRecord(date: string): Promise<ScheduleDay | undefined> {
@@ -120,7 +122,8 @@ export function createScheduleService(storage: StorageInterface) {
   async function templateFor(dayType: ScheduleDayType): Promise<ScheduleTemplate> {
     const existing = await repository.getTemplate(dayType)
     if (existing) return existing
-    return repository.createTemplate({ dayType, slots: emptySlots() })
+    // One ideal per day type, so the day type is the id: racing first reads write one record.
+    return repository.createTemplate({ dayType, slots: emptySlots() }, { id: dayType })
   }
 
   return {

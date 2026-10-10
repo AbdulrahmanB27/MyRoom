@@ -56,11 +56,14 @@
 //! window under the pointer a synthesised wheel message. So each layer
 //! also gets a *catcher*: an empty, fully transparent window of our own
 //! above the icon view, whose window procedure we control (and which,
-//! not being WebView2, keeps what it is sent). It answers `WM_NCHITTEST`
-//! with "not here" whenever a mouse button is down or the pointer is
-//! over an icon, so clicks, drags, the desktop menu and the icons
-//! themselves carry on exactly as before — the catcher only ever takes
-//! the wheel.
+//! not being WebView2, keeps what it is sent). Over bare desktop — where
+//! the page says it has nothing — the catchers step aside, click-through
+//! (`catchers_follow_pointer`), so the desktop menu, the icons and their
+//! marquee are Explorer's own; answering the hit-test with "not here" is
+//! not enough, as Windows passes a press on only to windows of the
+//! catcher's own thread. Over the room's content they stay, for its
+//! touchpad scrolling, and a right-click that lands on one opens the
+//! desktop menu all the same.
 //!
 //! Power: like Wallpaper Engine, the room pauses when nobody can see it —
 //! a fullscreen app or a maximized window over that monitor, the lock
@@ -183,8 +186,8 @@ use windows_sys::Win32::{
             FindWindowExW, FindWindowW, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW, GetParent,
             GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsChild, IsIconic, IsWindow,
             IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, PostMessageW, PostThreadMessageW, RegisterClassW, SetTimer,
-            SendMessageTimeoutW, SetCursor, SetForegroundWindow, SetLayeredWindowAttributes, SetParent, SetWindowPos,
-            SetWindowsHookExW, ShowWindow, SystemParametersInfoW,
+            SendMessageTimeoutW, SetCursor, SetForegroundWindow, SetLayeredWindowAttributes, SetParent,
+            SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, SystemParametersInfoW,
             TranslateMessage, UnhookWindowsHookEx, WindowFromPoint, GA_PARENT, GA_ROOT, GWL_EXSTYLE, GW_HWNDNEXT,
             IDC_ARROW, KBDLLHOOKSTRUCT, LWA_ALPHA, MSG, MSLLHOOKSTRUCT, SMTO_ABORTIFHUNG, SMTO_NORMAL, SPIF_SENDCHANGE,
             SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
@@ -730,6 +733,34 @@ static PRESS_UNDER: AtomicU8 = AtomicU8::new(0);
 /// view never sees it — no marquee drawn over the room, no icons dropped
 /// from the selection. Cleared when the last button comes up.
 static CATCH_PRESS: AtomicBool = AtomicBool::new(false);
+/// Whether the catchers are click-through: over bare desktop, where every
+/// press is Explorer's to receive (see `catchers_step_aside`).
+static STEPPED_ASIDE: AtomicBool = AtomicBool::new(false);
+/// The layer the pointer was last over, as the hook saw it.
+static POINTER_LAYER: AtomicU32 = AtomicU32::new(NO_LAYER);
+/// Whether a desktop icon was under the pointer at the hook's last look
+/// (once a frame). The page cannot say so: it is not told of the pointer
+/// while it is over an icon.
+static OVER_ICON: AtomicBool = AtomicBool::new(false);
+/// What of the desktop is under a point (see `State::desk_spot`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum DeskSpot {
+    /// Not the desktop: another window, the taskbar.
+    Elsewhere,
+    Bare,
+    Icon,
+}
+/// The last move the frame throttle let by unlooked-at, and the catcher
+/// timer that looks at it once the pointer has come to rest there — else a
+/// pointer stopping on an icon (or bare desktop) could leave the catchers,
+/// and the page's idea of the hover, one move behind.
+static RESTING_AT: AtomicU64 = AtomicU64::new(0);
+const LOOK_AGAIN_TIMER: usize = 3;
+const LOOK_AGAIN_AFTER_MS: u32 = 40;
+/// Posted to a catcher by the main thread when a page says what is under
+/// the pointer: the input thread, which owns the catchers, brings them in
+/// line (`catchers_follow_pointer`).
+const WM_CATCHER_RECHECK: u32 = 0x8000 + 0x32;
 /// No layer: what `RIGHT_TAKEN` holds while no right press is a page's.
 const NO_LAYER: u32 = u32::MAX;
 /// The layer a right press on a text field went to (see
@@ -760,6 +791,9 @@ thread_local! {
     /// Windows' spell checker for the user's language, made on first use
     /// (`spelling`). Main thread only, like the menus that ask it.
     static SPELLER: RefCell<Option<Option<ISpellChecker>>> = const { RefCell::new(None) };
+    /// The input thread's catcher windows, for the hook and the catchers'
+    /// own timer — both on that thread, and neither may wait on a lock.
+    static OWN_CATCHERS: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The editing items of WebView2's menu for a text field that the page
@@ -796,6 +830,16 @@ fn press_owner(icons_shown: bool, under: Under) -> PressOwner {
         // Not known yet: what every press was before the page could say.
         (true, Under::Unknown) => PressOwner::Room { catch: false },
     }
+}
+
+/// Whether the catchers step aside (click-through) with this under the
+/// pointer. Over bare desktop and its icons every press is Explorer's to
+/// receive itself — its menu, the icons, their marquee — and the room has
+/// nothing to scroll. Over the room's content the catchers stay: they take
+/// its touchpad scrolling, and with the icons shown a press there too
+/// (`CATCH_PRESS`).
+fn catchers_aside_over(under: Under, over_icon: bool) -> bool {
+    over_icon || under == Under::Desktop
 }
 
 /// Whether Explorer shows the desktop icons. Hiding them (View → Show
@@ -983,6 +1027,7 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
     }
     PRESS_UNDER.store(Under::Unknown as u8, Ordering::SeqCst);
     CATCH_PRESS.store(false, Ordering::SeqCst);
+    OVER_ICON.store(false, Ordering::SeqCst);
     // No monitor chosen is a valid choice: wallpaper mode stays on, idle,
     // and picks up again the moment a monitor is ticked or plugged in.
 
@@ -2423,6 +2468,8 @@ fn start_catchers(rects: Vec<RECT>, generation: u32) {
         }
         log(&format!("{} scroll catcher(s) over the icon view", created.len()));
         *CATCHERS.lock().unwrap() = created.clone();
+        OWN_CATCHERS.with(|own| *own.borrow_mut() = created.iter().map(|&hwnd| hwnd as HWND).collect());
+        STEPPED_ASIDE.store(false, Ordering::SeqCst);
         CATCHER_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
 
         // Detaching while this thread was still starting up would have had
@@ -2450,6 +2497,7 @@ fn start_catchers(rects: Vec<RECT>, generation: u32) {
             }
         }
 
+        OWN_CATCHERS.with(|own| own.borrow_mut().clear());
         for hwnd in created {
             DestroyWindow(hwnd as HWND);
         }
@@ -2632,9 +2680,27 @@ unsafe extern "system" fn catcher_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpa
         // it, and the keyboard hook leaves the keys with whatever is in
         // front. So hand the desktop the focus the click would have given it.
         WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
-            // A right press the room took (a text field's) brings no desktop menu.
-            let menu = msg == WM_RBUTTONDOWN && !CATCH_PRESS.load(Ordering::SeqCst);
-            desktop_takes_focus(menu, point_of(lparam));
+            desktop_takes_focus(false, point_of(lparam));
+            0
+        }
+        // A right-click that came here (the room's content, where the
+        // catchers stay; a hover the page had not described yet) is the
+        // desktop's all the same: Windows makes this of its release, client
+        // or not, and the menu is Explorer's. A text field's right press
+        // never gets here (the hook keeps it), nor a press the catcher took.
+        WM_CONTEXTMENU => {
+            if lparam != -1 && !CATCH_PRESS.load(Ordering::SeqCst) {
+                desktop_takes_focus(true, point_of(lparam));
+            }
+            0
+        }
+        WM_CATCHER_RECHECK => {
+            catchers_follow_pointer();
+            0
+        }
+        WM_TIMER if wparam == LOOK_AGAIN_TIMER => {
+            KillTimer(hwnd, LOOK_AGAIN_TIMER);
+            look_again();
             0
         }
         WM_SETCURSOR => {
@@ -2642,6 +2708,83 @@ unsafe extern "system" fn catcher_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpa
             1
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+/// Make the catchers click-through (`WS_EX_TRANSPARENT`), or bring them back.
+///
+/// Answering "not here" to the hit-test does not let a press through to
+/// Explorer: Windows only looks on among windows of the catcher's own
+/// thread, and otherwise hands the catcher the press as a non-client one —
+/// so with a catcher in the way Explorer saw no right-click (no desktop
+/// menu) and no click on an icon. A click-through layered window is passed
+/// over before a press is routed at all. That has to be settled before the
+/// press: by the time the hook hears of it, its window is already chosen.
+/// Input thread only.
+unsafe fn catchers_step_aside(aside: bool) {
+    OWN_CATCHERS.with(|own| {
+        for &hwnd in own.borrow().iter() {
+            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let wanted = if aside { style | WS_EX_TRANSPARENT as isize } else { style & !(WS_EX_TRANSPARENT as isize) };
+            if wanted != style {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted);
+            }
+        }
+    });
+    STEPPED_ASIDE.store(aside, Ordering::SeqCst);
+}
+
+/// Bring the catchers in line with what the page says is under the
+/// pointer — on every move, and when a page says it. Never while a button
+/// is held: a press, its drag and its release all go to one place. Input
+/// thread only.
+unsafe fn catchers_follow_pointer() {
+    if BUTTONS.load(Ordering::SeqCst) != 0 {
+        return;
+    }
+    let layer = POINTER_LAYER.load(Ordering::SeqCst);
+    let under = if layer == NO_LAYER { Under::Unknown } else { page_under(layer as usize) };
+    let aside = catchers_aside_over(under, OVER_ICON.load(Ordering::SeqCst));
+    if aside != STEPPED_ASIDE.load(Ordering::SeqCst) {
+        catchers_step_aside(aside);
+        if DEBUG_INPUT.load(Ordering::SeqCst) {
+            log(if aside {
+                "catchers step aside: bare desktop or an icon under the pointer"
+            } else {
+                "catchers back: the room under the pointer"
+            });
+        }
+    }
+}
+
+/// A move the frame throttle passed over: look at it once the pointer has
+/// rested (`LOOK_AGAIN_TIMER`; each move pushes the look back). Input
+/// thread only — the hook.
+unsafe fn look_again_soon(pt: POINT) {
+    RESTING_AT.store(((pt.x as u32 as u64) << 32) | pt.y as u32 as u64, Ordering::SeqCst);
+    OWN_CATCHERS.with(|own| {
+        if let Some(&first) = own.borrow().first() {
+            SetTimer(first, LOOK_AGAIN_TIMER, LOOK_AGAIN_AFTER_MS, None);
+        }
+    });
+}
+
+/// The look itself: that last move, as if just made — the catchers, the
+/// icon under it, and the page's hover all catch up.
+unsafe fn look_again() {
+    let packed = RESTING_AT.load(Ordering::SeqCst);
+    let mut info: MSLLHOOKSTRUCT = mem::zeroed();
+    info.pt = POINT { x: (packed >> 32) as u32 as i32, y: packed as u32 as i32 };
+    forward_mouse(WM_MOUSEMOVE, &info);
+}
+
+/// A page said what is under the pointer: have the input thread bring the
+/// catchers in line, without waiting for the pointer to move again.
+fn catchers_recheck() {
+    if let Ok(catchers) = CATCHERS.try_lock() {
+        if let Some(&first) = catchers.first() {
+            unsafe { PostMessageW(first as HWND, WM_CATCHER_RECHECK, 0, 0) };
+        }
     }
 }
 
@@ -3513,6 +3656,8 @@ fn page_said(index: usize, json: &str) {
             }
             if said["myroom"] == "down" {
                 PRESS_UNDER.store(what, Ordering::SeqCst);
+            } else {
+                catchers_recheck();
             }
         }
         Some("menu") => {
@@ -4007,19 +4152,32 @@ impl State {
     /// hides only the list, and its host `SHELLDLL_DefView` keeps covering
     /// the desktop (still above our layer), so a hit on it counts too.
     unsafe fn over_bare_desktop(&mut self, pt: POINT) -> bool {
+        self.desk_spot(pt) == DeskSpot::Bare
+    }
+
+    /// What of the desktop is under the point. Explorer's icon list is
+    /// asked (cross-process) only when the desktop is what the point is on —
+    /// never over another window — and not at all with the icons hidden.
+    unsafe fn desk_spot(&mut self, pt: POINT) -> DeskSpot {
         let hit = WindowFromPoint(pt);
         if hit.is_null() {
-            return false;
+            return DeskSpot::Elsewhere;
         }
-        match class_name(hit).as_str() {
+        let desktop = match class_name(hit).as_str() {
             "SysListView32" => {
                 let parent = GetParent(hit);
-                !parent.is_null() && class_name(parent) == "SHELLDLL_DefView" && !self.icon_at(hit, pt)
+                !parent.is_null() && class_name(parent) == "SHELLDLL_DefView"
             }
-            // A catcher answers the hit-test only where the desktop is bare
-            // (see `catcher_wants`), so finding one there says so too.
+            // The catchers sit on the desktop, over the icons too.
             "SHELLDLL_DefView" | "WorkerW" | "Progman" | CATCHER_CLASS => true,
             _ => false,
+        };
+        if !desktop {
+            DeskSpot::Elsewhere
+        } else if self.over_icon(pt) {
+            DeskSpot::Icon
+        } else {
+            DeskSpot::Bare
         }
     }
 
@@ -4194,6 +4352,12 @@ unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) -> bool {
         return false;
     };
     let Some(state) = guard.as_mut() else { return false };
+    if msg == WM_MOUSEMOVE {
+        // Every move, before the throttle below: the catchers follow the pointer.
+        let layer = state.layers.iter().position(|layer| contains(&layer.rect, info.pt));
+        POINTER_LAYER.store(layer.map_or(NO_LAYER, |index| index as u32), Ordering::SeqCst);
+        catchers_follow_pointer();
+    }
     // The left button, moves and the wheel go through. A right press goes
     // to the page only on one of its text fields — for the field's menu,
     // spelling suggestions and all; anywhere else it is Explorer's (the
@@ -4229,12 +4393,21 @@ unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) -> bool {
     // below, so the hook stays cheap at any polling rate.
     if kind == "mouseMoved" {
         if state.last_move.is_some_and(|last| now.duration_since(last) < MOVE_INTERVAL) {
+            // The pointer may come to rest on this one: look once it has.
+            look_again_soon(pt);
             return false;
         }
         state.last_move = Some(now);
     }
     let over_layer = state.layers.iter().position(|layer| contains(&layer.rect, pt));
-    let forwarded = over_layer.is_some() && state.over_bare_desktop(pt);
+    let spot = if over_layer.is_some() { state.desk_spot(pt) } else { DeskSpot::Elsewhere };
+    if kind == "mouseMoved" {
+        let on_icon = spot == DeskSpot::Icon;
+        if OVER_ICON.swap(on_icon, Ordering::SeqCst) != on_icon {
+            catchers_follow_pointer();
+        }
+    }
+    let forwarded = spot == DeskSpot::Bare;
     if kind == "mouseWheel" {
         // Tells the catcher this one came from a mouse: whatever Windows
         // sends its window for the same scroll is the echo, not a gesture.
@@ -4623,6 +4796,18 @@ mod tests {
         assert_eq!(press_owner(true, Under::Room), PressOwner::Room { catch: true });
         assert_eq!(press_owner(true, Under::Text), PressOwner::Room { catch: true });
         assert_eq!(press_owner(true, Under::Unknown), PressOwner::Room { catch: false });
+    }
+
+    #[test]
+    fn catchers_step_aside_only_over_bare_desktop() {
+        assert!(catchers_aside_over(Under::Desktop, false));
+        assert!(!catchers_aside_over(Under::Room, false));
+        assert!(!catchers_aside_over(Under::Text, false));
+        // Nothing said yet: as before pages could say, the catchers stay.
+        assert!(!catchers_aside_over(Under::Unknown, false));
+        // An icon is Explorer's wherever it sits, and the page is not told of it.
+        assert!(catchers_aside_over(Under::Room, true));
+        assert!(catchers_aside_over(Under::Unknown, true));
     }
 
     #[test]

@@ -279,7 +279,8 @@ the room's until a click lands anywhere else (an icon, the taskbar,
 another window). A right-click on one of the room's text fields opens
 its menu — spelling suggestions for a misspelt word, *Add to
 dictionary*, undo, cut, copy, paste — drawn in the page; arrows, Enter
-and Escape work in it. With the desktop icons shown, a click where the
+and Escape work in it; a right-click anywhere else opens the desktop's
+own menu. With the desktop icons shown, a click on an icon or where the
 room has nothing is the desktop's (the keyboard goes to Explorer). Wallpaper Engine blocks keyboard input to an imported
 wallpaper (docs/WALLPAPER_ENGINE.md): there the room is mouse-only, and
 the sheet opens from Settings.
