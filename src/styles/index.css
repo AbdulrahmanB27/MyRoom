@@ -347,6 +347,19 @@
   animation: none;
 }
 
+/* Drag to reorder (useDragReorder): the carried item is lifted above the
+   ones making room for it, and no tooltip pops up from under the pointer. */
+[data-dragging] {
+  position: relative;
+  z-index: 20;
+  box-shadow: var(--shadow-lift);
+  cursor: grabbing;
+}
+[data-dragging] [data-tip]::after,
+[data-dragging][data-tip]::after {
+  display: none;
+}
+
 /* Tooltips: `data-tip="…"` on any control shows its text on hover or
    keyboard focus, drawn in the page itself — native title tooltips are
    separate windows that never surface inside the desktop wallpaper layer.
