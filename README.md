@@ -1,9 +1,13 @@
 # MyRoom
 
 A personal daily planner that lives in a warm illustrated room on your
-desktop. Your ideas, habits, tasks, goals, quotes and schedule sit behind
-the objects in it — click the monitor, the notebook, the calendar. No
-account, no cloud: everything stays on your own PC.
+desktop. Your ideas, habits, tasks, goals, quotes, schedule and calendar
+sit behind the objects in it — click the monitor, the notebook, the
+calendar. No account, no cloud: everything stays on your own PC.
+
+The calendar keeps the days that matter — trips, birthdays (they repeat
+every year), deadlines — and counts down to them: tick *Count down to
+this* on one and its days left stay on your wallpaper's Calendar card.
 
 ## Downloads
 
@@ -60,7 +64,10 @@ Prefer your usual desktop picture — Windows Spotlight, a slideshow, a
 photo? **Settings → Room → Background → Clear** puts it behind your
 modules instead of the illustrated room, as small glass tiles (drag them
 where you like with the pencil), a tidy dock along one edge, or live
-widget cards. It changes whenever Windows changes your wallpaper, and
+widget cards — down the left or right side in the order you drag them
+into, or *Free*, anywhere you put them. With more than one monitor, the
+pencil on each screen can give that screen its own cards, or keep them
+the same everywhere. It changes whenever Windows changes your wallpaper, and
 switching back brings the room back exactly as it was. The extension and
 Wallpaper Engine borrow the picture from MyRoom for Windows, so they show
 it while the app is running (a plain backdrop otherwise).
@@ -117,6 +124,10 @@ closes or goes back, one step per press. **N** adds something new, **/**
 or **Ctrl+K** searches, and **1**–**9** open your modules. On the desktop
 wallpaper, click the room first — its keys are the room's until you
 click something else. (Wallpaper Engine gives wallpapers no keyboard.)
+
+Habits, goals, goal steps and tasks drag into your own order by their
+grip (or press ↑/↓ on it); tasks do so when their list is set to *My
+order*. A task you add to Today gets today's date — change it any time.
 
 Anything you type and don't save is kept as a draft: leave a task, an
 idea or a note half-written and it's there when you come back. On the

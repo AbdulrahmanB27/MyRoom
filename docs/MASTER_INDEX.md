@@ -225,6 +225,12 @@ As-built spec for the Schedule module (time log + ideal day, sixth
 module, shipped 2026-07-19; ships off by default). Sleep tracking
 lives here now, not in Habits.
 
+### `docs/modules/CALENDAR_MODULE_SPEC.md`
+As-built spec for the Calendar module (dated events — one day or several,
+all day or timed, repeating weekly / monthly / yearly — and countdowns,
+the nearest or a pinned one on the Calendar card; seventh module,
+shipped 2026-10-11 in 0.1.9, on by default).
+
 These docs define:
 - V1 scope
 - internal views

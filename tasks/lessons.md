@@ -1066,3 +1066,55 @@ check:lock` (`npx npm@10 ci --dry-run`) is now a release step.
 A release is not done when the tag is pushed: run CI's own install
 check (`npm run check:lock`) before tagging, and ask the owner whether
 the downloads appeared when the run can't be seen.
+
+## Re-installing a hook can't fix keys that never come its way (2026-10-11)
+
+### Problem
+Typing on the wallpaper still stopped now and then on the laptop until
+MyRoom's window was opened and closed. The 0.1.7 log showed the input
+watch noticing — "keys typed for the room never reached the keyboard
+hook" — and re-installing the hooks four times in 30 seconds, to no
+effect.
+
+### Root Cause
+The hook thread was answering (the watch ran on time on that same
+thread), so the hook hadn't been removed or starved. The keys were going
+to a window whose input Windows keeps from a low-level hook — most
+likely an app running as administrator — that had kept the keyboard
+through the click on the room. `desktop_takes_keyboard` only acted when
+*nothing* was in front, and "another window came to the front" was only
+noticed through keys the hook saw.
+
+### Correct Solution
+After a click on the room, any window but the desktop is taken from
+(the click just went to our catcher, which lets us). The watch takes the
+keyboard back from a window that kept it through the click, and lets go
+of the keys when the owner switched to that window since. Every such
+case logs the window's class, program and whether it runs elevated.
+
+### Rule
+When a repair doesn't change the symptom, the diagnosis was wrong: check
+which assumption the evidence contradicts (here, "the hook is gone"
+against "the hook's own thread answered on time") before repeating it.
+
+## Browser dialogs on the wallpaper are windows nobody can reach (2026-10-11)
+
+### Problem
+Deleting an idea from Archived on the wallpaper showed the browser's
+"are you sure" box, and it couldn't be clicked: the room was stuck
+behind it.
+
+### Root Cause
+`window.confirm` / `window.alert` open as separate WebView2 windows. The
+wallpaper's input reaches only the page (DevTools protocol), never a
+window of WebView2's own, and the page waits on the dialog.
+
+### Correct Solution
+`confirmAction` / `showNotice` (design/dialogs) draw in the page through
+`DialogHost`; every `window.confirm` / `window.alert` is gone. The
+wallpaper layers disable WebView2's default script dialogs, so a stray
+one answers "no" instead of freezing the room.
+
+### Rule
+Nothing in the page may open a window of its own — dialogs, menus,
+pickers (the native `<select>` lesson of 2026-07-16 is the same one).

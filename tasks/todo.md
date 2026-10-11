@@ -870,6 +870,42 @@ COMPANION.md → "The desktop picture".
   the fold also merges a category the user made with exactly a starter's
   name and colour. Following another PC never merges, so it's untouched
 
+0.1.8 (2026-10-10): release builds had stopped at `npm ci` since 0.1.2 —
+the lock file lacked two packages bundled in Tailwind's wasm fallback.
+Fixed; `npm run check:lock` before every tag.
+
+0.1.9 — the owner's next list (2026-10-10/11):
+- [x] Calendar module (asked for as a countdown that always shows on the
+  wallpaper, then "a calendar module that encompasses that"): events on
+  a day or several, all day or timed, repeating weekly/monthly/yearly;
+  Month, Upcoming, Countdowns, Archived; a capture bar that reads dates;
+  the card counts down to the nearest or a pinned event; on by default
+- [x] Clear-mode cards: Free placement, drag to reorder on either side,
+  cards per monitor ("same on every screen" or "each screen its own")
+- [x] Drag to reorder habits, goals, goal steps and tasks (tasks while
+  their list is in My order) — one shared `useDragReorder`
+- [x] A task added to Today gets today's date (editable). Left undone it
+  reads "Overdue · Yesterday" the next day, and Later on a fresh Today
+  task snoozes it a day — ask the owner if Later should clear the date
+- [x] Typing on the wallpaper stopping (still, mostly on the laptop): a
+  window that kept the keyboard through the click — likely an app
+  running as administrator, whose keys no hook of ours hears — is now
+  taken from; the log names the program and its rights next time
+- [x] Delete in Archived froze on the wallpaper: browser confirm/alert
+  boxes replaced by in-page dialogs; WebView2's script dialogs disabled
+- [x] Joining another PC can add this PC's own room to it (or set it aside
+  as before); "Add this PC's own room to it" while following
+- [x] The phone "not loading": a phone paired with a PC that follows
+  another got 409 on everything — it now shows "This room moved" with a
+  link to the room's own PC
+- [x] Clock face: Segoe UI Variable Display, light (was Palatino)
+- Verified live on two throwaway companions (scratch data): calendar
+  countdown and card, Today dates, My order by keyboard and by pointer
+  drag, the in-page delete dialog (Escape keeps, Delete deletes), merge
+  on join and again while following, cards reorder / Free / saved, the
+  clock font, habit order on the checklist. Not verifiable here: a real
+  second monitor, a real phone
+
 ## Completed: Boot-time writes converge across surfaces (2026-10-08)
 
 Fresh datasets got Schedule's defaults seeded once per surface and the

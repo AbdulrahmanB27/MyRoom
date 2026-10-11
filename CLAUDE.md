@@ -2,7 +2,7 @@
 
 Read this before making changes. It frames everything else in the repo.
 
-MyRoom is a modular personal operating system: six deep modules (Ideas, Habits & Day Tracker, Tasks, Goals, Quotes, Schedule) wrapped by three shells — a warm illustrated **room** dashboard, a fast **simple** mode, and a real **standalone** mode where any module works entirely on its own. It is built for the owner's daily life first, with future potential to become a product.
+MyRoom is a modular personal operating system: seven deep modules (Ideas, Habits & Day Tracker, Tasks, Goals, Quotes, Schedule, Calendar) wrapped by three shells — a warm illustrated **room** dashboard, a fast **simple** mode, and a real **standalone** mode where any module works entirely on its own. It is built for the owner's daily life first, with future potential to become a product.
 
 ## The North Star
 
