@@ -79,6 +79,8 @@ through tokens only, so both themes come for free.
 - Habits: green
 - Goals: purple
 - Quotes: rose or orange
+- Schedule: teal
+- Calendar: berry (`--color-calendar`)
 
 Module accents should be used for:
 
@@ -148,7 +150,7 @@ that, defined in `src/styles/index.css`:
 - **`glass` utility** — the tint, rim and shadow plus
   `backdrop-filter: blur(18px) saturate(1.35)`, and it re-points
   `--color-ink`, `--color-ink-soft`, `--color-line`, `--color-surface-2`
-  and the six module accents to glass values, so a module's widget
+  and the seven module accents to glass values, so a module's widget
   dropped on glass re-skins without knowing (the overlay materials'
   technique). `WidgetShell` takes `variant="glass"`.
 - **Readable without blur.** Blur isn't always there: over the desktop

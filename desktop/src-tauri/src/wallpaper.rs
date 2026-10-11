@@ -5226,7 +5226,7 @@ mod tests {
         assert_eq!(judge(&[]), Verdict::Inconclusive { considered: 0, total: 0 });
     }
 
-    /// Every solid colour token in src/styles/index.css as of 2026-10-07:
+    /// Every solid colour token in src/styles/index.css as of 2026-10-11:
     /// the light theme (`@theme`) and the dark one
     /// (`:root[data-theme='dark']`), and clear mode's quiet backdrop. A
     /// token added there that a flat screen could show belongs here too.
@@ -5245,6 +5245,7 @@ mod tests {
         ("goals", [0x7a, 0x58, 0xb8]),
         ("quotes", [0xbb, 0x5c, 0x52]),
         ("schedule", [0x40, 0x76, 0x7f]),
+        ("calendar", [0xa3, 0x47, 0x6f]),
         ("room-bg", [0x1e, 0x17, 0x10]),
         ("room-wall", [0x36, 0x2a, 0x1e]),
         ("room-wall-lit", [0x4d, 0x3c, 0x29]),
@@ -5264,6 +5265,7 @@ mod tests {
         ("dark goals", [0xa9, 0x8f, 0xdd]),
         ("dark quotes", [0xd9, 0x8a, 0x80]),
         ("dark schedule", [0x6f, 0xad, 0xb8]),
+        ("dark calendar", [0xd8, 0x88, 0xab]),
         ("quiet backdrop", [0xfb, 0xf6, 0xec]),
         ("quiet backdrop middle", [0xef, 0xe6, 0xd6]),
         ("quiet backdrop edge", [0xe2, 0xd5, 0xbf]),

@@ -1,0 +1,135 @@
+import { CalendarPlus, Check, Plus } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
+import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { HOME_STATE } from '@/core/settings/DefaultViewRoute'
+import { useDraftState } from '@/core/drafts/useDraft'
+import { isDateKey, todayKey } from '@/core/utils/dates'
+import { Button, IconButton, Input, Tabs } from '@/design/components'
+import { comboAria, useShortcut } from '@/design/keyboard'
+import { useCalendarService } from '../hooks/useCalendar'
+import { formatEventDate } from '../utils/format'
+
+const tabs = [
+  { id: 'month', label: 'Month', segment: '' },
+  { id: 'upcoming', label: 'Upcoming', segment: 'upcoming' },
+  { id: 'countdowns', label: 'Countdowns', segment: 'countdowns' },
+  { id: 'archived', label: 'Archived', segment: 'archived' },
+]
+
+/** The month's own addresses (a month, a day in it) keep the Month tab lit. */
+const MONTH_SEGMENTS = ['', 'month', 'day']
+
+export interface CalendarOutletContext {
+  /** Bumps whenever the capture bar adds an event; views use it to refresh. */
+  addedAt: number
+}
+
+export function useCalendarOutletContext(): CalendarOutletContext {
+  return useOutletContext<CalendarOutletContext>()
+}
+
+/**
+ * Shared frame: a one-line capture bar ("Dentist fri 3pm") and the view
+ * tabs. With a day open on the month, a line without a date lands on that
+ * day — the placeholder says so.
+ */
+export function CalendarLayout() {
+  const base = useModuleBasePath('calendar')
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const service = useCalendarService()
+  // Typed and not added yet: kept if you leave.
+  const [text, setText, clearText] = useDraftState('calendar.capture', '')
+  const [problem, setProblem] = useState<string>()
+  const [flash, setFlash] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>(null)
+  const [addedAt, setAddedAt] = useState(0)
+  const inputRef = useRef<HTMLInputElement>(null)
+  useShortcut('n', () => inputRef.current?.focus(), { label: 'New event', scope: 'view' })
+
+  const [segment = '', param] = pathname.slice(base.length).split('/').filter(Boolean)
+  const activeId = MONTH_SEGMENTS.includes(segment)
+    ? 'month'
+    : (tabs.find((tab) => tab.segment === segment)?.id ?? 'month')
+  const today = todayKey()
+  const openDay = segment === 'day' && isDateKey(param) ? param : undefined
+
+  async function add() {
+    if (!text.trim()) return
+    // Cleared at once (the next line is often typed straight away); put back if it can't be added.
+    const sent = text
+    clearText()
+    setProblem(undefined)
+    try {
+      const event = await service.quickAdd(sent, { today, day: openDay })
+      setFlash(true)
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = setTimeout(() => setFlash(false), 1500)
+      setAddedAt(Date.now())
+      // On the month, open the day it landed on: you see where it went.
+      if (activeId === 'month') navigate(`${base}/day/${event.date}`, { replace: true })
+    } catch (error) {
+      setText((current) => (current.trim() ? current : sent))
+      setProblem(`Couldn't add it: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void add()
+          }}
+        >
+          <Input
+            ref={inputRef}
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value)
+              setProblem(undefined)
+            }}
+            placeholder={
+              openDay && openDay !== today
+                ? `Add to ${formatEventDate(openDay, today)} — "Dentist 3pm"`
+                : `Add an event — "Dentist fri 3pm", "Mum's birthday Nov 3"`
+            }
+            aria-label="New event"
+            aria-keyshortcuts={comboAria('n')}
+            autoComplete="off"
+          />
+          <Button type="submit" variant="primary" disabled={!text.trim()} className="shrink-0">
+            {flash ? <Check className="size-4" /> : <Plus className="size-4" />}
+            {flash ? 'Added' : 'Add'}
+          </Button>
+          <IconButton
+            label="New event with every option — days, times, repeats, countdown"
+            tipAlign="end"
+            onClick={() => navigate(`${base}/new`, { state: { back: pathname, date: openDay } })}
+          >
+            <CalendarPlus className="size-4" />
+          </IconButton>
+        </form>
+        {problem && (
+          <p role="status" className="mt-1.5 text-xs text-ink-soft">
+            {problem}
+          </p>
+        )}
+      </div>
+      <Tabs
+        items={tabs}
+        activeId={activeId}
+        accent="var(--color-calendar)"
+        onSelect={(id) => {
+          const tab = tabs.find((candidate) => candidate.id === id)
+          // The Month tab is the home view, whatever "Opens on" says.
+          navigate(tab?.segment ? `${base}/${tab.segment}` : base, tab?.segment ? undefined : { state: HOME_STATE })
+        }}
+      />
+      <Outlet context={{ addedAt } satisfies CalendarOutletContext} />
+    </div>
+  )
+}
