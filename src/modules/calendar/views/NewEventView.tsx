@@ -7,7 +7,7 @@ import { isDateKey, todayKey } from '@/core/utils/dates'
 import { Button, DraftNotice, Panel } from '@/design/components'
 import { useUnsavedEscape } from '@/design/keyboard'
 import { EventFields } from '../components/EventFields'
-import { useBackTo, useCalendarService } from '../hooks/useCalendar'
+import { backState, useBackTo, useCalendarService } from '../hooks/useCalendar'
 import { eventProblem } from '../services/calendar.service'
 import { emptyEventForm, eventInputOf, type EventForm } from '../utils/eventForm'
 
@@ -59,7 +59,7 @@ export function NewEventView() {
   useUnsavedEscape({
     dirty,
     kept: true,
-    onLeave: () => navigate(back),
+    onLeave: () => navigate(back, { state: backState(base, back) }),
     onSave: () => void create(),
     saveLabel: 'Create',
   })
@@ -69,6 +69,7 @@ export function NewEventView() {
       <div className="flex items-center justify-between gap-3">
         <Link
           to={back}
+          state={backState(base, back)}
           className="flex items-center gap-1.5 text-sm text-ink-soft transition-colors duration-150 hover:text-ink"
         >
           <ArrowLeft className="size-4" /> Calendar

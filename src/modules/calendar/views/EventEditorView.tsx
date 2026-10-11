@@ -11,7 +11,7 @@ import { Button, DraftNotice, Panel } from '@/design/components'
 import { useUnsavedEscape } from '@/design/keyboard'
 import { confirmDelete } from '../utils/confirmDelete'
 import { EventFields } from '../components/EventFields'
-import { useBackTo, useCalendarService } from '../hooks/useCalendar'
+import { backState, useBackTo, useCalendarService } from '../hooks/useCalendar'
 import { eventProblem } from '../services/calendar.service'
 import { countdownFor, countdownLabel } from '../utils/countdown'
 import { eventFormOf, eventInputOf } from '../utils/eventForm'
@@ -56,7 +56,7 @@ export function EventEditorView() {
   }
 
   // Esc goes back like the link does — an unsaved edit stays as a draft; Ctrl+S saves.
-  useUnsavedEscape({ dirty, kept: true, onLeave: () => navigate(back), onSave: () => void save() })
+  useUnsavedEscape({ dirty, kept: true, onLeave: () => navigate(back, { state: backState(base, back) }), onSave: () => void save() })
 
   if (event === undefined || (event && !draft)) {
     return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
@@ -85,6 +85,7 @@ export function EventEditorView() {
       <div className="flex items-center justify-between gap-3">
         <Link
           to={back}
+          state={backState(base, back)}
           className="flex items-center gap-1.5 text-sm text-ink-soft transition-colors duration-150 hover:text-ink"
         >
           <ArrowLeft className="size-4" /> Calendar
@@ -101,7 +102,7 @@ export function EventEditorView() {
                   await service.deleteEvent(event.id)
                   // No record left to come back to: its kept edits go with it.
                   clearDraft(`calendar.event.${event.id}`)
-                  navigate(back)
+                  navigate(back, { state: backState(base, back) })
                 }}
               >
                 <Trash2 className="size-4" /> Delete

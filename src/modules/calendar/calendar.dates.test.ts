@@ -253,6 +253,13 @@ describe('quick add', () => {
     expect(parseQuickEvent('Pay Feb 30', TODAY)).toEqual({ title: 'Pay Feb 30', date: TODAY })
     expect(parseQuickEvent('Nov 3', TODAY).title).toBe('')
   })
+
+  it('never takes a time written without a colon for the year', () => {
+    // Before: 1430-11-03, and "Dec 20 0745" lost its date altogether.
+    expect(parseQuickEvent('Standup Nov 3 1430', TODAY)).toEqual({ title: 'Standup 1430', date: '2026-11-03' })
+    expect(parseQuickEvent('Flight Dec 20 0745', TODAY)).toEqual({ title: 'Flight 0745', date: '2026-12-20' })
+    expect(parseQuickEvent('Gate 20 Dec 1145', TODAY)).toEqual({ title: 'Gate 1145', date: '2026-12-20' })
+  })
 })
 
 describe('repeat labels', () => {

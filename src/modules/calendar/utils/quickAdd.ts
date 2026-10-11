@@ -20,7 +20,8 @@ const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 
 const MONTH = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?'
 const DAY = '(\\d{1,2})(?:st|nd|rd|th)?'
-const YEAR = '(?:,?\\s+(\\d{4}))?'
+// A year only where one is plausible: "Nov 3 1430" is a time, not the year 1430.
+const YEAR = '(?:,?\\s+((?:19|20)\\d{2}))?'
 // Every pattern starts at a space and ends before one: the line is padded with spaces on both sides.
 const PATTERNS = {
   time12: /\s(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s?(am|pm)(?=\s)/i,
