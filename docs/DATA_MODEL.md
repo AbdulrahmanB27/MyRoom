@@ -69,6 +69,11 @@ Fields:
 - `updatedAt`
 - `completedAt`
 - `archived`
+- `orderIndex` (optional — place in "My order")
+
+A task added for Today gets today's `dueDate` unless one is given (the
+service does it at creation, so every way in agrees); the editor can
+change or clear it.
 
 #### `Project`
 Fields:
@@ -97,6 +102,7 @@ Fields:
 - `createdAt`
 - `updatedAt`
 - `archived`
+- `orderIndex` (optional — place in the person's own order)
 
 #### `HabitEntry`
 Fields:
@@ -137,6 +143,23 @@ Fields:
 - `createdAt`
 - `updatedAt`
 - `archived`
+- `orderIndex` (optional — place in the person's own order)
+
+#### Your own order (`orderIndex` on Habit, Goal and Task)
+
+Habits, goals and tasks can be dragged into an order of the person's
+own. It is stored as an optional `orderIndex` per record — absent on
+everything from before and on new records until they are dragged; those
+follow the placed ones in the list's old order (habits oldest first,
+goals by priority then oldest, tasks in the order they were added), so a
+new record lands last and no migration is needed. One order runs
+through each collection: a list that shows part of it (Today's
+checklist leaves paused habits out; Today and Later each hold part of
+the open tasks) reorders only the places its records hold, and archived
+or finished records keep theirs, so one brought back returns where it
+was. A drop renumbers 0, 1, 2… and writes only the records whose place
+changed; between two devices or windows the last writer wins, which
+only ever moves records, never adds or drops one.
 
 #### `Milestone`
 A step on a goal's roadmap. Steps nest: `parentId` points at the step a

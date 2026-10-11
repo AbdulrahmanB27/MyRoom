@@ -9,6 +9,12 @@ export interface Habit extends BaseEntity {
   active: boolean
   /** Hex accent from HABIT_COLORS. */
   color: string
+  /**
+   * Place in the person's own order (drag to reorder; core/utils/manualOrder).
+   * Absent until the first drag: such habits follow, oldest first — so a new
+   * one lands last.
+   */
+  orderIndex?: number
 }
 
 /** One habit outcome for one local date. Existence means logged. */

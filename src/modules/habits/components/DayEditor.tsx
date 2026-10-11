@@ -5,8 +5,9 @@ import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { celebrate } from '@/core/settings/celebrations'
 import { useDraftedForm } from '@/core/drafts/useDraft'
-import { Button, DraftNotice, EmptyState, Panel, SectionHeader, Textarea } from '@/design/components'
+import { Button, DraftNotice, EmptyState, Panel, ReorderGrip, SectionHeader, Textarea } from '@/design/components'
 import { useUnsavedEscape } from '@/design/keyboard'
+import { useDragReorder } from '@/design/useDragReorder'
 import { useHabitsService } from '../hooks/useHabitsService'
 import { DayColorPicker } from './DayColorPicker'
 import { HabitToggleRow } from './HabitToggleRow'
@@ -53,6 +54,17 @@ export function DayEditor({ date, onLeave }: { date: string; onLeave?: () => voi
     saveLabel: 'Save note',
   })
 
+  // The checklist is in your order: drag a habit where you want it, on any day — it moves everywhere.
+  const rows = overview?.habits ?? []
+  const rowById = new Map(rows.map((row) => [row.habit.id, row]))
+  const { order, itemProps, handleProps } = useDragReorder({
+    ids: rows.map((row) => row.habit.id),
+    onReorder: async (ids) => {
+      await service.reorderHabits(ids)
+      refresh()
+    },
+  })
+
   if (!overview) {
     return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
   }
@@ -78,18 +90,32 @@ export function DayEditor({ date, onLeave }: { date: string; onLeave?: () => voi
             description={`${overview.doneCount} of ${overview.totalCount} done`}
           />
           <div className="space-y-2">
-            {overview.habits.map(({ habit, done }) => (
-              <HabitToggleRow
-                key={habit.id}
-                habit={habit}
-                done={done}
-                onToggle={async (origin) => {
-                  const nowDone = await service.toggleHabit(habit.id, date)
-                  if (nowDone) celebrate(origin)
-                  refresh()
-                }}
-              />
-            ))}
+            {order.map((id) => {
+              const row = rowById.get(id)
+              if (!row) return null
+              const { habit, done } = row
+              return (
+                <HabitToggleRow
+                  key={id}
+                  habit={habit}
+                  done={done}
+                  item={itemProps(id)}
+                  // Quiet until the row is pointed at or focused: checking off is what this list is for.
+                  grip={
+                    <ReorderGrip
+                      name={habit.name}
+                      className="ml-2 h-8 w-5 opacity-40 group-focus-within:opacity-100 group-hover:opacity-100"
+                      {...handleProps(id)}
+                    />
+                  }
+                  onToggle={async (origin) => {
+                    const nowDone = await service.toggleHabit(habit.id, date)
+                    if (nowDone) celebrate(origin)
+                    refresh()
+                  }}
+                />
+              )
+            })}
           </div>
         </div>
       )}

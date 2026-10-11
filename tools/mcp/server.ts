@@ -115,12 +115,16 @@ const tools: Tool[] = [
     name: 'add_task',
     description:
       'Add a task. Lands on Today unless later is true; a Later task with a due date comes back to Today on that day. ' +
+      'A Today task without a due date is dated today, so left undone it reads as overdue tomorrow. ' +
       'Priority 1 = highest, 5 = lowest, default 3 (priority only orders a list, it never moves a task).',
     inputSchema: schema(
       {
         title: { type: 'string' },
         priority: { type: 'number', description: '1–5.' },
-        due: { type: 'string', description: DATE_HINT.replace('; omit for today.', '; omit for no date.') },
+        due: {
+          type: 'string',
+          description: DATE_HINT.replace('; omit for today.', "; omit for today's date on Today, no date on Later."),
+        },
         later: { type: 'boolean', description: 'true = put it on Later instead of Today.' },
       },
       ['title'],

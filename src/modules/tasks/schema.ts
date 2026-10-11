@@ -26,11 +26,18 @@ export interface Task extends BaseEntity {
   description: string
   status: TaskStatus
   priority: TaskPriority
-  /** Local 'YYYY-MM-DD'. */
+  /** Local 'YYYY-MM-DD'. A task created for Today gets today's (captureTask); the editor can change it. */
   dueDate?: string
   projectId?: string
   tags: string[]
   completedAt?: string
+  /**
+   * Place in "My order" (drag to reorder; core/utils/manualOrder) — one
+   * order through every open task, of which Today, Later and All each show
+   * their part. Absent until the first drag: such tasks follow in the order
+   * they were added, so a new one lands last.
+   */
+  orderIndex?: number
 }
 
 export interface Project extends BaseEntity {

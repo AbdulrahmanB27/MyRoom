@@ -2,15 +2,24 @@ import { Clock } from 'lucide-react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { formatDayLabel, todayKey } from '@/core/utils/dates'
 import { ProgressBar, SectionHeader } from '@/design/components'
+import { ListOrderSwitch } from '../components/ListOrderSwitch'
 import { MoveButton } from '../components/MoveButton'
 import { TaskList } from '../components/TaskList'
-import { useTasksList } from '../hooks/useTasks'
+import { useListOrder, useTasksList } from '../hooks/useTasks'
 import { isOverdue } from '../services/tasks.service'
+import type { ListOrder } from '../settings'
 
-/** What to do today: everything on Today, overdue first. The module's home. */
+/** What to do today: everything on Today, overdue first — or in your own order. The module's home. */
 export function TasksTodayView() {
+  const [order, setOrder] = useListOrder('today')
+  // The list waits for its order, so it is never shown sorted one way and then the other.
+  return order ? <TodayList order={order} onOrder={setOrder} /> : null
+}
+
+function TodayList({ order, onOrder }: { order: ListOrder; onOrder: (order: ListOrder) => void }) {
   const today = todayKey()
-  const { tasks, refresh, service } = useTasksList({ view: 'today' })
+  const manual = order === 'manual'
+  const { tasks, refresh, service } = useTasksList({ view: 'today', sort: manual ? 'manual' : undefined })
   // Only for the empty state's hint; refreshed with the list so a move to Later counts at once.
   const later = useTasksList({ view: 'later' })
   const refreshBoth = () => {
@@ -27,11 +36,16 @@ export function TasksTodayView() {
 
   return (
     <div className="space-y-4">
-      <SectionHeader title={formatDayLabel(today)} description={summary} />
+      <SectionHeader
+        title={formatDayLabel(today)}
+        description={summary}
+        actions={<ListOrderSwitch value={order} onChange={onOrder} natural="Overdue first" list="Today" />}
+      />
       {progress && progress.total > 0 && <TodayProgressBar done={progress.done} total={progress.total} />}
       <TaskList
         tasks={tasks}
         onChanged={refreshBoth}
+        reorderable={manual}
         emptyTitle="Nothing on today"
         emptyDescription={
           (later.tasks?.length ?? 0) > 0

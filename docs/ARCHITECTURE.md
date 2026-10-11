@@ -314,6 +314,14 @@ scope), and boot migrations run single-flight per storage and are each
 safe to re-run (`src/core/storage/migrations.ts`). A per-instance "already
 seeded" flag never protects against another surface.
 
+A change that reads, decides and writes several records — renumbering a
+list after a drag, settling a goal's roadmap — runs in turn with others
+on the same key within a window (`inTurn` in
+`src/core/storage/writeQueue.ts`, shared by every service instance on
+that storage), so two quick ones never decide from each other's half
+writes. Between realms the last writer wins, so such a change must only
+ever move records, never add or drop one.
+
 ## Future Direction
 
 The architecture should remain compatible with a later module-builder product.

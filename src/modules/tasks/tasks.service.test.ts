@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
-import { addDays, todayKey } from '@/core/utils/dates'
-import { TASKS_COLLECTION, type Task } from './schema'
-import { createTasksService, isOverdue, whenOf } from './services/tasks.service'
+import { addDays, parseDateKey, todayKey } from '@/core/utils/dates'
+import { TASKS_COLLECTION, type Task, type TaskPriority } from './schema'
+import { createTasksService, isOverdue, whenOf, type TasksService } from './services/tasks.service'
 
 function service() {
   return createTasksService(createMemoryStorage())
@@ -12,6 +12,12 @@ function service() {
 function withStorage() {
   const storage = createMemoryStorage()
   return { tasks: createTasksService(storage), raw: storage.store<Task>(TASKS_COLLECTION) }
+}
+
+/** An undated Today task: one brought over from Later, or whose date was cleared in the editor. */
+async function undatedToday(tasks: TasksService, title: string, priority?: TaskPriority): Promise<Task> {
+  const captured = await tasks.captureTask({ title, priority })
+  return tasks.updateTask(captured.id, { dueDate: undefined })
 }
 
 function task(overrides: Partial<Task>): Task {
@@ -107,7 +113,7 @@ describe('lifecycle', () => {
     const dueToday = await tasks.captureTask({ title: 'due today', dueDate: today })
     const overdue = await tasks.captureTask({ title: 'overdue', dueDate: addDays(today, -2) })
     const future = await tasks.captureTask({ title: 'future', dueDate: addDays(today, 5) })
-    const undated = await tasks.captureTask({ title: 'undated' })
+    const undated = await undatedToday(tasks, 'undated')
 
     for (const { id } of [dueToday, overdue, future, undated]) await tasks.moveToLater(id)
 
@@ -183,8 +189,8 @@ describe('Today and Later', () => {
   it('Today puts overdue first, then due today, then priority', async () => {
     const tasks = service()
     const today = todayKey()
-    await tasks.captureTask({ title: 'undated normal' })
-    await tasks.captureTask({ title: 'undated critical', priority: 1 })
+    await undatedToday(tasks, 'undated normal')
+    await undatedToday(tasks, 'undated critical', 1)
     await tasks.captureTask({ title: 'due today low', priority: 4, dueDate: today })
     await tasks.captureTask({ title: 'overdue lowest', priority: 5, dueDate: addDays(today, -1) })
     await tasks.captureTask({ title: 'overdue critical', priority: 1, dueDate: addDays(today, -3) })
@@ -249,6 +255,148 @@ describe('Today and Later', () => {
     expect(isOverdue(late)).toBe(true)
     const done = await tasks.setStatus(late.id, 'completed')
     expect(isOverdue(done)).toBe(false)
+  })
+})
+
+describe("today's date on new Today tasks", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('a task added for Today is dated today; Later and a given date are left as they are', async () => {
+    const tasks = service()
+    const today = todayKey()
+    expect((await tasks.captureTask({ title: 'quick add' })).dueDate).toBe(today)
+    expect((await tasks.captureTask({ title: 'for today', when: 'today' })).dueDate).toBe(today)
+    expect((await tasks.captureTask({ title: 'can wait', when: 'later' })).dueDate).toBeUndefined()
+    const soon = addDays(today, 2)
+    expect((await tasks.captureTask({ title: 'later, dated', when: 'later', dueDate: soon })).dueDate).toBe(soon)
+    const past = addDays(today, -3)
+    expect((await tasks.captureTask({ title: 'today, back-dated', dueDate: past })).dueDate).toBe(past)
+  })
+
+  it('only on creation: a cleared date stays cleared, a task brought over from Later stays undated', async () => {
+    const tasks = service()
+    const captured = await tasks.captureTask({ title: 'no date after all' })
+    await tasks.updateTask(captured.id, { dueDate: undefined })
+    await tasks.updateTask(captured.id, { title: 'renamed' })
+    expect((await tasks.getTask(captured.id))?.dueDate).toBeUndefined()
+
+    const later = await tasks.captureTask({ title: 'someday', when: 'later' })
+    expect((await tasks.moveToToday(later.id)).dueDate).toBeUndefined()
+  })
+
+  it('the next day, one left undone reads as overdue and comes first on Today', async () => {
+    const tasks = service()
+    const today = todayKey()
+    await undatedToday(tasks, 'undated, critical', 1)
+    const slipped = await tasks.captureTask({ title: 'meant for today', priority: 4 })
+
+    const tomorrow = parseDateKey(addDays(today, 1))
+    tomorrow.setHours(12)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(tomorrow)
+    await tasks.captureTask({ title: 'added tomorrow' })
+
+    const list = await tasks.listTasks({ view: 'today' })
+    expect(list.map((t) => t.title)).toEqual(['meant for today', 'added tomorrow', 'undated, critical'])
+    expect(isOverdue(list[0])).toBe(true)
+    expect((await tasks.getTask(slipped.id))?.dueDate).toBe(today)
+    expect((await tasks.getWidgetOverview()).overdue).toBe(1)
+  })
+})
+
+describe('My order', () => {
+  const titles = (list: Task[]) => list.map((t) => t.title)
+
+  it('tasks never dragged follow in the order they were added; a new one lands last', async () => {
+    const tasks = service()
+    const a = await tasks.captureTask({ title: 'A', priority: 5 })
+    const b = await tasks.captureTask({ title: 'B', priority: 1 })
+    const c = await tasks.captureTask({ title: 'C', when: 'later' })
+    expect(titles(await tasks.listTasks({ view: 'all', sort: 'manual' }))).toEqual(['A', 'B', 'C'])
+
+    await tasks.reorderTasks([c.id, a.id, b.id])
+    await tasks.captureTask({ title: 'D' })
+    expect(titles(await tasks.listTasks({ view: 'all', sort: 'manual' }))).toEqual(['C', 'A', 'B', 'D'])
+    // The natural orders don't read it: Today stays by priority.
+    expect(titles(await tasks.listTasks({ view: 'today' }))).toEqual(['B', 'D', 'A'])
+  })
+
+  it('writes contiguous places and leaves tasks whose place did not change alone', async () => {
+    const { tasks, raw } = withStorage()
+    const a = await tasks.captureTask({ title: 'A' })
+    const b = await tasks.captureTask({ title: 'B' })
+    const c = await tasks.captureTask({ title: 'C' })
+    await tasks.reorderTasks([a.id, c.id, b.id])
+    const placed = await Promise.all([a, b, c].map(async ({ id }) => (await raw.getById(id))!))
+    expect(placed.map((t) => [t.title, t.orderIndex])).toEqual([
+      ['A', 0],
+      ['B', 2],
+      ['C', 1],
+    ])
+
+    const untouched = (await raw.getById(a.id))!.updatedAt
+    await tasks.reorderTasks([a.id, b.id, c.id])
+    expect((await raw.getById(a.id))!.updatedAt).toBe(untouched)
+    expect(titles(await tasks.listTasks({ view: 'all', sort: 'manual' }))).toEqual(['A', 'B', 'C'])
+  })
+
+  it("Today's part trades its own places: Later's keep theirs, done and archived ones are not written", async () => {
+    const { tasks, raw } = withStorage()
+    const one = await tasks.captureTask({ title: 'one' })
+    const wait = await tasks.captureTask({ title: 'wait', when: 'later' })
+    const two = await tasks.captureTask({ title: 'two' })
+    const done = await tasks.captureTask({ title: 'done' })
+    const shelved = await tasks.captureTask({ title: 'shelved' })
+    await tasks.reorderTasks([one.id, wait.id, two.id, done.id, shelved.id])
+    await tasks.toggleComplete(done.id)
+    await tasks.archiveTask(shelved.id)
+    const doneAt = (await raw.getById(done.id))!.updatedAt
+    const shelvedAt = (await raw.getById(shelved.id))!.updatedAt
+
+    await tasks.reorderTasks([two.id, one.id])
+    expect(titles(await tasks.listTasks({ view: 'today', sort: 'manual' }))).toEqual(['two', 'one'])
+    expect(titles(await tasks.listTasks({ view: 'all', sort: 'manual' }))).toEqual(['two', 'wait', 'one'])
+    expect((await raw.getById(wait.id))!.orderIndex).toBe(1)
+    expect((await raw.getById(done.id))!.updatedAt).toBe(doneAt)
+    expect((await raw.getById(shelved.id))!.updatedAt).toBe(shelvedAt)
+  })
+
+  it('never loses or doubles a task: unknown ids are skipped, two quick reorders land in the last', async () => {
+    const tasks = service()
+    const a = await tasks.captureTask({ title: 'A' })
+    const b = await tasks.captureTask({ title: 'B' })
+    const c = await tasks.captureTask({ title: 'C' })
+    await Promise.all([
+      tasks.reorderTasks([b.id, a.id, c.id]),
+      tasks.reorderTasks([c.id, 'deleted-elsewhere', b.id, a.id]),
+    ])
+    const list = await tasks.listTasks({ view: 'all', sort: 'manual' })
+    expect(titles(list)).toEqual(['C', 'B', 'A'])
+    expect(list.map((t) => t.orderIndex)).toEqual([0, 1, 2])
+  })
+
+  it('two surfaces dragging and adding at once keep every task once; the next drag straightens the order', async () => {
+    const storage = createMemoryStorage()
+    // The window and the wallpaper: one dataset, separate realms, so no shared queue between them.
+    const onWindow = createTasksService(storage)
+    const onWallpaper = createTasksService({ ...storage })
+    const a = await onWindow.captureTask({ title: 'A' })
+    const b = await onWindow.captureTask({ title: 'B' })
+    const c = await onWindow.captureTask({ title: 'C' })
+    await Promise.all([
+      onWindow.reorderTasks([c.id, b.id, a.id]),
+      onWallpaper.reorderTasks([b.id, a.id, c.id]),
+      onWallpaper.captureTask({ title: 'D' }),
+    ])
+    const raced = await onWindow.listTasks({ view: 'all', sort: 'manual' })
+    expect(titles(raced).sort()).toEqual(['A', 'B', 'C', 'D'])
+
+    await onWallpaper.reorderTasks(raced.map((t) => t.id))
+    const settled = await onWindow.listTasks({ view: 'all', sort: 'manual' })
+    expect(titles(settled)).toEqual(titles(raced))
+    expect(settled.map((t) => t.orderIndex)).toEqual([0, 1, 2, 3])
   })
 })
 

@@ -1,7 +1,9 @@
+import { inTurn } from '@/core/storage/writeQueue'
 import { addDays, todayKey } from '@/core/utils/dates'
+import { byManualOrder, reorderPlan } from '@/core/utils/manualOrder'
 import type { StorageInterface } from '@/core/types'
 import { createHabitsRepository } from '../storage/habits.repository'
-import { HABIT_COLORS, type DayColor, type DayLog, type Habit } from '../schema'
+import { HABIT_COLORS, HABITS_COLLECTION, type DayColor, type DayLog, type Habit } from '../schema'
 
 export interface DayOverview {
   date: string
@@ -65,6 +67,9 @@ function pct(done: number, total: number): number | undefined {
   return total === 0 ? undefined : Math.round((done / total) * 100)
 }
 
+/** The person's own order; habits never dragged follow it, oldest first (the order before there was one). */
+const habitOrder = byManualOrder<Habit>((a, b) => a.createdAt.localeCompare(b.createdAt))
+
 /**
  * Habits business logic: binary-first logging, day overviews, calendar
  * months, trend summaries. Input light, output rich.
@@ -72,8 +77,13 @@ function pct(done: number, total: number): number | undefined {
 export function createHabitsService(storage: StorageInterface) {
   const repository = createHabitsRepository(storage)
 
+  /** Every list of habits — Today's checklist, Manage, the calendar, trends — is in this order. */
+  async function listHabits(includeArchived = false): Promise<Habit[]> {
+    return (await repository.listHabits(includeArchived)).sort(habitOrder)
+  }
+
   async function activeHabits(): Promise<Habit[]> {
-    return (await repository.listHabits(false)).filter((habit) => habit.active)
+    return (await listHabits(false)).filter((habit) => habit.active)
   }
 
   async function upsertDayLog(date: string, patch: Partial<Omit<DayLog, 'id' | 'userId' | 'createdAt' | 'date'>>) {
@@ -83,7 +93,7 @@ export function createHabitsService(storage: StorageInterface) {
   }
 
   return {
-    listHabits: repository.listHabits,
+    listHabits,
     getHabit: repository.getHabit,
 
     async createHabit(input: { name: string; category?: string; color?: string }): Promise<Habit> {
@@ -107,6 +117,19 @@ export function createHabitsService(storage: StorageInterface) {
     },
     archiveHabit: (id: string) => repository.archiveHabit(id, true),
     restoreHabit: (id: string) => repository.archiveHabit(id, false),
+
+    /**
+     * Drag to reorder: `ids` in their new order — all of a list or part of
+     * it (Today's checklist leaves paused habits out, and they keep their
+     * places). Archived habits hold places too, so one restored comes back
+     * where it was.
+     */
+    async reorderHabits(ids: string[]): Promise<void> {
+      await inTurn(storage, HABITS_COLLECTION, async () => {
+        const plan = reorderPlan(await listHabits(true), ids)
+        await Promise.all(plan.map(({ id, orderIndex }) => repository.updateHabit(id, { orderIndex })))
+      })
+    },
 
     /** Binary toggle: logged ↔ not logged. Returns the new done state. */
     async toggleHabit(habitId: string, date: string): Promise<boolean> {

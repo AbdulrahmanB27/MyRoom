@@ -168,6 +168,9 @@ Required fields:
 - `updatedAt`
 - `archived`
 
+Optional (as built, 2026-10-11): `orderIndex` — the goal's place in the
+person's own order (see Active Goals).
+
 ### Suggested V1 status values
 - `active`
 - `completed`
@@ -237,6 +240,13 @@ Milestones should be:
 - easy to mark complete
 - easy to reorder
 
+> **As built (2026-10-11):** in the goal's editor each step has a grip:
+> drag it (or focus it and use the arrow keys) among its siblings — a
+> step carries its sub-steps with it and never changes level. The
+> up/down buttons are gone. A drop renumbers the siblings 0, 1, 2…,
+> writing only the steps whose place changed, one roadmap change at a
+> time. Roadmaps (check-off only) shows no grips.
+
 V1 should not require milestone dependencies or scheduling logic.
 
 ## Core Views
@@ -244,6 +254,16 @@ V1 should not require milestone dependencies or scheduling logic.
 ### 1. Active Goals
 Purpose:
 Primary home view showing all active goals.
+
+> **As built (2026-10-11):** the cards are dragged into the person's own
+> order (`Goal.orderIndex`) by the grip at their left; Roadmaps,
+> Completed, Archived and search follow the same order. Goals never
+> dragged follow by priority, then oldest first — the order before
+> there was one — so a new goal lands last. Completed and archived goals
+> keep their places and return to them. Priority no longer sorts a
+> dragged list; it still picks the featured goal (widget and wall
+> poster): the highest priority, and among equals the first in your
+> order.
 
 Should support:
 - list or card view of active goals

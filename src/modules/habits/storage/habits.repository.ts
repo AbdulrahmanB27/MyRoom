@@ -20,7 +20,7 @@ export function createHabitsRepository(storage: StorageInterface) {
     getHabit: (id: string) => habits.getById(id),
     createHabit: (input: Pick<Habit, 'name' | 'category' | 'frequency' | 'active' | 'color'>) =>
       habits.create(input),
-    updateHabit: (id: string, patch: Partial<Pick<Habit, 'name' | 'category' | 'active' | 'color'>>) =>
+    updateHabit: (id: string, patch: Partial<Pick<Habit, 'name' | 'category' | 'active' | 'color' | 'orderIndex'>>) =>
       habits.update(id, patch),
     archiveHabit: (id: string, archived = true) => habits.archive(id, archived),
 

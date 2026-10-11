@@ -3,8 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { celebrate } from '@/core/settings/celebrations'
-import { formatShortDate, todayKey } from '@/core/utils/dates'
-import { Card, Tag } from '@/design/components'
+import { addDays, formatShortDate, todayKey } from '@/core/utils/dates'
+import { Card, Tag, type ReorderItemProps } from '@/design/components'
 import { cn } from '@/design/cn'
 import { useTasksService } from '../hooks/useTasks'
 import { isOverdue, whenOf } from '../services/tasks.service'
@@ -15,12 +15,25 @@ export interface TaskCardProps {
   task: Task
   onChanged: () => void
   projectTitle?: string
-  /** Mark Later tasks in lists that mix both (All, a project). Today tasks carry no chip. */
+  /**
+   * A list that mixes Today and Later (All, a project): Later tasks get a chip and a due-today date shows.
+   * Elsewhere both are left off — Today tasks carry no chip, and on Today every task added there is due today.
+   */
   showLater?: boolean
   actions?: ReactNode
+  /** In a list in "My order": the card's part (useDragReorder's itemProps) and its grip, at the left. */
+  item?: ReorderItemProps
+  grip?: ReactNode
 }
 
-export function TaskCard({ task, onChanged, projectTitle, showLater = false, actions }: TaskCardProps) {
+/** A date as a card shows it: the days either side of today by name, so one left undone reads "Overdue · Yesterday". */
+function dueLabel(dueDate: string, today: string, overdue: boolean): string {
+  const near = { [addDays(today, -1)]: 'Yesterday', [today]: 'Today', [addDays(today, 1)]: 'Tomorrow' }
+  const day = near[dueDate] ?? formatShortDate(dueDate)
+  return overdue ? `Overdue · ${day}` : day
+}
+
+export function TaskCard({ task, onChanged, projectTitle, showLater = false, actions, item, grip }: TaskCardProps) {
   const navigate = useNavigate()
   const base = useModuleBasePath('tasks')
   const service = useTasksService()
@@ -28,10 +41,12 @@ export function TaskCard({ task, onChanged, projectTitle, showLater = false, act
   const done = task.status === 'completed'
   const overdue = isOverdue(task, today)
   const later = showLater && whenOf(task, today) === 'later'
-  const hasMeta = later || task.priority !== 3 || Boolean(task.dueDate || projectTitle) || task.tags.length > 0
+  const due = task.dueDate && (task.dueDate !== today || showLater) ? task.dueDate : undefined
+  const hasMeta = later || task.priority !== 3 || Boolean(due || projectTitle) || task.tags.length > 0
 
   return (
     <Card
+      {...item}
       interactive
       role="button"
       tabIndex={0}
@@ -41,6 +56,7 @@ export function TaskCard({ task, onChanged, projectTitle, showLater = false, act
       }}
       className="flex cursor-pointer items-start gap-3 p-4"
     >
+      {grip}
       <button
         type="button"
         aria-label={done ? 'Reopen task' : 'Complete task'}
@@ -79,10 +95,10 @@ export function TaskCard({ task, onChanged, projectTitle, showLater = false, act
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {later && <Tag>Later</Tag>}
             <PriorityBadge priority={task.priority} />
-            {task.dueDate && (
+            {due && (
               <Tag accent={overdue ? 'var(--color-quotes)' : undefined} className="gap-1">
                 <CalendarClock className="size-3" />
-                {overdue ? `Overdue · ${formatShortDate(task.dueDate)}` : formatShortDate(task.dueDate)}
+                {dueLabel(due, today, overdue)}
               </Tag>
             )}
             {projectTitle && <Tag accent="var(--color-tasks)">{projectTitle}</Tag>}

@@ -1,22 +1,36 @@
 import { Sun } from 'lucide-react'
 import { SectionHeader } from '@/design/components'
+import { ListOrderSwitch } from '../components/ListOrderSwitch'
 import { MoveButton } from '../components/MoveButton'
 import { TaskList } from '../components/TaskList'
-import { useTasksList } from '../hooks/useTasks'
+import { useListOrder, useTasksList } from '../hooks/useTasks'
+import type { ListOrder } from '../settings'
 
-/** Everything that can wait, soonest date first. Dated tasks come back to Today on their day. */
+/**
+ * Everything that can wait, soonest date first — or in your own order.
+ * Dated tasks come back to Today on their day.
+ */
 export function TasksLaterView() {
-  const { tasks, refresh, service } = useTasksList({ view: 'later' })
+  const [order, setOrder] = useListOrder('later')
+  // The list waits for its order, so it is never shown sorted one way and then the other.
+  return order ? <LaterList order={order} onOrder={setOrder} /> : null
+}
+
+function LaterList({ order, onOrder }: { order: ListOrder; onOrder: (order: ListOrder) => void }) {
+  const manual = order === 'manual'
+  const { tasks, refresh, service } = useTasksList({ view: 'later', sort: manual ? 'manual' : undefined })
 
   return (
     <div className="space-y-4">
       <SectionHeader
         title="Later"
         description={tasks === undefined || tasks.length === 0 ? undefined : `${tasks.length} waiting`}
+        actions={<ListOrderSwitch value={order} onChange={onOrder} natural="Soonest first" list="Later" />}
       />
       <TaskList
         tasks={tasks}
         onChanged={refresh}
+        reorderable={manual}
         emptyTitle="Nothing waiting"
         emptyDescription="Tasks that can wait go here. Give one a date and it comes back to Today on that day."
         cardActions={(task) => (

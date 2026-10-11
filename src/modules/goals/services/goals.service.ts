@@ -1,6 +1,8 @@
+import { inTurn } from '@/core/storage/writeQueue'
+import { byManualOrder, reorderPlan } from '@/core/utils/manualOrder'
 import type { StorageInterface } from '@/core/types'
 import { createGoalsRepository } from '../storage/goals.repository'
-import type { Goal, GoalWidgetMode, Milestone } from '../schema'
+import { GOALS_COLLECTION, type Goal, type GoalWidgetMode, type Milestone } from '../schema'
 import { countSteps, findStep, nextStep, percentOf, siblingsOf, staleFlags, stepTree, subtree, type StepNode } from './steps'
 
 export type GoalsView = 'active' | 'completed' | 'archived'
@@ -47,25 +49,21 @@ function detailOf(goal: Goal, milestones: Milestone[]): GoalDetail {
 }
 
 /**
- * Changes to one goal's roadmap, one at a time — per storage, across every
- * service instance (each view makes its own). A step's change reads the
- * tree, writes, then settles the parents from a fresh read; two overlapping
- * changes (quick ticks on two sub-steps) could otherwise settle a parent
- * from a read the other had not finished writing.
+ * Changes to one goal's roadmap, one at a time (core/storage/writeQueue). A
+ * step's change reads the tree, writes, then settles the parents from a
+ * fresh read; two overlapping changes (quick ticks on two sub-steps) could
+ * otherwise settle a parent from a read the other had not finished writing.
  */
-const roadmapQueues = new WeakMap<StorageInterface, Map<string, Promise<unknown>>>()
-
 function onRoadmap<T>(storage: StorageInterface, goalId: string, change: () => Promise<T>): Promise<T> {
-  let queues = roadmapQueues.get(storage)
-  if (!queues) roadmapQueues.set(storage, (queues = new Map()))
-  const previous = queues.get(goalId) ?? Promise.resolve()
-  const next = previous.catch(() => undefined).then(change)
-  queues.set(goalId, next)
-  void next.catch(() => undefined).then(() => {
-    if (queues.get(goalId) === next) queues.delete(goalId)
-  })
-  return next
+  return inTurn(storage, `goals.roadmap:${goalId}`, change)
 }
+
+/**
+ * The person's own order. Goals never dragged follow it in the order there
+ * was before — priority, then oldest first — so data from before reads as
+ * it always did.
+ */
+const goalOrder = byManualOrder<Goal>((a, b) => a.priority - b.priority || a.createdAt.localeCompare(b.createdAt))
 
 function summarize(goal: Goal, milestones: Milestone[]): GoalSummary {
   const { percent, stepCount, nextMilestone } = detailOf(goal, milestones)
@@ -102,8 +100,9 @@ export function createGoalsService(storage: StorageInterface) {
   return {
     getGoal: repository.getGoal,
 
+    /** A view's goals in your order (goalOrder) — the cards, the roadmaps, search. */
     async listGoals(view: GoalsView): Promise<Goal[]> {
-      const all = await repository.listGoals(view === 'archived')
+      const all = (await repository.listGoals(view === 'archived')).sort(goalOrder)
       switch (view) {
         case 'active':
           return all.filter((goal) => !goal.archived && goal.status === 'active')
@@ -148,6 +147,18 @@ export function createGoalsService(storage: StorageInterface) {
     },
     archiveGoal: (id: string) => repository.archiveGoal(id, true),
     restoreGoal: (id: string) => repository.archiveGoal(id, false),
+
+    /**
+     * Drag to reorder: `ids` in their new order, usually the Active list.
+     * Completed and archived goals hold places in the same order and keep
+     * them, so one brought back returns where it was.
+     */
+    async reorderGoals(ids: string[]): Promise<void> {
+      await inTurn(storage, GOALS_COLLECTION, async () => {
+        const plan = reorderPlan((await repository.listGoals(true)).sort(goalOrder), ids)
+        await Promise.all(plan.map(({ id, orderIndex }) => repository.updateGoal(id, { orderIndex })))
+      })
+    },
     /** Permanent; also removes the goal's milestones. Confirm in UI first. */
     async deleteGoal(id: string): Promise<void> {
       const milestones = await repository.listMilestones(id)
@@ -216,23 +227,25 @@ export function createGoalsService(storage: StorageInterface) {
     },
 
     /**
-     * Swap with the neighbour above/below among its siblings (as the tree
-     * places them), then number the siblings afresh — two steps added at
-     * once can share an orderIndex, and swapping equal numbers moves nothing.
+     * Drag to reorder one list of sibling steps: `ids` in their new order.
+     * The siblings are those of the first step found, as the tree places
+     * them (a step whose parent is gone moves among the top-level steps it
+     * shows with); ids from anywhere else are ignored, so a step never jumps
+     * a level. The siblings are numbered afresh — two steps added at once
+     * can share an orderIndex.
      */
-    async moveMilestone(id: string, direction: 'up' | 'down'): Promise<void> {
-      const milestone = await repository.getMilestone(id)
-      if (!milestone) throw new Error(`milestone not found: ${id}`)
-      await onRoadmap(storage, milestone.goalId, async () => {
-        const tree = stepTree(await repository.listMilestones(milestone.goalId))
-        const siblings = (siblingsOf(tree, id) ?? []).map((node) => node.step)
-        const index = siblings.findIndex((step) => step.id === id)
-        const other = direction === 'up' ? index - 1 : index + 1
-        if (index < 0 || other < 0 || other >= siblings.length) return
-        const swapped = [...siblings]
-        swapped[index] = siblings[other]
-        swapped[other] = siblings[index]
-        await renumber(swapped)
+    async reorderMilestones(ids: string[]): Promise<void> {
+      let first: Milestone | undefined
+      for (const id of ids) {
+        first = await repository.getMilestone(id)
+        if (first) break
+      }
+      if (!first) return
+      const { id, goalId } = first
+      await onRoadmap(storage, goalId, async () => {
+        const tree = stepTree(await repository.listMilestones(goalId))
+        const plan = reorderPlan((siblingsOf(tree, id) ?? []).map((node) => node.step), ids)
+        await Promise.all(plan.map((write) => repository.updateMilestone(write.id, { orderIndex: write.orderIndex })))
       })
     },
 
@@ -254,19 +267,16 @@ export function createGoalsService(storage: StorageInterface) {
 
     listMilestones: repository.listMilestones,
 
+    /** A view's goals with their progress, in your order. */
     async goalSummaries(view: GoalsView = 'active'): Promise<GoalSummary[]> {
       const [goals, milestones] = await Promise.all([this.listGoals(view), repository.listAllMilestones()])
-      return goals
-        .map((goal) => summarize(goal, milestones))
-        .sort((a, b) => a.goal.priority - b.goal.priority || a.goal.createdAt.localeCompare(b.goal.createdAt))
+      return goals.map((goal) => summarize(goal, milestones))
     },
 
     /** Every goal in a view with its roadmap, in the summaries' order. */
     async goalDetails(view: GoalsView = 'active'): Promise<GoalDetail[]> {
       const [goals, milestones] = await Promise.all([this.listGoals(view), repository.listAllMilestones()])
-      return goals
-        .map((goal) => detailOf(goal, milestones))
-        .sort((a, b) => a.goal.priority - b.goal.priority || a.goal.createdAt.localeCompare(b.goal.createdAt))
+      return goals.map((goal) => detailOf(goal, milestones))
     },
 
     async getGoalDetail(id: string): Promise<GoalDetail | undefined> {
@@ -275,10 +285,16 @@ export function createGoalsService(storage: StorageInterface) {
       return detailOf(goal, await repository.listMilestones(id))
     },
 
-    /** The featured goal is the highest-priority active goal. */
+    /**
+     * The featured goal is the highest-priority active goal; among equals,
+     * the first in your order (before any drag: the oldest, as always).
+     */
     async getWidgetOverview(): Promise<GoalsWidgetOverview> {
       const summaries = await this.goalSummaries('active')
-      const featured = summaries[0]
+      const featured = summaries.reduce<GoalSummary | undefined>(
+        (best, summary) => (!best || summary.goal.priority < best.goal.priority ? summary : best),
+        undefined,
+      )
       if (!featured) return { activeCount: 0 }
       const mode: GoalWidgetMode = featured.goal.widgetMode
       const display =

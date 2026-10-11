@@ -49,6 +49,8 @@ export function TasksAllView() {
         tasks={tasks}
         onChanged={refresh}
         showLater
+        // Only "My order" can be dragged — a filtered few trade places among themselves.
+        reorderable={filters.sort === 'manual'}
         emptyTitle={filtering ? 'No tasks match' : 'No open tasks'}
         emptyDescription={
           filtering ? 'Try a different search or clear the filters.' : 'Tasks on Today and Later show up here.'

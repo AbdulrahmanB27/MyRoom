@@ -2,10 +2,20 @@ import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
 import { createGoalsService } from './services/goals.service'
 import { asPercent, stepTree } from './services/steps'
-import { MILESTONES_COLLECTION, type Milestone } from './schema'
+import { GOALS_COLLECTION, MILESTONES_COLLECTION, type Goal, type Milestone } from './schema'
 
 function service() {
   return createGoalsService(createMemoryStorage())
+}
+
+// Raw storage, as an older MyRoom or another device leaves it — and to see what a reorder wrote.
+function withStorage() {
+  const storage = createMemoryStorage()
+  return {
+    goals: createGoalsService(storage),
+    raw: storage.store<Milestone>(MILESTONES_COLLECTION),
+    rawGoals: storage.store<Goal>(GOALS_COLLECTION),
+  }
 }
 
 describe('goal management', () => {
@@ -55,21 +65,36 @@ describe('milestones and roadmap order', () => {
     expect(detail.nextMilestone?.id).toBe(second.id)
   })
 
-  it('moves milestones up and down, ignoring impossible moves', async () => {
-    const goals = service()
+  it('drags steps into order, writing only the places that change', async () => {
+    const { goals, raw } = withStorage()
     const goal = await goals.createGoal({ title: 'Ordered' })
     const a = await goals.addMilestone(goal.id, 'A')
     const b = await goals.addMilestone(goal.id, 'B')
-    await goals.moveMilestone(b.id, 'up')
-    let titles = (await goals.listMilestones(goal.id)).map((m) => m.title)
-    expect(titles).toEqual(['B', 'A'])
-    await goals.moveMilestone(b.id, 'up') // already first — no-op
-    titles = (await goals.listMilestones(goal.id)).map((m) => m.title)
-    expect(titles).toEqual(['B', 'A'])
-    await goals.moveMilestone(b.id, 'down')
-    titles = (await goals.listMilestones(goal.id)).map((m) => m.title)
-    expect(titles).toEqual(['A', 'B'])
-    void a
+    const c = await goals.addMilestone(goal.id, 'C')
+    const untouched = (await raw.getById(a.id))!.updatedAt
+    await goals.reorderMilestones([a.id, c.id, b.id])
+    expect((await goals.listMilestones(goal.id)).map((m) => [m.title, m.orderIndex])).toEqual([
+      ['A', 0],
+      ['C', 1],
+      ['B', 2],
+    ])
+    expect((await raw.getById(a.id))!.updatedAt).toBe(untouched)
+    await goals.reorderMilestones([c.id, a.id, b.id])
+    expect((await goals.listMilestones(goal.id)).map((m) => m.title)).toEqual(['C', 'A', 'B'])
+  })
+
+  it('two quick drags of one roadmap land in the last', async () => {
+    const goals = service()
+    const goal = await goals.createGoal({ title: 'Quick' })
+    const a = await goals.addMilestone(goal.id, 'A')
+    const b = await goals.addMilestone(goal.id, 'B')
+    const c = await goals.addMilestone(goal.id, 'C')
+    await Promise.all([goals.reorderMilestones([b.id, a.id, c.id]), goals.reorderMilestones([c.id, b.id, a.id])])
+    expect((await goals.listMilestones(goal.id)).map((m) => [m.title, m.orderIndex])).toEqual([
+      ['C', 0],
+      ['B', 1],
+      ['A', 2],
+    ])
   })
 
   it('deleting a milestone closes the order gap', async () => {
@@ -151,7 +176,7 @@ describe('sub-steps', () => {
     expect((await goals.getGoalDetail(goal.id))!.percent).toBe(67)
   })
 
-  it('moves among siblings only, and deleting a step takes its sub-steps with it', async () => {
+  it('reorders among siblings only, and deleting a step takes its sub-steps with it', async () => {
     const goals = service()
     const goal = await goals.createGoal({ title: 'Garden' })
     const dig = await goals.addMilestone(goal.id, 'Dig')
@@ -160,17 +185,19 @@ describe('sub-steps', () => {
     const b = await goals.addMilestone(goal.id, 'Paths', '', dig.id)
     await goals.addMilestone(goal.id, 'Edging', '', b.id)
 
-    await goals.moveMilestone(b.id, 'up')
+    await goals.reorderMilestones([b.id, a.id])
     let detail = (await goals.getGoalDetail(goal.id))!
     expect(detail.steps[0].children.map((node) => node.step.title)).toEqual(['Paths', 'Beds'])
-    await goals.moveMilestone(b.id, 'up') // first among its siblings — no-op, never jumps a level
-    expect((await goals.getGoalDetail(goal.id))!.steps[0].children[0].step.id).toBe(b.id)
+    // A step never jumps a level: ids from another list are ignored.
+    await goals.reorderMilestones([b.id, plant.id, a.id])
+    detail = (await goals.getGoalDetail(goal.id))!
+    expect(detail.steps.map((node) => node.step.title)).toEqual(['Dig', 'Plant'])
+    expect(detail.steps[0].children.map((node) => node.step.title)).toEqual(['Paths', 'Beds'])
 
     await goals.deleteMilestone(b.id)
     detail = (await goals.getGoalDetail(goal.id))!
     expect(detail.stepCount).toBe(3) // Dig, Beds, Plant: Paths and its Edging are gone
     expect(detail.steps[0].children.map((node) => [node.step.id, node.step.orderIndex])).toEqual([[a.id, 0]])
-    void plant
   })
 
   it('a sub-step whose parent was deleted elsewhere still shows, at the top', async () => {
@@ -185,12 +212,6 @@ describe('sub-steps', () => {
 })
 
 describe('the roadmap as stored by others', () => {
-  // Raw storage, as an older MyRoom or another device leaves it.
-  function withStorage() {
-    const storage = createMemoryStorage()
-    return { goals: createGoalsService(storage), raw: storage.store<Milestone>(MILESTONES_COLLECTION) }
-  }
-
   it('moves a step whose parent was deleted elsewhere, among the top-level steps it shows with', async () => {
     const { goals, raw } = withStorage()
     const goal = await goals.createGoal({ title: 'Orphans' })
@@ -200,23 +221,22 @@ describe('the roadmap as stored by others', () => {
     // Same position: the older step first.
     let titles = (await goals.getGoalDetail(goal.id))!.steps.map((node) => node.step.title)
     expect(titles).toEqual(['Race day', 'Base miles'])
-    await goals.moveMilestone(race.id, 'down')
+    await goals.reorderMilestones([orphan.id, race.id])
     titles = (await goals.getGoalDetail(goal.id))!.steps.map((node) => node.step.title)
     expect(titles).toEqual(['Base miles', 'Race day'])
     // A new top-level step goes after both, not beside one of them.
     await goals.addMilestone(goal.id, 'Recover')
     titles = (await goals.getGoalDetail(goal.id))!.steps.map((node) => node.step.title)
     expect(titles[2]).toBe('Recover')
-    void orphan
   })
 
-  it('moving fixes steps that share a position', async () => {
+  it('reordering fixes steps that share a position', async () => {
     const { goals, raw } = withStorage()
     const goal = await goals.createGoal({ title: 'Ties' })
     const a = await raw.create({ goalId: goal.id, title: 'A', description: '', orderIndex: 1, completed: false })
     const b = await raw.create({ goalId: goal.id, title: 'B', description: '', orderIndex: 1, completed: false })
     expect((await goals.getGoalDetail(goal.id))!.steps.map((node) => node.step.id)).toEqual([a.id, b.id])
-    await goals.moveMilestone(b.id, 'up')
+    await goals.reorderMilestones([b.id, a.id])
     const steps = (await goals.getGoalDetail(goal.id))!.steps.map((node) => [node.step.title, node.step.orderIndex])
     expect(steps).toEqual([
       ['B', 0],
@@ -281,6 +301,38 @@ describe('summaries and widget', () => {
     expect(summaries[0].goal.title).toBe('Main goal')
     expect(summaries[0].stepCount).toBe(1)
     expect(summaries[0].percent).toBe(0)
+  })
+
+  it('goals follow your order once dragged; new ones go last; completed ones keep their places', async () => {
+    const { goals, rawGoals } = withStorage()
+    const titles = async () => (await goals.goalSummaries('active')).map((summary) => summary.goal.title)
+    const a = await goals.createGoal({ title: 'A' })
+    const b = await goals.createGoal({ title: 'B' })
+    const c = await goals.createGoal({ title: 'C' })
+    await goals.reorderGoals([c.id, a.id, b.id])
+    const d = await goals.createGoal({ title: 'D' })
+    expect(await titles()).toEqual(['C', 'A', 'B', 'D'])
+    expect((await goals.goalDetails('active')).map((detail) => detail.goal.title)).toEqual(['C', 'A', 'B', 'D'])
+
+    await goals.setGoalStatus(a.id, 'completed')
+    const untouched = (await rawGoals.getById(a.id))!.updatedAt
+    await goals.reorderGoals([d.id, c.id, b.id])
+    expect(await titles()).toEqual(['D', 'C', 'B'])
+    expect((await rawGoals.getById(a.id))!.updatedAt).toBe(untouched)
+    // Brought back, it returns where it was.
+    await goals.setGoalStatus(a.id, 'active')
+    expect(await titles()).toEqual(['D', 'A', 'C', 'B'])
+  })
+
+  it('the featured goal is the highest priority; among equals, the first in your order', async () => {
+    const goals = service()
+    const a = await goals.createGoal({ title: 'A' })
+    const b = await goals.createGoal({ title: 'B' })
+    expect((await goals.getWidgetOverview()).featured?.title).toBe('A')
+    await goals.reorderGoals([b.id, a.id])
+    expect((await goals.getWidgetOverview()).featured?.title).toBe('B')
+    await goals.updateGoal(a.id, { priority: 1 })
+    expect((await goals.getWidgetOverview()).featured?.title).toBe('A')
   })
 
   it('widget respects widgetMode: next milestone vs final goal vision', async () => {
