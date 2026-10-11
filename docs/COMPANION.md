@@ -375,6 +375,14 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   picture from `/api/desktop-picture` instead, refreshed within a minute
   of a change. CSS blur can't reach the desktop behind a see-through
   page, so glass there is a stronger tint rather than frost.
+- **Which monitor.** With the insets each page is also told which
+  monitor it is on: `monitorkey`, the key the monitor is remembered by
+  (its device id, as in *Which monitors* — it survives Windows handing
+  out its slots again) and `monitorname`, what the tray's *Wallpaper on*
+  calls it (`Monitor 2 · 2560×1440`, numbered among all the monitors).
+  The page keeps them in `core/we/weOverrides` (no other host sends
+  them), and the room keeps a screen's own widget cards under the key
+  (docs/NAVIGATION_MODEL.md → "Clear mode").
 - **Mouse.** The room lives inside the desktop, under Explorer's icon
   view, so real input never reaches it — and raising it above the icon
   view doesn't help, because WebView2 drops real mouse input as soon as
@@ -587,7 +595,8 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   hidden window is a whole extra browser process.
 
 Limits worth knowing: hovering over an icon doesn't reach the room;
-each monitor shows its own copy of the room; the screen check sees only
+each monitor shows its own copy of the room (only clear mode's widget
+cards can differ from screen to screen); the screen check sees only
 flat colours, so a layer gone missing in front of a detailed static
 picture (a Spotlight photo) looks fine to it — in clear mode, a layer
 whose page has no frame up looks fine too — and a wallpaper image (or,

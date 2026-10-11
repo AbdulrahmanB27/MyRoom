@@ -47,13 +47,9 @@ fn monitor_items(app: &tauri::AppHandle, chosen: Option<&[String]>) -> tauri::Re
     for (index, monitor) in app.available_monitors()?.iter().enumerate() {
         let Some(name) = monitor.name() else { continue };
         let checked = chosen.is_none_or(|list| wallpaper::monitor_chosen(list, name));
-        let label = format!(
-            "Monitor {} — {}×{}{}",
-            index + 1,
-            monitor.size().width,
-            monitor.size().height,
-            if primary.as_ref() == Some(name) { " (primary)" } else { "" }
-        );
+        // The same name the room's editor shows for "This screen".
+        let is_primary = primary.as_ref() == Some(name);
+        let label = wallpaper::monitor_label(index + 1, monitor.size().width, monitor.size().height, is_primary);
         items.push(CheckMenuItem::with_id(app, format!("monitor:{name}"), label, true, checked, None::<&str>)?);
     }
     Ok(items)

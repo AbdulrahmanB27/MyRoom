@@ -1,8 +1,9 @@
 import { useLocation, useNavigate } from 'react-router-dom'
+import { useWeOverrides } from '@/core/we/weOverrides'
 import { overlayOriginFrom } from '../RoomOverlay'
 import { RoomControls } from '../RoomControls'
 import { DASHBOARD_TARGET, type RoomConfig } from '../roomConfig'
-import { tilePositions, tileTargets, type ClearSettings } from './clearLayout'
+import { screenCards, tilePositions, tileTargets, type ClearSettings } from './clearLayout'
 import { ClearCards } from './ClearCards'
 import { ClearDock } from './ClearDock'
 import { ClearTiles } from './ClearTiles'
@@ -32,6 +33,8 @@ export interface ClearRoomProps {
 export function ClearRoom({ settings, config, stage, modules, glows, showClock, onEdit, inert }: ClearRoomProps) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
+  // The desktop app's wallpaper says which monitor it is on: that screen may have cards of its own.
+  const monitor = useWeOverrides((state) => state.monitorKey)
   const section = pathname.split('/')[2] ?? ''
   const active = section === 'dashboard' ? DASHBOARD_TARGET : modules.find((module) => module.basePath === section)?.id
 
@@ -53,7 +56,13 @@ export function ClearRoom({ settings, config, stage, modules, glows, showClock, 
           onEdit={onEdit}
         />
       ) : settings.layout === 'cards' ? (
-        <ClearCards side={settings.cardsSide} modules={modules} glows={glows} showClock={showClock} onOpen={open} />
+        <ClearCards
+          layout={screenCards(settings, monitor)}
+          modules={modules}
+          glows={glows}
+          showClock={showClock}
+          onOpen={open}
+        />
       ) : (
         <ClearTiles
           modules={modules}

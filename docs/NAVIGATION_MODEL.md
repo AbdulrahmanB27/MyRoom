@@ -96,12 +96,37 @@ on glass in one of three layouts:
   modules and the controls stay on screen down to a window about 490px
   tall.
 - **Widget cards** — each module's live widget on a glass card, stacked
-  down the chosen side and wrapping inward when the screen runs out.
+  down the chosen side (left or right) and wrapping inward when the
+  screen runs out, or **Free**: each card wherever it was dragged. In the
+  room editor the cards never open; down a side the whole card is the
+  handle and dragging it puts the cards in a new order (arrow keys move
+  a focused card one place); in Free a card drags anywhere, kept whole
+  on screen and clear of the taskbar and app bars (arrow keys nudge,
+  Shift for bigger steps). Switching to Free moves nothing: a card never
+  dragged stays where it was stacked, and the first drag pins every card
+  where it sits so none slides into the gap. *Reset cards* puts them
+  back in module order (in Free, back in the stack). A module shown
+  later, or new, joins at the end of a stored order.
+- **Cards per screen** — on the desktop app's wallpaper, where each
+  monitor's page knows which monitor it is (docs/COMPANION.md), the room
+  editor shows a *This screen — Monitor 2 · 2560×1440* row: **The same
+  cards on every screen** (the default — every monitor a copy) or **Its
+  own cards**, where this screen keeps its own side, order, free places
+  and which cards show here (chips, one per card). A screen with nothing
+  of its own yet starts as a copy of the shared cards; switching back to
+  the same cards keeps each screen's own for next time. A browser tab,
+  Wallpaper Engine and the app's window don't know their monitor: they
+  have only the shared cards, and the row isn't there. Tiles and the
+  dock are the same on every screen.
 
 Every shown module gets a tile, dock button or card — registry-driven,
-so a module no hotspot maps (Schedule) still appears — in the same order
-the digits open them (`1`–`9`; the clock, or *Dashboard* with the clock
-off, is `0` and opens the dashboard like the monitor does). Everything
+so a module no hotspot maps (Schedule) still appears. Tiles and the dock
+follow the order the digits open them (`1`–`9`; the clock, or
+*Dashboard* with the clock off, is `0` and opens the dashboard like the
+monitor does); reordered cards don't renumber the digits, which stay in
+module order — the same in every layout, in simple mode and on every
+screen: two screens' cards may be in different orders, but `3` opens the
+same module on both. Everything
 else is the room's: the same overlays growing out of what was clicked,
 the same keys, the same global controls. Switching back restores the
 illustrated room exactly; its artwork and hotspots are kept. What is

@@ -33,6 +33,15 @@ interface WeOverridesState {
    * Clear mode then paints no backdrop of its own.
    */
   seeThrough: boolean
+  /**
+   * The monitor this page is the wallpaper of — told only by the desktop
+   * app's wallpaper layers: a key that stays the same across restarts and
+   * Windows renumbering its displays (what a screen's own widget cards are
+   * kept under), and the name the tray gives that monitor. Undefined
+   * everywhere else: a browser tab, Wallpaper Engine, the app's window.
+   */
+  monitorKey?: string
+  monitorName?: string
   setHosted: () => void
   setModuleHidden: (moduleId: string, hidden: boolean) => void
   setWallpaperId: (wallpaperId?: string) => void
@@ -42,6 +51,7 @@ interface WeOverridesState {
   setWeatherCoords: (coords: { lat?: number; lon?: number }) => void
   setBackground: (background?: 'room' | 'clear') => void
   setSeeThrough: (seeThrough: boolean) => void
+  setMonitor: (monitor: { key?: string; name?: string }) => void
 }
 
 export const useWeOverrides = create<WeOverridesState>((set) => ({
@@ -65,6 +75,11 @@ export const useWeOverrides = create<WeOverridesState>((set) => ({
   setWeatherMode: (weatherMode) => set({ weatherMode }),
   setBackground: (background) => set({ background }),
   setSeeThrough: (seeThrough) => set({ seeThrough }),
+  setMonitor: (monitor) =>
+    set((state) => ({
+      monitorKey: 'key' in monitor ? monitor.key : state.monitorKey,
+      monitorName: 'name' in monitor ? monitor.name : state.monitorName,
+    })),
   // WE pushes lat/lon as separate properties — merge per axis so one
   // push never clobbers the other ('in' lets an empty field clear).
   setWeatherCoords: (coords) =>

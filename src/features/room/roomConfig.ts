@@ -42,11 +42,38 @@ export type RoomBackground = 'room' | 'clear'
 /** How clear mode lays the modules out. */
 export type ClearLayout = 'tiles' | 'dock' | 'cards'
 export type DockEdge = 'left' | 'right' | 'top' | 'bottom'
-export type CardsSide = 'left' | 'right'
-/** A clear-mode tile's centre, in percent (0–100) of the room box (inside the wallpaper frame's padding). */
+/** Where widget cards go: stacked down a side, or free — each card where it was dragged. */
+export type CardsSide = 'left' | 'right' | 'free'
+/** The side a stack of cards runs down. */
+export type CardsStack = 'left' | 'right'
+/**
+ * More than one monitor (the desktop app's wallpaper): every screen shows
+ * the same widget cards, or each screen keeps its own.
+ */
+export type ClearScreens = 'same' | 'each'
+/**
+ * A point in percent (0–100). A tile's is its centre, as a share of the
+ * room box (inside the wallpaper frame's padding). A free card's is the
+ * share of the room's spare width to its left and spare height above it
+ * — 0 flush with the left or top, 100 flush with the right or bottom — so
+ * no card is ever off screen, whatever its size or the screen's.
+ */
 export interface ClearPoint {
   x: number
   y: number
+}
+
+/** One screen's own widget cards (`clearScreenCards`). */
+export interface ClearScreenCards {
+  side: CardsSide
+  /** Free only: the side the cards not placed yet stack on — where they were when Free was picked. */
+  stack?: CardsStack
+  /** Card ids in their order: the modules' ids, and `dashboard` for the clock card. */
+  order: string[]
+  /** Cards this screen doesn't show. */
+  hidden: string[]
+  /** Free: each card the user placed. */
+  points: Record<string, ClearPoint>
 }
 
 export interface RoomConfig {
@@ -90,9 +117,27 @@ export interface RoomConfig {
   background?: RoomBackground
   clearLayout?: ClearLayout
   clearDockEdge?: DockEdge
-  clearCardsSide?: CardsSide
   /** Only the tiles the user dragged, by target id; the rest sit where their hotspots are. */
   clearTiles?: Record<string, ClearPoint>
+  /*
+   * The widget cards every screen shows — the same fields as one entry of
+   * `clearScreenCards`, flat for the same reason as the rest, but no
+   * `hidden`: hiding a module everywhere is Settings → Modules' job.
+   */
+  clearCardsSide?: CardsSide
+  clearCardsStack?: CardsStack
+  /** Cards not in it (a module shown later) follow, in module order. */
+  clearCardOrder?: string[]
+  clearCardPoints?: Record<string, ClearPoint>
+  /** Unset = the same cards on every screen. */
+  clearScreens?: ClearScreens
+  /**
+   * Each screen's own cards, by the monitor key the desktop app tells its
+   * page (`monitorKey` in core/we/weOverrides). Only read with
+   * `clearScreens: 'each'`; a screen without an entry shows the cards above
+   * until its first change, which starts it as a copy of them.
+   */
+  clearScreenCards?: Record<string, ClearScreenCards>
 }
 
 export type WeatherMode = 'off' | 'rain' | 'snow' | 'thunder' | 'cloudy' | 'sunny' | 'auto'

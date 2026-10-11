@@ -1,17 +1,27 @@
-import { ArrowUpDown, Check, Clock3, HelpCircle, ImagePlus, RotateCcw, SunMoon, Trash2, X } from 'lucide-react'
+import { ArrowUpDown, Check, Clock3, HelpCircle, ImagePlus, Monitor, RotateCcw, SunMoon, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { dayPhase, type DayPhase } from '@/core/theme/daylight'
+import { useWeOverrides } from '@/core/we/weOverrides'
 import { Button, Select, UnsavedNotice } from '@/design/components'
 import { cn } from '@/design/cn'
+import { showNotice } from '@/design/dialogs'
 import { comboAria, comboText, useUnsavedEscape } from '@/design/keyboard'
-import { readClearSettings } from './clear/clearLayout'
+import {
+  cardsPatch,
+  readClearSettings,
+  screenCards,
+  screenCardsToSave,
+  tileTargets,
+  withCardsSide,
+  type CardLayout,
+} from './clear/clearLayout'
 import { ClearEditorSurface } from './clear/ClearEditorSurface'
 import { getPreset, phaseScrims, resolveWallpaper, wallpaperPresets } from './presets'
+import { DASHBOARD_TARGET, type ClearScreens, type RoomBackground, type RoomConfig } from './roomConfig'
 import { RoomStageEditor } from './RoomStageEditor'
 import { RoomStyleFields } from './RoomStyleFields'
+import { useShownModules } from './useShownModules'
 import { FULL_SCENE_KINDS, type WeatherKind } from './WeatherLayer'
-import type { RoomBackground, RoomConfig } from './roomConfig'
-import { showNotice } from '@/design/dialogs'
 
 const PHASES: DayPhase[] = ['day', 'dusk', 'night']
 
@@ -50,8 +60,13 @@ function sameRoom(a: RoomConfig, b: RoomConfig): boolean {
     background: undefined,
     clearLayout: undefined,
     clearDockEdge: undefined,
-    clearCardsSide: undefined,
     clearTiles: undefined,
+    clearCardsSide: undefined,
+    clearCardsStack: undefined,
+    clearCardOrder: undefined,
+    clearCardPoints: undefined,
+    clearScreens: undefined,
+    clearScreenCards: undefined,
   })
   return sameValue(readClearSettings(a), readClearSettings(b)) && sameValue(rest(a), rest(b))
 }
@@ -60,9 +75,11 @@ function sameRoom(a: RoomConfig, b: RoomConfig): boolean {
  * Edit mode for the room. The illustrated room: pick a wallpaper (preset
  * or your own image), then drag directly on it to draw hotspot regions
  * (RoomStageEditor). Clear mode: pick the layout and its side, and drag
- * the glass tiles where you want them (ClearEditorSurface). Switching
- * between the two keeps the other's settings, so switching back restores
- * it exactly.
+ * the glass tiles where you want them, or the widget cards into your
+ * order (anywhere, in Free) — on a desktop-app wallpaper, this screen's
+ * own cards if each screen has its own (ClearEditorSurface). Switching
+ * between the two looks keeps the other's settings, so switching back
+ * restores it exactly.
  */
 export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
   config: RoomConfig
@@ -81,12 +98,22 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadTarget = useRef<'base' | DayPhase>('base')
 
+  // The desktop app's wallpaper says which monitor this is: with each
+  // screen its own cards, the editor arranges this screen's.
+  const monitorKey = useWeOverrides((state) => state.monitorKey)
+  const monitorName = useWeOverrides((state) => state.monitorName)
+  // What Save writes: the draft, but every other screen's own cards as
+  // they are stored now — that screen's editor may have saved since this
+  // one opened (`config` follows the store).
+  const ownCards = screenCardsToSave(draft, config, monitorKey)
+  const toSave: RoomConfig = Object.keys(ownCards).length > 0 ? { ...draft, clearScreenCards: ownCards } : draft
+
   // Escape cancels — but unsaved work takes a second press; the first only
   // says so. Ctrl+S saves (and closes, like the button) from anywhere.
   const confirmDiscard = useUnsavedEscape({
-    dirty: !sameRoom(draft, config),
+    dirty: !sameRoom(toSave, config),
     onLeave: onCancel,
-    onSave: () => onSave(draft),
+    onSave: () => onSave(toSave),
     level: 'editor',
     saveLabel: 'Save room',
     group: 'Room editor',
@@ -100,6 +127,17 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
   const clearSettings = readClearSettings(draft)
   const background = forcedBackground ?? clearSettings.background
   const clear = background === 'clear'
+  const cardsLayout = clear && clearSettings.layout === 'cards'
+  // This screen's cards, and every change to them (side, order, places, which show) through cardsPatch.
+  const cards = screenCards(clearSettings, monitorKey)
+  function changeCards(change: (current: CardLayout) => CardLayout) {
+    setDraft((prev) => ({ ...prev, ...cardsPatch(prev, monitorKey, change) }))
+  }
+  const modules = useShownModules()
+  const cardNames: Record<string, string> = {
+    [DASHBOARD_TARGET]: (draft.showClock ?? true) ? 'Clock' : 'Dashboard',
+    ...Object.fromEntries(modules.map((module) => [module.id, module.name])),
+  }
   // The paste listener outlives renders: it reads the mode from here.
   const clearRef = useRef(clear)
   clearRef.current = clear
@@ -212,7 +250,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
       )}
     >
       {clear ? (
-        <ClearEditorSurface draft={draft} setDraft={setDraft} />
+        <ClearEditorSurface draft={draft} setDraft={setDraft} cards={cards} changeCards={changeCards} />
       ) : (
         <RoomStageEditor draft={draft} setDraft={setDraft} wallpaper={wallpaper} scrim={scrim} />
       )}
@@ -228,12 +266,13 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
         {/* Illustrated room or clear — and clear mode's layout and side. */}
         <RoomStyleFields
           tone="dark"
-          value={{ ...clearSettings, background }}
+          value={{ ...clearSettings, background, cards }}
           backgroundNote={
             forcedBackground &&
             `${forcedBackground === 'clear' ? 'Clear' : 'Illustrated room'} (Wallpaper Engine's Room style)`
           }
           onChange={(patch) => setDraft((prev) => ({ ...prev, ...patch }))}
+          onCardsSide={(side) => changeCards((current) => withCardsSide(current, side))}
         />
         {!clear && (
           <>
@@ -300,6 +339,23 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
             onClick={() => setDraft((prev) => ({ ...prev, clearTiles: {} }))}
           >
             <RotateCcw className="size-4" /> Reset tiles
+          </Button>
+        )}
+        {cardsLayout && (
+          <Button
+            size="sm"
+            variant="ghost"
+            data-tip={
+              cards.side === 'free'
+                ? 'Put every card back in the stack, in module order'
+                : 'Put the cards back in module order'
+            }
+            data-tip-side={barAtBottom ? 'top' : undefined}
+            disabled={cards.order.length === 0 && Object.keys(cards.points).length === 0}
+            className="text-room-ink hover:bg-white/10 hover:text-room-ink"
+            onClick={() => changeCards((current) => ({ ...current, order: [], points: {} }))}
+          >
+            <RotateCcw className="size-4" /> Reset cards
           </Button>
         )}
         {!clear && (
@@ -443,7 +499,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
           data-tip-side={barAtBottom ? 'top' : undefined}
           aria-keyshortcuts={comboAria('mod+s')}
           className="bg-room-glow text-room-bg hover:opacity-90"
-          onClick={() => onSave(draft)}
+          onClick={() => onSave(toSave)}
         >
           <Check className="size-4" /> Save room
         </Button>
@@ -461,9 +517,15 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
               barAtBottom ? 'bottom-full mb-2' : 'top-full mt-2',
             )}
           >
-            {clear
-              ? 'Drag a tile to move it — arrow keys nudge a focused tile (Shift for bigger steps).'
-              : 'Drag on the wallpaper to add a hotspot. Paste (Ctrl+V) an image or video to make it the wallpaper.'}{' '}
+            {!clear
+              ? 'Drag on the wallpaper to add a hotspot. Paste (Ctrl+V) an image or video to make it the wallpaper.'
+              : clearSettings.layout === 'dock'
+                ? 'The dock lines up along the edge you pick.'
+                : clearSettings.layout === 'tiles'
+                  ? 'Drag a tile to move it — arrow keys nudge a focused tile (Shift for bigger steps).'
+                  : cards.side === 'free'
+                    ? 'Drag a card anywhere — arrow keys nudge a focused card (Shift for bigger steps).'
+                    : 'Drag a card to put the cards in your order — arrow keys move a focused card.'}{' '}
             Drag this bar up or down (or click the arrows) to move it to the other edge.
           </span>
         </span>
@@ -477,6 +539,50 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
         >
           <ArrowUpDown className="size-3.5" />
         </button>
+        {/* Only where the desktop app said which monitor this is; anywhere else there is one layout. */}
+        {cardsLayout && monitorKey && (
+          <div className="flex basis-full flex-wrap items-center gap-2 border-t border-white/10 pt-2">
+            <span className="flex items-center gap-1.5 text-xs text-room-ink/70">
+              <Monitor className="size-3.5" /> This screen — {monitorName ?? 'this monitor'}
+            </span>
+            <Select
+              value={clearSettings.screens}
+              onChange={(event) => setDraft((prev) => ({ ...prev, clearScreens: event.target.value as ClearScreens }))}
+              aria-label="Cards on each screen"
+              tone="dark"
+            >
+              <option value="same">The same cards on every screen</option>
+              <option value="each">Its own cards</option>
+            </Select>
+            {clearSettings.screens === 'each' && (
+              <div role="group" aria-label="Cards on this screen" className="flex flex-wrap items-center gap-1">
+                {tileTargets(modules.map((module) => module.id)).map((id) => {
+                  const shown = !cards.hidden.includes(id)
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={shown}
+                      onClick={() =>
+                        changeCards((current) => ({
+                          ...current,
+                          hidden: shown ? [...current.hidden, id] : current.hidden.filter((other) => other !== id),
+                        }))
+                      }
+                      className={cn(
+                        'flex items-center gap-1 rounded-full px-2.5 py-1 text-xs transition-colors duration-150',
+                        shown ? 'bg-white/15 text-room-ink' : 'text-room-ink/50 hover:bg-white/10 hover:text-room-ink',
+                      )}
+                    >
+                      {shown && <Check aria-hidden className="size-3" />}
+                      {cardNames[id]}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Opposite the toolbar, so it never covers it. */}

@@ -1,8 +1,11 @@
 import {
   DASHBOARD_TARGET,
   type CardsSide,
+  type CardsStack,
   type ClearLayout,
   type ClearPoint,
+  type ClearScreenCards,
+  type ClearScreens,
   type DockEdge,
   type RoomBackground,
   type RoomConfig,
@@ -11,62 +14,216 @@ import type { StageBox } from '../useRoomStage'
 
 /**
  * Clear mode's pure geometry and settings: what the stored room config
- * says (defaulted and repaired), and where each glass tile sits. No React,
- * no DOM — the shell, the editor and the tests share it.
+ * says (defaulted and repaired), where each glass tile sits, and which
+ * widget cards a screen shows, in what order and where. No React, no
+ * DOM — the shell, the editor and the tests share it.
  */
+
+/** One screen's widget cards as the room lays them out: every field there, the stack's side worked out. */
+export interface CardLayout extends ClearScreenCards {
+  /** The side the stack runs down: the side itself — or, in Free, where the cards not placed yet stack. */
+  stack: CardsStack
+}
 
 export interface ClearSettings {
   background: RoomBackground
   layout: ClearLayout
   dockEdge: DockEdge
-  cardsSide: CardsSide
   /** Tiles the user dragged, coordinates clamped to 0–100. */
   tiles: Record<string, ClearPoint>
+  /** The cards every screen shows — with each screen its own, every screen that has none of its own. Hides none. */
+  cards: CardLayout
+  screens: ClearScreens
+  /** Each screen's own cards, by monitor key. */
+  screenCards: Record<string, CardLayout>
 }
 
-export const CLEAR_DEFAULTS: Omit<ClearSettings, 'tiles'> = {
+export const CLEAR_DEFAULTS: {
+  background: RoomBackground
+  layout: ClearLayout
+  dockEdge: DockEdge
+  cardsSide: CardsStack
+  screens: ClearScreens
+} = {
   background: 'room',
   layout: 'tiles',
   // The taskbar is at the bottom and the icons are hidden: the left edge is free.
   dockEdge: 'left',
   cardsSide: 'right',
+  // Today's behaviour, and what one monitor needs: every screen alike.
+  screens: 'same',
 }
 
 const BACKGROUNDS: readonly RoomBackground[] = ['room', 'clear']
 const LAYOUTS: readonly ClearLayout[] = ['tiles', 'dock', 'cards']
 const DOCK_EDGES: readonly DockEdge[] = ['left', 'right', 'top', 'bottom']
-const CARDS_SIDES: readonly CardsSide[] = ['left', 'right']
+const CARDS_SIDES: readonly CardsSide[] = ['left', 'right', 'free']
+const STACKS: readonly CardsStack[] = ['left', 'right']
+const SCREENS: readonly ClearScreens[] = ['same', 'each']
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : fallback
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value)
+
 export const clampPercent = (value: number) => Math.min(Math.max(value, 0), 100)
+
+/** Stored points made safe to place: one that isn't two finite numbers is dropped, the rest clamped to 0–100. */
+function readPoints(stored: unknown): Record<string, ClearPoint> {
+  const points: Record<string, ClearPoint> = {}
+  if (!isRecord(stored)) return points
+  for (const [id, point] of Object.entries(stored)) {
+    if (!isRecord(point)) continue
+    const { x, y } = point
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) continue
+    points[id] = { x: clampPercent(x), y: clampPercent(y) }
+  }
+  return points
+}
+
+/** A stored list of card ids: strings only, each once. */
+function readIds(stored: unknown): string[] {
+  if (!Array.isArray(stored)) return []
+  return [...new Set(stored.filter((id): id is string => typeof id === 'string' && id !== ''))]
+}
+
+/** Stored cards made safe: a field missing or broken is `fallback`'s (but nothing is hidden by default). */
+function readCards(stored: Record<string, unknown>, fallback: CardLayout): CardLayout {
+  const side = oneOf(stored.side, CARDS_SIDES, fallback.side)
+  return {
+    side,
+    stack: side === 'free' ? oneOf(stored.stack, STACKS, fallback.stack) : side,
+    order: Array.isArray(stored.order) ? readIds(stored.order) : fallback.order,
+    hidden: readIds(stored.hidden),
+    points: isRecord(stored.points) ? readPoints(stored.points) : fallback.points,
+  }
+}
 
 /**
  * The clear-mode fields of a room config, with anything missing or
- * unknown at its default and every stored tile made safe to place: a
- * coordinate that isn't a finite number drops the tile (it falls back to
- * its hotspot), the rest are clamped onto the screen. Never throws — the
- * config may have been hand-edited, synced from an older app, or both.
+ * unknown at its default and everything stored made safe to use: a tile
+ * or card point that isn't two finite numbers is dropped (the tile falls
+ * back to its hotspot, the card to its stack), the rest are clamped onto
+ * the screen; a screen's own cards missing a field take the shared
+ * cards'. Never throws — the config may have been hand-edited, synced
+ * from an older app, or both.
  */
 export function readClearSettings(config: Partial<RoomConfig> | null | undefined): ClearSettings {
-  const tiles: Record<string, ClearPoint> = {}
-  const stored = config?.clearTiles
-  if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
-    for (const [id, point] of Object.entries(stored as Record<string, unknown>)) {
-      if (!point || typeof point !== 'object') continue
-      const { x, y } = point as { x?: unknown; y?: unknown }
-      if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) continue
-      tiles[id] = { x: clampPercent(x), y: clampPercent(y) }
+  const cards = readCards(
+    {
+      side: config?.clearCardsSide,
+      stack: config?.clearCardsStack,
+      order: config?.clearCardOrder,
+      points: config?.clearCardPoints,
+    },
+    { side: CLEAR_DEFAULTS.cardsSide, stack: CLEAR_DEFAULTS.cardsSide, order: [], hidden: [], points: {} },
+  )
+  const screenCards: Record<string, CardLayout> = {}
+  const storedScreens = config?.clearScreenCards
+  if (isRecord(storedScreens)) {
+    for (const [monitor, entry] of Object.entries(storedScreens)) {
+      if (monitor && isRecord(entry)) screenCards[monitor] = readCards(entry, cards)
     }
   }
   return {
     background: oneOf(config?.background, BACKGROUNDS, CLEAR_DEFAULTS.background),
     layout: oneOf(config?.clearLayout, LAYOUTS, CLEAR_DEFAULTS.layout),
     dockEdge: oneOf(config?.clearDockEdge, DOCK_EDGES, CLEAR_DEFAULTS.dockEdge),
-    cardsSide: oneOf(config?.clearCardsSide, CARDS_SIDES, CLEAR_DEFAULTS.cardsSide),
-    tiles,
+    tiles: readPoints(config?.clearTiles),
+    cards,
+    screens: oneOf(config?.clearScreens, SCREENS, CLEAR_DEFAULTS.screens),
+    screenCards,
+  }
+}
+
+/**
+ * The widget cards of the screen this page is on — `monitor` is its key
+ * when the desktop app said which (never in a browser tab, Wallpaper
+ * Engine or the app's window): that screen's own when each screen has its
+ * own and it has some, otherwise the cards every screen shares.
+ */
+export function screenCards(settings: ClearSettings, monitor: string | undefined): CardLayout {
+  const own = monitor && Object.hasOwn(settings.screenCards, monitor) ? settings.screenCards[monitor] : undefined
+  return settings.screens === 'each' && own ? own : settings.cards
+}
+
+/**
+ * The cards to show, in order, out of the cards there are now (the clock
+ * card and the shown modules, in module order — see tileTargets): those
+ * the stored order names first, as it orders them; then the rest — a
+ * module shown since, or new — in module order. Hidden ones are left out.
+ */
+export function cardOrder(cards: string[], order: string[], hidden: string[] = []): string[] {
+  const unplaced = new Set(cards.filter((id) => !hidden.includes(id)))
+  // `delete` answers whether it was there: names that aren't cards (any more), or twice, drop out.
+  const ordered = order.filter((id) => unplaced.delete(id))
+  return [...ordered, ...cards.filter((id) => unplaced.has(id))]
+}
+
+/** `cards` with a new side. Picking Free keeps the side they were stacked on, for the cards not placed yet. */
+export function withCardsSide(cards: CardLayout, side: CardsSide): CardLayout {
+  return { ...cards, side, stack: side === 'free' ? cards.stack : side }
+}
+
+/**
+ * The config change that applies `change` to this screen's cards and
+ * writes them where they belong: this screen's own when each screen has
+ * its own (its first change starts it as a copy of the shared cards),
+ * otherwise the cards every screen shares.
+ */
+export function cardsPatch(
+  config: Partial<RoomConfig> | null | undefined,
+  monitor: string | undefined,
+  change: (cards: CardLayout) => CardLayout,
+): Partial<RoomConfig> {
+  const settings = readClearSettings(config)
+  const next = change(screenCards(settings, monitor))
+  if (settings.screens === 'each' && monitor) return { clearScreenCards: { ...settings.screenCards, [monitor]: next } }
+  return {
+    clearCardsSide: next.side,
+    clearCardsStack: next.stack,
+    clearCardOrder: next.order,
+    clearCardPoints: next.points,
+  }
+}
+
+/**
+ * The screens' own cards an editor on `monitor` saves: its own screen's
+ * from its draft, every other screen's as stored now — another screen's
+ * editor may have saved since this one opened, and saving the whole draft
+ * would put that screen back the way it was.
+ */
+export function screenCardsToSave(
+  draft: Partial<RoomConfig>,
+  latest: Partial<RoomConfig> | null | undefined,
+  monitor: string | undefined,
+): Record<string, ClearScreenCards> {
+  const stored = readClearSettings(latest).screenCards
+  const drafted = readClearSettings(draft).screenCards
+  return monitor && Object.hasOwn(drafted, monitor) ? { ...stored, [monitor]: drafted[monitor] } : stored
+}
+
+/** A rectangle on screen, in CSS pixels. */
+export interface Rect {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/**
+ * The point (see ClearPoint) of a free card laid out at `card` inside the
+ * cards' `area`: how far along its spare width and spare height it sits,
+ * clamped so the whole card stays inside. For a card being dragged, and
+ * for one never dragged — where it sits in the stack is where it starts.
+ */
+export function freePoint(card: Rect, area: Rect): ClearPoint {
+  const share = (offset: number, spare: number) => (spare > 0 ? clampPercent((offset / spare) * 100) : 0)
+  return {
+    x: share(card.left - area.left, area.width - card.width),
+    y: share(card.top - area.top, area.height - card.height),
   }
 }
 
@@ -137,12 +294,16 @@ export function tilePositions(
   return positions
 }
 
-/** A keyboard nudge of a focused tile (percent of the box), kept on screen. */
+/** A keyboard nudge of a focused tile or free card (percent), kept on screen. */
 export function nudge(point: ClearPoint, dx: number, dy: number): ClearPoint {
   return { x: clampPercent(point.x + dx), y: clampPercent(point.y + dy) }
 }
 
-/** The clock tile and the shown modules, in the order the room lists them (and digits open them). */
+/**
+ * The clock and the shown modules in module order — the order the digits
+ * open them, the tiles' and the dock's order, and the cards' until they
+ * are reordered.
+ */
 export function tileTargets(moduleIds: string[]): string[] {
   return [DASHBOARD_TARGET, ...moduleIds]
 }

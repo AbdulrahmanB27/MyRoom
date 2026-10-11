@@ -62,6 +62,12 @@ export function useWallpaperEngineBridge(storage: StorageInterface): void {
       // see-through: the desktop's own wallpaper is behind the page.
       const seeThrough = properties.seethrough?.value
       if (typeof seeThrough === 'boolean') useWeOverrides.getState().setSeeThrough(seeThrough)
+      // Also only from the desktop app: which monitor this layer is on, so
+      // each screen can keep widget cards of its own.
+      const monitorKey = properties.monitorkey?.value
+      if (typeof monitorKey === 'string') useWeOverrides.getState().setMonitor({ key: monitorKey || undefined })
+      const monitorName = properties.monitorname?.value
+      if (typeof monitorName === 'string') useWeOverrides.getState().setMonitor({ name: monitorName || undefined })
 
       const showClock = properties.showclock?.value
       if (typeof showClock === 'boolean') useWeOverrides.getState().setShowClock(showClock)

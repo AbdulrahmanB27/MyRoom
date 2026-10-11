@@ -248,7 +248,8 @@ hotspots), weather, day phases, overlays. `RoomEditor` is the editor's
 frame and toolbar for both looks, `RoomControls` the global controls,
 `RoomStyleFields` the background/layout/side choices shared by Settings
 and the editor. `clear/` is clear mode: `clearLayout.ts` (pure:
-settings repair, tile geometry, unit-tested), `useClearBackdrop` (what
+settings repair, tile geometry, the widget cards' order, free places and
+per-screen resolution, unit-tested), `useClearBackdrop` (what
 is behind the modules on this surface — see-through, the desktop
 picture from the companion via `core/storage/desktopPicture.ts`, or a
 quiet gradient — marked on `<html data-backdrop>`), `ClearBackdrop`,
