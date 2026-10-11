@@ -19,7 +19,8 @@ getrandom = "0.3"
 # Live-wallpaper mode (src/wallpaper.rs): the desktop's WorkerW layer,
 # low-level input hooks, Explorer's icon hit-test, the display going
 # off and on (GUID_CONSOLE_DISPLAY_STATE), and the session's lock state
-# (WTSQuerySessionInformation). The companion
+# (WTSQuerySessionInformation), and which program a window that kept the
+# keyboard belongs to and whether it runs as administrator. The companion
 # (src/server.rs): this PC's name and network adapters, retiring a listener on a
 # rebind, and the elevated firewall helper. Already in the tree.
 windows-sys = { version = "0.61", features = [
@@ -29,6 +30,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_NetworkManagement_IpHelper",
   "Win32_NetworkManagement_Ndis",
   "Win32_Networking_WinSock",
+  "Win32_Security",
   "Win32_System_Diagnostics_Debug",
   "Win32_System_LibraryLoader",
   "Win32_System_Memory",

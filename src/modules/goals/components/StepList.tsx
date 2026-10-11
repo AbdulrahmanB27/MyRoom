@@ -6,6 +6,7 @@ import { Button, Input } from '@/design/components'
 import { cn } from '@/design/cn'
 import { useGoalsService } from '../hooks/useGoals'
 import { asPercent, countSteps, type StepNode } from '../services/steps'
+import { confirmAction } from '@/design/dialogs'
 
 const actionClass =
   'flex size-7 items-center justify-center rounded-control text-ink-soft/60 transition-colors duration-150 hover:bg-surface-2 hover:text-ink disabled:opacity-30'
@@ -135,10 +136,12 @@ function StepRow({ goalId, node, editable, isFirst, isLast, onChanged }: {
 
   async function remove() {
     const inside = countSteps(children)
-    const question = inside
-      ? `Delete "${step.title}" and its ${inside} sub-step${inside === 1 ? '' : 's'}?`
-      : `Delete "${step.title}"?`
-    if (!window.confirm(question)) return
+    const yes = await confirmAction({
+      title: `Delete "${step.title}"?`,
+      message: inside ? `Its ${inside} sub-step${inside === 1 ? '' : 's'} go${inside === 1 ? 'es' : ''} with it.` : undefined,
+      confirmLabel: 'Delete',
+    })
+    if (!yes) return
     await service.deleteMilestone(step.id)
     onChanged()
   }

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { QuoteList } from '../components/QuoteList'
 import { useQuotesService } from '../hooks/useQuotes'
+import { confirmAction } from '@/design/dialogs'
 
 export function QuotesArchivedView() {
   const service = useQuotesService()
@@ -37,7 +38,12 @@ export function QuotesArchivedView() {
             data-tip="Delete permanently — can't be undone" data-tip-align="end"
             aria-label="Delete quote permanently"
             onClick={async () => {
-              if (window.confirm('Delete this quote permanently? This cannot be undone.')) {
+              const yes = await confirmAction({
+                title: 'Delete this quote for good?',
+                message: "This can't be undone.",
+                confirmLabel: 'Delete',
+              })
+              if (yes) {
                 await service.deleteQuote(quote.id)
                 refresh()
               }

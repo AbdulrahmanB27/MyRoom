@@ -17,6 +17,7 @@ import { RoomSection } from './RoomSection'
 import { SyncCard } from './SyncCard'
 import type { AppSettings, ExportBundle, WallpaperMargins } from '@/core/types'
 import { DEFAULT_APP_SETTINGS } from '@/core/types'
+import { showNotice } from '@/design/dialogs'
 
 const CONFIRM_WORD = 'erase'
 
@@ -164,7 +165,7 @@ export function SettingsView() {
       await storage.importData(bundle, 'merge')
       window.location.reload()
     } catch (error) {
-      window.alert(`Import failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+      await showNotice('Import failed', error instanceof Error ? error.message : 'Something went wrong reading that file.')
       setBusy(false)
     }
   }

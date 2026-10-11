@@ -11,6 +11,7 @@ import { RoomStageEditor } from './RoomStageEditor'
 import { RoomStyleFields } from './RoomStyleFields'
 import { FULL_SCENE_KINDS, type WeatherKind } from './WeatherLayer'
 import type { RoomBackground, RoomConfig } from './roomConfig'
+import { showNotice } from '@/design/dialogs'
 
 const PHASES: DayPhase[] = ['day', 'dusk', 'night']
 
@@ -122,7 +123,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
   function handleUpload(file: File) {
     const isVideo = file.type.startsWith('video/')
     if (isVideo && file.size > 80 * 1024 * 1024) {
-      window.alert('Video wallpapers up to ~80 MB are supported — try a shorter or more compressed loop.')
+      void showNotice('That video is too big', 'Video wallpapers up to about 80 MB work — try a shorter or more compressed loop.')
       return
     }
     const reader = new FileReader()
@@ -146,7 +147,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
         const video = document.createElement('video')
         video.onloadedmetadata = () =>
           apply(video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 16 / 9, 'video')
-        video.onerror = () => window.alert('Could not read that video file.')
+        video.onerror = () => void showNotice('Could not read that video file')
         video.src = dataUrl
       } else {
         const image = new Image()

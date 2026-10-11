@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { TaskList } from '../components/TaskList'
 import { useTasksList } from '../hooks/useTasks'
+import { confirmAction } from '@/design/dialogs'
 
 /** Reached from Done (the Done tab stays lit here). */
 export function TasksArchivedView() {
@@ -40,7 +41,12 @@ export function TasksArchivedView() {
               data-tip="Delete permanently — can't be undone" data-tip-align="end"
               aria-label="Delete task permanently"
               onClick={async () => {
-                if (window.confirm(`Delete "${task.title}" permanently? This cannot be undone.`)) {
+                const yes = await confirmAction({
+                  title: `Delete "${task.title}" for good?`,
+                  message: "This can't be undone.",
+                  confirmLabel: 'Delete',
+                })
+                if (yes) {
                   await service.deleteTask(task.id)
                   refresh()
                 }

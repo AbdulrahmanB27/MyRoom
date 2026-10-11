@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { Button } from '@/design/components'
 import type { ExportBundle, ModuleManifest } from '@/core/types'
+import { showNotice } from '@/design/dialogs'
 
 /**
  * Generic export/import for a module's collections. Works in every shell
@@ -39,7 +40,7 @@ export function ExportImportButtons({ module }: { module: ModuleManifest }) {
       await storage.importData(bundle, 'merge')
       window.location.reload()
     } catch (error) {
-      window.alert(`Import failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+      await showNotice('Import failed', error instanceof Error ? error.message : 'Something went wrong reading that file.')
     } finally {
       setBusy(false)
     }

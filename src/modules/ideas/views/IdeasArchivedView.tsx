@@ -1,6 +1,7 @@
 import { ArchiveRestore, Trash2 } from 'lucide-react'
 import { IdeaList } from '../components/IdeaList'
 import { useIdeasList } from '../hooks/useIdeas'
+import { confirmAction } from '@/design/dialogs'
 
 export function IdeasArchivedView() {
   const { ideas, refresh, service } = useIdeasList({ view: 'archived', sort: 'updated' })
@@ -29,7 +30,12 @@ export function IdeasArchivedView() {
             data-tip="Delete permanently — can't be undone" data-tip-align="end"
             aria-label="Delete idea permanently"
             onClick={async () => {
-              if (window.confirm(`Delete "${idea.title}" permanently? This cannot be undone.`)) {
+              const yes = await confirmAction({
+                title: `Delete "${idea.title}" for good?`,
+                message: "This can't be undone.",
+                confirmLabel: 'Delete',
+              })
+              if (yes) {
                 await service.deleteIdea(idea.id)
                 refresh()
               }

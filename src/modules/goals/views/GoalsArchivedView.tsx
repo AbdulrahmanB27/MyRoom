@@ -4,6 +4,7 @@ import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { EmptyState } from '@/design/components'
 import { GoalCard } from '../components/GoalCard'
 import { useGoalsService } from '../hooks/useGoals'
+import { confirmAction } from '@/design/dialogs'
 
 export function GoalsArchivedView() {
   const service = useGoalsService()
@@ -49,11 +50,12 @@ export function GoalsArchivedView() {
                 data-tip="Delete permanently — can't be undone" data-tip-align="end"
                 aria-label="Delete goal permanently"
                 onClick={async () => {
-                  if (
-                    window.confirm(
-                      `Delete "${summary.goal.title}" and its steps permanently? This cannot be undone.`,
-                    )
-                  ) {
+                  const yes = await confirmAction({
+                    title: `Delete "${summary.goal.title}" for good?`,
+                    message: "Its steps go with it. This can't be undone.",
+                    confirmLabel: 'Delete',
+                  })
+                  if (yes) {
                     await service.deleteGoal(summary.goal.id)
                     refresh()
                   }

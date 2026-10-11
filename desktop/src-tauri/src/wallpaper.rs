@@ -111,7 +111,7 @@ use std::{
     mem,
     ptr,
     sync::{
-        atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, Ordering},
         Arc, Mutex, Once,
     },
     thread,
@@ -147,6 +147,7 @@ use windows::Win32::{
 use windows_core::{Interface, BOOL, HSTRING, PCWSTR, PWSTR};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+    Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY},
     Graphics::{
         Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
         Gdi::{
@@ -172,7 +173,10 @@ use windows_sys::Win32::{
         StationsAndDesktops::{CloseDesktop, OpenInputDesktop, DESKTOP_READOBJECTS},
         SystemServices::GUID_CONSOLE_DISPLAY_STATE,
         SystemInformation::GetTickCount64,
-        Threading::{GetCurrentThreadId, OpenProcess, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE},
+        Threading::{
+            GetCurrentThreadId, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+            PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
+        },
     },
     UI::{
         Input::{
@@ -2632,11 +2636,24 @@ unsafe fn check_hooks() {
         ask_rehook(Rehook::PressMissed);
     } else if missed(raw_key, KEY_HOOK_AT.load(Ordering::SeqCst), acted, now) && ROOM_HAS_KEYS.load(Ordering::SeqCst) {
         WATCH_ACTED_AT.store(now, Ordering::SeqCst);
-        if GetForegroundWindow().is_null() {
+        let front = GetAncestor(GetForegroundWindow(), GA_ROOT);
+        if front.is_null() {
             log("keys typed for the room went nowhere (nothing in front); the desktop was handed the keyboard");
             desktop_takes_keyboard();
-        } else {
+        } else if desktop_in_front(front) {
             ask_rehook(Rehook::KeysMissed);
+        } else if front as isize == FRONT_AT_CLICK.load(Ordering::SeqCst) {
+            // A window the hook can't hear (an app running as administrator)
+            // had the keyboard when the room was clicked, and kept it.
+            log(&format!("keys typed for the room went to {}, which kept the keyboard through the click", describe_window(front)));
+            desktop_takes_keyboard();
+        } else if let Ok(guard) = STATE.try_lock() {
+            // The owner went to it since: the keys are its.
+            if let Some(state) = guard.as_ref() {
+                state.release_keys(&format!("{} came to the front", describe_window(front)));
+            }
+        } else {
+            ROOM_HAS_KEYS.store(false, Ordering::SeqCst);
         }
     }
 }
@@ -3547,6 +3564,11 @@ fn watch_page(window: &WebviewWindow, index: usize, generation: u32) {
         if let Ok(settings) = core.Settings().and_then(|settings| settings.cast::<ICoreWebView2Settings4>()) {
             let _ = settings.SetIsPasswordAutosaveEnabled(false);
             let _ = settings.SetIsGeneralAutofillEnabled(false);
+            // No browser alert / confirm boxes either: they open as windows of
+            // their own that the hooks never reach, so one sat on the desktop
+            // unanswerable. The page asks in its own dialogs; a stray
+            // `confirm()` now simply answers no.
+            let _ = settings.SetAreDefaultScriptDialogsEnabled(false);
         }
         let heard = DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
             let Some(args) = args else { return Ok(()) };
@@ -4521,8 +4543,18 @@ unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) -> bool {
 /// keys then pass through the hook again (and `keep_from_explorer` keeps
 /// them off the icons). The press has been processed by the time its
 /// release arrives, so this runs on the release.
+///
+/// Sometimes another window is still in front after the click — it kept
+/// the keyboard. If that window belongs to an app running as administrator
+/// Windows keeps its keystrokes from our hook altogether: typing on the
+/// room did nothing, the watch's re-installed hooks heard nothing either,
+/// and only opening MyRoom's own window (which moves the focus) helped.
+/// So any window but the desktop is taken from too; the click that just
+/// went to our catcher is what lets us.
 unsafe fn desktop_takes_keyboard() {
-    if !GetForegroundWindow().is_null() {
+    let front = GetAncestor(GetForegroundWindow(), GA_ROOT);
+    FRONT_AT_CLICK.store(front as isize, Ordering::SeqCst);
+    if !front.is_null() && desktop_in_front(front) {
         return;
     }
     let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
@@ -4530,9 +4562,65 @@ unsafe fn desktop_takes_keyboard() {
         return;
     }
     let taken = SetForegroundWindow(progman) != 0;
-    if DEBUG_INPUT.load(Ordering::SeqCst) {
+    if taken {
+        FRONT_AT_CLICK.store(progman as isize, Ordering::SeqCst);
+    }
+    if !front.is_null() {
+        log(&format!("{} still had the keyboard after a click on the room; desktop given it: {taken}", describe_window(front)));
+    } else if DEBUG_INPUT.load(Ordering::SeqCst) {
         log(&format!("nothing in front after the click; desktop given the keyboard: {taken}"));
     }
+}
+
+/// What was in front (its root) when the room last took the keyboard: the
+/// watch tells a window that kept the keyboard through the click from one
+/// the owner switched to afterwards.
+static FRONT_AT_CLICK: AtomicIsize = AtomicIsize::new(0);
+
+/// A window for the log: its class, its program, and whether that program
+/// runs as administrator — keys typed into such a window never reach our
+/// hook (Windows keeps lesser programs out of its input).
+fn describe_window(hwnd: HWND) -> String {
+    if hwnd.is_null() {
+        return "no window".into();
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+    let (program, elevated) = unsafe { program_of(pid) };
+    let rights = match elevated {
+        Some(true) => ", as administrator",
+        Some(false) => "",
+        None => ", rights unknown",
+    };
+    format!("{} ({}{rights})", class_name(hwnd), program.unwrap_or_else(|| format!("process {pid}")))
+}
+
+/// A process's program file name and whether it runs elevated (`None`
+/// where Windows won't say).
+unsafe fn program_of(pid: u32) -> (Option<String>, Option<bool>) {
+    let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+    if process.is_null() {
+        return (None, None);
+    }
+    let mut path = [0u16; 260];
+    let mut length = path.len() as u32;
+    let program = (QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut length) != 0).then(|| {
+        let full = String::from_utf16_lossy(&path[..length as usize]);
+        full.rsplit('\\').next().unwrap_or(&full).to_string()
+    });
+    let mut token: HANDLE = ptr::null_mut();
+    let mut elevated = None;
+    if OpenProcessToken(process, TOKEN_QUERY, &mut token) != 0 {
+        let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
+        let mut size = 0u32;
+        let wanted = mem::size_of::<TOKEN_ELEVATION>() as u32;
+        if GetTokenInformation(token, TokenElevation, (&mut elevation as *mut TOKEN_ELEVATION).cast(), wanted, &mut size) != 0 {
+            elevated = Some(elevation.TokenIsElevated != 0);
+        }
+        CloseHandle(token);
+    }
+    CloseHandle(process);
+    (program, elevated)
 }
 
 unsafe extern "system" fn key_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -4796,6 +4884,14 @@ mod tests {
         assert_eq!(press_owner(true, Under::Room), PressOwner::Room { catch: true });
         assert_eq!(press_owner(true, Under::Text), PressOwner::Room { catch: true });
         assert_eq!(press_owner(true, Under::Unknown), PressOwner::Room { catch: false });
+    }
+
+    #[test]
+    fn a_window_in_the_log_says_whose_it_is() {
+        assert_eq!(describe_window(ptr::null_mut()), "no window");
+        let (program, elevated) = unsafe { program_of(std::process::id()) };
+        assert!(program.is_some_and(|name| name.ends_with(".exe") && !name.contains('\\')), "a bare file name");
+        assert!(elevated.is_some(), "a process may always ask about itself");
     }
 
     #[test]
