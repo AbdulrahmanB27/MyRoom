@@ -478,6 +478,18 @@ struct Layer {
     /// A monitor rectangle unlike `rect`, and for how many ticks in a row
     /// it has been seen (see `reshape_settled`).
     reshaped: Option<(RECT, u8)>,
+    /// The monitor, as its page is told (see `layer_push`).
+    screen: Option<Screen>,
+}
+
+/// Which monitor a layer is on, as its page hears it: the key the monitor
+/// is remembered by (`monitor_key`) and the name the tray gives it. The
+/// room keeps a screen's own widget cards under that key, so it has to
+/// outlive Windows renumbering its displays.
+#[derive(Clone, Debug)]
+struct Screen {
+    key: String,
+    name: String,
 }
 
 impl Layer {
@@ -973,17 +985,32 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
     }
     let worker = desktop_worker().map_err(AttachError::Desktop)?;
     let monitors = app.available_monitors().map_err(|error| AttachError::Desktop(error.to_string()))?;
+    let primary = app.primary_monitor().ok().flatten().and_then(|monitor| monitor.name().cloned());
     let wanted = |monitor: &tauri::Monitor| match chosen {
         None => true,
         Some(names) => monitor.name().is_some_and(|name| monitor_chosen(names, name)),
     };
-    let monitors: Vec<_> = monitors.into_iter().filter(wanted).collect();
+    // Numbered among all the monitors, not just the chosen ones: the page
+    // names its screen the way the tray's Wallpaper on list does.
+    let monitors: Vec<_> = monitors
+        .into_iter()
+        .enumerate()
+        .filter(|(_, monitor)| wanted(monitor))
+        .map(|(number, monitor)| {
+            let size = *monitor.size();
+            let screen = monitor.name().map(|name| Screen {
+                key: monitor_key(name),
+                name: monitor_label(number + 1, size.width, size.height, primary.as_ref() == Some(name)),
+            });
+            (monitor, screen)
+        })
+        .collect();
     watch_display();
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst);
     FRAME_LOST.store(0, Ordering::SeqCst);
     let mut layers: Vec<Layer> = Vec::new();
-    for (index, monitor) in monitors.iter().enumerate() {
-        match make_layer(app, monitor, index, generation, worker) {
+    for (index, (monitor, screen)) in monitors.iter().enumerate() {
+        match make_layer(app, monitor, screen.clone(), index, generation, worker) {
             Ok(layer) => layers.push(layer),
             Err(error) => {
                 // The windows made so far would sit in the WorkerW with no
@@ -998,7 +1025,7 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
         }
     }
     log(&format!("attaching {} monitor(s) to WorkerW {worker:#x}", layers.len()));
-    for (layer, monitor) in layers.iter().zip(&monitors) {
+    for (layer, (monitor, _)) in layers.iter().zip(&monitors) {
         let (rect, work) = (layer.rect, layer.work);
         log(&format!(
             "{} ({}): window {:#x} at ({},{}) {}x{} insets {}/{}/{}/{}",
@@ -1120,6 +1147,7 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
 fn make_layer(
     app: &AppHandle,
     monitor: &tauri::Monitor,
+    screen: Option<Screen>,
     index: usize,
     generation: u32,
     worker: isize,
@@ -1143,7 +1171,7 @@ fn make_layer(
         right: work.position.x + work.size.width as i32,
         bottom: work.position.y + work.size.height as i32,
     };
-    let layer_properties = layer_push(&monitor_rect, &work_rect, scale);
+    let layer_properties = layer_push(&monitor_rect, &work_rect, scale, screen.as_ref());
     let gate = Arc::new(Gate::default());
     let load_gate = gate.clone();
 
@@ -1227,6 +1255,7 @@ fn make_layer(
         seen: Finding::Room,
         keys_sent: Arc::new(AtomicU32::new(0)),
         reshaped: None,
+        screen,
     })
 }
 
@@ -1319,7 +1348,7 @@ fn power_tick(generation: u32, ticks: &mut Ticks) -> Option<Vec<Probe>> {
                 ));
             } else if same_rect(&rect, &layer.rect) && !same_rect(&work, &layer.work) {
                 layer.work = work;
-                let _ = layer.window.eval(&layer_push(&rect, &work, layer.scale));
+                let _ = layer.window.eval(&layer_push(&rect, &work, layer.scale, layer.screen.as_ref()));
                 log(&format!("{}: insets now {}/{}/{}/{}", layer.window.label(), work.top - rect.top, rect.right - work.right, rect.bottom - work.bottom, work.left - rect.left));
             }
         }
@@ -2889,6 +2918,13 @@ pub fn monitor_key(device: &str) -> String {
     monitor_id(device).unwrap_or_else(|| device.to_string())
 }
 
+/// What a monitor is called — in the tray's Wallpaper on list and on the
+/// room's own editor ("This screen — Monitor 2 · 2560×1440"), so the two
+/// always agree. `number` counts from 1 in Windows' monitor order.
+pub fn monitor_label(number: usize, width: u32, height: u32, primary: bool) -> String {
+    format!("Monitor {number} · {width}×{height}{}", if primary { " (primary)" } else { "" })
+}
+
 /// Whether a remembered list names this monitor — by identity, or by the
 /// slot name that a list written before identities would hold.
 pub fn monitor_chosen(list: &[String], device: &str) -> bool {
@@ -2909,16 +2945,21 @@ unsafe fn monitor_of(hwnd: isize) -> Option<(RECT, RECT)> {
 
 /// What the page is told about its layer, through the Wallpaper Engine
 /// property bridge: the strips the taskbar and app bars cover on each
-/// side (CSS pixels), and that the layer is see-through — Windows' own
+/// side (CSS pixels), that the layer is see-through — Windows' own
 /// wallpaper shows wherever the page paints nothing (see `make_layer`), so
-/// clear mode draws no backdrop of its own. On every page load, and again
-/// whenever the work area changes.
-fn layer_push(rect: &RECT, work: &RECT, scale: f64) -> String {
+/// clear mode draws no backdrop of its own — and which monitor it is on
+/// (`Screen`), so each screen can keep widget cards of its own. On every
+/// page load, and again whenever the work area changes.
+fn layer_push(rect: &RECT, work: &RECT, scale: f64, screen: Option<&Screen>) -> String {
     let css = |pixels: i32| (pixels as f64 / scale).round().max(0.0);
+    // JSON strings are JS strings: the device id's backslashes arrive intact.
+    let screen = screen.map_or(String::new(), |screen| {
+        format!(", monitorkey: {{ value: {} }}, monitorname: {{ value: {} }}", json!(screen.key), json!(screen.name))
+    });
     format!(
         "window.wallpaperPropertyListener && window.wallpaperPropertyListener.applyUserProperties({{ \
          insettop: {{ value: {} }}, insetright: {{ value: {} }}, insetbottom: {{ value: {} }}, insetleft: {{ value: {} }}, \
-         seethrough: {{ value: true }} }})",
+         seethrough: {{ value: true }}{screen} }})",
         css(work.top - rect.top),
         css(rect.right - work.right),
         css(rect.bottom - work.bottom),
@@ -5472,13 +5513,35 @@ mod tests {
     #[test]
     fn every_page_hears_its_insets_and_that_it_is_see_through() {
         // The owner's monitor at 200%: a 76 px bar on top, the 96 px taskbar below.
-        let pushed = layer_push(&rect(0, 0, 2880, 1800), &rect(0, 76, 2880, 1704), 2.0);
+        let pushed = layer_push(&rect(0, 0, 2880, 1800), &rect(0, 76, 2880, 1704), 2.0, None);
         assert_eq!(
             pushed,
             "window.wallpaperPropertyListener && window.wallpaperPropertyListener.applyUserProperties({ \
              insettop: { value: 38 }, insetright: { value: 0 }, insetbottom: { value: 48 }, insetleft: { value: 0 }, \
              seethrough: { value: true } })"
         );
+    }
+
+    #[test]
+    fn every_page_hears_which_monitor_it_is_on() {
+        let screen = Screen {
+            key: r"\\?\DISPLAY#DEL41A8#5&2b3c4d&0&UID4357#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}".into(),
+            name: monitor_label(2, 2560, 1440, false),
+        };
+        let pushed = layer_push(&rect(2880, 0, 5440, 1440), &rect(2880, 0, 5440, 1392), 1.0, Some(&screen));
+        assert_eq!(
+            pushed,
+            r#"window.wallpaperPropertyListener && window.wallpaperPropertyListener.applyUserProperties({ insettop: { value: 0 }, insetright: { value: 0 }, insetbottom: { value: 48 }, insetleft: { value: 0 }, seethrough: { value: true }, monitorkey: { value: "\\\\?\\DISPLAY#DEL41A8#5&2b3c4d&0&UID4357#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}" }, monitorname: { value: "Monitor 2 · 2560×1440" } })"#
+        );
+        // A name with a quote in it still makes one string, not broken script.
+        let odd = Screen { key: "DISPLAY\"1".into(), name: "x".into() };
+        assert!(layer_push(&rect(0, 0, 10, 10), &rect(0, 0, 10, 10), 1.0, Some(&odd)).contains(r#"{ value: "DISPLAY\"1" }"#));
+    }
+
+    #[test]
+    fn a_monitor_is_called_what_the_tray_calls_it() {
+        assert_eq!(monitor_label(2, 2560, 1440, false), "Monitor 2 · 2560×1440");
+        assert_eq!(monitor_label(1, 2880, 1800, true), "Monitor 1 · 2880×1800 (primary)");
     }
 
     #[test]

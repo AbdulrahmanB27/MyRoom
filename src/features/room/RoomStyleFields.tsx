@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Select } from '@/design/components'
 import type { ClearSettings } from './clear/clearLayout'
-import type { ClearLayout, RoomConfig } from './roomConfig'
+import type { CardsSide, ClearLayout, RoomConfig } from './roomConfig'
 
 const LAYOUT_DESCRIPTIONS: Record<ClearLayout, string> = {
   tiles: 'A small glass tile per module. Move them in the room editor (pencil).',
@@ -9,12 +9,20 @@ const LAYOUT_DESCRIPTIONS: Record<ClearLayout, string> = {
   cards: "Live cards with each module's summary, like desktop widgets.",
 }
 
-type StyleValue = Pick<ClearSettings, 'background' | 'layout' | 'dockEdge' | 'cardsSide'>
+const SIDE_DESCRIPTIONS: Record<CardsSide, string> = {
+  left: 'Stacked down the left, more wrapping inward. Drag them into your order in the room editor (pencil).',
+  right: 'Stacked down the right, more wrapping inward. Drag them into your order in the room editor (pencil).',
+  free: 'Each card wherever you drag it in the room editor (pencil) — until then, where it was stacked.',
+}
+
+type StyleValue = Pick<ClearSettings, 'background' | 'layout' | 'dockEdge' | 'cards'>
 
 export interface RoomStyleFieldsProps {
   value: StyleValue
   /** Only the fields that changed; flat, so a partial write is safe. */
   onChange: (patch: Partial<RoomConfig>) => void
+  /** The cards' side: for the cards in `value`, which may be one screen's own (see cardsPatch). */
+  onCardsSide: (side: CardsSide) => void
   /** 'light': Settings rows with explanations. 'dark': compact selects in the room editor's toolbar. */
   tone: 'light' | 'dark'
   disabled?: boolean
@@ -30,7 +38,14 @@ export interface RoomStyleFieldsProps {
  * side — as one set of choices, shared by Settings → Room and the room
  * editor's toolbar so the two never drift apart.
  */
-export function RoomStyleFields({ value, onChange, tone, disabled, backgroundNote }: RoomStyleFieldsProps) {
+export function RoomStyleFields({
+  value,
+  onChange,
+  onCardsSide,
+  tone,
+  disabled,
+  backgroundNote,
+}: RoomStyleFieldsProps) {
   const clear = value.background === 'clear'
   const background = backgroundNote ? (
     <span className="text-xs text-room-ink/70">{backgroundNote}</span>
@@ -75,14 +90,15 @@ export function RoomStyleFields({ value, onChange, tone, disabled, backgroundNot
       </Select>
     ) : value.layout === 'cards' ? (
       <Select
-        value={value.cardsSide}
-        onChange={(event) => onChange({ clearCardsSide: event.target.value as RoomConfig['clearCardsSide'] })}
+        value={value.cards.side}
+        onChange={(event) => onCardsSide(event.target.value as CardsSide)}
         aria-label="Card side"
         tone={tone}
         disabled={disabled}
       >
         <option value="left">Left side</option>
         <option value="right">Right side</option>
+        <option value="free">Free</option>
       </Select>
     ) : null
 
@@ -109,9 +125,7 @@ export function RoomStyleFields({ value, onChange, tone, disabled, backgroundNot
       {clear && side && (
         <Row
           title={value.layout === 'dock' ? 'Dock side' : 'Card side'}
-          description={
-            value.layout === 'dock' ? 'The edge the dock sits on.' : 'The side the cards stack on; more wrap inward.'
-          }
+          description={value.layout === 'dock' ? 'The edge the dock sits on.' : SIDE_DESCRIPTIONS[value.cards.side]}
         >
           {side}
         </Row>

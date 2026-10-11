@@ -4,7 +4,7 @@ import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { useWeOverrides } from '@/core/we/weOverrides'
 import { Panel } from '@/design/components'
-import { readClearSettings } from '@/features/room/clear/clearLayout'
+import { cardsPatch, readClearSettings, screenCards, withCardsSide } from '@/features/room/clear/clearLayout'
 import { useClearBackdrop, type ClearBackdropState } from '@/features/room/clear/useClearBackdrop'
 import { loadRoomConfig, updateRoomConfig, useRoomConfig } from '@/features/room/roomConfigStore'
 import { RoomStyleFields } from '@/features/room/RoomStyleFields'
@@ -48,6 +48,7 @@ export function RoomSection() {
   const storage = useStorage()
   const config = useRoomConfig((state) => state.config)
   const weBackground = useWeOverrides((state) => state.background)
+  const monitorKey = useWeOverrides((state) => state.monitorKey)
 
   // In simple mode no room keeps the store fresh: read it here, and again
   // when another window saves it.
@@ -62,9 +63,13 @@ export function RoomSection() {
       <h3 className="mb-1 text-sm font-semibold">Room</h3>
       <RoomStyleFields
         tone="light"
-        value={settings}
+        // On a desktop-app wallpaper whose screens each have their own cards, the side is this screen's.
+        value={{ ...settings, cards: screenCards(settings, monitorKey) }}
         disabled={config === null}
         onChange={(patch) => void updateRoomConfig(storage, patch)}
+        onCardsSide={(side) =>
+          void updateRoomConfig(storage, cardsPatch(config, monitorKey, (cards) => withCardsSide(cards, side)))
+        }
       />
       {settings.background === 'clear' && <BackdropStatus />}
       {weBackground && (
