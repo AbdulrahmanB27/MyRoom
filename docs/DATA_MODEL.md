@@ -175,6 +175,33 @@ Fields:
 - `updatedAt`
 - `archived`
 
+### Calendar Module
+#### `CalendarEvent`
+Collection `calendar.events`. A day that matters, on local calendar days:
+`date` (and `endDate` for a run of days) are local `'YYYY-MM-DD'` keys;
+times are `'HH:MM'` and only on events that aren't all day. A repeating
+event is stored once, at its first occurrence — occurrences are worked
+out, never stored (docs/modules/CALENDAR_MODULE_SPEC.md).
+
+Fields:
+
+- `id`
+- `userId`
+- `title`
+- `date`
+- `endDate` (optional)
+- `allDay`
+- `startTime` (optional)
+- `endTime` (optional)
+- `notes`
+- `color`
+- `repeat` (`none` / `weekly` / `monthly` / `yearly`)
+- `countdown`
+- `createdAt`
+- `updatedAt`
+- `archived`
+- `archivedAt`
+
 ## Shared System Data
 
 These entities belong to the platform rather than a module.

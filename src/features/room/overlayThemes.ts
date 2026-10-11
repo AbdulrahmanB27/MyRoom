@@ -218,6 +218,38 @@ const themes: Record<string, OverlayThemePair> = {
       header: { background: '#33201a', '--color-ink': '#eddccb', '--color-ink-soft': '#c3a795', borderColor: '#26160f' },
     },
   },
+  calendar: {
+    light: {
+      // The desk calendar: heavy white card under a berry binding.
+      panel: {
+        '--color-canvas': '#efe6e0',
+        '--color-surface': '#fffdfb',
+        '--color-surface-2': '#f4ebe7',
+        '--color-line': '#e0cfc8',
+        '--color-line-strong': '#c9b0a7',
+        '--color-ink': '#3b2a2f',
+        '--color-ink-soft': '#76606a',
+        '--radius-panel': '0.5rem',
+        background: 'linear-gradient(180deg, #efe6e0, #e6dad3)',
+      },
+      header: { background: '#8e3b5e', '--color-ink': '#fbeef3', '--color-ink-soft': '#e3c3d1', borderColor: '#73304c' },
+    },
+    dark: {
+      // The desk calendar by lamplight: the card dimmed, the binding deep.
+      panel: {
+        '--color-canvas': '#261a1f',
+        '--color-surface': '#31232a',
+        '--color-surface-2': '#3c2b33',
+        '--color-line': '#4d3842',
+        '--color-line-strong': '#654b57',
+        '--color-ink': '#f1e2e8',
+        '--color-ink-soft': '#bea3af',
+        '--radius-panel': '0.5rem',
+        background: 'linear-gradient(180deg, #281b21, #20151a)',
+      },
+      header: { background: '#4f2236', '--color-ink': '#f5e6ec', '--color-ink-soft': '#d2b2c0', borderColor: '#3c1828' },
+    },
+  },
 }
 
 const fallback: OverlayTheme = { panel: {}, header: {} }

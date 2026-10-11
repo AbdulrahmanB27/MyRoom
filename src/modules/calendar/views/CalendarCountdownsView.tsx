@@ -1,0 +1,146 @@
+import { Archive, Hourglass, Pin, PinOff, Plus } from 'lucide-react'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useAsyncValue } from '@/core/hooks/useAsyncValue'
+import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { todayKey } from '@/core/utils/dates'
+import { Button, EmptyState, IconButton, Tag } from '@/design/components'
+import { cn } from '@/design/cn'
+import { useCalendarService } from '../hooks/useCalendar'
+import { countdownFigure, type Countdown } from '../utils/countdown'
+import { formatEventDate, repeatLabel } from '../utils/format'
+import { useCalendarOutletContext } from './CalendarLayout'
+
+/** "Mon, Nov 2", or "Fri, Oct 9 – Mon, Oct 12" for a stay. */
+function spanLabel(countdown: Countdown, today: string): string {
+  const first = formatEventDate(countdown.date, today)
+  return countdown.endDate === countdown.date ? first : `${first} – ${formatEventDate(countdown.endDate, today)}`
+}
+
+/**
+ * Every countdown, nearest first: days left in big figures, a repeating
+ * one counting to its next time round. One is on the Calendar card — the
+ * nearest, or the one pinned here. A one-off that has passed says so and
+ * offers to be archived.
+ */
+export function CalendarCountdownsView() {
+  const base = useModuleBasePath('calendar')
+  const navigate = useNavigate()
+  const service = useCalendarService()
+  const { addedAt } = useCalendarOutletContext()
+  const [version, setVersion] = useState(0)
+  const refresh = () => setVersion((v) => v + 1)
+
+  const today = todayKey()
+  const overview = useAsyncValue(() => service.getCountdowns(today), [service, today, addedAt, version], {
+    keepPrevious: true,
+  })
+  const back = `${base}/countdowns`
+  const newCountdown = () => navigate(`${base}/new`, { state: { back, countdown: true } })
+
+  if (overview === undefined) {
+    return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
+  }
+  if (overview.countdowns.length === 0) {
+    return (
+      <EmptyState
+        icon={Hourglass}
+        accent="var(--color-calendar)"
+        title="Nothing to count down to yet"
+        description="A trip, a birthday, a deadline: tick “Count down to this” on any event and the days left show here — and the nearest on the Calendar card."
+        action={
+          <Button size="sm" variant="primary" onClick={newCountdown}>
+            <Plus className="size-4" /> New countdown
+          </Button>
+        }
+      />
+    )
+  }
+
+  const featured = overview.countdowns.find((countdown) => countdown.event.id === overview.featuredId)
+  const why = featured && overview.pinnedId === featured.event.id ? ' (pinned)' : ' — the nearest'
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-ink-soft">
+          {featured
+            ? `On the Calendar card: ${featured.event.title}${why}`
+            : 'Every countdown here has passed — the Calendar card waits for the next one.'}
+        </p>
+        <Button size="sm" variant="ghost" onClick={newCountdown}>
+          <Plus className="size-4" /> New countdown
+        </Button>
+      </div>
+      <ul className="space-y-2">
+        {overview.countdowns.map((countdown) => {
+          const { event } = countdown
+          const { figure, caption } = countdownFigure(countdown)
+          const pinned = overview.pinnedId === event.id
+          const rule = repeatLabel(event)
+          return (
+            <li
+              key={event.id}
+              className={cn(
+                'flex items-center gap-1 rounded-panel border border-line bg-surface pr-2 shadow-soft',
+                countdown.passed && 'opacity-75',
+              )}
+            >
+              <Link
+                to={`${base}/event/${event.id}`}
+                state={{ back }}
+                className="flex min-w-0 flex-1 items-center gap-4 rounded-l-panel py-3 pl-4"
+              >
+                <span
+                  className="flex w-16 shrink-0 flex-col items-center"
+                  style={{ color: countdown.passed ? undefined : event.color }}
+                >
+                  <span className="text-2xl leading-none font-semibold tabular-nums">{figure}</span>
+                  {caption && <span className="mt-1 text-[11px] text-ink-soft">{caption}</span>}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2">
+                    <span className="truncate text-sm font-medium">{event.title}</span>
+                    {event.id === overview.featuredId && (
+                      <Tag accent="var(--color-calendar)" className="shrink-0">
+                        On the card
+                      </Tag>
+                    )}
+                  </span>
+                  <span className="block truncate text-xs text-ink-soft">
+                    {countdown.passed ? `Was ${spanLabel(countdown, today)}` : spanLabel(countdown, today)}
+                    {rule && ` · ${rule}`}
+                  </span>
+                </span>
+              </Link>
+              {countdown.passed ? (
+                <IconButton
+                  label="Archive — off the lists, never deleted"
+                  tipAlign="end"
+                  onClick={async () => {
+                    await service.archiveEvent(event.id)
+                    refresh()
+                  }}
+                >
+                  <Archive className="size-4" />
+                </IconButton>
+              ) : (
+                <IconButton
+                  label={pinned ? 'Unpin — the card goes back to the nearest' : 'Pin to the Calendar card'}
+                  tipAlign="end"
+                  onClick={async () => {
+                    await service.pinCountdown(pinned ? null : event.id)
+                    refresh()
+                  }}
+                  className={cn(pinned && 'text-[color:var(--color-calendar)]')}
+                >
+                  {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+                </IconButton>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}

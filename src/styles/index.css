@@ -25,6 +25,7 @@
   --color-goals: #7a58b8;
   --color-quotes: #bb5c52;
   --color-schedule: #40767f;
+  --color-calendar: #a3476f;
 
   /* Room ambience — the cozy evening study (room shell only) */
   --color-room-bg: #1e1710;
@@ -82,6 +83,7 @@
   --color-goals: #a98fdd;
   --color-quotes: #d98a80;
   --color-schedule: #6fadb8;
+  --color-calendar: #d888ab;
 
   --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px rgb(0 0 0 / 0.4);
   --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.55);
@@ -155,6 +157,7 @@
   --glass-goals: color-mix(in oklab, var(--color-goals) 55%, var(--color-glass-ink));
   --glass-quotes: color-mix(in oklab, var(--color-quotes) 55%, var(--color-glass-ink));
   --glass-schedule: color-mix(in oklab, var(--color-schedule) 55%, var(--color-glass-ink));
+  --glass-calendar: color-mix(in oklab, var(--color-calendar) 55%, var(--color-glass-ink));
 }
 :root[data-theme='dark'] {
   --glass-ideas: color-mix(in oklab, var(--color-ideas) 60%, var(--color-glass-ink));
@@ -163,6 +166,7 @@
   --glass-goals: color-mix(in oklab, var(--color-goals) 60%, var(--color-glass-ink));
   --glass-quotes: color-mix(in oklab, var(--color-quotes) 60%, var(--color-glass-ink));
   --glass-schedule: color-mix(in oklab, var(--color-schedule) 60%, var(--color-glass-ink));
+  --glass-calendar: color-mix(in oklab, var(--color-calendar) 60%, var(--color-glass-ink));
 }
 
 /* Clear mode's material. Re-points the ink, line, well and accent tokens
@@ -179,6 +183,7 @@
   --color-goals: var(--glass-goals);
   --color-quotes: var(--glass-quotes);
   --color-schedule: var(--glass-schedule);
+  --color-calendar: var(--glass-calendar);
   background-color: var(--color-glass);
   border: 1px solid var(--color-glass-edge);
   box-shadow: var(--shadow-glass);

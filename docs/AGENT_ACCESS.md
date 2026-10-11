@@ -2,7 +2,8 @@
 
 Built 2026-07-19. Lets an AI agent (Claude Code, Claude Desktop, or any
 MCP-capable framework) use MyRoom as a set of typed tools: capture
-ideas, add tasks, log habits and sleep, paint schedule hours, search.
+ideas, add tasks, log habits and sleep, paint schedule hours, put
+events on the calendar, search.
 
 ## The idea
 
@@ -52,9 +53,11 @@ protocol (newline-delimited JSON-RPC 2.0 — `initialize`, `tools/list`,
 | `paint_hours` | Paint schedule hours [from..to] with a category. |
 | `set_sleep` | Log sleep times (+quality); hours auto-paint. |
 | `get_schedule_day` | A day's painted runs, coverage, sleep. |
-| `today_overview` | Digest: tasks due, habits state, schedule, goals. |
+| `add_event` | Calendar event (title, date?, end_date?, start_time?, end_time?, repeat?, countdown?, notes?). |
+| `upcoming_events` | The agenda for the next N days (repeats expanded), then every countdown's days left. |
+| `today_overview` | Digest: tasks due, habits state, schedule, today's events and the card's countdown, goals. |
 | `list_goals` | Active goals with their progress (percent) and next step. |
-| `search` | Ideas + tasks + quotes at once. |
+| `search` | Ideas + tasks + quotes + calendar events at once. |
 
 Unknown habit or category names answer with the valid options — agents
 self-correct without a second guess.

@@ -16,8 +16,9 @@ const PALETTE_VARS = [
   '--color-goals',
   '--color-quotes',
   '--color-schedule',
+  '--color-calendar',
 ]
-const FALLBACK = ['#a8770e', '#41845a', '#3d6cb4', '#7a58b8', '#bb5c52', '#40767f']
+const FALLBACK = ['#a8770e', '#41845a', '#3d6cb4', '#7a58b8', '#bb5c52', '#40767f', '#a3476f']
 
 const COUNT = 34
 const GRAVITY = 1500 // px/s²

@@ -92,14 +92,14 @@ on glass in one of three layouts:
 - **Dock** — one bar of modules along the chosen edge (left by default;
   right, top or bottom), the room's controls at its far end. Short of
   room along its edge (a laptop at 150%, a small window) it folds to its
-  icons — each still named by its tooltip and accessible name — so six
-  modules and the controls stay on screen down to a window about 490px
+  icons — each still named by its tooltip and accessible name — so seven
+  modules and the controls stay on screen down to a window about 530px
   tall.
 - **Widget cards** — each module's live widget on a glass card, stacked
   down the chosen side and wrapping inward when the screen runs out.
 
 Every shown module gets a tile, dock button or card — registry-driven,
-so a module no hotspot maps (Schedule) still appears — in the same order
+so a module no hotspot maps (Schedule, Calendar) still appears — in the same order
 the digits open them (`1`–`9`; the clock, or *Dashboard* with the clock
 off, is `0` and opens the dashboard like the monitor does). Everything
 else is the room's: the same overlays growing out of what was clicked,
@@ -183,6 +183,12 @@ A standalone module should include:
 - Random
 - Archived
 
+### Calendar
+- Month (a day opens under the grid)
+- Upcoming
+- Countdowns
+- Archived
+
 ## Global Search Model
 
 ### In Hub Mode
@@ -236,9 +242,9 @@ Standalone mode has no hub to search, add to or go to: only `?`, `,`
 
 | Key | Does |
 | --- | --- |
-| `N` | Focus the module's capture field: New idea, New task, New goal, New quote — New habit on Habits → Habits. Where a view has no capture field, the hub's Quick add answers instead. |
+| `N` | Focus the module's capture field: New idea, New task, New goal, New quote, New event — New habit on Habits → Habits. Where a view has no capture field, the hub's Quick add answers instead. |
 | `/` | Focus the module's own search: Ideas → All Ideas, Tasks → All, Quotes → Library. Elsewhere `/` is the global search. |
-| `Esc` | In a detail view (an idea, task, goal, quote, or a past day in Habits), back to the list, the way its back link goes |
+| `Esc` | In a detail view (an idea, task, goal, quote, calendar event, or a past day in Habits), back to the list, the way its back link goes |
 | `Ctrl+S`, `Ctrl+Enter` | Save a detail view (Habits: the day's note), from inside a field too |
 | `←` `→` | Move between a module's tabs while one has focus (`Home`/`End` jump to the ends) |
 

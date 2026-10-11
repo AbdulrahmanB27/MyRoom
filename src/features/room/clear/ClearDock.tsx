@@ -37,8 +37,8 @@ const itemClass = cn(
  * laptop screen at 150%, a small window) it folds to its icons — the
  * tooltip and the accessible name still say which is which (dock-short /
  * dock-narrow, src/styles/index.css) — and past that the module buttons
- * give way, down to 36px, so six modules and the controls still fit a
- * window about 490px tall. No scrolling: that would clip the tooltips,
+ * give way, down to 36px, so seven modules and the controls still fit a
+ * window about 530px tall. No scrolling: that would clip the tooltips,
  * which point inward off the bar.
  */
 const FIT = {

@@ -16,7 +16,7 @@
  */
 import { createInterface } from 'node:readline'
 import { createCompanionStorage } from '@/adapters/companion/companionStorage'
-import { todayKey } from '@/core/utils/dates'
+import { addDays, todayKey } from '@/core/utils/dates'
 import { createIdeasService } from '@/modules/ideas/services/ideas.service'
 import { createTasksService } from '@/modules/tasks/services/tasks.service'
 import { createHabitsService } from '@/modules/habits/services/habits.service'
@@ -24,6 +24,10 @@ import { createGoalsService } from '@/modules/goals/services/goals.service'
 import { createQuotesService } from '@/modules/quotes/services/quotes.service'
 import { createScheduleService } from '@/modules/schedule/services/schedule.service'
 import { formatHours, sleepMinutes } from '@/modules/schedule/utils/time'
+import { createCalendarService } from '@/modules/calendar/services/calendar.service'
+import { countdownLabel } from '@/modules/calendar/utils/countdown'
+import type { Occurrence } from '@/modules/calendar/utils/occurrences'
+import type { EventRepeat } from '@/modules/calendar/schema'
 import type { IdeasView } from '@/modules/ideas/services/ideas.service'
 import { isOverdue, whenOf, type TasksView } from '@/modules/tasks/services/tasks.service'
 import type { Task, TaskPriority } from '@/modules/tasks/schema'
@@ -41,6 +45,7 @@ const habits = createHabitsService(storage)
 const goals = createGoalsService(storage)
 const quotes = createQuotesService(storage)
 const schedule = createScheduleService(storage)
+const calendar = createCalendarService(storage)
 
 type Args = Record<string, unknown>
 const str = (args: Args, key: string): string | undefined =>
@@ -54,6 +59,13 @@ const DATE_HINT = "Local date 'YYYY-MM-DD'; omit for today."
 const listName = (task: Task) => ({ today: 'Today', later: 'Later', done: 'Done' })[whenOf(task)]
 const taskLine = (task: Task) =>
   `${task.id} | ${task.title} | ${listName(task)} | p${task.priority}${task.dueDate ? ` | due ${task.dueDate}` : ''}`
+
+/** One calendar occurrence on a line: its days, its times (or all day), the title, the event's id. */
+const occurrenceLine = ({ event, date, endDate }: Occurrence) => {
+  const days = endDate === date ? date : `${date}..${endDate}`
+  const time = event.allDay ? 'all day' : [event.startTime, event.endTime].filter(Boolean).join('–')
+  return `${days} | ${time} | ${event.title}${event.repeat !== 'none' ? ` (${event.repeat})` : ''} | ${event.id}`
+}
 
 interface Tool {
   name: string
@@ -296,17 +308,83 @@ const tools: Tool[] = [
     },
   },
   {
+    name: 'add_event',
+    description:
+      'Put an event on the Calendar. All day unless start_time is given. repeat: weekly, monthly (a 31st falls on ' +
+      'the last day of shorter months) or yearly (birthdays, anniversaries). countdown: true counts the days down to it ' +
+      'on the Countdowns tab and offers it to the Calendar card on the wallpaper.',
+    inputSchema: schema(
+      {
+        title: { type: 'string' },
+        date: { type: 'string', description: "The (first) day, local 'YYYY-MM-DD'; omit for today." },
+        end_date: { type: 'string', description: "Last day of a multi-day event, 'YYYY-MM-DD'." },
+        start_time: { type: 'string', description: "'HH:MM' (24-hour); omit for an all-day event." },
+        end_time: { type: 'string', description: "'HH:MM', optional — on the last day for a multi-day event." },
+        repeat: { type: 'string', enum: ['none', 'weekly', 'monthly', 'yearly'] },
+        countdown: { type: 'boolean', description: 'Count down to it. Default false.' },
+        notes: { type: 'string' },
+      },
+      ['title'],
+    ),
+    async run(args) {
+      const startTime = str(args, 'start_time')
+      const event = await calendar.createEvent({
+        title: str(args, 'title') ?? '',
+        date: str(args, 'date') ?? todayKey(),
+        endDate: str(args, 'end_date'),
+        allDay: !startTime,
+        startTime,
+        endTime: str(args, 'end_time'),
+        repeat: (str(args, 'repeat') ?? 'none') as EventRepeat,
+        countdown: args.countdown === true,
+        notes: str(args, 'notes'),
+      })
+      const days = event.endDate ? `${event.date}..${event.endDate}` : event.date
+      const at = event.startTime ? ` at ${event.startTime}` : ''
+      const repeat = event.repeat !== 'none' ? `, repeats ${event.repeat}` : ''
+      const counted = event.countdown ? ', counted down to' : ''
+      return `Added event ${event.id}: "${event.title}" on ${days}${at}${repeat}${counted}.`
+    },
+  },
+  {
+    name: 'upcoming_events',
+    description:
+      "The Calendar's agenda: every event occurrence from today for the next N days (repeats expanded), then each " +
+      'countdown with its days left.',
+    inputSchema: schema({ days: { type: 'number', description: 'How many days ahead, today included (default 14).' } }),
+    async run(args) {
+      const today = todayKey()
+      const days = Math.min(Math.max(Math.round(num(args, 'days') ?? 14), 1), 366)
+      const [occurrences, { countdowns }] = await Promise.all([
+        calendar.occurrences(today, addDays(today, days - 1)),
+        calendar.getCountdowns(today),
+      ])
+      const agenda = occurrences.map(occurrenceLine).join('\n') || `(nothing in the next ${days} days)`
+      const counted = countdowns.map((c) => `${c.event.title}: ${countdownLabel(c)} (${c.date})`).join('\n')
+      return `Agenda from ${today}, ${days} days:\n${agenda}${counted ? `\nCountdowns:\n${counted}` : ''}`
+    },
+  },
+  {
     name: 'today_overview',
-    description: "Digest of today across modules: Today's tasks, habits, schedule coverage. The agent's morning read.",
+    description:
+      "Digest of today across modules: Today's tasks, habits, schedule coverage, today's events and the countdown on " +
+      "the Calendar card. The agent's morning read.",
     inputSchema: schema({}),
     async run() {
       const today = todayKey()
-      const [todayTasks, dayOverview, scheduleDay, goalRows] = await Promise.all([
+      const [todayTasks, dayOverview, scheduleDay, goalRows, todayEvents, card] = await Promise.all([
         tasks.listTasks({ view: 'today' }),
         habits.getDayOverview(today),
         schedule.getDay(today),
         goals.goalSummaries('active'),
+        calendar.occurrences(today, today),
+        calendar.getCardOverview(today),
       ])
+      const eventLine = todayEvents
+        .map((o) => `${o.event.title}${o.event.allDay || !o.event.startTime ? '' : ` ${o.event.startTime}`}`)
+        .join('; ')
+      const { featured } = card
+      const countdown = featured ? ` · counting down: ${featured.event.title}, ${countdownLabel(featured)}` : ''
       const habitLine =
         dayOverview.totalCount === 0
           ? 'no habits tracked'
@@ -324,6 +402,7 @@ const tools: Tool[] = [
         }`,
         `Habits: ${habitLine}`,
         `Schedule: ${logged}h painted${scheduleDay.sleepStart ? `, sleep logged` : ''}`,
+        `Calendar today: ${eventLine || 'nothing'}${countdown}`,
         `Active goals: ${goalRows.map((row) => `${row.goal.title} (${row.percent}%)`).join('; ') || 'none'}`,
       ].join('\n')
     },
@@ -345,20 +424,22 @@ const tools: Tool[] = [
   },
   {
     name: 'search',
-    description: 'Search ideas, tasks, and quotes at once.',
+    description: 'Search ideas, tasks, quotes and calendar events at once.',
     inputSchema: schema({ text: { type: 'string' } }, ['text']),
     async run(args) {
       const text = str(args, 'text') ?? ''
-      const [ideaHits, taskHits, doneHits, quoteHits] = await Promise.all([
+      const [ideaHits, taskHits, doneHits, quoteHits, eventHits] = await Promise.all([
         ideas.listIdeas({ view: 'all', search: text, sort: 'newest' }),
         tasks.listTasks({ view: 'all', search: text }),
         tasks.listTasks({ view: 'completed', search: text }),
         quotes.listQuotes({ view: 'library', search: text }),
+        calendar.searchEvents(text),
       ])
       const lines = [
         ...ideaHits.slice(0, 8).map((idea) => `idea ${idea.id} | ${idea.title}`),
         ...[...taskHits, ...doneHits].slice(0, 8).map((task) => `task ${task.id} | ${task.title} | ${listName(task)}`),
         ...quoteHits.slice(0, 8).map((quote) => `quote ${quote.id} | ${quote.text.slice(0, 70)}`),
+        ...eventHits.slice(0, 8).map((event) => `event ${event.id} | ${event.title} | ${event.date}`),
       ]
       return lines.join('\n') || 'No matches.'
     },
