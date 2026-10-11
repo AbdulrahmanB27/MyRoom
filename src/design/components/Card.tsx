@@ -1,7 +1,7 @@
-import type { HTMLAttributes } from 'react'
+import type { ComponentProps } from 'react'
 import { cn } from '../cn'
 
-export interface CardProps extends HTMLAttributes<HTMLDivElement> {
+export interface CardProps extends ComponentProps<'div'> {
   interactive?: boolean
 }
 

@@ -241,6 +241,7 @@ Standalone mode has no hub to search, add to or go to: only `?`, `,`
 | `Esc` | In a detail view (an idea, task, goal, quote, or a past day in Habits), back to the list, the way its back link goes |
 | `Ctrl+S`, `Ctrl+Enter` | Save a detail view (Habits: the day's note), from inside a field too |
 | `←` `→` | Move between a module's tabs while one has focus (`Home`/`End` jump to the ends) |
+| `↑` `↓` | On a focused drag grip — a list in your own order: habits, goals, a goal's steps in its editor, tasks in *My order* — move that item one place |
 
 A module view's keys win over the global ones, so `N` in Tasks focuses
 Tasks' own field, not Quick add. Modules never bind digits, `,`, `?`,

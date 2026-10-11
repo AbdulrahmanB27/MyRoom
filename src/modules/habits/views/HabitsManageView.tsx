@@ -1,13 +1,20 @@
 import { Archive, ArchiveRestore, Check, Pause, Pencil, Play, X } from 'lucide-react'
-import { useMemo, useState, type KeyboardEvent } from 'react'
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useDraftedForm } from '@/core/drafts/useDraft'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
-import { Button, Card, IconButton, Input, Tag } from '@/design/components'
+import { Button, Card, IconButton, Input, ReorderGrip, Tag, type ReorderItemProps } from '@/design/components'
+import { useDragReorder } from '@/design/useDragReorder'
 import { HabitForm } from '../components/HabitForm'
 import { useHabitsService } from '../hooks/useHabitsService'
 import type { Habit } from '../schema'
 
-function HabitRow({ habit, onChanged }: { habit: Habit; onChanged: () => void }) {
+function HabitRow({ habit, onChanged, item, grip }: {
+  habit: Habit
+  onChanged: () => void
+  /** In the list that is dragged into order: the row's part (useDragReorder's itemProps) and its grip. */
+  item?: ReorderItemProps
+  grip?: ReactNode
+}) {
   const service = useHabitsService()
   const [editing, setEditing] = useState(false)
   const stored = useMemo(() => ({ name: habit.name, category: habit.category }), [habit.name, habit.category])
@@ -42,7 +49,8 @@ function HabitRow({ habit, onChanged }: { habit: Habit; onChanged: () => void })
   }
 
   return (
-    <Card className="flex items-center gap-3 p-3">
+    <Card {...item} className="flex items-center gap-3 p-3">
+      {grip}
       <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: habit.color }} />
       {editing ? (
         <>
@@ -121,11 +129,21 @@ export function HabitsManageView() {
   const service = useHabitsService()
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
-  const all = useAsyncValue(() => service.listHabits(true), [service, version])
+  // Re-read in place: a change or a drop must not blink the list out.
+  const all = useAsyncValue(() => service.listHabits(true), [service, version], { keepPrevious: true })
   const [showArchived, setShowArchived] = useState(false)
 
   const current = (all ?? []).filter((habit) => !habit.archived)
   const archived = (all ?? []).filter((habit) => habit.archived)
+  const byId = new Map(current.map((habit) => [habit.id, habit]))
+  // The order every list of habits follows — Today's checklist too.
+  const { order, itemProps, handleProps } = useDragReorder({
+    ids: current.map((habit) => habit.id),
+    onReorder: async (ids) => {
+      await service.reorderHabits(ids)
+      refresh()
+    },
+  })
 
   return (
     <div className="space-y-5">
@@ -141,9 +159,19 @@ export function HabitsManageView() {
             Track only what matters. Add a habit above to start.
           </p>
         )}
-        {current.map((habit) => (
-          <HabitRow key={habit.id} habit={habit} onChanged={refresh} />
-        ))}
+        {order.map((id) => {
+          const habit = byId.get(id)
+          if (!habit) return null
+          return (
+            <HabitRow
+              key={id}
+              habit={habit}
+              onChanged={refresh}
+              item={itemProps(id)}
+              grip={<ReorderGrip name={habit.name} className="-mx-1 h-7 w-5" {...handleProps(id)} />}
+            />
+          )
+        })}
       </div>
       {archived.length > 0 && (
         <div className="space-y-2">

@@ -1,7 +1,8 @@
 import { Check, Target } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
-import { EmptyState } from '@/design/components'
+import { EmptyState, ReorderGrip } from '@/design/components'
+import { useDragReorder } from '@/design/useDragReorder'
 import { GoalCard } from '../components/GoalCard'
 import { useGoalsService } from '../hooks/useGoals'
 import { useGoalsOutletContext } from './GoalsLayout'
@@ -11,7 +12,17 @@ export function GoalsActiveView() {
   const { createdAt } = useGoalsOutletContext()
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
-  const summaries = useAsyncValue(() => service.goalSummaries('active'), [service, version])
+  // Re-read in place: a change or a drop must not blink the list out.
+  const summaries = useAsyncValue(() => service.goalSummaries('active'), [service, version], { keepPrevious: true })
+  const byId = new Map((summaries ?? []).map((summary) => [summary.goal.id, summary]))
+  // Your order: Roadmaps and the other lists follow it.
+  const { order, itemProps, handleProps } = useDragReorder({
+    ids: (summaries ?? []).map((summary) => summary.goal.id),
+    onReorder: async (ids) => {
+      await service.reorderGoals(ids)
+      refresh()
+    },
+  })
 
   useEffect(() => {
     if (createdAt > 0) refresh()
@@ -32,26 +43,32 @@ export function GoalsActiveView() {
   }
   return (
     <div className="space-y-3">
-      {summaries.map((summary) => (
-        <GoalCard
-          key={summary.goal.id}
-          summary={summary}
-          actions={
-            <button
-              type="button"
-              data-tip="Mark the goal completed" data-tip-align="end"
-              aria-label="Mark goal completed"
-              onClick={async () => {
-                await service.setGoalStatus(summary.goal.id, 'completed')
-                refresh()
-              }}
-              className="flex size-8 items-center justify-center rounded-control text-ink-soft/60 transition-colors duration-150 hover:bg-surface-2 hover:text-[color:var(--color-goals)]"
-            >
-              <Check className="size-4" />
-            </button>
-          }
-        />
-      ))}
+      {order.map((id) => {
+        const summary = byId.get(id)
+        if (!summary) return null
+        return (
+          <GoalCard
+            key={id}
+            summary={summary}
+            item={itemProps(id)}
+            grip={<ReorderGrip name={summary.goal.title} className="-ml-1.5 h-5 w-5" {...handleProps(id)} />}
+            actions={
+              <button
+                type="button"
+                data-tip="Mark the goal completed" data-tip-align="end"
+                aria-label="Mark goal completed"
+                onClick={async () => {
+                  await service.setGoalStatus(summary.goal.id, 'completed')
+                  refresh()
+                }}
+                className="flex size-8 items-center justify-center rounded-control text-ink-soft/60 transition-colors duration-150 hover:bg-surface-2 hover:text-[color:var(--color-goals)]"
+              >
+                <Check className="size-4" />
+              </button>
+            }
+          />
+        )
+      })}
     </div>
   )
 }

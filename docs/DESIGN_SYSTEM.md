@@ -235,8 +235,17 @@ All modules should prefer shared components for:
   focused handle's item. A list that is sorted some other way (by date,
   by priority) shows no grips at all, rather than grips that do nothing.
   A grip is a `GripVertical` icon with `data-tip="Drag to reorder"` and
-  an `aria-label` naming the item ("Move Reading"); while dragging, the
-  item is lifted (`data-dragging` → the lift shadow).
+  an `aria-label` naming the item ("Move Reading") — `ReorderGrip` from
+  `@/design/components` is exactly that; spread `handleProps(id)` on it,
+  and a plain click on it never opens the card it sits on. While
+  dragging, the item is lifted (`data-dragging` → the lift shadow).
+  A list a person drags into their own order keeps it as an optional
+  `orderIndex` on each record (`core/utils/manualOrder`: records never
+  placed by hand follow in the list's old order, so a new one lands
+  last), and the module's service writes a drop with one `reorder…(ids)`
+  that renumbers 0, 1, 2… and touches only the records whose place
+  changed. A list showing part of the order (Today of all open tasks,
+  the active habits of all) trades just the places its records hold.
 
 ## Keyboard
 

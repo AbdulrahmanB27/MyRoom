@@ -16,6 +16,12 @@ export interface Goal extends BaseEntity {
   priority: number
   widgetMode: GoalWidgetMode
   completedAt?: string
+  /**
+   * Place in the person's own order (drag to reorder; core/utils/manualOrder).
+   * Absent until the first drag: such goals follow in the old order —
+   * priority, then oldest first — so a new one lands last.
+   */
+  orderIndex?: number
 }
 
 /**

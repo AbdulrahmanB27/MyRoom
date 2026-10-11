@@ -1,9 +1,10 @@
-import { ArrowDown, ArrowUp, Check, ChevronRight, ListPlus, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Check, ChevronRight, ListPlus, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { hasDraft } from '@/core/drafts/draftStore'
 import { useDraftState } from '@/core/drafts/useDraft'
-import { Button, Input } from '@/design/components'
+import { Button, Input, ReorderGrip, type ReorderItemProps } from '@/design/components'
 import { cn } from '@/design/cn'
+import { useDragReorder } from '@/design/useDragReorder'
 import { useGoalsService } from '../hooks/useGoals'
 import { asPercent, countSteps, type StepNode } from '../services/steps'
 
@@ -85,12 +86,13 @@ function StepCheckbox({ node, onToggle }: { node: StepNode; onToggle: () => void
   )
 }
 
-function StepRow({ goalId, node, editable, isFirst, isLast, onChanged }: {
+function StepRow({ goalId, node, editable, item, grip, onChanged }: {
   goalId: string
   node: StepNode
   editable: boolean
-  isFirst: boolean
-  isLast: boolean
+  /** Its part in its siblings' drag (useDragReorder's itemProps) — the step and its sub-steps move together. */
+  item: ReorderItemProps
+  grip?: ReactNode
   onChanged: () => void
 }) {
   const service = useGoalsService()
@@ -144,8 +146,9 @@ function StepRow({ goalId, node, editable, isFirst, isLast, onChanged }: {
   }
 
   return (
-    <div className="space-y-1.5">
+    <div {...item} className="space-y-1.5 rounded-control data-dragging:bg-surface">
       <div className="group flex items-center gap-2 rounded-control border border-line bg-surface px-2.5 py-2">
+        {grip}
         {parent ? (
           <button
             type="button"
@@ -225,34 +228,6 @@ function StepRow({ goalId, node, editable, isFirst, isLast, onChanged }: {
               </button>
               <button
                 type="button"
-                aria-label={`Move ${step.title} up`}
-                data-tip="Move up"
-                data-tip-align="end"
-                disabled={isFirst}
-                onClick={async () => {
-                  await service.moveMilestone(step.id, 'up')
-                  onChanged()
-                }}
-                className={actionClass}
-              >
-                <ArrowUp className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label={`Move ${step.title} down`}
-                data-tip="Move down"
-                data-tip-align="end"
-                disabled={isLast}
-                onClick={async () => {
-                  await service.moveMilestone(step.id, 'down')
-                  onChanged()
-                }}
-                className={actionClass}
-              >
-                <ArrowDown className="size-3.5" />
-              </button>
-              <button
-                type="button"
                 aria-label={`Delete ${step.title}`}
                 data-tip={parent ? 'Delete it and its sub-steps' : 'Delete'}
                 data-tip-align="end"
@@ -294,25 +269,44 @@ function Nested({ children }: { children: ReactNode }) {
   return <div className="ml-4 space-y-1.5 border-l border-line pl-3">{children}</div>
 }
 
+/** One list of sibling steps; in the editor, dragged into order among themselves (a step never changes level). */
 function StepRows({ goalId, nodes, editable, onChanged }: {
   goalId: string
   nodes: StepNode[]
   editable: boolean
   onChanged: () => void
 }) {
+  const service = useGoalsService()
+  const byId = new Map(nodes.map((node) => [node.step.id, node]))
+  const { order, itemProps, handleProps } = useDragReorder({
+    ids: nodes.map((node) => node.step.id),
+    disabled: !editable,
+    onReorder: async (ids) => {
+      await service.reorderMilestones(ids)
+      onChanged()
+    },
+  })
   return (
     <>
-      {nodes.map((node, index) => (
-        <StepRow
-          key={node.step.id}
-          goalId={goalId}
-          node={node}
-          editable={editable}
-          isFirst={index === 0}
-          isLast={index === nodes.length - 1}
-          onChanged={onChanged}
-        />
-      ))}
+      {order.map((id) => {
+        const node = byId.get(id)
+        if (!node) return null
+        return (
+          <StepRow
+            key={id}
+            goalId={goalId}
+            node={node}
+            editable={editable}
+            item={itemProps(id)}
+            grip={
+              editable ? (
+                <ReorderGrip name={node.step.title} className="-ml-1 h-5 w-4" {...handleProps(id)} />
+              ) : undefined
+            }
+            onChanged={onChanged}
+          />
+        )
+      })}
     </>
   )
 }
@@ -320,7 +314,7 @@ function StepRows({ goalId, nodes, editable, onChanged }: {
 /**
  * A goal's roadmap: ordered steps, each breakable into sub-steps as far as
  * the goal needs. Check them off anywhere; in editable mode add, break
- * down, rename, reorder and remove them.
+ * down, rename, drag into order and remove them.
  */
 export function StepList({ goalId, steps, editable = false, onChanged }: {
   goalId: string

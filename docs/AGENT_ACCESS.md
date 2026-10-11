@@ -43,7 +43,7 @@ protocol (newline-delimited JSON-RPC 2.0 — `initialize`, `tools/list`,
 | --- | --- |
 | `capture_idea` | Idea into the Ideas inbox (text, category?, tags?). |
 | `list_ideas` | inbox / all / favorites / completed / archived, search. |
-| `add_task` | Task onto Today, or Later with `later: true` (title, priority 1–5?, due?). |
+| `add_task` | Task onto Today, or Later with `later: true` (title, priority 1–5?, due?). A Today task without `due` is dated today. |
 | `list_tasks` | today / later / all / completed, search (`inbox`, the old list, reads as today). |
 | `complete_task` | Complete (or reopen) by id. |
 | `add_quote` | Save a quote (text, author?). |

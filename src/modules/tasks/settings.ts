@@ -1,11 +1,19 @@
 import type { ModuleSettingsDefinition } from '@/core/types'
 
+/** A list's own order (Today: overdue first; Later: soonest first) or "My order", dragged by hand. */
+export type ListOrder = 'natural' | 'manual'
+
 export interface TasksSettings extends Record<string, unknown> {
   defaultView: string
+  /** Chosen with the switch above each list (useListOrder), so they have no field on the settings page. */
+  todayOrder: ListOrder
+  laterOrder: ListOrder
 }
 
 export const tasksSettingsDefaults: TasksSettings = {
   defaultView: 'today',
+  todayOrder: 'natural',
+  laterOrder: 'natural',
 }
 
 export const tasksSettings: ModuleSettingsDefinition = {

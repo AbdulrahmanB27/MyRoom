@@ -185,6 +185,8 @@ Recommended V1 interpretation:
 - `frequency` should default to daily
 - `active` controls whether it appears in current tracking views
 - `archived` hides it from active tracking but preserves history
+- `orderIndex` (optional, as built 2026-10-11) is its place in the
+  person's own order (see Habits View)
 
 Optional later:
 - icon
@@ -336,6 +338,16 @@ Key actions:
 - archive habit
 - restore habit
 - reorder habits if supported
+
+> **As built (2026-10-11):** habits are dragged into the person's own
+> order — by the grip on each row of the Habits list, and on the day
+> checklist (Today and any past day), where the grip stays quiet until
+> the row is pointed at. It is one order (`Habit.orderIndex`) that every
+> list follows: the checklist, the Habits list, the calendar's month
+> grid and Trends. Habits never dragged follow, oldest first, so a new
+> one lands last. The checklist leaves paused habits out, and they keep
+> their places; archived habits keep theirs too, so one restored comes
+> back where it was.
 
 V1 requirements:
 - habit setup should be simple

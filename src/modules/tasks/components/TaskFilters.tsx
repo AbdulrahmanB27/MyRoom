@@ -17,6 +17,7 @@ const sortLabels: Record<TaskSort, string> = {
   newest: 'Newest first',
   oldest: 'Oldest first',
   updated: 'Recently updated',
+  manual: 'My order',
 }
 
 export function TaskFilters({ projects, tags, value, onChange }: {

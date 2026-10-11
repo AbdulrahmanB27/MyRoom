@@ -2,9 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
 import { addDays, todayKey } from '@/core/utils/dates'
 import { createHabitsService } from './services/habits.service'
+import { HABITS_COLLECTION, type Habit } from './schema'
 
 function service() {
   return createHabitsService(createMemoryStorage())
+}
+
+/** A service plus raw access, to see what a reorder wrote. */
+function withStorage() {
+  const storage = createMemoryStorage()
+  return { habits: createHabitsService(storage), raw: storage.store<Habit>(HABITS_COLLECTION) }
 }
 
 describe('habit management', () => {
@@ -29,6 +36,69 @@ describe('habit management', () => {
     expect(overview.totalCount).toBe(0)
     await habits.restoreHabit(habit.id)
     expect((await habits.getDayOverview(todayKey())).totalCount).toBe(1)
+  })
+})
+
+describe('your own order', () => {
+  const names = (list: Habit[]) => list.map((habit) => habit.name)
+
+  it('lists habits oldest first until one is dragged; new ones go last', async () => {
+    const habits = service()
+    const run = await habits.createHabit({ name: 'Run' })
+    const read = await habits.createHabit({ name: 'Read' })
+    const stretch = await habits.createHabit({ name: 'Stretch' })
+    expect(names(await habits.listHabits())).toEqual(['Run', 'Read', 'Stretch'])
+
+    await habits.reorderHabits([stretch.id, run.id, read.id])
+    await habits.createHabit({ name: 'Journal' })
+    expect(names(await habits.listHabits())).toEqual(['Stretch', 'Run', 'Read', 'Journal'])
+    // Today's checklist, the calendar and trends read the same order.
+    expect((await habits.getDayOverview(todayKey())).habits.map((row) => row.habit.name)).toEqual(
+      names(await habits.listHabits()),
+    )
+  })
+
+  it('writes contiguous places and leaves habits whose place did not change alone', async () => {
+    const { habits, raw } = withStorage()
+    const a = await habits.createHabit({ name: 'A' })
+    const b = await habits.createHabit({ name: 'B' })
+    const c = await habits.createHabit({ name: 'C' })
+    await habits.reorderHabits([a.id, c.id, b.id])
+    expect((await raw.list({ sortBy: 'orderIndex', sortDir: 'asc' })).map((h) => [h.name, h.orderIndex])).toEqual([
+      ['A', 0],
+      ['C', 1],
+      ['B', 2],
+    ])
+
+    const before = (await raw.getById(a.id))!.updatedAt
+    await habits.reorderHabits([a.id, b.id, c.id])
+    expect((await raw.getById(a.id))!.updatedAt).toBe(before)
+    expect((await raw.getById(b.id))!.orderIndex).toBe(1)
+  })
+
+  it("Today's checklist reorders the active habits; paused and archived ones keep their places", async () => {
+    const habits = service()
+    const run = await habits.createHabit({ name: 'Run' })
+    const paused = await habits.createHabit({ name: 'Paused' })
+    const read = await habits.createHabit({ name: 'Read' })
+    const shelved = await habits.createHabit({ name: 'Shelved' })
+    await habits.updateHabit(paused.id, { active: false })
+    await habits.archiveHabit(shelved.id)
+
+    await habits.reorderHabits([read.id, run.id])
+    expect(names(await habits.listHabits(true))).toEqual(['Read', 'Paused', 'Run', 'Shelved'])
+    // Restored, a habit comes back where it was.
+    await habits.restoreHabit(shelved.id)
+    expect(names(await habits.listHabits())).toEqual(['Read', 'Paused', 'Run', 'Shelved'])
+  })
+
+  it('two quick reorders land in the last one', async () => {
+    const habits = service()
+    const a = await habits.createHabit({ name: 'A' })
+    const b = await habits.createHabit({ name: 'B' })
+    const c = await habits.createHabit({ name: 'C' })
+    await Promise.all([habits.reorderHabits([b.id, a.id, c.id]), habits.reorderHabits([c.id, b.id, a.id])])
+    expect(names(await habits.listHabits())).toEqual(['C', 'B', 'A'])
   })
 })
 

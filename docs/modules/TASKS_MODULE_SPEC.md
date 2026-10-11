@@ -160,6 +160,8 @@ Recommended V1 fields:
 - `dueDate` (optional)
 - `completedAt` (optional)
 - `archivedAt` (optional)
+- `orderIndex` (optional — as built 2026-10-11: the task's place in
+  *My order*, see Views)
 
 Example shape:
 
@@ -329,6 +331,38 @@ The Tasks module should have these V1 views.
 > "2 of 5 done today · 40%". The bar fills as the list empties; pulling a
 > task in from Later grows the day instead of shrinking it. The widget
 > shows the same bar.
+>
+> **My order (2026-10-11).** Today and Later each have a small switch
+> beside their heading: the list's own order ("Overdue first" on Today,
+> "Soonest first" on Later — still the default) or **My order**, which
+> the person drags (`useDragReorder`). Grips show only while My order is
+> on. The choice is remembered per list in the module's settings
+> (`todayOrder`, `laterOrder` — set by the switch, so the settings page
+> has no field for them), and the window and the wallpaper share it.
+> All's sort menu offers My order too, and drags there as well, even
+> filtered. It is one order through every open task (`Task.orderIndex`,
+> sort `'manual'`): Today, Later and All each show their part, and a drop
+> trades only the places the dragged list holds — moving a task between
+> Today and Later never reshuffles the other list. Tasks never dragged
+> follow in the order they were added, so a new task lands last; done
+> and archived tasks keep their place and return to it when reopened.
+>
+> **Today's date (2026-10-11).** A task added for Today is dated today
+> unless a date is given — `captureTask` does it, so Today's quick add,
+> the hub's quick add, `n` and the MCP `add_task` all agree. Later tasks
+> stay undated unless given a date, and the default applies only at
+> creation: a date cleared in the editor stays cleared, and a task
+> brought over from Later with **Today** keeps what it had. Left undone,
+> a task reads as overdue the next day ("Overdue · Yesterday") and
+> comes first on Today in its natural order — what slipped is what you
+> see first (in My order it stays where it was put, flagged). Cards name
+> the days either side of today (Yesterday, Today, Tomorrow), and on
+> Today itself a due-today date is left off the card, since every task
+> added there would carry it; All and a project's list show it. Because
+> the date has arrived, the card's **Later** button pushes the task to
+> tomorrow (its tooltip says "Push to tomorrow"), so it comes back the
+> next day — a snooze, not a shelf; clear its date in the editor to park
+> it on Later for good.
 
 ### 1. Inbox
 
@@ -486,6 +520,8 @@ Sorting should include:
 - due date
 - recently updated
 
+*As built (2026-10-11): plus **My order**, the order the person drags.*
+
 ---
 
 ## Quick Add Behavior
@@ -506,7 +542,8 @@ Default behavior:
 > tab — on Later it adds to Later — never navigates, and its button
 > confirms where the task went ("Added to Today"). The hub's quick add
 > and the MCP `add_task` tool add to Today too (`add_task` takes
-> `later: true`).
+> `later: true`). A task added for Today is dated today (see *Today's
+> date* under Views); it lands last in My order.
 
 Quick add should be available in:
 
@@ -676,7 +713,9 @@ Tasks must still work correctly if cross-links are unavailable.
 
 Suggested module settings:
 
-- default task sort
+- default task sort — *as built (2026-10-11): Today's and Later's
+  order (their own or My order) is chosen with the switch above each
+  list and remembered there, not on the settings page*
 - default home view (`today` or `inbox`) — *as built (0.3): "Opens on"
   Today (default), Later, Projects or All; a stored `inbox` opens Today*
 - show completed tasks in project view yes/no

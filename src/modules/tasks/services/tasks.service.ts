@@ -1,13 +1,16 @@
+import { inTurn } from '@/core/storage/writeQueue'
 import { addDays, dateKey, parseDateKey, todayKey } from '@/core/utils/dates'
+import { byManualOrder, reorderPlan } from '@/core/utils/manualOrder'
 import { normalizeTags } from '@/core/utils/tags'
 import type { StorageInterface } from '@/core/types'
 import { createTasksRepository } from '../storage/tasks.repository'
-import type { Project, Task, TaskPriority, TaskStatus } from '../schema'
+import { TASKS_COLLECTION, type Project, type Task, type TaskPriority, type TaskStatus } from '../schema'
 
 export type TasksView = 'today' | 'later' | 'all' | 'completed' | 'archived'
 /** The two lists an open task can be on — always exactly one of them. */
 export type TaskWhen = 'today' | 'later'
-export type TaskSort = 'priority' | 'due' | 'newest' | 'oldest' | 'updated'
+/** 'manual' is "My order": the one the person drags (Task.orderIndex). */
+export type TaskSort = 'priority' | 'due' | 'newest' | 'oldest' | 'updated' | 'manual'
 
 export interface TaskListOptions {
   view: TasksView
@@ -97,6 +100,7 @@ function cleanDate(value: string | undefined): string | undefined {
   throw new Error(`a date must be a real YYYY-MM-DD day: ${value}`)
 }
 const newest = (a: Task, b: Task) => b.createdAt.localeCompare(a.createdAt)
+const oldest = (a: Task, b: Task) => a.createdAt.localeCompare(b.createdAt)
 
 function compare(sort: TaskSort): (a: Task, b: Task) => number {
   switch (sort) {
@@ -109,9 +113,12 @@ function compare(sort: TaskSort): (a: Task, b: Task) => number {
     case 'newest':
       return newest
     case 'oldest':
-      return (a, b) => a.createdAt.localeCompare(b.createdAt)
+      return oldest
     case 'updated':
       return (a, b) => b.updatedAt.localeCompare(a.updatedAt)
+    case 'manual':
+      // Tasks never dragged follow the dragged ones in the order they were added: a new task lands last.
+      return byManualOrder(oldest)
   }
 }
 
@@ -155,7 +162,13 @@ export function createTasksService(storage: StorageInterface) {
     listTasks,
     getTask: repository.getTask,
 
-    /** Quick capture: a title is enough. Lands on Today unless told Later; normal priority. */
+    /**
+     * Quick capture: a title is enough. Lands on Today unless told Later;
+     * normal priority. A task for Today is dated today unless a date is
+     * given — every way in (quick add, the hub's quick add, `n`, the MCP
+     * server) comes through here, so they all agree. Left undone, it reads
+     * as overdue tomorrow and comes first on Today then.
+     */
     async captureTask(input: {
       title: string
       priority?: TaskPriority
@@ -165,14 +178,15 @@ export function createTasksService(storage: StorageInterface) {
     }): Promise<Task> {
       const title = input.title.trim()
       if (!title) throw new Error('a task needs a title')
+      const later = input.when === 'later'
       return repository.createTask({
         title,
         description: '',
-        status: input.when === 'later' ? 'planned' : 'active',
+        status: later ? 'planned' : 'active',
         priority: input.priority ?? 3,
         tags: [],
         projectId: input.projectId,
-        dueDate: cleanDate(input.dueDate),
+        dueDate: cleanDate(input.dueDate) ?? (later ? undefined : todayKey()),
       })
     },
 
@@ -223,6 +237,19 @@ export function createTasksService(storage: StorageInterface) {
     async toggleComplete(id: string): Promise<Task> {
       const task = await existing(id)
       return this.setStatus(id, task.status === 'completed' ? 'active' : 'completed')
+    },
+
+    /**
+     * Drag to reorder in "My order": `ids` in their new order. One order runs
+     * through every open task, so the ids — usually a part of it: Today's,
+     * Later's, a filtered few — trade the places they hold and the rest keep
+     * theirs. Done and archived tasks keep what they had and come back there.
+     */
+    async reorderTasks(ids: string[]): Promise<void> {
+      await inTurn(storage, TASKS_COLLECTION, async () => {
+        const plan = reorderPlan(await listTasks({ view: 'all', sort: 'manual' }), ids)
+        await Promise.all(plan.map(({ id, orderIndex }) => repository.updateTask(id, { orderIndex })))
+      })
     },
 
     archiveTask: (id: string) => repository.archiveTask(id, true),
