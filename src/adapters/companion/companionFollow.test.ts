@@ -170,7 +170,8 @@ describe.skipIf(!lanAddress)('following over the Wi-Fi checks the password', () 
     const followerPassword = (JSON.parse(readFileSync(join(dir, 'follower', 'companion.json'), 'utf8')) as { password: string }).password
     const response = await fetch(`${followerLan}/api/collection/test.lan`, { headers: { authorization: `Bearer ${followerPassword}` } })
     expect(response.status).toBe(409)
-    expect((await response.json()).error).toMatch(/follows another room/)
+    // …and is told where the room it shows lives, to open that one instead.
+    expect(await response.json()).toMatchObject({ reason: 'follows', follow: hostBase, error: expect.stringMatching(/follows another room/) })
     expect((await fetch(`${followerLan}/api/follow`, { headers: { authorization: `Bearer ${followerPassword}` } })).status).toBe(403)
   })
 
@@ -186,5 +187,55 @@ describe.skipIf(!lanAddress)('following over the Wi-Fi checks the password', () 
     const response = await fetch(`${followerBase}/api/collection/test.lan`)
     expect(response.status).toBe(502)
     expect((await response.json()).error).toMatch(/refused the sync password/)
+  })
+})
+
+describe("joining with this PC's own records", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'myroom-merge-'))
+  const host = createCompanionServer({ port: 0, host: '127.0.0.1', dataFile: join(dir, 'host', 'data.json') })
+  const joiner = createCompanionServer({ port: 0, host: '127.0.0.1', dataFile: join(dir, 'joiner', 'data.json') })
+  let hostBase = ''
+  let joinerBase = ''
+  type Setting = Omit<Note, 'title'> & { scope: string; values: Record<string, unknown> }
+
+  afterAll(async () => {
+    await joiner.stop()
+    await host.stop()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('adds what the host lacks, keeps what it has, and never sends settings', async () => {
+    hostBase = `http://127.0.0.1:${(await host.start()).port}`
+    joinerBase = `http://127.0.0.1:${(await joiner.start()).port}`
+    const atHost = createCompanionStorage(hostBase)
+    const atJoiner = createCompanionStorage(joinerBase)
+    await atHost.store<Note>('test.notes').create({ title: "the host's" }, { id: 'both' })
+    await atHost.store<Setting>('core.settings').create({ scope: 'app', values: { theme: 'light' } }, { id: 'app' })
+    await atJoiner.store<Note>('test.notes').create({ title: "the joiner's copy" }, { id: 'both' })
+    await atJoiner.store<Note>('test.notes').create({ title: 'only on the joiner' }, { id: 'mine' })
+    await atJoiner.store<Setting>('core.settings').create({ scope: 'app', values: { theme: 'dark' } }, { id: 'app' })
+
+    const joined = await jsonPost(`${joinerBase}/api/follow`, { url: hostBase, password: 'k7mq-x2pd', merge: true })
+    expect(joined.status).toBe(200)
+    expect(await joined.json()).toMatchObject({ url: hostBase, merged: 1 })
+
+    const notes = await atHost.store<Note>('test.notes').list()
+    expect(Object.fromEntries(notes.map((note) => [note.id, note.title]))).toEqual({ both: "the host's", mine: 'only on the joiner' })
+    expect((await atHost.store<Setting>('core.settings').getById('app'))?.values).toEqual({ theme: 'light' })
+    // The joiner now shows the host's room.
+    expect((await atJoiner.store<Note>('test.notes').list()).map((note) => note.id).sort()).toEqual(['both', 'mine'])
+  })
+
+  it('merges again on request while following, sending nothing twice', async () => {
+    const again = await jsonPost(`${joinerBase}/api/follow/merge`, {})
+    expect(again.status).toBe(200)
+    expect(await again.json()).toEqual({ merged: 0 })
+  })
+
+  it('says so when there is nothing to merge into', async () => {
+    await jsonPost(`${joinerBase}/api/follow`, { url: null })
+    const alone = await jsonPost(`${joinerBase}/api/follow/merge`, {})
+    expect(alone.status).toBe(409)
+    expect((await alone.json()).reason).toBe('not-following')
   })
 })

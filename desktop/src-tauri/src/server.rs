@@ -147,6 +147,11 @@ const RELAY_TIMEOUT: Duration = Duration::from_secs(60);
 /// A ping's answer is a few hundred bytes; a relayed answer is a dataset.
 const PING_MAX_BYTES: usize = 64 * 1024;
 const RELAY_MAX_BYTES: usize = 512 * 1024 * 1024;
+/// Reading the other room and writing this PC's records into it, when they
+/// are merged: a whole dataset each way, so more time than a relayed request.
+const MERGE_TIMEOUT: Duration = Duration::from_secs(120);
+/// Settings stay with the room they belong to: a merge never sends them.
+const SETTINGS_COLLECTION: &str = "core.settings";
 /// GET /api/follow asks on every look, so Settings can say whether the room is really there.
 const FOLLOW_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
 /// Stamped on every relayed request. A companion that follows someone and
@@ -1210,6 +1215,89 @@ fn relay(mut request: Request, follow: &Follow, url: &str) {
     }
 }
 
+/// This PC's own records, added to the room on `target` (its sync code
+/// `key`): every record that room lacks, collection by collection, by id.
+/// Never its settings — that room's look and choices stay its own — and
+/// never a record it already has: an id both hold is one record, and the
+/// other room's copy stands. Made of requests every companion answers
+/// (`/api/data`, a merging `/api/import`), so the other PC needs no update.
+/// Returns how many records went over. Same as Node's `mergeInto`.
+fn merge_into(store: &Store, target: &str, key: &str) -> Result<usize, (&'static str, String)> {
+    let authorization = format!("Bearer {key}");
+    let headers = [("Authorization", authorization.as_str())];
+    let failed = |what: String| ("merge-failed", what);
+    let (status, body) = http_exchange(target, "GET", "/api/data", &headers, None, MERGE_TIMEOUT, RELAY_MAX_BYTES)
+        .map_err(|error| ("unreachable", format!("couldn't read the room on {target}: {error}")))?;
+    if status != 200 {
+        return Err(failed(format!("the room on {target} answered {status} when asked for its data")));
+    }
+    let theirs: Value = serde_json::from_slice(&body).map_err(|_| failed(format!("the room on {target} sent data that isn't JSON")))?;
+    let empty = Map::new();
+    let their_collections = theirs.get("collections").and_then(Value::as_object).unwrap_or(&empty);
+    let (payload, count) = {
+        let data = store.data.lock().unwrap();
+        records_they_lack(&data, their_collections)
+    };
+    if count == 0 {
+        return Ok(0);
+    }
+    let mut payload = payload;
+    // Schedule's starter categories, seeded on each PC under random ids
+    // before 0.1.7, would now be there twice: have that room's boot fold
+    // the copies again (its migration flag says it already did).
+    if payload.contains_key("schedule.categories") {
+        if let Some(marker) = fold_again_marker(their_collections) {
+            payload.insert(SETTINGS_COLLECTION.to_string(), json!([marker]));
+        }
+    }
+    let upload = serde_json::to_vec(&json!({ "collections": payload, "mode": "merge" })).unwrap_or_default();
+    let (status, _) = http_exchange(target, "POST", "/api/import", &headers, Some(&upload), MERGE_TIMEOUT, 64 * 1024)
+        .map_err(|error| ("unreachable", format!("couldn't write to the room on {target}: {error}")))?;
+    if status != 200 {
+        return Err(failed(format!("the room on {target} answered {status} when given this PC's records")));
+    }
+    Ok(count)
+}
+
+/// What a merge sends: of `ours`, each collection's records whose ids
+/// `theirs` lacks — settings never — and how many that is.
+fn records_they_lack(ours: &HashMap<String, Map<String, Value>>, theirs: &Map<String, Value>) -> (Map<String, Value>, usize) {
+    let mut payload = Map::new();
+    let mut count = 0;
+    for (name, rows) in ours {
+        if name == SETTINGS_COLLECTION || !valid_name(name) {
+            continue;
+        }
+        let present: HashSet<&str> = theirs
+            .get(name)
+            .and_then(Value::as_array)
+            .map(|rows| rows.iter().filter_map(|row| row.get("id").and_then(Value::as_str)).collect())
+            .unwrap_or_default();
+        let fresh: Vec<Value> = rows.iter().filter(|(id, _)| !present.contains(id.as_str())).map(|(_, row)| row.clone()).collect();
+        if !fresh.is_empty() {
+            count += fresh.len();
+            payload.insert(name.clone(), Value::Array(fresh));
+        }
+    }
+    (payload, count)
+}
+
+/// That room's `migrations` settings record (the one its reads resolve:
+/// the newest), with the fold of Schedule's starter copies marked not done.
+fn fold_again_marker(theirs: &Map<String, Value>) -> Option<Value> {
+    let markers = theirs.get(SETTINGS_COLLECTION)?.as_array()?;
+    let newest = markers
+        .iter()
+        .filter(|row| row.get("scope").and_then(Value::as_str) == Some("migrations"))
+        .max_by(|a, b| {
+            let at = |row: &Value| row.get("updatedAt").and_then(Value::as_str).unwrap_or("").to_string();
+            at(a).cmp(&at(b))
+        })?;
+    let mut marker = newest.clone();
+    marker.get_mut("values")?.as_object_mut()?.insert("foldScheduleSeedCopies".into(), Value::Bool(false));
+    Some(marker)
+}
+
 fn handle(request: Request, store: &Arc<Store>) {
     if *request.method() == Method::Options {
         return send_empty(request, 204);
@@ -1318,14 +1406,41 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
                 refuse(request, 409, "is-follower", "that PC follows another room itself — join that one instead")
             }
             Ok(probe) => {
+                // Asked to: this PC's own records go into that room first, and a
+                // merge that fails leaves this PC as it was.
+                let merged = if body.get("merge") == Some(&Value::Bool(true)) {
+                    match merge_into(store, &target, &key) {
+                        Ok(count) => Some(count),
+                        Err((reason, error)) => return refuse(request, 502, reason, &error),
+                    }
+                } else {
+                    None
+                };
                 *store.follow.lock().unwrap() = Some(Follow { url: target.clone(), password: key });
                 store.save_config();
                 let mut answer = json!({ "url": target });
                 if let Some(name) = probe.name {
                     answer["name"] = json!(name);
                 }
+                if let Some(count) = merged {
+                    answer["merged"] = json!(count);
+                }
                 send_json(request, 200, answer)
             }
+        };
+    }
+    if pathname == "/api/follow/merge" && !local {
+        return send_json(request, 403, json!({ "error": "following is managed on this PC" }));
+    }
+    if pathname == "/api/follow/merge" && method == Method::Post {
+        // Already following: add this PC's own records to that room now.
+        let current = store.follow.lock().unwrap().clone();
+        let Some(current) = current else {
+            return send_json(request, 409, json!({ "error": "this PC shows its own room", "reason": "not-following" }));
+        };
+        return match merge_into(store, &current.url, &current.password) {
+            Ok(count) => send_json(request, 200, json!({ "merged": count })),
+            Err((reason, error)) => send_json(request, 502, json!({ "error": error, "reason": reason })),
         };
     }
     if pathname == "/api/discover" && !local {
@@ -1407,7 +1522,15 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
             // A follower has nothing of its own to hand out: devices that paired
             // with it must pair with the PC it follows instead.
             if !local {
-                return send_json(request, 409, json!({ "error": "this PC follows another room — pair with that PC instead" }));
+                return send_json(
+                    request,
+                    409,
+                    json!({
+                        "error": "this PC follows another room — pair with that PC instead",
+                        "reason": "follows",
+                        "follow": follow.url,
+                    }),
+                );
             }
             if header(&request, RELAY_HEADER).is_some() {
                 return send_json(request, 508, json!({ "error": "relay loop: this PC follows another PC" }));
@@ -1832,6 +1955,44 @@ mod tests {
         assert!(!is_relayed("/api/ping"));
         assert!(!is_relayed("/api/lan"));
         assert!(!is_relayed("/api/follow"));
+        assert!(!is_relayed("/api/follow/merge"));
+    }
+
+    #[test]
+    fn a_merge_sends_what_the_other_room_lacks_and_never_settings() {
+        let table = |rows: &[(&str, &str)]| -> Map<String, Value> {
+            rows.iter().map(|(id, title)| (id.to_string(), json!({ "id": id, "title": title }))).collect()
+        };
+        let mut ours = HashMap::new();
+        ours.insert("ideas.ideas".to_string(), table(&[("a", "mine"), ("b", "both")]));
+        ours.insert("tasks.tasks".to_string(), table(&[("t", "only here")]));
+        ours.insert(SETTINGS_COLLECTION.to_string(), table(&[("app", "my look")]));
+        ours.insert("schedule.categories".to_string(), table(&[("seed-sleep", "Sleep")]));
+        let theirs = json!({
+            "ideas.ideas": [{ "id": "b", "title": "theirs wins" }, { "id": "z", "title": "theirs only" }],
+            "schedule.categories": [{ "id": "seed-sleep", "title": "Sleep" }],
+            SETTINGS_COLLECTION: [],
+        });
+        let (payload, count) = records_they_lack(&ours, theirs.as_object().unwrap());
+        assert_eq!(count, 2);
+        assert_eq!(payload["ideas.ideas"], json!([{ "id": "a", "title": "mine" }]));
+        assert_eq!(payload["tasks.tasks"], json!([{ "id": "t", "title": "only here" }]));
+        assert!(!payload.contains_key(SETTINGS_COLLECTION));
+        assert!(!payload.contains_key("schedule.categories"), "a seed both rooms hold is one record");
+    }
+
+    #[test]
+    fn a_merge_asks_the_newest_migrations_marker_to_fold_again() {
+        let theirs = json!({ SETTINGS_COLLECTION: [
+            { "id": "old", "scope": "migrations", "updatedAt": "2026-07-01T00:00:00.000Z", "values": { "sleepToSchedule": true } },
+            { "id": "migrations", "scope": "migrations", "updatedAt": "2026-10-08T00:00:00.000Z",
+              "values": { "sleepToSchedule": true, "foldScheduleSeedCopies": true } },
+            { "id": "app", "scope": "app", "updatedAt": "2026-10-09T00:00:00.000Z", "values": {} },
+        ] });
+        let marker = fold_again_marker(theirs.as_object().unwrap()).unwrap();
+        assert_eq!(marker["id"], "migrations");
+        assert_eq!(marker["values"], json!({ "sleepToSchedule": true, "foldScheduleSeedCopies": false }));
+        assert_eq!(fold_again_marker(json!({}).as_object().unwrap()), None);
     }
 
     #[test]

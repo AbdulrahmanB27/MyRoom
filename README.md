@@ -86,8 +86,13 @@ others join it:
    finds the first PC on your Wi-Fi by name — pick it and enter its sync
    code.
 
-Both PCs now show the same room. (Typing the same code into both PCs'
-*Share* boxes doesn't link them — one shares, the other joins.)
+Both PCs now show the same room. When you join, you choose what happens
+to the joining PC's own room: set it aside (it comes back with *Go back to
+this PC's own room* — nothing is deleted), or add it to the room you're
+joining, so both PCs' ideas, tasks, habits and goals end up together.
+Already joined? *Add this PC's own room to it* in the same place does the
+same any time. (Typing the same code into both PCs' *Share* boxes doesn't
+link them — one shares, the other joins.)
 
 If the first PC doesn't show up in the list, press **Allow MyRoom
 through Windows Firewall** on it — Windows blocks other devices unless
@@ -102,7 +107,8 @@ If the PC you joined changes its code, the other PC's Sync card says so
 and asks for the new one.
 
 A phone on the same Wi-Fi opens the address shown under *Share this
-room* in its browser, and enters the code once.
+room* in its browser, and enters the code once. Use the PC that holds the
+room — a PC that joined another one sends the phone on to that room.
 
 ## Keyboard
 

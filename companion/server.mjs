@@ -111,8 +111,48 @@ const RELAYED = /^\/api\/(data|import|clear|collection(\/|$))/
 // receives a stamped request refuses instead of relaying again — the
 // guard that stops A→B→A (or a PC following itself by name) from looping.
 const RELAY_HEADER = 'x-myroom-relay'
+// Reading the other room and writing this PC's records into it, when they
+// are merged: a whole dataset each way, so more time than a relayed request.
+const MERGE_TIMEOUT_MS = 120_000
+// Settings stay with the room they belong to: a merge never sends them.
+const SETTINGS_COLLECTION = 'core.settings'
 
 /** `http://host:port` from whatever the user typed, or undefined. */
+/**
+ * What a merge sends (see `mergeInto`): of this PC's collections, each one's
+ * records whose ids the other room's lacks — settings never — and how many.
+ * `theirs`: the other room's `/api/data` collections (arrays of records).
+ */
+export function recordsTheyLack(ours, theirs) {
+  const payload = {}
+  let count = 0
+  for (const [name, rows] of Object.entries(ours)) {
+    if (name === SETTINGS_COLLECTION || !COLLECTION_NAME.test(name)) continue
+    const present = new Set((Array.isArray(theirs[name]) ? theirs[name] : []).map((row) => row?.id))
+    const fresh = Object.entries(rows)
+      .filter(([id]) => !present.has(id))
+      .map(([, row]) => row)
+    if (fresh.length > 0) {
+      payload[name] = fresh
+      count += fresh.length
+    }
+  }
+  return { payload, count }
+}
+
+/**
+ * The other room's `migrations` settings record (the one its reads resolve:
+ * the newest), with the fold of Schedule's starter copies marked not done.
+ */
+export function foldAgainMarker(theirs) {
+  const markers = (Array.isArray(theirs[SETTINGS_COLLECTION]) ? theirs[SETTINGS_COLLECTION] : []).filter(
+    (row) => row?.scope === 'migrations' && row.values && typeof row.values === 'object',
+  )
+  if (markers.length === 0) return undefined
+  const newest = markers.reduce((a, b) => (String(b.updatedAt ?? '') > String(a.updatedAt ?? '') ? b : a))
+  return { ...newest, values: { ...newest.values, foldScheduleSeedCopies: false } }
+}
+
 export function normalizeFollowUrl(value) {
   if (typeof value !== 'string') return undefined
   const text = value.trim()
@@ -622,6 +662,54 @@ export function createCompanionServer({
     return answers.filter(Boolean).sort((a, b) => byText(a.name, b.name) || byText(a.url, b.url))
   }
 
+  /**
+   * This PC's own records, added to the room at `url` (its sync code `key`):
+   * every record that room lacks, collection by collection, by id. Never
+   * its settings — that room's look and choices stay its own — and never a
+   * record it already has: an id both hold is one record, and the other
+   * room's copy stands. Made of requests every companion answers
+   * (`/api/data`, a merging `/api/import`), so the other PC needs no
+   * update. `{ count }` of records sent, or `{ reason, error }`. Same as
+   * the desktop app's `merge_into`.
+   */
+  async function mergeInto(url, key) {
+    const headers = { authorization: `Bearer ${key}` }
+    let theirs
+    try {
+      const response = await fetch(`${url}/api/data`, { headers, redirect: 'error', signal: AbortSignal.timeout(MERGE_TIMEOUT_MS) })
+      if (!response.ok) {
+        return { reason: 'merge-failed', error: `the room on ${url} answered ${response.status} when asked for its data` }
+      }
+      theirs = (await response.json())?.collections ?? {}
+    } catch {
+      return { reason: 'unreachable', error: `couldn't read the room on ${url}` }
+    }
+    const { payload, count } = recordsTheyLack(data.collections, theirs)
+    if (count === 0) return { count }
+    // Schedule's starter categories, seeded on each PC under random ids
+    // before 0.1.7, would now be there twice: have that room's boot fold
+    // the copies again (its migration flag says it already did).
+    if (payload['schedule.categories']) {
+      const marker = foldAgainMarker(theirs)
+      if (marker) payload[SETTINGS_COLLECTION] = [marker]
+    }
+    try {
+      const response = await fetch(`${url}/api/import`, {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ collections: payload, mode: 'merge' }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(MERGE_TIMEOUT_MS),
+      })
+      if (!response.ok) {
+        return { reason: 'merge-failed', error: `the room on ${url} answered ${response.status} when given this PC's records` }
+      }
+    } catch {
+      return { reason: 'unreachable', error: `couldn't write to the room on ${url}` }
+    }
+    return { count }
+  }
+
   /** Forward a data request to the followed PC and relay its answer. */
   async function relay(req, res, pathname) {
     const search = new URL(req.url, 'http://localhost').search
@@ -723,9 +811,27 @@ export function createCompanionServer({
       if (probe.auth === 'required') return refuse(401, 'wrong-password', "that PC's sync password didn't match")
       if (probe.auth === 'off') return refuse(409, 'sharing-off', 'sharing is switched off on that PC')
       if (probe.following) return refuse(409, 'is-follower', 'that PC follows another room itself — join that one instead')
+      // Asked to: this PC's own records go into that room first, and a merge
+      // that fails leaves this PC as it was.
+      let merged
+      if (body?.merge === true) {
+        const result = await mergeInto(url, key)
+        if (result.reason) return refuse(502, result.reason, result.error)
+        merged = result.count
+      }
       follow = { url, password: key }
       saveConfig()
-      return json(res, 200, { url, name: probe.name })
+      return json(res, 200, { url, name: probe.name, ...(merged === undefined ? {} : { merged }) })
+    }
+    if (pathname === '/api/follow/merge' && !local) {
+      return json(res, 403, { error: 'following is managed on this PC' })
+    }
+    if (pathname === '/api/follow/merge' && req.method === 'POST') {
+      // Already following: add this PC's own records to that room now.
+      if (!follow) return json(res, 409, { error: 'this PC shows its own room', reason: 'not-following' })
+      const result = await mergeInto(follow.url, follow.password)
+      if (result.reason) return json(res, 502, { error: result.error, reason: result.reason })
+      return json(res, 200, { merged: result.count })
     }
     if (pathname === '/api/discover' && !local) {
       return json(res, 403, { error: 'looking for other PCs is done on this PC' })
@@ -791,7 +897,13 @@ export function createCompanionServer({
     if (follow && RELAYED.test(pathname)) {
       // A follower has nothing of its own to hand out: devices that paired
       // with it must pair with the PC it follows instead.
-      if (!local) return json(res, 409, { error: 'this PC follows another room — pair with that PC instead' })
+      if (!local) {
+        return json(res, 409, {
+          error: 'this PC follows another room — pair with that PC instead',
+          reason: 'follows',
+          follow: follow.url,
+        })
+      }
       if (req.headers[RELAY_HEADER]) return json(res, 508, { error: 'relay loop: this PC follows another PC' })
       return relay(req, res, pathname)
     }

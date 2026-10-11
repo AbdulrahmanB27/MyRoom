@@ -6,6 +6,7 @@ import {
   House,
   KeyRound,
   Link2,
+  Merge,
   Monitor,
   RefreshCw,
   Search,
@@ -21,6 +22,7 @@ import {
   discoverRooms,
   getFollow,
   getSharing,
+  mergeIntoFollowed,
   SharingError,
   updateFollow,
   updateSharing,
@@ -33,6 +35,7 @@ import {
 } from '@/core/storage/companionSharing'
 import { copyText } from '@/core/utils/clipboard'
 import { Button, Input, Panel } from '@/design/components'
+import { confirmAction } from '@/design/dialogs'
 
 const ROW = 'rounded-control bg-surface-2/50 px-3 py-2.5'
 const ALERT = 'text-xs text-[color:var(--color-quotes)]'
@@ -94,6 +97,8 @@ function joinProblem(caught: unknown, who: string): string {
       return 'Type a PC name like ABDULRAHMANSPC or an address like 192.168.1.20.'
     case 'not-myroom':
       return "Something answered at that address, but it isn't MyRoom."
+    case 'merge-failed':
+      return `${who} didn't take this PC's own data (${caught.message}). Nothing changed — try again, or join without it.`
     default:
       return caught.message
   }
@@ -328,6 +333,8 @@ function JoinSection({
   const [typed, setTyped] = useState('')
   const [target, setTarget] = useState<{ url: string; name: string }>()
   const [code, setCode] = useState('')
+  // What happens to this PC's own room: set aside (the default), or added to the one joined.
+  const [merge, setMerge] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
   // Only the latest sweep may land; closing the panel outdates any in flight.
@@ -376,7 +383,7 @@ function JoinSection({
     setBusy(true)
     setError(undefined)
     try {
-      await updateFollow({ url: target.url, password: code })
+      await updateFollow({ url: target.url, password: code, merge })
       window.location.reload()
     } catch (caught) {
       setError(joinProblem(caught, target.name))
@@ -431,6 +438,38 @@ function JoinSection({
             </Button>
           </div>
           <p className="text-xs text-ink-soft/80">Shown on {target.name} under Settings → Sync → Share this room.</p>
+          <fieldset className="space-y-1.5" disabled={busy}>
+            <legend className="mb-1 text-xs font-medium text-ink-soft">This PC's own room</legend>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="radio"
+                name="own-room"
+                checked={!merge}
+                onChange={() => setMerge(false)}
+                className="mt-1 size-3.5 accent-[var(--color-ink)]"
+              />
+              <span>
+                Set it aside
+                <span className="block text-xs text-ink-soft">Kept untouched — Go back to this PC's own room brings it back.</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="radio"
+                name="own-room"
+                checked={merge}
+                onChange={() => setMerge(true)}
+                className="mt-1 size-3.5 accent-[var(--color-ink)]"
+              />
+              <span>
+                Add it to {target.name}'s room
+                <span className="block text-xs text-ink-soft">
+                  Its ideas, tasks, habits, goals and the rest join that room; {target.name}'s settings and room layout
+                  stay as they are. This PC keeps its own copy too.
+                </span>
+              </span>
+            </label>
+          </fieldset>
           {error && (
             <p role="alert" className={ALERT}>
               {error}
@@ -557,8 +596,27 @@ function JoinSection({
 function FollowingSection({ url, name, reachable, problem }: Omit<FollowState, 'url'> & { url: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
+  const [merged, setMerged] = useState<number>()
   const [code, setCode] = useState('')
   const who = name || hostOf(url)
+
+  async function bringOwnRoom() {
+    const yes = await confirmAction({
+      title: `Add this PC's own room to ${who}'s?`,
+      message: `Its ideas, tasks, habits, goals and the rest join ${who}'s room; ${who}'s settings and room layout stay as they are. Anything already there isn't touched or doubled.`,
+      confirmLabel: 'Add it',
+    })
+    if (!yes) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      setMerged(await mergeIntoFollowed())
+    } catch (caught) {
+      setError(joinProblem(caught, who))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function goHome() {
     setBusy(true)
@@ -625,9 +683,28 @@ function FollowingSection({ url, name, reachable, problem }: Omit<FollowState, '
         Everything on this PC — wallpaper, new-tab extension, browser — shows that room. This PC's own room is kept
         aside, untouched.
       </p>
-      <Button size="sm" disabled={busy} onClick={() => void goHome()}>
-        <House className="size-3.5" /> Go back to this PC's own room
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" disabled={busy} onClick={() => void goHome()}>
+          <House className="size-3.5" /> Go back to this PC's own room
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy || reachable === false}
+          onClick={() => void bringOwnRoom()}
+          data-tip={`Copy what's in this PC's own room into ${who}'s`}
+        >
+          <Merge className="size-3.5" /> Add this PC's own room to it
+        </Button>
+      </div>
+      {merged !== undefined && (
+        <p role="status" className="flex items-center gap-1.5 text-xs text-ink-soft">
+          <CircleCheck className="size-3.5" style={{ color: 'var(--color-habits)' }} />
+          {merged === 0
+            ? `${who}'s room already had everything from this PC.`
+            : `Added ${merged} ${merged === 1 ? 'item' : 'items'} from this PC to ${who}'s room.`}
+        </p>
+      )}
       {error && (
         <p role="alert" className={ALERT}>
           {error}

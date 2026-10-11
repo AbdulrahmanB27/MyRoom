@@ -234,7 +234,9 @@ first PC's room, the second PC **joins** (follows) it:
    Each is asked `/api/ping` only — ~128 at a time, 700 ms each,
    **never with a password**, never following a redirect (anything on
    the network could otherwise bounce the sweep back into this PC's own
-   API), and never reading more than a ping's worth of answer. Pick PC 1, enter its sync code, **Join**.
+   API), and never reading more than a ping's worth of answer. Pick PC 1, enter its sync code, choose
+   what happens to PC 2's own room — **Set it aside** (the default) or **Add it to PC 1's room** —
+   and **Join**.
    Anything the search can't see can be typed as a name or address
    instead, with this PC's own address shown beside the field so it
    isn't typed by mistake. PC 2 checks PC 1 answers with that code,
@@ -248,14 +250,32 @@ name), *not-myroom*, *bad-address*, *bad-password*. While following, the
 card shows whether PC 1 answered just now and, if not, why — and when
 PC 1's code has changed it takes the new one right there.
 
+**Adding PC 2's room to PC 1's** (`merge: true` on `POST /api/follow`,
+or `POST /api/follow/merge` while already following — the Sync card's
+*Add this PC's own room to it*): PC 2 reads PC 1's data (`GET
+/api/data` with the code) and sends, by a merging `POST /api/import`,
+every record PC 1 lacks — collection by collection, by id. Settings
+(`core.settings`) never go: PC 1's look, room layout and choices stay
+its own. A record both hold (the same id — Schedule's fixed-id starter
+categories, an ideal day) stays PC 1's copy. Only requests every
+companion already answers are used, so PC 1 needs no update. When
+starter categories go over, PC 1's `migrations` record gets its
+`foldScheduleSeedCopies` flag cleared, so PC 1's next boot folds
+copies seeded under random ids before 0.1.7. PC 2 keeps its own copy;
+a merge that fails changes nothing and PC 2 stays where it was. The
+answer counts what went over (`merged`).
+
 From then on PC 2's companion is a relay: every data request from
 anything on PC 2 — the wallpaper, the new-tab extension, a browser tab,
 the MCP server — is forwarded to PC 1 with the password, and answered
 from PC 1's file. Nothing is copied; PC 2's own data waits untouched
 until **Go back to this PC's own room**. Only PC 2 itself is relayed: a phone that had
 paired with PC 2 gets "this PC follows another room — pair with that PC
-instead" (409), because PC 1's owner never handed that phone PC 1's
-password. Sharing is hidden on PC 2 while it follows, and
+instead" (409, `reason: 'follows'`, `follow`: PC 1's address), because
+PC 1's owner never handed that phone PC 1's password. The phone's app
+answers that with *This room moved* and a button to PC 1's room, where it
+enters PC 1's code once — before, every request was turned away and the
+phone's room simply never filled in. Sharing is hidden on PC 2 while it follows, and
 ping/sharing/follow stay local so the app on PC 2 still sees a same-PC
 companion. Chains and loops are refused: a PC that already follows
 someone can't be followed (its ping says so), a PC can't follow itself

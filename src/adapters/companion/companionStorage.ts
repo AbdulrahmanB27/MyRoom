@@ -10,6 +10,11 @@ export interface CompanionStorageOptions {
   key?: string
   /** Fired when the companion rejects the key (it changed on the host PC). */
   onUnauthorized?: () => void
+  /**
+   * Fired when the companion this device paired with now shows another
+   * PC's room and won't relay for it (409): the address of that room.
+   */
+  onFollows?: (url: string | undefined) => void
   /** Fired after a write lands, with the collection ('*' for import/clear). */
   onWrite?: (collection: string) => void
 }
@@ -28,6 +33,10 @@ export function createCompanionStorage(baseUrl: string, options: CompanionStorag
     if (options.key) headers.authorization = `Bearer ${options.key}`
     const response = await fetch(`${baseUrl}${path}`, { ...init, headers })
     if (response.status === 401) options.onUnauthorized?.()
+    if (response.status === 409) {
+      const body = (await response.clone().json().catch(() => ({}))) as { reason?: string; follow?: string }
+      if (body.reason === 'follows') options.onFollows?.(body.follow)
+    }
     if (!response.ok) throw new Error(`companion ${path}: HTTP ${response.status}`)
     return response.status === 204 ? (undefined as T) : ((await response.json()) as T)
   }

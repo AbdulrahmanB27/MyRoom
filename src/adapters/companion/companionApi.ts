@@ -50,6 +50,7 @@ export type FollowFailure =
   | 'host-name'
   | 'wrong-password'
   | 'sharing-off'
+  | 'merge-failed'
   | 'is-follower'
 
 /**
@@ -76,6 +77,8 @@ export interface FollowState {
   reachable?: boolean
   /** When it isn't: why (its code changed, sharing is off, it follows another PC, it's unreachable…). */
   problem?: FollowFailure
+  /** Joined with this PC's own records: how many went into that room. */
+  merged?: number
 }
 
 /** A PC on this network that is sharing its room. */
@@ -140,8 +143,13 @@ export async function getFollow(base: string): Promise<FollowState> {
  * Point this companion at another PC's room (`url` + its sync password),
  * or back at its own data (`null`). The companion checks the other PC
  * answers with that password before agreeing; a refusal carries its reason.
+ * `merge`: first add this PC's own records to that room (never its
+ * settings, never a record it already has).
  */
-export async function updateFollow(base: string, target: { url: string; password: string } | null): Promise<FollowState> {
+export async function updateFollow(
+  base: string,
+  target: { url: string; password: string; merge?: boolean } | null,
+): Promise<FollowState> {
   const response = await fetch(`${base}/api/follow`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -150,6 +158,17 @@ export async function updateFollow(base: string, target: { url: string; password
   const body = (await response.json()) as FollowState & { error?: string; reason?: FollowFailure }
   if (!response.ok) throw new SharingError(body.error ?? `companion /api/follow: HTTP ${response.status}`, body.reason)
   return body
+}
+
+/**
+ * While following: add this PC's own records to the room it shows (the
+ * same merge as joining with `merge`). Resolves to how many went over.
+ */
+export async function mergeIntoFollowed(base: string): Promise<number> {
+  const response = await fetch(`${base}/api/follow/merge`, { method: 'POST' })
+  const body = (await response.json().catch(() => ({}))) as { merged?: number; error?: string; reason?: string }
+  if (!response.ok) throw new SharingError(body.error ?? `companion /api/follow/merge: HTTP ${response.status}`, body.reason)
+  return body.merged ?? 0
 }
 
 /**

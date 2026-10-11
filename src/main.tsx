@@ -4,6 +4,7 @@ import { RouterProvider } from 'react-router-dom'
 import '@/styles/index.css'
 import { detectCompanion, getLockedCompanion, watchForCompanion } from '@/core/storage/companionDetect'
 import { requestPersistentStorage } from '@/core/storage/persistence'
+import { CompanionFollows } from '@/features/companion/CompanionFollows'
 import { CompanionUnlock } from '@/features/companion/CompanionUnlock'
 import { createAppRouter } from './app/router'
 
@@ -29,6 +30,7 @@ function renderApp() {
   root.render(
     <StrictMode>
       <RouterProvider router={createAppRouter()} />
+      <CompanionFollows />
     </StrictMode>,
   )
 }

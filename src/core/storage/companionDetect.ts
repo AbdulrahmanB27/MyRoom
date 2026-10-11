@@ -1,3 +1,4 @@
+import { create } from 'zustand'
 import { pingCompanion, type PingAuth } from '@/adapters/companion/companionApi'
 
 /**
@@ -88,6 +89,18 @@ export function forgetCompanionKey(): void {
   } catch {
     // nothing to forget
   }
+}
+
+/**
+ * The PC this device paired with shows another PC's room now and won't
+ * relay for a device that never had that room's password (docs/COMPANION.md
+ * → "following"). `url`: that room's address, as the companion gave it.
+ */
+export const useCompanionFollows = create<{ follows: { url: string | undefined } | null }>()(() => ({ follows: null }))
+
+/** Called by the adapter on that answer (409, reason 'follows'). */
+export function handleCompanionFollows(url: string | undefined): void {
+  if (!useCompanionFollows.getState().follows) useCompanionFollows.setState({ follows: { url } })
 }
 
 /**

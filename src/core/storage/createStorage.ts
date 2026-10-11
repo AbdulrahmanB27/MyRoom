@@ -3,7 +3,7 @@ import { createIndexedDbStorage } from '@/adapters/local/indexedDbStorage'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
 import { storageKindFor } from '../runtime/runtime'
 import { announceDataChange } from './changeFeed'
-import { getCompanionKey, getCompanionUrl, handleCompanionUnauthorized } from './companionDetect'
+import { getCompanionKey, getCompanionUrl, handleCompanionFollows, handleCompanionUnauthorized } from './companionDetect'
 import type { RuntimeMode, StorageInterface, StorageKind } from '../types'
 
 const instances = new Map<StorageKind, StorageInterface>()
@@ -27,6 +27,7 @@ export function getStorage(mode: RuntimeMode): StorageInterface {
             createCompanionStorage(companionUrl, {
               key: getCompanionKey(),
               onUnauthorized: handleCompanionUnauthorized,
+              onFollows: handleCompanionFollows,
               // Sibling windows (the wallpaper behind the desktop window) refresh on this.
               onWrite: announceDataChange,
             })
