@@ -9,7 +9,7 @@ import { todayKey } from '@/core/utils/dates'
 import { formatDate } from '@/core/utils/formatDate'
 import { Button, DraftNotice, Panel } from '@/design/components'
 import { useUnsavedEscape } from '@/design/keyboard'
-import { DeleteEventDialog } from '../components/DeleteEventDialog'
+import { confirmDelete } from '../utils/confirmDelete'
 import { EventFields } from '../components/EventFields'
 import { useBackTo, useCalendarService } from '../hooks/useCalendar'
 import { eventProblem } from '../services/calendar.service'
@@ -46,7 +46,6 @@ export function EventEditorView() {
   const problem = draft ? eventProblem(eventInputOf(draft)) : undefined
   const savable = dirty && !problem
   const [saved, setSaved] = useState(false)
-  const [deleting, setDeleting] = useState(false)
 
   async function save() {
     if (!event || !savable) return
@@ -97,7 +96,13 @@ export function EventEditorView() {
                 size="sm"
                 variant="ghost"
                 data-tip="Delete for good — can't be undone"
-                onClick={() => setDeleting(true)}
+                onClick={async () => {
+                  if (!(await confirmDelete(event.title))) return
+                  await service.deleteEvent(event.id)
+                  // No record left to come back to: its kept edits go with it.
+                  clearDraft(`calendar.event.${event.id}`)
+                  navigate(back)
+                }}
               >
                 <Trash2 className="size-4" /> Delete
               </Button>
@@ -150,17 +155,6 @@ export function EventEditorView() {
         </p>
       </Panel>
 
-      <DeleteEventDialog
-        open={deleting}
-        title={event.title}
-        onCancel={() => setDeleting(false)}
-        onDelete={async () => {
-          await service.deleteEvent(event.id)
-          // No record left to come back to: its kept edits go with it.
-          clearDraft(`calendar.event.${event.id}`)
-          navigate(back)
-        }}
-      />
     </div>
   )
 }
