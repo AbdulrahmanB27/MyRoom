@@ -98,8 +98,13 @@ export function forgetCompanionKey(): void {
  */
 export const useCompanionFollows = create<{ follows: { url: string | undefined } | null }>()(() => ({ follows: null }))
 
-/** Called by the adapter on that answer (409, reason 'follows'). */
+/**
+ * Called by the adapter on that answer (409, reason 'follows'). Only ever
+ * meant for a device on the network: this PC's own pages are relayed, and
+ * the screen would shut them out of their own Settings.
+ */
 export function handleCompanionFollows(url: string | undefined): void {
+  if (companionAuth !== 'remote') return
   if (!useCompanionFollows.getState().follows) useCompanionFollows.setState({ follows: { url } })
 }
 

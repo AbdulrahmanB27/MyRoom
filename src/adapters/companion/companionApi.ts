@@ -77,8 +77,12 @@ export interface FollowState {
   reachable?: boolean
   /** When it isn't: why (its code changed, sharing is off, it follows another PC, it's unreachable…). */
   problem?: FollowFailure
-  /** Joined with this PC's own records: how many went into that room. */
-  merged?: number
+  /**
+   * Joining: how many of this PC's own records went into that room. Asked
+   * while following: whether this PC's own room was added to it already
+   * (once per follow).
+   */
+  merged?: number | boolean
 }
 
 /** A PC on this network that is sharing its room. */

@@ -4,7 +4,6 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type MouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 
@@ -24,6 +23,8 @@ import {
 
 /** How far a press must travel before it is a drag rather than a click. */
 export const DRAG_THRESHOLD_PX = 4
+/** The click a drop makes comes right after it; one later than this is a real click. */
+const DROP_CLICK_MS = 400
 
 export interface Box {
   left: number
@@ -64,6 +65,7 @@ export function reorderTarget(boxes: readonly Box[], from: number, x: number, y:
 
 interface Grab {
   id: string
+  pointerId: number
   startX: number
   startY: number
   /** Where in the item it was taken hold of. */
@@ -90,6 +92,20 @@ function followPointer(current: Grab | null, elements: Map<string, HTMLElement>)
   element.style.transform = `translate(${current.offsetX}px, ${current.offsetY}px)`
 }
 
+/**
+ * A drop's release makes a click — on whatever the pointer ended over, or
+ * on the card holding both — and it must not open anything. The next click
+ * anywhere within a moment is swallowed before any page handler sees it.
+ */
+function swallowDropClick() {
+  const swallow = (event: MouseEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  window.addEventListener('click', swallow, { capture: true, once: true })
+  setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), DROP_CLICK_MS)
+}
+
 export interface DragReorderOptions {
   ids: readonly string[]
   onReorder: (ids: string[]) => void
@@ -100,8 +116,6 @@ export interface DragReorderOptions {
 export function useDragReorder({ ids, onReorder, disabled = false }: DragReorderOptions) {
   const elements = useRef(new Map<string, HTMLElement>())
   const grab = useRef<Grab | null>(null)
-  // A drag just ended on this press: its click must not open anything.
-  const dragged = useRef(false)
   const [live, setLive] = useState<{ id: string; order: string[] } | null>(null)
   // Dropped, waiting for the caller's ids to follow (or to change some other way).
   const [dropped, setDropped] = useState<string[] | null>(null)
@@ -110,50 +124,41 @@ export function useDragReorder({ ids, onReorder, disabled = false }: DragReorder
 
   const order = live?.order ?? dropped ?? [...ids]
 
-  const follow = () => followPointer(grab.current, elements.current)
   // A move to a new place re-renders the list: follow again once it is laid out.
   useLayoutEffect(() => followPointer(grab.current, elements.current), [live])
 
+  // The drag is followed at the window, not on the grip: when the dragged
+  // item moves down past a neighbour, React moves its node, and Chromium
+  // takes the grip's pointer capture away with it — the drag froze mid-way
+  // and its release was never heard. The window hears a pointer anywhere.
+  // These read the latest render through refs: they outlive the one that set them.
+  const latest = useRef({ onReorder, idsKey })
+  latest.current = { onReorder, idsKey }
+  const listening = useRef<(() => void) | null>(null)
+  useEffect(() => () => listening.current?.(), [])
+
   function end(commit: boolean) {
+    listening.current?.()
+    listening.current = null
     const current = grab.current
     grab.current = null
     if (!current) return
     const element = elements.current.get(current.id)
     if (element) element.style.transform = ''
     if (!current.moved) return
-    dragged.current = true
+    swallowDropClick()
     setLive(null)
-    if (commit && current.order.join('\n') !== idsKey) {
+    if (commit && current.order.join('\n') !== latest.current.idsKey) {
       setDropped(current.order)
-      onReorder(current.order)
+      latest.current.onReorder(current.order)
     }
   }
 
-  function pointerDown(event: ReactPointerEvent<HTMLElement>, id: string) {
-    if (disabled || event.button !== 0) return
-    const element = elements.current.get(id)
-    if (!element) return
-    const rect = element.getBoundingClientRect()
-    dragged.current = false
-    grab.current = {
-      id,
-      startX: event.clientX,
-      startY: event.clientY,
-      grabX: event.clientX - rect.left,
-      grabY: event.clientY - rect.top,
-      pointerX: event.clientX,
-      pointerY: event.clientY,
-      moved: false,
-      order: order.slice(),
-      offsetX: 0,
-      offsetY: 0,
-    }
-    event.currentTarget.setPointerCapture(event.pointerId)
-  }
-
-  function pointerMove(event: ReactPointerEvent<HTMLElement>) {
+  function pointerMove(event: PointerEvent) {
     const current = grab.current
-    if (!current) return
+    if (!current || event.pointerId !== current.pointerId) return
+    // The button came up where the window couldn't hear it: the drag is over.
+    if (event.buttons === 0) return end(true)
     current.pointerX = event.clientX
     current.pointerY = event.clientY
     if (!current.moved) {
@@ -174,7 +179,41 @@ export function useDragReorder({ ids, onReorder, disabled = false }: DragReorder
       current.order = moveItem(current.order, from, to)
       setLive({ id: current.id, order: current.order })
     } else {
-      follow()
+      followPointer(current, elements.current)
+    }
+  }
+
+  function pointerDown(event: ReactPointerEvent<HTMLElement>, id: string) {
+    if (disabled || event.button !== 0) return
+    const element = elements.current.get(id)
+    if (!element) return
+    const rect = element.getBoundingClientRect()
+    listening.current?.()
+    grab.current = {
+      id,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      grabX: event.clientX - rect.left,
+      grabY: event.clientY - rect.top,
+      pointerX: event.clientX,
+      pointerY: event.clientY,
+      moved: false,
+      order: order.slice(),
+      offsetX: 0,
+      offsetY: 0,
+    }
+    const pointerId = event.pointerId
+    const move = (moved: PointerEvent) => pointerMove(moved)
+    const up = (released: PointerEvent) => released.pointerId === pointerId && end(true)
+    const cancel = (cancelled: PointerEvent) => cancelled.pointerId === pointerId && end(false)
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
+    listening.current = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
     }
   }
 
@@ -208,16 +247,7 @@ export function useDragReorder({ ids, onReorder, disabled = false }: DragReorder
         ? {}
         : {
             onPointerDown: (event: ReactPointerEvent<HTMLElement>) => pointerDown(event, id),
-            onPointerMove: pointerMove,
-            onPointerUp: () => end(true),
-            onPointerCancel: () => end(false),
             onKeyDown: (event: KeyboardEvent<HTMLElement>) => keyDown(event, id),
-            onClickCapture: (event: MouseEvent<HTMLElement>) => {
-              if (!dragged.current) return
-              dragged.current = false
-              event.preventDefault()
-              event.stopPropagation()
-            },
             // The page must not scroll or select text under a drag.
             style: { touchAction: 'none' as const, userSelect: 'none' as const },
           },

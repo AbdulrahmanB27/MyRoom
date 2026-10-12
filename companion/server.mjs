@@ -431,10 +431,19 @@ export function createCompanionServer({
   let savedLan = config.lan === true
   let lanEnabled = lan ?? savedLan
   let password = normalizePassword(config.password)
-  /** The PC this one relays to: `{ url, password }`, or undefined for its own data. */
+  /**
+   * The PC this one relays to: `{ url, password, merged }`, or undefined for
+   * its own data. `merged`: this PC's own room has been added to that one
+   * (once per follow — a second merge would bring back what that room
+   * deleted since, as deleted ids leave no trace).
+   */
   let follow =
     normalizeFollowUrl(config.follow?.url) && normalizePassword(config.follow?.password)
-      ? { url: normalizeFollowUrl(config.follow.url), password: normalizePassword(config.follow.password) }
+      ? {
+          url: normalizeFollowUrl(config.follow.url),
+          password: normalizePassword(config.follow.password),
+          merged: config.follow.merged === true,
+        }
       : undefined
   const bindHost = () => host ?? (lanEnabled ? '0.0.0.0' : '127.0.0.1')
   function saveConfig() {
@@ -735,10 +744,19 @@ export function createCompanionServer({
     if (response.status === 401 || response.status === 403) {
       return json(res, 502, { error: `the room on ${follow.url} refused the sync password — check it under Settings` })
     }
-    if (response.status === 508) {
+    const text = await response.text()
+    // The followed PC follows another itself now: a loop guard (508), or the
+    // answer it gives a device that paired with it (409 "follows") — which
+    // is for phones, never for this PC's own pages.
+    let reason
+    try {
+      reason = response.status === 409 ? JSON.parse(text)?.reason : undefined
+    } catch {
+      reason = undefined
+    }
+    if (response.status === 508 || reason === 'follows') {
       return json(res, 502, { error: `the room on ${follow.url} follows another PC — follow that one instead` })
     }
-    const text = await response.text()
     res.writeHead(response.status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
     res.end(text)
   }
@@ -790,7 +808,7 @@ export function createCompanionServer({
             : probe.following
               ? 'is-follower'
               : undefined)
-      return json(res, 200, { url: current.url, name: probe.name, reachable: problem === undefined, problem })
+      return json(res, 200, { url: current.url, name: probe.name, reachable: problem === undefined, problem, merged: current.merged })
     }
     if (pathname === '/api/follow' && req.method === 'POST') {
       const body = await readBody(req)
@@ -819,7 +837,7 @@ export function createCompanionServer({
         if (result.reason) return refuse(502, result.reason, result.error)
         merged = result.count
       }
-      follow = { url, password: key }
+      follow = { url, password: key, merged: merged !== undefined }
       saveConfig()
       return json(res, 200, { url, name: probe.name, ...(merged === undefined ? {} : { merged }) })
     }
@@ -829,8 +847,13 @@ export function createCompanionServer({
     if (pathname === '/api/follow/merge' && req.method === 'POST') {
       // Already following: add this PC's own records to that room now.
       if (!follow) return json(res, 409, { error: 'this PC shows its own room', reason: 'not-following' })
+      if (follow.merged) {
+        return json(res, 409, { error: "this PC's own room was added to that one already", reason: 'already-merged' })
+      }
       const result = await mergeInto(follow.url, follow.password)
       if (result.reason) return json(res, 502, { error: result.error, reason: result.reason })
+      follow = { ...follow, merged: true }
+      saveConfig()
       return json(res, 200, { merged: result.count })
     }
     if (pathname === '/api/discover' && !local) {

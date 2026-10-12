@@ -164,6 +164,10 @@ struct Follow {
     /// `http://host:port`
     url: String,
     password: String,
+    /// This PC's own room has been added to that one (once per follow: a
+    /// second merge would bring back what that room deleted since — ids
+    /// leave no trace once deleted).
+    merged: bool,
 }
 
 /// Data routes a follower relays; ping, sharing and follow itself stay local.
@@ -795,6 +799,7 @@ impl Store {
             Some(Follow {
                 url: normalize_follow_url(follow.get("url")?.as_str()?)?,
                 password: normalize_password(follow.get("password")?.as_str()?)?,
+                merged: follow.get("merged") == Some(&Value::Bool(true)),
             })
         });
         // Sharing never runs open: a missing password is generated on the spot.
@@ -828,7 +833,10 @@ impl Store {
         let mut config = read_config(&self.config_file);
         config.insert("lan".into(), Value::Bool(self.lan.load(Ordering::SeqCst)));
         match self.follow.lock().unwrap().as_ref() {
-            Some(follow) => config.insert("follow".into(), json!({ "url": follow.url, "password": follow.password })),
+            Some(follow) => config.insert(
+                "follow".into(),
+                json!({ "url": follow.url, "password": follow.password, "merged": follow.merged }),
+            ),
             None => config.remove("follow"),
         };
         match self.password.lock().unwrap().as_deref() {
@@ -1200,11 +1208,21 @@ fn relay(mut request: Request, follow: &Follow, url: &str) {
             502,
             json!({ "error": format!("the room on {} refused the sync password — check it under Settings", follow.url) }),
         ),
+        // The followed PC follows another itself now: a loop guard (508), or
+        // the answer it gives a device that paired with it (409 "follows") —
+        // which is for phones, never for this PC's own pages.
         Ok((508, _)) => send_json(
             request,
             502,
             json!({ "error": format!("the room on {} follows another PC — follow that one instead", follow.url) }),
         ),
+        Ok((409, body)) if serde_json::from_slice::<Value>(&body).ok().and_then(|b| b.get("reason").cloned()) == Some(json!("follows")) => {
+            send_json(
+                request,
+                502,
+                json!({ "error": format!("the room on {} follows another PC — follow that one instead", follow.url) }),
+            )
+        }
         Ok((status, body)) => {
             let response = Response::from_data(body)
                 .with_status_code(status)
@@ -1368,7 +1386,7 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
                 (problem, probe.name)
             }
         };
-        let mut answer = json!({ "url": current.url, "reachable": problem.is_none() });
+        let mut answer = json!({ "url": current.url, "reachable": problem.is_none(), "merged": current.merged });
         if let Some(name) = name {
             answer["name"] = json!(name);
         }
@@ -1416,7 +1434,7 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
                 } else {
                     None
                 };
-                *store.follow.lock().unwrap() = Some(Follow { url: target.clone(), password: key });
+                *store.follow.lock().unwrap() = Some(Follow { url: target.clone(), password: key, merged: merged.is_some() });
                 store.save_config();
                 let mut answer = json!({ "url": target });
                 if let Some(name) = probe.name {
@@ -1438,8 +1456,21 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
         let Some(current) = current else {
             return send_json(request, 409, json!({ "error": "this PC shows its own room", "reason": "not-following" }));
         };
+        if current.merged {
+            return send_json(
+                request,
+                409,
+                json!({ "error": "this PC's own room was added to that one already", "reason": "already-merged" }),
+            );
+        }
         return match merge_into(store, &current.url, &current.password) {
-            Ok(count) => send_json(request, 200, json!({ "merged": count })),
+            Ok(count) => {
+                if let Some(follow) = store.follow.lock().unwrap().as_mut() {
+                    follow.merged = true;
+                }
+                store.save_config();
+                send_json(request, 200, json!({ "merged": count }))
+            }
             Err((reason, error)) => send_json(request, 502, json!({ "error": error, "reason": reason })),
         };
     }

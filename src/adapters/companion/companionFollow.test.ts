@@ -63,8 +63,8 @@ describe('one companion following another', () => {
     const response = await jsonPost(`${followerBase}/api/follow`, { url: hostBase, password: 'k7mq-x2pd' })
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ url: hostBase, name: hostname() })
-    expect(followerConfig().follow).toEqual({ url: hostBase, password: 'k7mq-x2pd' })
-    expect(await (await fetch(`${followerBase}/api/follow`)).json()).toEqual({ url: hostBase, name: hostname(), reachable: true })
+    expect(followerConfig().follow).toEqual({ url: hostBase, password: 'k7mq-x2pd', merged: false })
+    expect(await (await fetch(`${followerBase}/api/follow`)).json()).toEqual({ url: hostBase, name: hostname(), reachable: true, merged: false })
   })
 
   it("relays reads and writes, so the follower shows the host's room", async () => {
@@ -226,10 +226,22 @@ describe("joining with this PC's own records", () => {
     expect((await atJoiner.store<Note>('test.notes').list()).map((note) => note.id).sort()).toEqual(['both', 'mine'])
   })
 
-  it('merges again on request while following, sending nothing twice', async () => {
+  it('merges only once per follow — a second would bring back what the host deleted', async () => {
+    expect(await (await fetch(`${joinerBase}/api/follow`)).json()).toMatchObject({ merged: true })
     const again = await jsonPost(`${joinerBase}/api/follow/merge`, {})
-    expect(again.status).toBe(200)
-    expect(await again.json()).toEqual({ merged: 0 })
+    expect(again.status).toBe(409)
+    expect((await again.json()).reason).toBe('already-merged')
+  })
+
+  it('joined without merging, adds its own room once on request', async () => {
+    await jsonPost(`${joinerBase}/api/follow`, { url: null })
+    await createCompanionStorage(joinerBase).store<Note>('test.notes').create({ title: 'added later' }, { id: 'later' })
+    expect((await jsonPost(`${joinerBase}/api/follow`, { url: hostBase, password: 'k7mq-x2pd' })).status).toBe(200)
+    expect(await (await fetch(`${joinerBase}/api/follow`)).json()).toMatchObject({ merged: false })
+    const merged = await jsonPost(`${joinerBase}/api/follow/merge`, {})
+    expect(await merged.json()).toEqual({ merged: 1 })
+    expect((await createCompanionStorage(hostBase).store<Note>('test.notes').getById('later'))?.title).toBe('added later')
+    expect((await jsonPost(`${joinerBase}/api/follow/merge`, {})).status).toBe(409)
   })
 
   it('says so when there is nothing to merge into', async () => {

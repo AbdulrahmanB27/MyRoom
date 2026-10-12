@@ -97,6 +97,8 @@ function joinProblem(caught: unknown, who: string): string {
       return 'Type a PC name like ABDULRAHMANSPC or an address like 192.168.1.20.'
     case 'not-myroom':
       return "Something answered at that address, but it isn't MyRoom."
+    case 'already-merged':
+      return `This PC's own room was already added to ${who}'s.`
     case 'merge-failed':
       return `${who} didn't take this PC's own data (${caught.message}). Nothing changed — try again, or join without it.`
     default:
@@ -593,7 +595,7 @@ function JoinSection({
  * When that room stops answering it says why — and a changed code is
  * fixed right here, without leaving and joining again.
  */
-function FollowingSection({ url, name, reachable, problem }: Omit<FollowState, 'url'> & { url: string }) {
+function FollowingSection({ url, name, reachable, problem, merged: mergedBefore }: Omit<FollowState, 'url'> & { url: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
   const [merged, setMerged] = useState<number>()
@@ -687,16 +689,21 @@ function FollowingSection({ url, name, reachable, problem }: Omit<FollowState, '
         <Button size="sm" disabled={busy} onClick={() => void goHome()}>
           <House className="size-3.5" /> Go back to this PC's own room
         </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={busy || reachable === false}
-          onClick={() => void bringOwnRoom()}
-          data-tip={`Copy what's in this PC's own room into ${who}'s`}
-        >
-          <Merge className="size-3.5" /> Add this PC's own room to it
-        </Button>
+        {mergedBefore !== true && merged === undefined && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy || reachable === false}
+            onClick={() => void bringOwnRoom()}
+            data-tip={`Copy what's in this PC's own room into ${who}'s`}
+          >
+            <Merge className="size-3.5" /> Add this PC's own room to it
+          </Button>
+        )}
       </div>
+      {mergedBefore === true && merged === undefined && (
+        <p className="text-xs text-ink-soft">This PC's own room was added to {who}'s when you joined it.</p>
+      )}
       {merged !== undefined && (
         <p role="status" className="flex items-center gap-1.5 text-xs text-ink-soft">
           <CircleCheck className="size-3.5" style={{ color: 'var(--color-habits)' }} />

@@ -263,7 +263,11 @@ starter categories go over, PC 1's `migrations` record gets its
 `foldScheduleSeedCopies` flag cleared, so PC 1's next boot folds
 copies seeded under random ids before 0.1.7. PC 2 keeps its own copy;
 a merge that fails changes nothing and PC 2 stays where it was. The
-answer counts what went over (`merged`).
+answer counts what went over (`merged`). It happens **once per follow**
+(`follow.merged` in `companion.json`, `merged` on `GET /api/follow`; a
+second `POST /api/follow/merge` answers 409 `already-merged`): deletes
+leave no trace, so merging again would bring back everything PC 1
+deleted since. Going home and joining again starts a new follow.
 
 From then on PC 2's companion is a relay: every data request from
 anything on PC 2 — the wallpaper, the new-tab extension, a browser tab,
@@ -272,7 +276,10 @@ from PC 1's file. Nothing is copied; PC 2's own data waits untouched
 until **Go back to this PC's own room**. Only PC 2 itself is relayed: a phone that had
 paired with PC 2 gets "this PC follows another room — pair with that PC
 instead" (409, `reason: 'follows'`, `follow`: PC 1's address), because
-PC 1's owner never handed that phone PC 1's password. The phone's app
+PC 1's owner never handed that phone PC 1's password. A relay never
+passes that 409 on to its own PC (it answers 502, like a loop): the
+screen below is for phones, and on PC 2's own pages it would shut them
+out of their own Settings. The phone's app
 answers that with *This room moved* and a button to PC 1's room, where it
 enters PC 1's code once — before, every request was turned away and the
 phone's room simply never filled in. Sharing is hidden on PC 2 while it follows, and
