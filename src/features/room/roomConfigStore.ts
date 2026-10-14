@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { defaultRoomConfig } from './presets'
 import { createRoomConfigService, type RoomConfig } from './roomConfig'
@@ -30,6 +31,60 @@ export async function loadRoomConfig(storage: StorageInterface): Promise<RoomCon
   const config = await service(storage).load()
   if (writes === startedAt) useRoomConfig.setState({ config })
   return useRoomConfig.getState().config ?? config
+}
+
+// A room that can't be read yet is asked for again, ever less often: one
+// shared from another PC can't be read while that PC sleeps, or for the
+// seconds the network takes to come back after a wake. Asked only once, a
+// wallpaper that reloaded then stayed a blank screen until someone
+// reloaded it again (tasks/lessons.md).
+const RETRY_FIRST_MS = 2_000
+const RETRY_MAX_MS = 30_000
+
+/**
+ * Load the room's config into the store — again when `revision` changes
+ * (another window saved it) — and keep trying until it arrives. True once
+ * it has failed more than once in a row: the room says it is waiting.
+ */
+export function useRoomConfigLoad(storage: StorageInterface, revision: unknown): boolean {
+  const [waiting, setWaiting] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    let failures = 0
+    let retry: number | undefined
+    const attempt = () => {
+      window.clearTimeout(retry)
+      retry = undefined
+      loadRoomConfig(storage).then(
+        () => {
+          if (cancelled) return
+          failures = 0
+          setWaiting(false)
+        },
+        () => {
+          if (cancelled) return
+          failures++
+          if (failures > 1) setWaiting(true)
+          retry = window.setTimeout(attempt, Math.min(RETRY_FIRST_MS * 2 ** (failures - 1), RETRY_MAX_MS))
+        },
+      )
+    }
+    // Back online, or shown again (a wallpaper thawed after a wake): a try
+    // that was waiting its turn goes now.
+    const now = () => {
+      if (retry !== undefined && document.visibilityState === 'visible') attempt()
+    }
+    attempt()
+    window.addEventListener('online', now)
+    document.addEventListener('visibilitychange', now)
+    return () => {
+      cancelled = true
+      window.clearTimeout(retry)
+      window.removeEventListener('online', now)
+      document.removeEventListener('visibilitychange', now)
+    }
+  }, [storage, revision])
+  return waiting
 }
 
 /** Change some fields: applied here first, then persisted. */

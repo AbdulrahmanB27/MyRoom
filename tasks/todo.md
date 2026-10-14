@@ -899,6 +899,14 @@ Fixed; `npm run check:lock` before every tag.
   another got 409 on everything — it now shows "This room moved" with a
   link to the room's own PC
 - [x] Clock face: Segoe UI Variable Display, light (was Palatino)
+- [x] Clear mode: the dock can auto-hide like the taskbar; *Neutral*
+  glass (colourless smoke, white ink) beside light/dark
+- [x] Black, then brown, after sleep (2026-10-14): the re-attach that
+  cures a black layer crashed the app (Tauri webview calls from WebView2
+  callbacks on the main thread — now through `relay`), and the restarted
+  page asked a sleeping PC's room for its settings once and stayed a
+  blank brown (now retried, with a note while it waits). See
+  tasks/lessons.md
 - Verified live on two throwaway companions (scratch data): calendar
   countdown and card, Today dates, My order by keyboard and by pointer
   drag, the in-page delete dialog (Escape keeps, Delete deletes), merge

@@ -1118,3 +1118,43 @@ one answers "no" instead of freezing the room.
 ### Rule
 Nothing in the page may open a window of its own — dialogs, menus,
 pickers (the native `<select>` lesson of 2026-07-16 is the same one).
+
+## Black, then brown, after sleep: a crash in the re-attach, a room asked once (2026-10-14)
+
+### Problem
+After the laptop slept the wallpaper was black; sometimes it came back,
+sometimes it turned brown and stayed brown.
+
+### Root Cause
+Two faults, one after the other (desktop.log, 2026-10-13 10:23):
+- The black look after standby asked for a re-attach, as designed — and
+  the app aborted 5 s later: `RefCell already mutably borrowed` in
+  tauri-runtime-wry, in a callback that cannot unwind. Tauri runs a
+  window or webview call made *on the main thread* at once, looking the
+  window up in its `RefCell` list, and it holds that list mutably while
+  it takes a window down — which closes the window's WebView2 controller
+  and runs (or drops) WebView2 callbacks of ours: a protocol answer
+  sending the next freeze step, a chain's `ChainEnd` starting another, a
+  page load's evals. Any of them calling `with_webview`/`eval` there
+  panicked.
+- Windows restarted the app (RegisterApplicationRestart). Its fresh page
+  asked for the room's settings while the PC the laptop follows wasn't
+  reachable yet (502), and `RoomShell` asked only once: config `null`
+  for good, the blank `bg-room-bg` (#1e1710) — the brown, logged as
+  "flat #1c1711 — the room's own content, left alone".
+
+### Correct Solution
+- `relay(call)` in wallpaper.rs: one thread that makes those calls, so
+  Tauri sees them off the main thread and queues them. `protocol`,
+  `protocol_chain`, `reload`, the page-load handler and the context-menu
+  eval all go through it.
+- `useRoomConfigLoad` retries the room's config (2 s doubling to 30 s,
+  at once on `online` / visible) and the blank says *Can't reach your
+  room yet — trying again* from the second miss; verified with a
+  scratch companion following another that was stopped and restarted.
+
+### Rule
+From a WebView2 callback — or anything a callback can drop — never call
+Tauri's window or webview API directly: go through `relay`. And a page
+that must have data to show anything at all retries; it never waits on
+a single request.

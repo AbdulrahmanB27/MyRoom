@@ -112,7 +112,8 @@ use std::{
     ptr,
     sync::{
         atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, Ordering},
-        Arc, Mutex, Once,
+        mpsc::{self, Sender},
+        Arc, Mutex, Once, OnceLock,
     },
     thread,
     time::{Duration, Instant},
@@ -1201,7 +1202,12 @@ fn make_layer(
         .background_color(tauri::window::Color(0, 0, 0, 0))
         .additional_browser_args(&crate::browser_args())
         .on_page_load(move |window, payload| {
-            if payload.event() == PageLoadEvent::Finished {
+            if payload.event() != PageLoadEvent::Finished {
+                return;
+            }
+            // WebView2 says so on the main thread: see `relay`.
+            let (layer_properties, load_gate) = (layer_properties.clone(), load_gate.clone());
+            relay(move || {
                 let _ = window.eval(&layer_properties);
                 // Battery state is pushed on change; a page that (re)loads
                 // afterwards must still hear it.
@@ -1219,7 +1225,7 @@ fn make_layer(
                 if load_gate.frozen.load(Ordering::SeqCst) {
                     set_frozen(&window, &load_gate, true);
                 }
-            }
+            });
         })
         .build()
         .map_err(|error| error.to_string())?;
@@ -3221,22 +3227,28 @@ const THAW: &[ProtocolStep] = &[
 ];
 
 /// Fire protocol calls in order, each from the answer to the one before;
-/// `end` goes along and is dropped where the chain stops.
+/// `end` goes along and is dropped where the chain stops. Each step goes
+/// through `relay`: the next one is sent from the answer to the last, on
+/// the main thread, and `end` can be dropped there too — by WebView2
+/// letting go of an answer that never came, as a layer's controller closes.
 fn protocol_chain(window: &WebviewWindow, steps: &'static [ProtocolStep], end: ChainEnd) {
     let Some((step, rest)) = steps.split_first() else { return };
-    let follow = window.clone();
-    let _ = window.with_webview(move |webview| unsafe {
-        let Ok(core) = webview.controller().CoreWebView2() else { return };
-        let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, answer| {
-            if !step.quiet && (result.is_err() || answer.contains("\"error\"")) {
-                log(&format!("{} failed: {result:?} {answer}", step.method));
+    let page = window.clone();
+    relay(move || {
+        let follow = page.clone();
+        let _ = page.with_webview(move |webview| unsafe {
+            let Ok(core) = webview.controller().CoreWebView2() else { return };
+            let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, answer| {
+                if !step.quiet && (result.is_err() || answer.contains("\"error\"")) {
+                    log(&format!("{} failed: {result:?} {answer}", step.method));
+                }
+                protocol_chain(&follow, rest, end);
+                Ok(())
+            }));
+            if let Err(error) = core.CallDevToolsProtocolMethod(&HSTRING::from(step.method), &HSTRING::from(step.params), &done) {
+                log(&format!("{}: {error}", step.method));
             }
-            protocol_chain(&follow, rest, end);
-            Ok(())
-        }));
-        if let Err(error) = core.CallDevToolsProtocolMethod(&HSTRING::from(step.method), &HSTRING::from(step.params), &done) {
-            log(&format!("{}: {error}", step.method));
-        }
+        });
     });
 }
 
@@ -3449,12 +3461,17 @@ fn heartbeat_answer(answer: &str) -> (bool, bool) {
 /// `HEARTBEATS` — held by the power tick that calls this.
 fn reload(window: &WebviewWindow) {
     let page = window.clone();
-    let _ = window.run_on_main_thread(move || {
-        if page.url().is_ok_and(|url| on_the_room(&url)) {
-            let _ = page.reload();
-        } else if let Ok(url) = room_url() {
-            let _ = page.navigate(url);
-        }
+    // Asked from a script's answer or a process failure too — on the main
+    // thread, where `run_on_main_thread` runs at once: see `relay`.
+    relay(move || {
+        let ask = page.clone();
+        let _ = ask.run_on_main_thread(move || {
+            if page.url().is_ok_and(|url| on_the_room(&url)) {
+                let _ = page.reload();
+            } else if let Ok(url) = room_url() {
+                let _ = page.navigate(url);
+            }
+        });
     });
 }
 
@@ -3684,10 +3701,14 @@ fn watch_page(window: &WebviewWindow, index: usize, generation: u32) {
             PENDING_MENU.with(|slot| {
                 *slot.borrow_mut() = Some(PendingMenu { layer: index, serial, offered, args: args.clone(), deferral })
             });
-            let _ = menu_page.eval(format!(
+            let script = format!(
                 "window.__myroomMenu ? window.__myroomMenu.open({serial}, {items}, {spelling}) \
                  : window.{HOST_BINDING}(JSON.stringify({{ myroom: 'menu', serial: {serial}, pick: -1 }}))"
-            ));
+            );
+            let page = menu_page.clone();
+            relay(move || {
+                let _ = page.eval(script);
+            });
             Ok(())
         }));
         let mut token = 0i64;
@@ -4089,21 +4110,54 @@ unsafe fn cover_of(monitor: &RECT, work: &RECT, layer: isize) -> Cover {
 }
 
 /// Fire a DevTools-protocol method at a layer's page. Runs on the webview's
-/// thread; the answer is not needed.
+/// thread; the answer is not needed. Through `relay`: script answers and
+/// page loads ask for these too.
 fn protocol(window: &WebviewWindow, method: &'static str, params: serde_json::Value) {
     let params = params.to_string();
-    let _ = window.with_webview(move |webview| unsafe {
-        let Ok(core) = webview.controller().CoreWebView2() else { return };
-        let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, answer| {
-            if result.is_err() || answer.contains("\"error\"") {
-                log(&format!("{method} failed: {result:?} {answer}"));
+    let page = window.clone();
+    relay(move || {
+        let _ = page.with_webview(move |webview| unsafe {
+            let Ok(core) = webview.controller().CoreWebView2() else { return };
+            let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, answer| {
+                if result.is_err() || answer.contains("\"error\"") {
+                    log(&format!("{method} failed: {result:?} {answer}"));
+                }
+                Ok(())
+            }));
+            if let Err(error) = core.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(params), &done) {
+                log(&format!("{method}: {error}"));
             }
-            Ok(())
-        }));
-        if let Err(error) = core.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(params), &done) {
-            log(&format!("{method}: {error}"));
-        }
+        });
     });
+}
+
+/// A call into Tauri's window or webview API from wherever WebView2 has
+/// the main thread — a script's or a protocol call's answer, a page load,
+/// an event, a freeze chain's end — made from the relay's own thread
+/// instead, in the order asked.
+///
+/// Tauri answers such a call made on the main thread there and then, by
+/// looking the window up in its list of windows. It holds that list
+/// mutably while it takes a window down, and taking one down closes its
+/// WebView2 controller, which runs (or lets go of) callbacks of ours on
+/// the way: a call from one of them panicked ("RefCell already mutably
+/// borrowed") inside a callback that cannot unwind, and the app was gone —
+/// 0.1.7, re-attaching a black layer after standby (tasks/lessons.md).
+/// From any other thread, Tauri queues the same call for its event loop.
+fn relay(call: impl FnOnce() + Send + 'static) {
+    type Call = Box<dyn FnOnce() + Send>;
+    static RELAY: OnceLock<Sender<Call>> = OnceLock::new();
+    let sender = RELAY.get_or_init(|| {
+        let (sender, calls) = mpsc::channel::<Call>();
+        let _ = thread::Builder::new().name("webview relay".into()).spawn(move || {
+            for call in calls {
+                // A call that panics (the hook logs it) is not the relay's end.
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(call));
+            }
+        });
+        sender
+    });
+    let _ = sender.send(Box::new(call));
 }
 
 fn key_held(vk: u32) -> bool {
@@ -5682,5 +5736,21 @@ mod tests {
         assert_eq!(restore_by(Some(4), false), Restore::Repaint);
         assert!(background_name(Some(3)).contains("Spotlight"));
         assert!(background_name(None).contains("unreadable"));
+    }
+
+    #[test]
+    fn the_relay_runs_calls_in_order_off_the_calling_thread_and_outlives_a_panic() {
+        let (told, heard) = mpsc::channel();
+        let here = thread::current().id();
+        relay(|| panic!("a relayed call that fails"));
+        for n in 0..5 {
+            let told = told.clone();
+            relay(move || {
+                let _ = told.send((n, thread::current().id()));
+            });
+        }
+        let calls: Vec<_> = (0..5).map(|_| heard.recv_timeout(Duration::from_secs(5)).expect("relayed")).collect();
+        assert_eq!(calls.iter().map(|(n, _)| *n).collect::<Vec<_>>(), vec![0, 1, 2, 3, 4]);
+        assert!(calls.iter().all(|(_, thread)| *thread != here));
     }
 }

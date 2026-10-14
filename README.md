@@ -68,10 +68,11 @@ widget cards — down the left or right side in the order you drag them
 into, or *Free*, anywhere you put them. The dock can auto-hide like the
 taskbar (move the pointer to its edge to bring it back), and the glass
 can follow your light or dark appearance or be *neutral*: clear and
-colourless, letting your picture's colours through. With more than one monitor, the
-pencil on each screen can give that screen its own cards, or keep them
-the same everywhere. It changes whenever Windows changes your wallpaper, and
-switching back brings the room back exactly as it was. The extension and
+colourless, letting your picture's colours through. With more than one
+monitor, the pencil on each screen can give that screen its own cards,
+or keep them the same everywhere. It changes whenever Windows changes
+your wallpaper, and switching back brings the room back exactly as it
+was. The extension and
 Wallpaper Engine borrow the picture from MyRoom for Windows, so they show
 it while the app is running (a plain backdrop otherwise).
 
@@ -103,6 +104,11 @@ joining, so both PCs' ideas, tasks, habits and goals end up together.
 Already joined? *Add this PC's own room to it* in the same place does the
 same any time. (Typing the same code into both PCs' *Share* boxes doesn't
 link them — one shares, the other joins.)
+
+The joined PC needs the first one awake to show the room. While it can't
+reach it — that PC asleep, or the Wi-Fi still reconnecting after a wake —
+its room says *Can't reach your room yet* and keeps trying, and shows up
+by itself once it can.
 
 If the first PC doesn't show up in the list, press **Allow MyRoom
 through Windows Firewall** on it — Windows blocks other devices unless

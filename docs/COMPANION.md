@@ -290,7 +290,13 @@ by any of its names, and a relayed request is stamped so it is never
 relayed twice.
 
 When PC 1 is asleep or off the network, PC 2 gets 502s ("couldn't reach
-the room on …") rather than stale data, and if PC 1's password changes
+the room on …") rather than stale data. A room page that loads then —
+PC 2's wallpaper reloading after a wake, before PC 1 or the Wi-Fi is
+back — keeps asking for the room's settings (2 s, then ever less often
+up to every 30 s, and at once when the page is shown again or the
+browser comes back online) and, from the second miss on, says *Can't
+reach your room yet — trying again* over its blank; the room appears by
+itself once PC 1 answers. If PC 1's password changes
 the relay answers 502 with the reason instead of a 401 — a 401 would
 make PC 2's own app think *its* password had gone stale. PC 2's Sync
 card says the code changed and asks for the new one in place.
@@ -579,7 +585,9 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
     for twenty minutes. Past the first step the ladder also skips ahead
     to the step that last cured a black screen in this run. A re-attach
     may come at most once per 30 minutes — unless the one before brought
-    the room back, which lifts the limit.
+    the room back, which lifts the limit. (Until 0.1.9 the re-attach
+    itself could crash the app — see "One rule for WebView2's callbacks"
+    below.)
     A ladder that runs out starts over when the machine wakes, the GPU
     process goes or the display comes on; on being uncovered only if one
     of those, or a pause of a minute or more, happened since it ran out;
@@ -620,6 +628,19 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   once a minute, and the window for typing is created only when opened
   from the tray and destroyed on close rather than kept warm — an idle
   hidden window is a whole extra browser process.
+
+**One rule for WebView2's callbacks.** Whatever WebView2 calls back on
+the main thread — a script's or a protocol call's answer, a page load,
+an event, the end of a freeze chain — makes its window and webview
+calls through one relay thread (`relay` in `wallpaper.rs`), never
+directly. Tauri answers such a call made on the main thread there and
+then, by looking the window up in its list; while it takes a window
+down it holds that list mutably, and closing the window's WebView2
+controller runs (or lets go of) those very callbacks. A direct call
+then aborted the app ("RefCell already mutably borrowed", a panic in a
+callback that cannot unwind): in 0.1.7 and 0.1.8 a re-attach after
+standby did, and the black screen stayed until Windows restarted the
+app. From any other thread Tauri queues the call instead.
 
 Limits worth knowing: hovering over an icon doesn't reach the room;
 each monitor shows its own copy of the room (only clear mode's widget

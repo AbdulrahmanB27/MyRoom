@@ -21,7 +21,7 @@ import { RoomEditor } from '@/features/room/RoomEditor'
 import { defaultRoomConfig, phaseScrims, resolveWallpaper } from '@/features/room/presets'
 import { quadClipPath, quadSvgPoints } from '@/features/room/quad'
 import { DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
-import { loadRoomConfig, saveRoomConfig, updateRoomConfig, useRoomConfig } from '@/features/room/roomConfigStore'
+import { saveRoomConfig, updateRoomConfig, useRoomConfig, useRoomConfigLoad } from '@/features/room/roomConfigStore'
 import { getRoomTarget, type RoomTarget } from '@/features/room/targets'
 import { useAutoWeather } from '@/features/room/useAutoWeather'
 import { useRoomCards } from '@/features/room/useRoomCards'
@@ -233,11 +233,10 @@ export function RoomShell() {
   const [bootClear] = useState(backdropPending)
 
   // The room's config, reloaded when another window (the desktop app's
-  // window, where editing is comfortable) saves it.
+  // window, where editing is comfortable) saves it, and tried until it
+  // comes: another PC's room can be out of reach for a while.
   const settingsRevision = useRemoteChanges((state) => state.settings)
-  useEffect(() => {
-    void loadRoomConfig(storage)
-  }, [storage, settingsRevision])
+  const waiting = useRoomConfigLoad(storage, settingsRevision)
 
   // Presentation overrides from Wallpaper Engine's properties panel.
   const weHidden = useWeOverrides((state) => state.hiddenModules)
@@ -327,7 +326,15 @@ export function RoomShell() {
   // Hold a calm blank until the stored room arrives — never flash the
   // default wallpaper (or its clock) before the real one on a new tab.
   if (config === null) {
-    return <div data-desktop="" className={cn('h-full', !bootClear && 'bg-room-bg')} />
+    return (
+      <div data-desktop="" className={cn('flex h-full items-end justify-center p-12', !bootClear && 'bg-room-bg')}>
+        {waiting && (
+          <p role="status" className="glass max-w-md rounded-2xl px-4 py-2.5 text-center text-sm text-ink">
+            Can't reach your room yet — trying again. If it's shared from another PC, is that PC awake?
+          </p>
+        )}
+      </div>
+    )
   }
 
   if (editing) {
