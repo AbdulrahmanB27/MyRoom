@@ -174,6 +174,13 @@ that, defined in `src/styles/index.css`:
   glass itself.
 - **Reduced transparency** (`prefers-reduced-transparency`, Windows'
   *Transparency effects* off): glass becomes the plain opaque surface.
+- **Neutral glass** (Settings → Room → Glass; `:root[data-glass='neutral']`,
+  set by `useGlassScheme` while clear mode shows): clear, colourless
+  smoke at 30% (44% over the see-through desktop) with white ink and a
+  soft text shadow, the same in light and dark, so the picture's own
+  colours come through. It trades some legibility over very bright
+  pictures for that look — light or dark glass stays the readable
+  choice there; reduced transparency makes it plain charcoal.
 - **Follows the theme, not the hour.** Light/dark glass and the quiet
   backdrop (`--backdrop-quiet`, the gradient shown when no picture can
   be borrowed) follow the applied theme — *Daylight* gives day and night

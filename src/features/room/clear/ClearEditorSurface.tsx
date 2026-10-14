@@ -9,6 +9,7 @@ import { ClearCards } from './ClearCards'
 import { ClearDock } from './ClearDock'
 import { ClearTiles } from './ClearTiles'
 import type { RoomConfig } from '../roomConfig'
+import { useGlassScheme } from './useGlassScheme'
 
 const noop = () => {}
 
@@ -32,6 +33,8 @@ export function ClearEditorSurface({
   changeCards: (change: (cards: CardLayout) => CardLayout) => void
 }) {
   const settings = readClearSettings(draft)
+  // The glass being chosen shows on the cards being arranged.
+  useGlassScheme(settings.glass)
   const modules = useShownModules()
   const showClock = draft.showClock ?? true
   // Undragged tiles sit where the illustrated room's hotspots are at this size.

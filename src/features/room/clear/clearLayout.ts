@@ -2,6 +2,7 @@ import {
   DASHBOARD_TARGET,
   type CardsSide,
   type CardsStack,
+  type ClearGlass,
   type ClearLayout,
   type ClearPoint,
   type ClearScreenCards,
@@ -29,6 +30,8 @@ export interface ClearSettings {
   background: RoomBackground
   layout: ClearLayout
   dockEdge: DockEdge
+  dockAutoHide: boolean
+  glass: ClearGlass
   /** Tiles the user dragged, coordinates clamped to 0–100. */
   tiles: Record<string, ClearPoint>
   /** The cards every screen shows — with each screen its own, every screen that has none of its own. Hides none. */
@@ -57,6 +60,7 @@ export const CLEAR_DEFAULTS: {
 const BACKGROUNDS: readonly RoomBackground[] = ['room', 'clear']
 const LAYOUTS: readonly ClearLayout[] = ['tiles', 'dock', 'cards']
 const DOCK_EDGES: readonly DockEdge[] = ['left', 'right', 'top', 'bottom']
+const GLASSES: readonly ClearGlass[] = ['theme', 'neutral']
 const CARDS_SIDES: readonly CardsSide[] = ['left', 'right', 'free']
 const STACKS: readonly CardsStack[] = ['left', 'right']
 const SCREENS: readonly ClearScreens[] = ['same', 'each']
@@ -131,6 +135,8 @@ export function readClearSettings(config: Partial<RoomConfig> | null | undefined
     background: oneOf(config?.background, BACKGROUNDS, CLEAR_DEFAULTS.background),
     layout: oneOf(config?.clearLayout, LAYOUTS, CLEAR_DEFAULTS.layout),
     dockEdge: oneOf(config?.clearDockEdge, DOCK_EDGES, CLEAR_DEFAULTS.dockEdge),
+    dockAutoHide: config?.clearDockAutoHide === true,
+    glass: oneOf(config?.clearGlass, GLASSES, 'theme'),
     tiles: readPoints(config?.clearTiles),
     cards,
     screens: oneOf(config?.clearScreens, SCREENS, CLEAR_DEFAULTS.screens),

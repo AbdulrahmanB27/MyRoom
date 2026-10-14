@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Select } from '@/design/components'
 import type { ClearSettings } from './clear/clearLayout'
-import type { CardsSide, ClearLayout, RoomConfig } from './roomConfig'
+import type { CardsSide, ClearGlass, ClearLayout, RoomConfig } from './roomConfig'
 
 const LAYOUT_DESCRIPTIONS: Record<ClearLayout, string> = {
   tiles: 'A small glass tile per module. Move them in the room editor (pencil).',
@@ -15,7 +15,12 @@ const SIDE_DESCRIPTIONS: Record<CardsSide, string> = {
   free: 'Each card wherever you drag it in the room editor (pencil) — until then, where it was stacked.',
 }
 
-type StyleValue = Pick<ClearSettings, 'background' | 'layout' | 'dockEdge' | 'cards'>
+const GLASS_DESCRIPTIONS: Record<ClearGlass, string> = {
+  theme: 'Light or dark, with the appearance (Settings → App).',
+  neutral: "Clear and colourless, the same by day and night — your picture's own colours come through.",
+}
+
+type StyleValue = Pick<ClearSettings, 'background' | 'layout' | 'dockEdge' | 'dockAutoHide' | 'glass' | 'cards'>
 
 export interface RoomStyleFieldsProps {
   value: StyleValue
@@ -101,6 +106,31 @@ export function RoomStyleFields({
         <option value="free">Free</option>
       </Select>
     ) : null
+  const dockHiding =
+    value.layout === 'dock' ? (
+      <Select
+        value={value.dockAutoHide ? 'hide' : 'show'}
+        onChange={(event) => onChange({ clearDockAutoHide: event.target.value === 'hide' })}
+        aria-label="Dock"
+        tone={tone}
+        disabled={disabled}
+      >
+        <option value="show">Always shown</option>
+        <option value="hide">Auto-hide</option>
+      </Select>
+    ) : null
+  const glass = (
+    <Select
+      value={value.glass}
+      onChange={(event) => onChange({ clearGlass: event.target.value as ClearGlass })}
+      aria-label="Glass"
+      tone={tone}
+      disabled={disabled}
+    >
+      <option value="theme">Light or dark glass</option>
+      <option value="neutral">Neutral glass</option>
+    </Select>
+  )
 
   if (tone === 'dark') {
     return (
@@ -108,6 +138,8 @@ export function RoomStyleFields({
         {background}
         {clear && layout}
         {clear && side}
+        {clear && dockHiding}
+        {clear && glass}
       </>
     )
   }
@@ -128,6 +160,23 @@ export function RoomStyleFields({
           description={value.layout === 'dock' ? 'The edge the dock sits on.' : SIDE_DESCRIPTIONS[value.cards.side]}
         >
           {side}
+        </Row>
+      )}
+      {clear && dockHiding && (
+        <Row
+          title="Dock"
+          description={
+            value.dockAutoHide
+              ? 'Slides out of sight, like an auto-hiding taskbar: move the pointer to its edge to bring it back.'
+              : 'Always on screen.'
+          }
+        >
+          {dockHiding}
+        </Row>
+      )}
+      {clear && (
+        <Row title="Glass" description={GLASS_DESCRIPTIONS[value.glass]}>
+          {glass}
         </Row>
       )}
     </>

@@ -50,12 +50,23 @@ describe('readClearSettings', () => {
       background: 'room',
       layout: 'tiles',
       dockEdge: 'left',
+      dockAutoHide: false,
+      glass: 'theme',
       tiles: {},
       cards: stacked('right'),
       screens: 'same',
       screenCards: {},
     })
     expect(readClearSettings(null)).toMatchObject({ background: 'room', tiles: {}, cards: stacked('right') })
+  })
+
+  it('reads the dock hiding and the glass, anything unknown at the default', () => {
+    expect(readClearSettings({ clearDockAutoHide: true, clearGlass: 'neutral' })).toMatchObject({
+      dockAutoHide: true,
+      glass: 'neutral',
+    })
+    const odd = { clearDockAutoHide: 'yes', clearGlass: 'frosted' } as unknown as Partial<RoomConfig>
+    expect(readClearSettings(odd)).toMatchObject({ dockAutoHide: false, glass: 'theme' })
   })
 
   it('reads a 0.1.8 cards config unchanged: its side, in module order, the same on every screen', () => {
@@ -86,6 +97,8 @@ describe('readClearSettings', () => {
       background: 'room',
       layout: 'tiles',
       dockEdge: 'left',
+      dockAutoHide: false,
+      glass: 'theme',
       tiles: {},
       cards: stacked('right'),
       screens: 'same',

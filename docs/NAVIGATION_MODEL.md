@@ -94,7 +94,12 @@ on glass in one of three layouts:
   room along its edge (a laptop at 150%, a small window) it folds to its
   icons — each still named by its tooltip and accessible name — so seven
   modules and the controls stay on screen down to a window about 530px
-  tall.
+  tall. **Auto-hide** (Settings → Room → Dock, or the editor's toolbar)
+  slides it out past its edge like an auto-hiding taskbar: the pointer
+  reaching that edge (an 8px strip — bare desktop to the desktop app, so
+  a click there is still the desktop's) or Tab reaching its buttons
+  brings it back, and it goes again 0.7s after the pointer and focus
+  have left.
 - **Widget cards** — each module's live widget on a glass card, stacked
   down the chosen side (left or right) and wrapping inward when the
   screen runs out, or **Free**: each card wherever it was dragged. In the

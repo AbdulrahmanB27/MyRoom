@@ -42,6 +42,8 @@ export type RoomBackground = 'room' | 'clear'
 /** How clear mode lays the modules out. */
 export type ClearLayout = 'tiles' | 'dock' | 'cards'
 export type DockEdge = 'left' | 'right' | 'top' | 'bottom'
+/** Clear mode's glass: light or dark with the app's appearance, or neutral — clear and colourless in both. */
+export type ClearGlass = 'theme' | 'neutral'
 /** Where widget cards go: stacked down a side, or free — each card where it was dragged. */
 export type CardsSide = 'left' | 'right' | 'free'
 /** The side a stack of cards runs down. */
@@ -117,6 +119,9 @@ export interface RoomConfig {
   background?: RoomBackground
   clearLayout?: ClearLayout
   clearDockEdge?: DockEdge
+  /** The dock slides out of sight until the pointer reaches its edge, like an auto-hiding taskbar. */
+  clearDockAutoHide?: boolean
+  clearGlass?: ClearGlass
   /** Only the tiles the user dragged, by target id; the rest sit where their hotspots are. */
   clearTiles?: Record<string, ClearPoint>
   /*

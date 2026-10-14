@@ -7,6 +7,7 @@ import { screenCards, tilePositions, tileTargets, type ClearSettings } from './c
 import { ClearCards } from './ClearCards'
 import { ClearDock } from './ClearDock'
 import { ClearTiles } from './ClearTiles'
+import { useGlassScheme } from './useGlassScheme'
 import type { StageBox } from '../useRoomStage'
 import type { ModuleManifest } from '@/core/types'
 
@@ -35,6 +36,7 @@ export function ClearRoom({ settings, config, stage, modules, glows, showClock, 
   const { pathname } = useLocation()
   // The desktop app's wallpaper says which monitor it is on: that screen may have cards of its own.
   const monitor = useWeOverrides((state) => state.monitorKey)
+  useGlassScheme(settings.glass)
   const section = pathname.split('/')[2] ?? ''
   const active = section === 'dashboard' ? DASHBOARD_TARGET : modules.find((module) => module.basePath === section)?.id
 
@@ -48,6 +50,7 @@ export function ClearRoom({ settings, config, stage, modules, glows, showClock, 
       {settings.layout === 'dock' ? (
         <ClearDock
           edge={settings.dockEdge}
+          autoHide={settings.dockAutoHide}
           modules={modules}
           glows={glows}
           showClock={showClock}

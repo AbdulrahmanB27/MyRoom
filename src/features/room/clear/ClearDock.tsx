@@ -1,4 +1,5 @@
 import { LayoutGrid } from 'lucide-react'
+import { useEffect, useRef, useState, type FocusEvent } from 'react'
 import { cn } from '@/design/cn'
 import { comboAria, comboText } from '@/design/keyboard'
 import { ClockFace } from '../RoomClock'
@@ -12,6 +13,23 @@ const PLACE: Record<DockEdge, string> = {
   top: 'top-3 left-1/2 -translate-x-1/2 flex-row',
   bottom: 'bottom-3 left-1/2 -translate-x-1/2 flex-row',
 }
+/** Auto-hide: slid past its edge, out of sight (the translate composes with PLACE's centring). */
+const HIDDEN: Record<DockEdge, string> = {
+  left: '-translate-x-[calc(100%+1rem)] opacity-0',
+  right: 'translate-x-[calc(100%+1rem)] opacity-0',
+  top: '-translate-y-[calc(100%+1rem)] opacity-0',
+  bottom: 'translate-y-[calc(100%+1rem)] opacity-0',
+}
+/** Auto-hide: the strip along the edge that brings the dock back, like the taskbar's. */
+const REVEAL: Record<DockEdge, string> = {
+  left: 'inset-y-0 left-0 w-2',
+  right: 'inset-y-0 right-0 w-2',
+  top: 'inset-x-0 top-0 h-2',
+  bottom: 'inset-x-0 bottom-0 h-2',
+}
+/** Hidden again this long after the pointer leaves (and focus has gone). */
+const HIDE_AFTER_MS = 700
+
 /** Tooltips point inward, onto the screen. */
 const TIP_SIDE: Record<DockEdge, 'left' | 'right' | 'top' | undefined> = {
   left: 'right',
@@ -67,6 +85,8 @@ export interface ClearDockProps {
   onOpen?: (target: string, element: HTMLElement) => void
   /** With it, the room's controls ride at the dock's far end. */
   onEdit?: () => void
+  /** Out of sight until the pointer reaches its edge (or focus comes in), like an auto-hiding taskbar. */
+  autoHide?: boolean
 }
 
 /**
@@ -74,7 +94,23 @@ export interface ClearDockProps {
  * to the dashboard), every shown module in digit order, then the room's
  * controls, quieter until the dock is hovered.
  */
-export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onEdit }: ClearDockProps) {
+export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onEdit, autoHide = false }: ClearDockProps) {
+  const [revealed, setRevealed] = useState(false)
+  const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(hideTimer.current), [])
+  const shown = !autoHide || revealed
+  function reveal() {
+    clearTimeout(hideTimer.current)
+    setRevealed(true)
+  }
+  function hideSoon() {
+    clearTimeout(hideTimer.current)
+    hideTimer.current = setTimeout(() => setRevealed(false), HIDE_AFTER_MS)
+  }
+  // Keyboard users bring it in by tabbing to it, and it stays while focus does.
+  function focusLeft(event: FocusEvent<HTMLElement>) {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) hideSoon()
+  }
   const vertical = edge === 'left' || edge === 'right'
   const tipSide = TIP_SIDE[edge]
   const fit = vertical ? FIT.vertical : FIT.horizontal
@@ -83,12 +119,23 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
   return (
     // The room box as a size container, so the dock can tell how much room its edge has.
     <div className="pointer-events-none absolute inset-0 [container-name:clear-dock] [container-type:size]">
+      {autoHide && (
+        // Bare desktop to the desktop app (a click here is the desktop's), but
+        // the pointer arriving at the edge still reaches the page and reveals.
+        <div aria-hidden data-desktop="" onPointerEnter={reveal} className={cn('pointer-events-auto absolute', REVEAL[edge])} />
+      )}
       <nav
         aria-label="Modules"
+        onPointerEnter={autoHide ? reveal : undefined}
+        onPointerLeave={autoHide ? hideSoon : undefined}
+        onFocus={autoHide ? reveal : undefined}
+        onBlur={autoHide ? focusLeft : undefined}
         className={cn(
           'glass group pointer-events-auto absolute z-10 flex items-center gap-1 rounded-[1.25rem] p-1.5',
           PLACE[edge],
           fit.nav,
+          autoHide && 'transition-[translate,opacity] duration-300 ease-out motion-reduce:transition-none',
+          !shown && HIDDEN[edge],
         )}
       >
         <button

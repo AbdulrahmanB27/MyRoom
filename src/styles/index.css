@@ -129,6 +129,29 @@
   --color-glass: rgb(24 20 15 / 0.82);
   --color-glass-hover: rgb(34 28 21 / 0.9);
 }
+/* Neutral glass (Settings → Room → Glass): clear, colourless frosted glass
+   that takes on the picture's own colours, the same in light and dark —
+   white ink, lifted off the photo by a soft shadow. Set on <html> by
+   clear mode (useGlassScheme). */
+:root[data-glass='neutral'],
+:root[data-glass='neutral'][data-backdrop] {
+  --color-glass: rgb(26 26 28 / 0.3);
+  --color-glass-hover: rgb(26 26 28 / 0.42);
+  --color-glass-edge: rgb(255 255 255 / 0.24);
+  --color-glass-ink: #ffffff;
+  --color-glass-ink-soft: rgb(255 255 255 / 0.86);
+  --color-glass-line: rgb(255 255 255 / 0.2);
+  --color-glass-well: rgb(255 255 255 / 0.1);
+  --shadow-glass: 0 1px 2px rgb(0 0 0 / 0.16), 0 10px 30px rgb(0 0 0 / 0.22);
+}
+/* Over the real desktop no blur softens the picture: a touch more smoke. */
+:root[data-glass='neutral'][data-backdrop='see-through'] {
+  --color-glass: rgb(26 26 28 / 0.44);
+  --color-glass-hover: rgb(26 26 28 / 0.54);
+}
+:root[data-glass='neutral'] .glass {
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+}
 /* Windows' "Transparency effects" off: glass becomes the plain surface. */
 @media (prefers-reduced-transparency: reduce) {
   :root,
@@ -142,6 +165,12 @@
     --color-glass: #221c15;
     --color-glass-hover: #2d251c;
     --color-glass-edge: #3a3128;
+  }
+  :root[data-glass='neutral'],
+  :root[data-glass='neutral'][data-backdrop] {
+    --color-glass: #2b2b2e;
+    --color-glass-hover: #36363a;
+    --color-glass-edge: #46464b;
   }
   .glass {
     backdrop-filter: none;
