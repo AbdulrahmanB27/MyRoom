@@ -1150,8 +1150,10 @@ Two faults, one after the other (desktop.log, 2026-10-13 10:23):
   eval all go through it.
 - `useRoomConfigLoad` retries the room's config (2 s doubling to 30 s,
   at once on `online` / visible) and the blank says *Can't reach your
-  room yet — trying again* from the second miss; verified with a
-  scratch companion following another that was stopped and restarted.
+  room yet — trying again* after a miss; verified with a scratch
+  companion following another that was stopped and restarted. The relay
+  now gives up on a connection after 8 s — Windows' own 21 s made every
+  miss slow.
 
 ### Rule
 From a WebView2 callback — or anything a callback can drop — never call

@@ -154,6 +154,11 @@ const MERGE_TIMEOUT: Duration = Duration::from_secs(120);
 const SETTINGS_COLLECTION: &str = "core.settings";
 /// GET /api/follow asks on every look, so Settings can say whether the room is really there.
 const FOLLOW_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
+/// However long the whole exchange may take, a PC that is there accepts the
+/// connection in well under a second — over Tailscale too. Waiting for
+/// Windows to give up on one that isn't took 21 s, and a room that can't be
+/// read is better told sooner (its page keeps asking).
+const CONNECT_TIMEOUT: Duration = FOLLOW_TIMEOUT;
 /// Stamped on every relayed request. A companion that follows someone and
 /// receives a stamped request refuses instead of relaying again — the
 /// guard that stops A→B→A (or a PC following itself by name) from looping.
@@ -223,7 +228,7 @@ fn http_exchange(
             last_error = format!("{host_port} did not answer in time");
             break;
         }
-        match TcpStream::connect_timeout(&address, left()) {
+        match TcpStream::connect_timeout(&address, left().min(CONNECT_TIMEOUT)) {
             Ok(connected) => {
                 stream = Some(connected);
                 break;

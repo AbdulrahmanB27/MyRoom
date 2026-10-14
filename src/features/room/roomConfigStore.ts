@@ -43,8 +43,8 @@ const RETRY_MAX_MS = 30_000
 
 /**
  * Load the room's config into the store — again when `revision` changes
- * (another window saved it) — and keep trying until it arrives. True once
- * it has failed more than once in a row: the room says it is waiting.
+ * (another window saved it) — and keep trying until it arrives. True while
+ * the last try failed: the room says it is waiting.
  */
 export function useRoomConfigLoad(storage: StorageInterface, revision: unknown): boolean {
   const [waiting, setWaiting] = useState(false)
@@ -64,7 +64,7 @@ export function useRoomConfigLoad(storage: StorageInterface, revision: unknown):
         () => {
           if (cancelled) return
           failures++
-          if (failures > 1) setWaiting(true)
+          setWaiting(true)
           retry = window.setTimeout(attempt, Math.min(RETRY_FIRST_MS * 2 ** (failures - 1), RETRY_MAX_MS))
         },
       )

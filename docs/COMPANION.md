@@ -294,9 +294,10 @@ the room on …") rather than stale data. A room page that loads then —
 PC 2's wallpaper reloading after a wake, before PC 1 or the Wi-Fi is
 back — keeps asking for the room's settings (2 s, then ever less often
 up to every 30 s, and at once when the page is shown again or the
-browser comes back online) and, from the second miss on, says *Can't
-reach your room yet — trying again* over its blank; the room appears by
-itself once PC 1 answers. If PC 1's password changes
+browser comes back online) and, after a miss, says *Can't reach your
+room yet — trying again* over its blank; the room appears by itself
+once PC 1 answers. The relay gives up on a PC that doesn't take the
+connection within 8 s (Windows itself waits 21 s). If PC 1's password changes
 the relay answers 502 with the reason instead of a 401 — a 401 would
 make PC 2's own app think *its* password had gone stale. PC 2's Sync
 card says the code changed and asks for the new one in place.
