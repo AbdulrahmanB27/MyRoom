@@ -149,10 +149,12 @@ use windows_core::{Interface, BOOL, HSTRING, PCWSTR, PWSTR};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY},
+    Storage::Xps::PrintWindow,
     Graphics::{
         Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
         Gdi::{
-            CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayDevicesW, GdiFlush, GetDC,
+            CreateCompatibleBitmap, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayDevicesW,
+            GdiFlush, GetDC, HDC,
             GetMonitorInfoW, GetStockObject, MonitorFromWindow, RedrawWindow, ReleaseDC, ScreenToClient, SelectObject,
             SetBrushOrgEx, SetStretchBltMode, StretchBlt, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLACK_BRUSH,
             DIB_RGB_COLORS, DISPLAY_DEVICEW, HALFTONE, MONITORINFO, MONITOR_DEFAULTTONEAREST, RDW_ALLCHILDREN,
@@ -197,7 +199,7 @@ use windows_sys::Win32::{
             IDC_ARROW, KBDLLHOOKSTRUCT, LWA_ALPHA, MSG, MSLLHOOKSTRUCT, SMTO_ABORTIFHUNG, SMTO_NORMAL, SPIF_SENDCHANGE,
             SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
             SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WH_KEYBOARD_LL, WH_MOUSE_LL, WNDCLASSW, WS_EX_LAYERED,
-            WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+            WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP, PW_RENDERFULLCONTENT,
         },
     },
 };
@@ -363,6 +365,19 @@ const REATTACH_BACKOFF_FIRST: Duration = Duration::from_secs(10);
 const REATTACH_BACKOFF_MAX: Duration = Duration::from_secs(10 * 60);
 const REATTACH_QUIET: Duration = Duration::from_secs(10 * 60);
 
+/// A layer still covered when the machine wakes or the display comes on is
+/// looked at through its own window this long after (unlocked, display
+/// on), and the capture waited for at most `CAPTURE_TIMEOUT`.
+const COVERED_LOOK_AFTER: Duration = Duration::from_secs(3);
+const CAPTURE_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// MYROOM_COVERED_LOOK_SECS also looks at every covered layer through its
+/// window that often — a diagnostic, like MYROOM_DEEP_AFTER_SECS, for
+/// watching `sample_window` at work without a standby.
+fn covered_look_every() -> Option<Duration> {
+    std::env::var("MYROOM_COVERED_LOOK_SECS").ok().and_then(|v| v.parse().ok()).map(Duration::from_secs)
+}
+
 /// MYROOM_DEEP_AFTER_SECS overrides the deep-suspend delay — a diagnostic,
 /// like MYROOM_DEVTOOLS_PORT, for watching the whole pause cycle quickly.
 fn deep_suspend_after() -> Duration {
@@ -478,6 +493,12 @@ struct Layer {
     /// What the last look that could tell found: a routine look that
     /// finds the same is not news.
     seen: Finding,
+    /// It woke (standby, the display back on) while covered: a look through
+    /// its own window is owed (see `sample_window`), booked for when, and
+    /// when the last such look was.
+    covered_look_owed: bool,
+    covered_look_at: Option<Instant>,
+    covered_looked_at: Instant,
     /// Key-downs sent to its page (see `watch_alive`'s key check).
     keys_sent: Arc<AtomicU32>,
     /// A monitor rectangle unlike `rect`, and for how many ticks in a row
@@ -1263,6 +1284,9 @@ fn make_layer(
         frame_lost: false,
         slept: false,
         seen: Finding::Room,
+        covered_look_owed: false,
+        covered_look_at: None,
+        covered_looked_at: now,
         keys_sent: Arc::new(AtomicU32::new(0)),
         reshaped: None,
         screen,
@@ -1450,7 +1474,43 @@ fn power_tick(generation: u32, ticks: &mut Ticks) -> Option<Vec<Probe>> {
                     repair: layer.repair,
                     video,
                     frame_lost: layer.frame_lost,
+                    covered: false,
                 });
+            }
+        }
+        // Covered when it wakes, the screen shows the window over it, not
+        // the room: its own window is asked instead (`sample_window`), so a
+        // picture lost to standby is put right before anyone uncovers it.
+        // The owner's windows stay maximized for hours, and a glance at the
+        // desktop shorter than `CHECK_AFTER_RESUME` never got a look — the
+        // black stayed (2026-10-15). Uncovered first, the look after
+        // resuming does it instead.
+        if awake || display_back || covered_look_every().is_some_and(|every| layer.covered_looked_at.elapsed() >= every) {
+            layer.covered_look_owed = true;
+        }
+        if !pause {
+            layer.covered_look_owed = false;
+            layer.covered_look_at = None;
+        } else if layer.covered_look_owed && !locked && display_on {
+            match layer.covered_look_at {
+                None => layer.covered_look_at = Some(now + COVERED_LOOK_AFTER),
+                Some(at) if now >= at => {
+                    layer.covered_look_owed = false;
+                    layer.covered_look_at = None;
+                    layer.covered_looked_at = now;
+                    let video = beats.as_ref().and_then(|beats| beats.get(index)).is_some_and(|beat| beat.video);
+                    due.push(Probe {
+                        index,
+                        hwnd: layer.hwnd,
+                        rect: layer.rect,
+                        why: if layer.slept { Check::Awake } else { Check::Routine },
+                        repair: layer.repair,
+                        video,
+                        frame_lost: layer.frame_lost,
+                        covered: true,
+                    });
+                }
+                Some(_) => {}
             }
         }
     }
@@ -1653,6 +1713,8 @@ struct Probe {
     /// process went since a look last found the room.
     video: bool,
     frame_lost: bool,
+    /// Covered: looked at through its own window, not the screen.
+    covered: bool,
 }
 
 impl Probe {
@@ -1675,7 +1737,8 @@ struct Look {
 }
 
 unsafe fn look(probe: Probe) -> Look {
-    let verdict = sample_screen(probe.hwnd, &probe.rect).map(|cells| judge(&cells));
+    let cells = if probe.covered { sample_window(probe.hwnd, &probe.rect) } else { sample_screen(probe.hwnd, &probe.rect) };
+    let verdict = cells.map(|cells| judge(&cells));
     let lost = verdict.is_some_and(|verdict| probe.finding(verdict) == Finding::Lost);
     let rehome_next = lost && ladder_next(probe.repair) == Some(STEP_REHOME);
     let worker = if rehome_next { find_worker_w().ok() } else { None };
@@ -1708,6 +1771,58 @@ unsafe fn window_tree(hwnd: isize) -> String {
     let mut out: Vec<String> = Vec::new();
     EnumChildWindows(hwnd as HWND, Some(visit), &mut out as *mut Vec<String> as LPARAM);
     if out.is_empty() { "no child windows".into() } else { out.join("; ") }
+}
+
+/// What a covered layer's own window holds, as `sample_screen`'s grid
+/// (every cell the room's): `PrintWindow` with `PW_RENDERFULLCONTENT`
+/// renders the window's WebView2 composition however much lies over it — a
+/// picture lost to standby comes back pure black, a room in its colours
+/// (2026-10-15, captured both ways while covered). It sends the window a
+/// message, which the main thread answers: asked from a thread of its own
+/// and waited for `CAPTURE_TIMEOUT` at most, so a busy main thread costs a
+/// look, never the power thread. Called with no lock held — the main
+/// thread's script callbacks may be waiting for `HEARTBEATS`.
+unsafe fn sample_window(layer: isize, rect: &RECT) -> Option<Vec<Option<[u8; 3]>>> {
+    let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let (sender, answer) = mpsc::channel();
+    thread::Builder::new()
+        .name("window look".into())
+        .spawn(move || {
+            let _ = sender.send(unsafe { capture_window(layer, width, height) });
+        })
+        .ok()?;
+    let pixels = answer.recv_timeout(CAPTURE_TIMEOUT).ok().flatten()?;
+    Some(pixels.into_iter().map(Some).collect())
+}
+
+/// A window's full content, printed into a bitmap its size, shrunk to the
+/// sample grid (`shrink`).
+unsafe fn capture_window(hwnd: isize, width: i32, height: i32) -> Option<Vec<[u8; 3]>> {
+    let screen = GetDC(ptr::null_mut());
+    if screen.is_null() {
+        return None;
+    }
+    let canvas = CreateCompatibleDC(screen);
+    let bitmap = CreateCompatibleBitmap(screen, width, height);
+    let mut pixels = None;
+    if !canvas.is_null() && !bitmap.is_null() {
+        let previous = SelectObject(canvas, bitmap);
+        if PrintWindow(hwnd as HWND, canvas, PW_RENDERFULLCONTENT) != 0 {
+            pixels = shrink(canvas, 0, 0, width, height);
+        }
+        SelectObject(canvas, previous);
+    }
+    if !bitmap.is_null() {
+        DeleteObject(bitmap);
+    }
+    if !canvas.is_null() {
+        DeleteDC(canvas);
+    }
+    ReleaseDC(ptr::null_mut(), screen);
+    pixels
 }
 
 /// What is on screen over a layer's monitor, as a grid of
@@ -1757,7 +1872,15 @@ unsafe fn shrink_screen(rect: &RECT) -> Option<Vec<[u8; 3]>> {
     if screen.is_null() {
         return None;
     }
-    let memory = CreateCompatibleDC(screen);
+    let pixels = shrink(screen, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+    ReleaseDC(ptr::null_mut(), screen);
+    pixels
+}
+
+/// A part of `source` (`x`, `y`, `width` × `height`) as the sample grid:
+/// `SAMPLE_COLUMNS` × `SAMPLE_ROWS` cell averages (HALFTONE), top row first.
+unsafe fn shrink(source: HDC, x: i32, y: i32, width: i32, height: i32) -> Option<Vec<[u8; 3]>> {
+    let memory = CreateCompatibleDC(source);
     let mut info: BITMAPINFO = mem::zeroed();
     info.bmiHeader = BITMAPINFOHEADER {
         biSize: mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -1779,23 +1902,10 @@ unsafe fn shrink_screen(rect: &RECT) -> Option<Vec<[u8; 3]>> {
         let previous = SelectObject(memory, bitmap);
         SetStretchBltMode(memory, HALFTONE);
         SetBrushOrgEx(memory, 0, 0, ptr::null_mut()); // HALFTONE wants its brush origin set
-        let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
         // Plain SRCCOPY. `CAPTUREBLT` would add layered windows — of which
         // the room is none (only the catchers are, at alpha 1) — and makes
         // the cursor blink on every GDI capture of the screen.
-        let copied = StretchBlt(
-            memory,
-            0,
-            0,
-            SAMPLE_COLUMNS,
-            SAMPLE_ROWS,
-            screen,
-            rect.left,
-            rect.top,
-            width,
-            height,
-            SRCCOPY,
-        );
+        let copied = StretchBlt(memory, 0, 0, SAMPLE_COLUMNS, SAMPLE_ROWS, source, x, y, width, height, SRCCOPY);
         GdiFlush();
         if copied != 0 {
             let raw = std::slice::from_raw_parts(bits as *const u8, (SAMPLE_COLUMNS * SAMPLE_ROWS * 4) as usize);
@@ -1809,7 +1919,6 @@ unsafe fn shrink_screen(rect: &RECT) -> Option<Vec<[u8; 3]>> {
     if !memory.is_null() {
         DeleteDC(memory);
     }
-    ReleaseDC(ptr::null_mut(), screen);
     pixels
 }
 
@@ -2130,8 +2239,11 @@ fn after_looks(generation: u32, looks: Vec<Look>) -> bool {
         let Some(verdict) = verdict else { continue };
         let current_worker = state.worker;
         let Some(layer) = state.layers.get_mut(probe.index).filter(|layer| layer.hwnd == probe.hwnd) else { continue };
-        if layer.paused {
-            continue; // covered while it looked: the look says nothing about the room
+        if layer.paused != probe.covered {
+            // A screen look taken while covered says nothing about the room;
+            // a look through its window is for a layer still covered (one
+            // uncovered meanwhile gets its look after resuming).
+            continue;
         }
         let label = layer.window.label().to_string();
         let finding = probe.finding(verdict);
@@ -2157,10 +2269,12 @@ fn after_looks(generation: u32, looks: Vec<Look>) -> bool {
             log(&format!("{label}: inside its window: {tree}"));
         }
         // A routine look that finds what the last one did, and does
-        // nothing about it, is not news.
-        let news = probe.why != Check::Routine || step.is_some() || (finding != Finding::Unknown && finding != layer.seen);
+        // nothing about it, is not news (a look through a covered window,
+        // rare, always is).
+        let news = probe.why != Check::Routine || probe.covered || step.is_some() || (finding != Finding::Unknown && finding != layer.seen);
         if news {
-            log(&format!("{label}: on screen {}: {}", probe.why.describe(), describe_look(verdict, finding)));
+            let place = if probe.covered { "in its window while covered" } else { "on screen" };
+            log(&format!("{label}: {place} {}: {}", probe.why.describe(), describe_look(verdict, finding)));
         }
         if finding != Finding::Unknown {
             layer.seen = finding;

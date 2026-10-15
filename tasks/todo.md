@@ -922,6 +922,8 @@ Fixed; `npm run check:lock` before every tag.
   or documented (see tasks/lessons.md). Habit check-ins, day notes and schedule days are now
   created under their natural key (one record per day)
 - [x] (0.1.10) Later on a task whose date has arrived clears the date
+- [x] (0.1.11) Black after sleep behind maximized windows: a covered layer
+  is looked at through its own window after a wake (tasks/lessons.md)
 - Verified live on two throwaway companions (scratch data): calendar
   countdown and card, Today dates, My order by keyboard and by pointer
   drag, the in-page delete dialog (Escape keeps, Delete deletes), merge

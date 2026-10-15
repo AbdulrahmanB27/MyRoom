@@ -1217,3 +1217,28 @@ a room must know what each side started from, and must never let a
 default, an order write or a stale whole record count as an edit of
 fields it didn't touch. Records that are "one per X" get X as their id.
 And prove a sync fix with a test that fails on the old code.
+
+## A wallpaper only looked at once uncovered stayed black behind maximized windows (2026-10-15)
+
+### Problem
+After 0.1.10 the owner found a black desktop again after sleep.
+
+### Root Cause
+The picture was lost in standby, as before. The screen check only looks
+2 s after the wallpaper is uncovered (the screen shows whatever lies on
+top otherwise); with windows maximized for hours and glances at the
+desktop shorter than 2 s, no look ever happened, so no re-attach either.
+The layer's own window, captured while covered, was pure black (#000000
+everywhere); a fresh one captured in its colours.
+
+### Correct Solution
+After a wake or the display coming back, a still-covered layer is looked
+at through its own window (`PrintWindow`, `PW_RENDERFULLCONTENT`, on a
+thread of its own with a 3 s limit): black there is the same lost frame,
+and the re-attach happens before anyone uncovers the desktop. Verified in
+the installed build with `MYROOM_COVERED_LOOK_SECS`.
+
+### Rule
+A repair that waits for the user to look at the problem is a repair that
+never runs for someone who rarely looks. Detect it where it can be
+detected — here, the window itself — not only where it shows.

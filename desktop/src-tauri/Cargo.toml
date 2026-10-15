@@ -1,6 +1,6 @@
 [package]
 name = "myroom-desktop"
-version = "0.1.10"
+version = "0.1.11"
 description = "MyRoom companion - tray app serving one local dataset to every surface"
 edition = "2021"
 
@@ -31,6 +31,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_NetworkManagement_Ndis",
   "Win32_Networking_WinSock",
   "Win32_Security",
+  "Win32_Storage_Xps",
   "Win32_System_Diagnostics_Debug",
   "Win32_System_LibraryLoader",
   "Win32_System_Memory",

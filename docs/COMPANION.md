@@ -690,7 +690,19 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
     for twenty minutes. Past the first step the ladder also skips ahead
     to the step that last cured a black screen in this run. A re-attach
     may come at most once per 30 minutes — unless the one before brought
-    the room back, which lifts the limit. (Until 0.1.9 the re-attach
+    the room back, which lifts the limit. **Covered when it wakes**, a
+    layer is looked at through its own window instead of the screen:
+    3 s after the machine wakes or the display comes back (unlocked,
+    display on), `PrintWindow` (`PW_RENDERFULLCONTENT`) renders the
+    window's WebView2 composition however much lies over it — a picture
+    lost to standby comes back pure black, a room in its colours — so the
+    re-attach happens before anyone uncovers it. Until 0.1.11 only a
+    screen look 2 s after being uncovered could tell, and the owner, with
+    windows maximized for hours, glanced at the desktop for less than
+    that: the black stayed. (The capture runs on a thread of its own and
+    is waited for 3 s at most — it asks the main thread.
+    `MYROOM_COVERED_LOOK_SECS` makes it look that often, a diagnostic.)
+    (Until 0.1.9 the re-attach
     itself could crash the app — see "One rule for WebView2's callbacks"
     below.)
     A ladder that runs out starts over when the machine wakes, the GPU
