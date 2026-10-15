@@ -219,7 +219,7 @@ describe('finding the other PCs on the network', () => {
   })
 
   it('reports the followed PC as reachable, by name', async () => {
-    expect(await getJson(`${bases.other}/api/follow`)).toEqual({ url: bases.third, name: hostname(), reachable: true, merged: false })
+    expect(await getJson(`${bases.other}/api/follow`)).toEqual({ url: bases.third, name: hostname(), reachable: true, merged: false, pending: 0, copy: expect.any(Boolean) })
     expect(await getJson(`${bases.self}/api/follow`)).toEqual({ url: null })
   })
 
@@ -248,7 +248,7 @@ describe('finding the other PCs on the network', () => {
 
   it('reports the followed PC as unreachable once it is gone, without a name', async () => {
     await third.stop()
-    expect(await getJson(`${bases.self}/api/follow`)).toEqual({ url: bases.third, reachable: false, problem: 'unreachable', merged: false })
+    expect(await getJson(`${bases.self}/api/follow`)).toEqual({ url: bases.third, reachable: false, problem: 'unreachable', merged: false, pending: 0, copy: expect.any(Boolean) })
   }, 10_000)
 })
 
@@ -301,7 +301,7 @@ describe.skipIf(!lanAddress)('joining a PC over the Wi-Fi', () => {
     const response = await follow(hostPassword())
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ url: hostLan, name: hostname() })
-    expect(await getJson(`${followerBase}/api/follow`)).toEqual({ url: hostLan, name: hostname(), reachable: true, merged: false })
+    expect(await getJson(`${followerBase}/api/follow`)).toEqual({ url: hostLan, name: hostname(), reachable: true, merged: false, pending: 0, copy: expect.any(Boolean) })
     await jsonPost(`${hostLocal}/api/lan`, { regenerate: true })
     // It still answers — with its name — but the stored code is no longer it.
     expect(await getJson(`${followerBase}/api/follow`)).toEqual({
@@ -310,6 +310,8 @@ describe.skipIf(!lanAddress)('joining a PC over the Wi-Fi', () => {
       reachable: false,
       problem: 'wrong-password',
       merged: false,
+      pending: 0,
+      copy: expect.any(Boolean),
     })
   })
 

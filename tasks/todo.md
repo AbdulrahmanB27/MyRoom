@@ -885,8 +885,9 @@ Fixed; `npm run check:lock` before every tag.
 - [x] Drag to reorder habits, goals, goal steps and tasks (tasks while
   their list is in My order) — one shared `useDragReorder`
 - [x] A task added to Today gets today's date (editable). Left undone it
-  reads "Overdue · Yesterday" the next day, and Later on a fresh Today
-  task snoozes it a day — ask the owner if Later should clear the date
+  reads "Overdue · Yesterday" the next day. In 0.1.9 Later pushed an
+  arrived date to tomorrow; from 0.1.10 it clears it (the owner,
+  2026-10-14: a shelf, not a snooze)
 - [x] Typing on the wallpaper stopping (still, mostly on the laptop): a
   window that kept the keyboard through the click — likely an app
   running as administrator, whose keys no hook of ours hears — is now
@@ -907,6 +908,20 @@ Fixed; `npm run check:lock` before every tag.
   page asked a sleeping PC's room for its settings once and stayed a
   blank brown (now retried, with a note while it waits). See
   tasks/lessons.md
+- [x] (0.1.10) A PC that follows another carries on when that PC is away:
+  a copy of the room (followed.json), writes queued, sent as soon as it
+  answers — field by field (a field both changed goes to the newer;
+  fields that belong together move as one: companion/coupled-fields.json;
+  lists of records by id), a delete wins over an edit, a record made on
+  both sides fills in rather than overwrites — then refreshed whole;
+  Settings → Sync says how many changes wait. Both servers, with tests
+  (Node: companions stopped, restarted, re-joined by name; Rust: the same
+  over HTTP, `catch_up` driven by hand), and verified live with the app.
+  Reviewed in three rounds (a four-lens workflow, then two focused ones,
+  every finding re-checked by a skeptic); every confirmed finding fixed
+  or documented (see tasks/lessons.md). Habit check-ins, day notes and schedule days are now
+  created under their natural key (one record per day)
+- [x] (0.1.10) Later on a task whose date has arrived clears the date
 - Verified live on two throwaway companions (scratch data): calendar
   countdown and card, Today dates, My order by keyboard and by pointer
   drag, the in-page delete dialog (Escape keeps, Delete deletes), merge

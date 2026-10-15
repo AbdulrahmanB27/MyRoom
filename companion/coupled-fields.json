@@ -1,0 +1,10 @@
+{
+  "about": "Fields that belong together. When a PC that follows another catches up (docs/COMPANION.md, 'When PC 1 is away') and both PCs changed a group while apart, the group moves as one, from the newer record, so it is never half one side and half the other. Groups that share a field count as one. Read by both companions: companion/server.mjs and desktop/src-tauri/src/server.rs.",
+  "groups": [
+    ["status", "completed", "completedAt"],
+    ["archived", "archivedAt"],
+    ["date", "endDate", "allDay", "startTime", "endTime"],
+    ["wallpaperId", "customWallpaper", "customAspect", "customKind"],
+    ["quad", "x", "y", "w", "h"]
+  ]
+}

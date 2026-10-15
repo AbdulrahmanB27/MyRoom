@@ -107,7 +107,7 @@ describe('lifecycle', () => {
     expect(await tasks.listTasks({ view: 'later' })).toHaveLength(1)
   })
 
-  it('moveToLater pushes an arrived date to tomorrow so the task really leaves Today', async () => {
+  it('moveToLater clears an arrived date so the task really leaves Today, and keeps a future one', async () => {
     const tasks = service()
     const today = todayKey()
     const dueToday = await tasks.captureTask({ title: 'due today', dueDate: today })
@@ -117,8 +117,8 @@ describe('lifecycle', () => {
 
     for (const { id } of [dueToday, overdue, future, undated]) await tasks.moveToLater(id)
 
-    expect((await tasks.getTask(dueToday.id))?.dueDate).toBe(addDays(today, 1))
-    expect((await tasks.getTask(overdue.id))?.dueDate).toBe(addDays(today, 1))
+    expect((await tasks.getTask(dueToday.id))?.dueDate).toBeUndefined()
+    expect((await tasks.getTask(overdue.id))?.dueDate).toBeUndefined()
     expect((await tasks.getTask(future.id))?.dueDate).toBe(addDays(today, 5))
     expect((await tasks.getTask(undated.id))?.dueDate).toBeUndefined()
     expect(await tasks.listTasks({ view: 'today' })).toHaveLength(0)

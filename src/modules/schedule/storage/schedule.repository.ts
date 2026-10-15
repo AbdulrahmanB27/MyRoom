@@ -29,7 +29,9 @@ export function createScheduleRepository(storage: StorageInterface) {
     async listDaysInRange(start: string, end: string): Promise<ScheduleDay[]> {
       return (await days.list({})).filter((day) => day.date >= start && day.date <= end)
     },
-    createDay: (input: CreateInput<ScheduleDay>) => days.create(input),
+    // One day per date, so the date is the id (as the day-log migration has
+    // it): two devices painting the same day make one record that merges.
+    createDay: (input: CreateInput<ScheduleDay>) => days.create(input, { id: input.date }),
     updateDay: (id: string, patch: Partial<Omit<ScheduleDay, 'id' | 'userId' | 'createdAt' | 'date'>>) =>
       days.update(id, patch),
 

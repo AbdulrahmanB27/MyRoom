@@ -25,7 +25,7 @@ export const updateSharing = (update: api.SharingUpdate) => api.updateSharing(ge
 /** Which other PC's room this companion relays to (docs/COMPANION.md → "Two PCs"). */
 export const getFollow = () => api.getFollow(getCompanionUrl() ?? '')
 
-export const updateFollow = (target: { url: string; password: string; merge?: boolean } | null) =>
+export const updateFollow = (target: { url: string; password: string; merge?: boolean; dropKept?: boolean } | null) =>
   api.updateFollow(getCompanionUrl() ?? '', target)
 export const mergeIntoFollowed = () => api.mergeIntoFollowed(getCompanionUrl() ?? '')
 

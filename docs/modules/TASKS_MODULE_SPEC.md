@@ -321,7 +321,7 @@ The Tasks module should have these V1 views.
 > each with its own URL segment (`today`, `later`, `projects`, `all`,
 > `completed`); Archived hangs off Done (`archived`). Today lists overdue
 > first, then due today, then by priority, with a one-click **Later** on
-> each card (a date that has arrived moves to tomorrow). Later lists the
+> each card (a date that has arrived comes off). Later lists the
 > soonest date first, undated last, with a one-click **Today**. The
 > detail view's status control is Today | Later | Done.
 >
@@ -359,10 +359,11 @@ The Tasks module should have these V1 views.
 > the days either side of today (Yesterday, Today, Tomorrow), and on
 > Today itself a due-today date is left off the card, since every task
 > added there would carry it; All and a project's list show it. Because
-> the date has arrived, the card's **Later** button pushes the task to
-> tomorrow (its tooltip says "Push to tomorrow"), so it comes back the
-> next day — a snooze, not a shelf; clear its date in the editor to park
-> it on Later for good.
+> the date has arrived, the card's **Later** button takes it off (its
+> tooltip says so), so the task stays on Later until it is brought back
+> — a shelf, not a snooze (the owner's call, 2026-10-14; until then it
+> pushed the date to tomorrow). A future date stays, and brings the task
+> back to Today that day.
 
 ### 1. Inbox
 

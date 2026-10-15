@@ -55,7 +55,7 @@ function TodayList({ order, onOrder }: { order: ListOrder; onOrder: (order: List
         cardActions={(task) => (
           <MoveButton
             label="Later"
-            title={task.dueDate && task.dueDate <= today ? 'Push to tomorrow' : 'Move to Later'}
+            title={task.dueDate && task.dueDate <= today ? 'Move to Later — its date comes off' : 'Move to Later'}
             icon={Clock}
             onClick={async () => {
               await service.moveToLater(task.id)

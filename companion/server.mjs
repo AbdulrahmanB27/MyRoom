@@ -100,8 +100,9 @@ function bearerToken(req) {
 // Two PCs each running a companion have two datasets. "Follow" turns this
 // one into a relay: every data request is forwarded to the other PC's
 // companion with its sync password, so everything on this PC — wallpaper,
-// extension, browser, MCP — shows that room. Nothing is copied; the data
-// stays on the PC being followed.
+// extension, browser, MCP — shows that room. The room lives on the PC being
+// followed; this one keeps a copy of it to carry on with while that PC is
+// away (asleep, off the network), and catches up when it is back.
 const FOLLOW_TIMEOUT_MS = 8000
 // GET /api/follow asks on every look, so Settings can say whether the room is really there.
 const FOLLOW_CHECK_TIMEOUT_MS = 2000
@@ -116,6 +117,248 @@ const RELAY_HEADER = 'x-myroom-relay'
 const MERGE_TIMEOUT_MS = 120_000
 // Settings stay with the room they belong to: a merge never sends them.
 const SETTINGS_COLLECTION = 'core.settings'
+// How often a follower whose room is away (or has changes of its to take)
+// tries again, and how often it refreshes its whole copy while all is well.
+const SYNC_EVERY_MS = 5000
+const PULL_EVERY_MS = 10 * 60_000
+// Relayed requests and catching up carry records — a room's layout with an
+// uploaded picture can be megabytes — over whatever link there is (fetch
+// itself gives up on a connection after about 10 s).
+const RELAY_TIMEOUT_MS = 60_000
+
+/** A record's version as rooms compare them: its `updatedAt` ('' without one); null for no record. */
+const versionOf = (entity) => (entity ? String(entity.updatedAt ?? '') : null)
+const isPlainObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** Whether two JSON values are the same, whatever order their keys came in. */
+function sameValue(a, b) {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, at) => sameValue(item, b[at]))
+  }
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]))
+}
+
+const isScalar = (value) => value === null || typeof value !== 'object'
+const distinctScalars = (list) => list.every(isScalar) && new Set(list.map((item) => JSON.stringify(item))).size === list.length
+const idList = (list) =>
+  list.every((item) => isPlainObject(item) && typeof item.id === 'string') && new Set(list.map((item) => item.id)).size === list.length
+
+/**
+ * Fields that belong together (companion/coupled-fields.json, read by the
+ * Rust companion too), groups that share a field joined into one.
+ */
+export const COUPLED_FIELDS = (() => {
+  const listed = JSON.parse(readFileSync(new URL('./coupled-fields.json', import.meta.url), 'utf8')).groups
+  let groups = []
+  for (const group of listed) {
+    const touching = groups.filter((other) => group.some((key) => other.includes(key)))
+    groups = [...groups.filter((other) => !touching.includes(other)), [...new Set([...touching.flat(), ...group])]]
+  }
+  return groups
+})()
+
+/**
+ * A value both sides changed, differently, since `before` (undefined: no
+ * side had one). Objects merge field by field (`mergeObject`); lists of
+ * records with ids by id — what each side added stays, what either side
+ * removed goes, one both kept merges; lists of distinct plain values (tags)
+ * as sets; lists of one length (a day's hours) place by place; anything else
+ * goes to the newer side — or, with nothing before, to whichever side has
+ * a value at all.
+ */
+function mergeValue(before, mine, yours, oursNewer) {
+  if (isPlainObject(mine) && isPlainObject(yours) && (before === undefined || isPlainObject(before))) {
+    return mergeObject(before ?? {}, mine, yours, oursNewer)
+  }
+  if (Array.isArray(mine) && Array.isArray(yours) && (before === undefined || Array.isArray(before))) {
+    const was = before ?? []
+    if (idList(mine) && idList(yours) && idList(was)) {
+      const index = (list) => new Map(list.map((item) => [item.id, item]))
+      const [had, kept, theirs] = [index(was), index(mine), index(yours)]
+      const merged = []
+      for (const item of yours) {
+        if (had.has(item.id) && !kept.has(item.id)) continue // removed here
+        merged.push(kept.has(item.id) ? pick(had.get(item.id), kept.get(item.id), item, oursNewer) : item)
+      }
+      for (const item of mine) {
+        if (!had.has(item.id) && !theirs.has(item.id)) merged.push(item) // added here
+      }
+      return merged
+    }
+    if (distinctScalars(mine) && distinctScalars(yours) && distinctScalars(was)) {
+      const key = (item) => JSON.stringify(item)
+      const [had, kept, theirs] = [new Set(was.map(key)), new Set(mine.map(key)), new Set(yours.map(key))]
+      return [
+        ...yours.filter((item) => !(had.has(key(item)) && !kept.has(key(item)))),
+        ...mine.filter((item) => !had.has(key(item)) && !theirs.has(key(item))),
+      ]
+    }
+    if (mine.length === yours.length && (before === undefined || was.length === mine.length)) {
+      return mine.map((_, at) => pick(before === undefined ? undefined : was[at], mine[at], yours[at], oursNewer))
+    }
+  }
+  if (before === undefined && (mine === null || mine === undefined)) return yours
+  if (before === undefined && (yours === null || yours === undefined)) return mine
+  return oursNewer ? mine : yours
+}
+
+/** One value since `before`: the side that changed it, or both merged (`mergeValue`). */
+function pick(before, mine, yours, oursNewer) {
+  const changedHere = !sameValue(mine, before)
+  const changedThere = !sameValue(yours, before)
+  if (changedHere && changedThere && !sameValue(mine, yours)) return mergeValue(before, mine, yours, oursNewer)
+  return changedHere ? mine : yours
+}
+
+/**
+ * An object both sides changed: field by field (`pick`), except that a
+ * group of fields that belong together (`COUPLED_FIELDS`) which both sides
+ * changed comes whole from the newer side. `beforeOf`: each field's value
+ * before (the record level asks `mergeRecord`).
+ */
+function mergeObject(was, ours, theirs, oursNewer, beforeOf = (key) => was[key]) {
+  const merged = {}
+  const settled = new Set()
+  const newer = oursNewer ? ours : theirs
+  for (const group of COUPLED_FIELDS) {
+    const members = group.filter((key) => key in ours || key in theirs || beforeOf(key) !== undefined)
+    if (members.length < 2) continue
+    const changedHere = members.some((key) => !sameValue(ours[key], beforeOf(key)))
+    const changedThere = members.some((key) => !sameValue(theirs[key], beforeOf(key)))
+    if (!changedHere || !changedThere || members.every((key) => sameValue(ours[key], theirs[key]))) continue
+    for (const key of members) {
+      settled.add(key)
+      if (newer[key] !== undefined) merged[key] = newer[key]
+    }
+  }
+  for (const key of new Set([...Object.keys(theirs), ...Object.keys(ours)])) {
+    if (settled.has(key)) continue
+    const value = pick(beforeOf(key), ours[key], theirs[key], oursNewer)
+    if (value !== undefined) merged[key] = value
+  }
+  return merged
+}
+
+/**
+ * Where things stood before, after a send whose answer never came: what was
+ * sent, wherever the room still holds it (a field the send left out and the
+ * room lacks too stood absent), and inside objects key by key; elsewhere
+ * `was`.
+ */
+function baseOf(was, sent, theirs) {
+  if (sameValue(theirs, sent)) return sent
+  if (isPlainObject(was) && isPlainObject(sent) && isPlainObject(theirs)) {
+    const base = {}
+    for (const key of new Set([...Object.keys(was), ...Object.keys(sent), ...Object.keys(theirs)])) {
+      const value = baseOf(was[key], sent[key], theirs[key])
+      if (value !== undefined) base[key] = value
+    }
+    return base
+  }
+  return was
+}
+
+/**
+ * One record as this PC made it (`ours`) and as the room has it now
+ * (`theirs`), both from `was` (`{}` when neither had it): only what each
+ * side changed counts, field by field — a field both changed differently
+ * goes to the newer record, fields that belong together move as one, and
+ * object and list fields merge inside. `sent`: a record this PC sent whose
+ * answer never came — wherever the room still holds what it sent, that is
+ * where the field stood before, not a change of the room's. The room's
+ * `createdAt` stays; the newer `updatedAt` is kept.
+ */
+export function mergeRecord(was, ours, theirs, oursNewer, sent = null) {
+  const own = (record) => Object.fromEntries(Object.entries(record).filter(([key]) => key !== 'createdAt' && key !== 'updatedAt'))
+  const base = sent ? baseOf(own(was), own(sent), own(theirs)) : own(was)
+  const merged = mergeObject(base, own(ours), own(theirs), oursNewer)
+  const createdAt = theirs.createdAt ?? ours.createdAt
+  if (createdAt !== undefined) merged.createdAt = createdAt
+  if (ours.updatedAt !== undefined || theirs.updatedAt !== undefined) {
+    merged.updatedAt = [versionOf(ours), versionOf(theirs)].sort().at(-1)
+  }
+  return merged
+}
+
+/**
+ * A write made to a follower's copy of the room while that room is away,
+ * queued for it (docs/COMPANION.md → "When PC 1 is away"). `change`:
+ * `{ seq, collection, id, entity, was, sent }` — `entity` null for a
+ * delete; `was` the record as the room last had it (null: it had none);
+ * `sent` a record sent for it whose answer never came (it may have
+ * landed), else null. One entry per record: a later change takes the
+ * latest entry's place, keeping its `was` and `sent`, and a record made and
+ * deleted while away is never sent — unless it may already have landed.
+ * `sending`: the seq of the entry on its way right now, left alone — a
+ * change made meanwhile queues behind it.
+ */
+export function queueChange(queue, change, sending) {
+  let at = -1
+  for (let index = queue.length - 1; index >= 0; index--) {
+    const queued = queue[index]
+    if (queued.collection === change.collection && queued.id === change.id && queued.seq !== sending) {
+      at = index
+      break
+    }
+  }
+  if (at === -1) {
+    if (change.entity || change.was !== null || change.sent) queue.push({ ...change, sent: change.sent ?? null })
+    return
+  }
+  const queued = queue[at]
+  if (!change.entity && queued.was === null && !queued.sent) queue.splice(at, 1)
+  else queue[at] = { ...queued, entity: change.entity }
+}
+
+/**
+ * What a queued change sends once the room answers again, given its record
+ * there now (`theirs`, null for none): `{ put: record }`, `'delete'` or
+ * `'skip'`. Only what changed here goes over (`mergeRecord`). A delete wins
+ * over an edit, on either side — except a record made here whose sending
+ * was cut off, which the room may have deleted meanwhile: it is sent again,
+ * a made record being worth more than a deleted one. A record made on both
+ * sides (the same id: a day's log, a default made on reading) merges as if
+ * both had started from nothing — a value fills in where the other side
+ * has none.
+ */
+export function planFor(change, theirs) {
+  const sent = change.sent ?? null
+  // The room has the record this PC made and sent: the same one, edited there since or not.
+  const delivered =
+    change.was === null &&
+    sent !== null &&
+    theirs !== null &&
+    (sameValue(theirs, sent) || (sent.createdAt !== undefined && theirs.createdAt === sent.createdAt))
+  if (!change.entity) {
+    if (!theirs) return 'skip'
+    // Made here: only ever delete the record this PC sent, never the room's own.
+    return change.was === null && !delivered ? 'skip' : 'delete'
+  }
+  if (!theirs) return change.was === null ? { put: change.entity } : 'skip'
+  const was = change.was ?? (delivered ? sent : {})
+  const merged = mergeRecord(was, change.entity, theirs, versionOf(change.entity) >= versionOf(theirs), sent)
+  return sameValue(merged, theirs) ? 'skip' : { put: merged }
+}
+
+/** An `/api/import` body applied to collections kept as `{ name: { id: entity } }`. */
+function importInto(collections, payload) {
+  const mode = payload?.mode === 'replace' ? 'replace' : 'merge'
+  for (const [name, entities] of Object.entries(payload?.collections ?? {})) {
+    if (!COLLECTION_NAME.test(name) || !Array.isArray(entities)) continue
+    if (mode === 'replace') collections[name] = {}
+    const rows = (collections[name] ??= {})
+    for (const entity of entities) {
+      if (entity && typeof entity.id === 'string') rows[entity.id] = entity
+    }
+  }
+}
+
+/** Records keyed by id, from an array of them. */
+const byId = (rows) =>
+  Object.fromEntries((Array.isArray(rows) ? rows : []).filter((row) => row && typeof row.id === 'string').map((row) => [row.id, row]))
 
 /** `http://host:port` from whatever the user typed, or undefined. */
 /**
@@ -528,6 +771,60 @@ export function createCompanionServer({
   }
   const table = (name) => (data.collections[name] ??= {})
 
+  // ---- this PC's copy of the room it follows ------------------------------
+  // followed.json, next to the data file. Every answer the followed room
+  // gives refreshes it; while that room is away the data routes read and
+  // write the copy instead — each write queued — and the queue goes over as
+  // soon as the room answers again, before the copy is refreshed whole.
+  // `away`: why the room can't be reached (a FollowFailure reason), or
+  // undefined while it answers. The copy names its room (`url`, and the
+  // PC's `name`, which outlives a new address); one kept after going home
+  // is read back too, for when the same room is joined again.
+  const copyFile = join(dirname(dataFile), 'followed.json')
+  const emptyCopy = (url, name) => ({ url, name, synced: false, collections: {}, queue: [], seq: 0 })
+  let copy = emptyCopy(follow?.url)
+  if (existsSync(copyFile)) {
+    try {
+      const read = JSON.parse(readFileSync(copyFile, 'utf8'))
+      if (read && (!follow || read.url === follow.url) && isPlainObject(read.collections) && Array.isArray(read.queue)) {
+        copy = { ...emptyCopy(read.url, read.name), ...read }
+      }
+    } catch {
+      setAsideUnreadable(copyFile)
+    }
+  }
+  // Bumped by every write the room confirms: a read that set out before one
+  // must not put the older picture back into the copy.
+  let learnedWrites = 0
+  let away
+  let copyTimer = null
+  function flushCopy() {
+    if (copyTimer) clearTimeout(copyTimer)
+    copyTimer = null
+    try {
+      mkdirSync(dirname(copyFile), { recursive: true })
+      writeFileSync(`${copyFile}.tmp`, JSON.stringify(copy))
+      renameSync(`${copyFile}.tmp`, copyFile)
+    } catch (error) {
+      // Full disk, a file held open: tried again in a moment, the copy kept in memory meanwhile.
+      console.error(`[companion] could not save ${copyFile}: ${error?.message ?? error}`)
+      copyTimer = setTimeout(flushCopy, 5000)
+    }
+  }
+  function saveCopySoon() {
+    if (copyTimer) clearTimeout(copyTimer)
+    copyTimer = setTimeout(flushCopy, 300)
+  }
+  function applyToCopy(collection, id, entity) {
+    const rows = (copy.collections[collection] ??= {})
+    if (entity) rows[id] = entity
+    else delete rows[id]
+  }
+  /** Changes still queued stay in the copy whatever the room last said. */
+  function reapplyQueue() {
+    for (const change of copy.queue) applyToCopy(change.collection, change.id, change.entity)
+  }
+
   // ---- http --------------------------------------------------------------
   function json(res, status, body) {
     // Live data: no browser or service worker may ever serve it stale.
@@ -719,32 +1016,34 @@ export function createCompanionServer({
     return { count }
   }
 
-  /** Forward a data request to the followed PC and relay its answer. */
-  async function relay(req, res, pathname) {
-    const search = new URL(req.url, 'http://localhost').search
-    const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readRawBody(req)
+  /**
+   * One request to the followed room: `{ status, text }` as it answered, or
+   * `{ away }` — why it can't be used now: not reached, the sync password
+   * turned away, or it follows another PC itself.
+   */
+  async function askFollowed(target, method, path, body, timeoutMs = FOLLOW_TIMEOUT_MS) {
     let response
+    let text
     try {
-      response = await fetch(`${follow.url}${pathname}${search}`, {
-        method: req.method,
+      response = await fetch(`${target.url}${path}`, {
+        method,
         headers: {
-          authorization: `Bearer ${follow.password}`,
+          authorization: `Bearer ${target.password}`,
           [RELAY_HEADER]: '1',
           ...(body && body.length ? { 'content-type': 'application/json' } : {}),
         },
         body: body && body.length ? body : undefined,
         redirect: 'error',
-        signal: AbortSignal.timeout(FOLLOW_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       })
+      text = await response.text()
     } catch {
-      return json(res, 502, { error: `couldn't reach the room on ${follow.url}` })
+      // Not reached — or the answer broke off, or took too long to come.
+      return { away: 'unreachable' }
     }
     // Never relay a 401: the client would treat it as its own password
     // going stale. The follower's Settings shows the real reason instead.
-    if (response.status === 401 || response.status === 403) {
-      return json(res, 502, { error: `the room on ${follow.url} refused the sync password — check it under Settings` })
-    }
-    const text = await response.text()
+    if (response.status === 401 || response.status === 403) return { away: 'wrong-password' }
     // The followed PC follows another itself now: a loop guard (508), or the
     // answer it gives a device that paired with it (409 "follows") — which
     // is for phones, never for this PC's own pages.
@@ -754,12 +1053,217 @@ export function createCompanionServer({
     } catch {
       reason = undefined
     }
-    if (response.status === 508 || reason === 'follows') {
-      return json(res, 502, { error: `the room on ${follow.url} follows another PC — follow that one instead` })
-    }
-    res.writeHead(response.status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-    res.end(text)
+    if (response.status === 508 || reason === 'follows') return { away: 'is-follower' }
+    return { status: response.status, text }
   }
+
+  const awayError = (url) =>
+    away === 'wrong-password'
+      ? `the room on ${url} refused the sync password — check it under Settings`
+      : away === 'is-follower'
+        ? `the room on ${url} follows another PC — follow that one instead`
+        : `couldn't reach the room on ${url}`
+
+  /** A data request on a follower: relayed while the room answers, from the copy while it is away. */
+  async function followed(req, res, pathname, parts) {
+    const target = follow
+    const search = new URL(req.url, 'http://localhost').search
+    const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readRawBody(req)
+    // Sent, but its answer never came: a record put may be there already.
+    let mayHaveLanded = false
+    // Changes made while away go over before anything else is asked: until
+    // then, the room would answer without them.
+    if (!away && copy.queue.length === 0) {
+      const writesBefore = learnedWrites
+      const answer = await askFollowed(target, req.method, `${pathname}${search}`, body, RELAY_TIMEOUT_MS)
+      if (!answer.away) {
+        learn(target, writesBefore, req.method, pathname, parts, body, answer)
+        res.writeHead(answer.status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+        return res.end(answer.text)
+      }
+      if (follow === target) away = answer.away
+      mayHaveLanded = answer.away === 'unreachable' && req.method === 'PUT'
+    } else {
+      syncSoon()
+    }
+    if (follow !== target || copy.url !== target.url || !copy.synced) return json(res, 502, { error: awayError(target.url) })
+    return fromCopy(res, req.method, pathname, parts, body, target.url, mayHaveLanded)
+  }
+
+  /**
+   * What an answer the followed room gave says about it, kept in the copy —
+   * if the copy is still of that room (`target`), and, for a read, if no
+   * write it confirmed came in since the read set out (`writesBefore`).
+   */
+  function learn(target, writesBefore, method, pathname, parts, body, answer) {
+    const ok = answer.status >= 200 && answer.status < 300
+    if (copy.url !== target.url) return
+    if (method === 'GET' && learnedWrites !== writesBefore) return
+    if (method !== 'GET' && ok) learnedWrites++
+    // A read that finds the copy as it is changes nothing — nor rewrites
+    // followed.json (a room's layout can carry a picture of many megabytes).
+    try {
+      if (pathname === '/api/data' && method === 'GET' && ok) {
+        const collections = Object.fromEntries(Object.entries(JSON.parse(answer.text).collections ?? {}).map(([name, rows]) => [name, byId(rows)]))
+        pulledAt = Date.now()
+        if (copy.synced && sameValue(collections, copy.collections)) return
+        copy.collections = collections
+        copy.synced = true
+      } else if (pathname === '/api/clear' && method === 'POST' && ok) {
+        copy.collections = {}
+      } else if (pathname === '/api/import' && method === 'POST' && ok) {
+        importInto(copy.collections, JSON.parse(body.toString('utf8')))
+      } else if (parts[1] === 'collection' && parts[2] && COLLECTION_NAME.test(parts[2])) {
+        const name = parts[2]
+        const id = parts[3] && decodeURIComponent(parts[3])
+        const rows = copy.collections[name] ?? {}
+        if (!id && method === 'GET' && ok) {
+          const next = byId(JSON.parse(answer.text))
+          if (sameValue(next, rows)) return
+          copy.collections[name] = next
+        } else if (id && (method === 'GET' || method === 'PUT') && ok) {
+          const entity = JSON.parse(answer.text)
+          if (sameValue(entity, rows[id])) return
+          applyToCopy(name, id, entity)
+        } else if (id && ((method === 'GET' && answer.status === 404) || (method === 'DELETE' && ok))) {
+          if (!Object.hasOwn(rows, id)) return
+          applyToCopy(name, id, null)
+        } else {
+          return
+        }
+      } else {
+        return
+      }
+    } catch {
+      return
+    }
+    reapplyQueue()
+    saveCopySoon()
+  }
+
+  /**
+   * The data routes, answered from the copy while the room is away; writes
+   * are queued for it. `mayHaveLanded`: a record put that was sent and whose
+   * answer never came — if it is new, the room may have it already.
+   */
+  function fromCopy(res, method, pathname, parts, body, url, mayHaveLanded) {
+    if (pathname === '/api/data' && method === 'GET') {
+      const collections = Object.fromEntries(Object.entries(copy.collections).map(([name, rows]) => [name, Object.values(rows)]))
+      return json(res, 200, { collections })
+    }
+    if (parts[1] === 'collection' && parts[2] && COLLECTION_NAME.test(parts[2])) {
+      const name = parts[2]
+      const id = parts[3] && decodeURIComponent(parts[3])
+      const rows = copy.collections[name] ?? {}
+      if (!id && method === 'GET') return json(res, 200, Object.values(rows))
+      if (id && method === 'GET') return rows[id] ? json(res, 200, rows[id]) : json(res, 404, { error: 'not found' })
+      if (id && (method === 'PUT' || method === 'DELETE')) {
+        let entity = null
+        if (method === 'PUT') {
+          try {
+            entity = JSON.parse(body?.toString('utf8') ?? '')
+          } catch {
+            entity = undefined
+          }
+          if (!isPlainObject(entity) || entity.id !== id) return json(res, 400, { error: 'entity id mismatch' })
+        }
+        const sent = mayHaveLanded && entity ? entity : null
+        queueChange(copy.queue, { seq: ++copy.seq, collection: name, id, entity, was: rows[id] ?? null, sent }, sending)
+        applyToCopy(name, id, entity)
+        saveCopySoon()
+        return entity ? json(res, 200, entity) : json(res, 204)
+      }
+    }
+    // A whole import, or clearing everything, waits for the room itself.
+    if (pathname === '/api/import' || pathname === '/api/clear') {
+      return json(res, 503, { error: `${awayError(url)} — try again once it's back` })
+    }
+    return json(res, 404, { error: 'unknown api route' })
+  }
+
+  // Catching up: the queue goes over one change at a time (each checked
+  // against the room's record now — `planFor`), then the whole room comes
+  // back into the copy. One run at a time; a room still away ends it, to
+  // be tried again `SYNC_EVERY_MS` later.
+  let syncing
+  let sending
+  let pulledAt = 0
+  const syncNow = () =>
+    (syncing ??= catchUp()
+      .catch(() => {
+        away ??= 'unreachable'
+      })
+      .finally(() => (syncing = undefined)))
+  function syncSoon() {
+    if (follow && !away) void syncNow()
+  }
+  async function catchUp() {
+    const target = follow
+    if (!target) return
+    const gone = () => follow !== target
+    while (copy.queue.length) {
+      const change = copy.queue[0]
+      const path = `/api/collection/${change.collection}/${encodeURIComponent(change.id)}`
+      sending = change.seq
+      try {
+        const now = await askFollowed(target, 'GET', path, undefined, RELAY_TIMEOUT_MS)
+        if (gone()) return
+        let theirs = null
+        try {
+          if (now.status === 200) theirs = JSON.parse(now.text)
+        } catch {
+          now.status = 0
+        }
+        if (now.away || (now.status !== 200 && now.status !== 404)) {
+          away = now.away ?? 'unreachable'
+          return
+        }
+        const plan = planFor(change, theirs)
+        if (plan !== 'skip') {
+          const body = plan === 'delete' ? undefined : Buffer.from(JSON.stringify(plan.put))
+          const sent = await askFollowed(target, plan === 'delete' ? 'DELETE' : 'PUT', path, body, RELAY_TIMEOUT_MS)
+          if (gone()) return
+          if (sent.away || sent.status >= 500) {
+            // The record sent may have landed all the same. From now on the
+            // entry is that record, made against the room's as it was: the
+            // next try finds it there (nothing to do), or not (sent again),
+            // or there and edited since (merged with what the room changed).
+            if (plan !== 'delete' && copy.queue[0]?.seq === change.seq) {
+              copy.queue[0] = { ...copy.queue[0], entity: plan.put, was: theirs, sent: plan.put }
+              const later = copy.queue.some((other, at) => at > 0 && other.collection === change.collection && other.id === change.id)
+              if (!later) applyToCopy(change.collection, change.id, plan.put)
+              saveCopySoon()
+            }
+            away = sent.away ?? 'unreachable'
+            return
+          }
+          if (sent.status < 300) learnedWrites++
+          // Any other refusal (a record the room won't take) is not worth
+          // holding the rest of the queue for.
+        }
+        if (copy.queue[0]?.seq === change.seq) copy.queue.shift()
+        saveCopySoon()
+      } finally {
+        sending = undefined
+      }
+    }
+    const writesBefore = learnedWrites
+    const all = await askFollowed(target, 'GET', '/api/data', undefined, RELAY_TIMEOUT_MS)
+    if (gone()) return
+    if (all.away || all.status !== 200) {
+      away = all.away ?? 'unreachable'
+      return
+    }
+    away = undefined
+    // Answered: the next whole pull is due in PULL_EVERY_MS, even when this
+    // one is set aside for a write that came in meanwhile.
+    pulledAt = Date.now()
+    learn(target, writesBefore, 'GET', '/api/data', ['api', 'data'], undefined, all)
+  }
+  const syncTimer = setInterval(() => {
+    if (follow && (away || copy.queue.length || !copy.synced || Date.now() - pulledAt > PULL_EVERY_MS)) void syncNow()
+  }, SYNC_EVERY_MS)
+  syncTimer.unref?.()
 
   async function handleApi(req, res, pathname) {
     const parts = pathname.split('/').filter(Boolean) // ['api', ...]
@@ -794,7 +1298,11 @@ export function createCompanionServer({
     }
     if (pathname === '/api/follow' && req.method === 'GET') {
       const current = follow
-      if (!current) return json(res, 200, { url: null })
+      if (!current) {
+        // Changes kept for a room left: joining another would drop them.
+        const waiting = copy.queue.length ? { pending: copy.queue.length, kept: { url: copy.url, name: copy.name } } : {}
+        return json(res, 200, { url: null, ...waiting })
+      }
       // Not just "is it there": a PC that answers but turns the stored code
       // away (its code changed) or now shows another room needs different
       // advice from one that is off.
@@ -808,12 +1316,30 @@ export function createCompanionServer({
             : probe.following
               ? 'is-follower'
               : undefined)
-      return json(res, 200, { url: current.url, name: probe.name, reachable: problem === undefined, problem, merged: current.merged })
+      if (problem === undefined && probe.name && copy.url === current.url && copy.name == null) {
+        copy.name = probe.name
+        saveCopySoon()
+      }
+      if (problem === undefined && (away || copy.queue.length)) {
+        away = undefined
+        void syncNow()
+      }
+      return json(res, 200, {
+        url: current.url,
+        name: probe.name,
+        reachable: problem === undefined,
+        problem,
+        merged: current.merged,
+        pending: copy.queue.length,
+        copy: copy.synced,
+      })
     }
     if (pathname === '/api/follow' && req.method === 'POST') {
       const body = await readBody(req)
       if (body?.url === null) {
+        // The copy stays on disk: following the same room again carries on from it.
         follow = undefined
+        away = undefined
         saveConfig()
         return json(res, 200, { url: null })
       }
@@ -829,6 +1355,20 @@ export function createCompanionServer({
       if (probe.auth === 'required') return refuse(401, 'wrong-password', "that PC's sync password didn't match")
       if (probe.auth === 'off') return refuse(409, 'sharing-off', 'sharing is switched off on that PC')
       if (probe.following) return refuse(409, 'is-follower', 'that PC follows another room itself — join that one instead')
+      // A copy of another room is no use here; one of this room carries on,
+      // its queue first: followed before (even from another address — the
+      // same PC, by name, at home and over Tailscale), or its code put right.
+      // Another PC answering at an address once followed is another room.
+      const sameRoom =
+        copy.url === url ? !(probe.name && copy.name && copy.name !== probe.name) : Boolean(probe.name && copy.name === probe.name)
+      if (!sameRoom && copy.queue.length && body?.dropKept !== true) {
+        return json(res, 409, {
+          error: `${copy.queue.length} changes made for ${copy.name ?? copy.url} haven't reached it — joining another room drops them`,
+          reason: 'drops-kept',
+          pending: copy.queue.length,
+          kept: { url: copy.url, name: copy.name },
+        })
+      }
       // Asked to: this PC's own records go into that room first, and a merge
       // that fails leaves this PC as it was.
       let merged
@@ -839,6 +1379,11 @@ export function createCompanionServer({
       }
       follow = { url, password: key, merged: merged !== undefined }
       saveConfig()
+      if (!sameRoom) copy = emptyCopy(url, probe.name)
+      else copy = { ...copy, url, name: copy.name ?? probe.name }
+      saveCopySoon()
+      away = undefined
+      void syncNow()
       return json(res, 200, { url, name: probe.name, ...(merged === undefined ? {} : { merged }) })
     }
     if (pathname === '/api/follow/merge' && !local) {
@@ -928,7 +1473,7 @@ export function createCompanionServer({
         })
       }
       if (req.headers[RELAY_HEADER]) return json(res, 508, { error: 'relay loop: this PC follows another PC' })
-      return relay(req, res, pathname)
+      return followed(req, res, pathname, parts)
     }
     if (pathname === '/api/data' && req.method === 'GET') {
       const collections = Object.fromEntries(
@@ -937,15 +1482,7 @@ export function createCompanionServer({
       return json(res, 200, { collections })
     }
     if (pathname === '/api/import' && req.method === 'POST') {
-      const body = await readBody(req)
-      const mode = body?.mode === 'replace' ? 'replace' : 'merge'
-      for (const [name, entities] of Object.entries(body?.collections ?? {})) {
-        if (!COLLECTION_NAME.test(name) || !Array.isArray(entities)) continue
-        if (mode === 'replace') data.collections[name] = {}
-        for (const entity of entities) {
-          if (entity && typeof entity.id === 'string') table(name)[entity.id] = entity
-        }
-      }
+      importInto(data.collections, await readBody(req))
       scheduleSave()
       return json(res, 200, { ok: true })
     }
@@ -1016,6 +1553,8 @@ export function createCompanionServer({
   return {
     server,
     flush,
+    /** Write the copy of a followed room now, if it has changes waiting. */
+    flushCopy: () => copyTimer && flushCopy(),
     start: () =>
       new Promise((resolvePromise, reject) => {
         server.once('error', reject)
@@ -1023,7 +1562,9 @@ export function createCompanionServer({
       }),
     stop: () =>
       new Promise((resolvePromise) => {
+        clearInterval(syncTimer)
         flush()
+        if (copyTimer) flushCopy()
         server.close(() => resolvePromise())
       }),
   }
@@ -1057,6 +1598,7 @@ if (isMain) {
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.on(signal, () => {
       companion.flush()
+      companion.flushCopy()
       process.exit(0)
     })
   }

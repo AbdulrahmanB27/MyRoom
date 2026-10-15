@@ -1,5 +1,5 @@
 import { inTurn } from '@/core/storage/writeQueue'
-import { addDays, dateKey, parseDateKey, todayKey } from '@/core/utils/dates'
+import { dateKey, parseDateKey, todayKey } from '@/core/utils/dates'
 import { byManualOrder, reorderPlan } from '@/core/utils/manualOrder'
 import { normalizeTags } from '@/core/utils/tags'
 import type { StorageInterface } from '@/core/types'
@@ -220,16 +220,17 @@ export function createTasksService(storage: StorageInterface) {
     },
 
     /**
-     * Off Today. A date that has already arrived would keep it there, so
-     * it moves to tomorrow; a future date stays and brings it back that day.
+     * Off Today, until brought back. A date that has already arrived would
+     * keep it there, so it is cleared — a task added to Today carries
+     * today's date, and Later is a shelf, not a snooze (the owner's call,
+     * 2026-10-14). A future date stays and brings it back that day.
      */
     async moveToLater(id: string): Promise<Task> {
       const task = await existing(id)
-      const today = todayKey()
       return repository.updateTask(id, {
         status: 'planned',
         completedAt: undefined,
-        ...(task.dueDate && task.dueDate <= today ? { dueDate: addDays(today, 1) } : {}),
+        ...(task.dueDate && task.dueDate <= todayKey() ? { dueDate: undefined } : {}),
       })
     },
 

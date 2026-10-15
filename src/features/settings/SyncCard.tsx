@@ -324,11 +324,14 @@ function JoinSection({
   ownAddress,
   onTailscale,
   onHomeNetwork,
+  kept,
 }: {
   ownAddress: string | undefined
   onTailscale: boolean
   /** On a private (home or office) network — the only kind the companion searches. */
   onHomeNetwork: boolean
+  /** Changes still kept for a room left (`GET /api/follow` → `kept`, `pending`). */
+  kept?: { url?: string; name?: string; pending: number }
 }) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState<DiscoveredRoom[] | 'searching' | 'unavailable'>('searching')
@@ -385,7 +388,25 @@ function JoinSection({
     setBusy(true)
     setError(undefined)
     try {
-      await updateFollow({ url: target.url, password: code, merge })
+      try {
+        await updateFollow({ url: target.url, password: code, merge })
+      } catch (caught) {
+        // Another room than the one changes are kept for — the companion
+        // knows (by the PC's name), and asks first.
+        if (!(caught instanceof SharingError) || caught.reason !== 'drops-kept') throw caught
+        const pending = kept?.pending ?? 0
+        const who = kept?.name || (kept?.url ? hostOf(kept.url) : 'the room you left')
+        const yes = await confirmAction({
+          title: `Drop ${pending || 'the'} ${pending === 1 ? 'change' : 'changes'} kept for ${who}'s room?`,
+          message: `Changes made here while ${who} was away never reached it. Joining ${target.name}'s room instead drops them; joining ${who}'s room again would send them.`,
+          confirmLabel: `Join ${target.name}`,
+        })
+        if (!yes) {
+          setBusy(false)
+          return
+        }
+        await updateFollow({ url: target.url, password: code, merge, dropKept: true })
+      }
       window.location.reload()
     } catch (caught) {
       setError(joinProblem(caught, target.name))
@@ -595,7 +616,15 @@ function JoinSection({
  * When that room stops answering it says why — and a changed code is
  * fixed right here, without leaving and joining again.
  */
-function FollowingSection({ url, name, reachable, problem, merged: mergedBefore }: Omit<FollowState, 'url'> & { url: string }) {
+function FollowingSection({
+  url,
+  name,
+  reachable,
+  problem,
+  merged: mergedBefore,
+  pending = 0,
+  copy = false,
+}: Omit<FollowState, 'url'> & { url: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
   const [merged, setMerged] = useState<number>()
@@ -621,6 +650,16 @@ function FollowingSection({ url, name, reachable, problem, merged: mergedBefore 
   }
 
   async function goHome() {
+    // Changes waiting for that room stay with this PC's copy of it, and go
+    // over when the same room is joined again — not before.
+    if (pending > 0) {
+      const yes = await confirmAction({
+        title: `Go back with ${pending} ${pending === 1 ? 'change' : 'changes'} not yet sent?`,
+        message: `${pending === 1 ? 'A change' : `${pending} changes`} made here while ${who} was away ${pending === 1 ? "hasn't" : "haven't"} reached it yet. ${pending === 1 ? 'It stays' : 'They stay'} on this PC and ${pending === 1 ? 'goes' : 'go'} over when you join ${who}'s room again — joining another PC's room first drops ${pending === 1 ? 'it' : 'them'}.`,
+        confirmLabel: 'Go back',
+      })
+      if (!yes) return
+    }
     setBusy(true)
     setError(undefined)
     try {
@@ -662,6 +701,19 @@ function FollowingSection({ url, name, reachable, problem, merged: mergedBefore 
           <WifiOff className="mt-px size-3.5 shrink-0" /> {followProblem(problem, who)}
         </p>
       )}
+      {reachable === false && copy && (
+        <p className="text-xs text-ink-soft">
+          Meanwhile this PC carries on with its own copy of {who}'s room
+          {pending > 0
+            ? ` — ${pending} ${pending === 1 ? 'change' : 'changes'} made here will go over as soon as it's back.`
+            : `, and anything changed here goes over as soon as it's back.`}
+        </p>
+      )}
+      {reachable === true && pending > 0 && (
+        <p role="status" className="text-xs text-ink-soft">
+          Sending {pending} {pending === 1 ? 'change' : 'changes'} made here while {who} was away…
+        </p>
+      )}
       {problem === 'wrong-password' && (
         <form onSubmit={(event) => void reconnect(event)} className="flex flex-wrap items-center gap-2">
           <span className="flex items-center gap-1.5 text-xs text-ink-soft">
@@ -682,8 +734,8 @@ function FollowingSection({ url, name, reachable, problem, merged: mergedBefore 
         </form>
       )}
       <p className="text-xs text-ink-soft">
-        Everything on this PC — wallpaper, new-tab extension, browser — shows that room. This PC's own room is kept
-        aside, untouched.
+        Everything on this PC — wallpaper, new-tab extension, browser — shows that room, and keeps working from a copy of
+        it while {who} is asleep or away. This PC's own room is kept aside, untouched.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={busy} onClick={() => void goHome()}>
@@ -771,6 +823,7 @@ export function SyncCard({ onFollowingChange }: { onFollowingChange: (following:
               ownAddress={own[0]?.address}
               onTailscale={own.some(isTailscale)}
               onHomeNetwork={own.some(({ address }) => isHomeNetwork(address))}
+              kept={follow.kept && follow.pending ? { ...follow.kept, pending: follow.pending } : undefined}
             />
           </>
         )

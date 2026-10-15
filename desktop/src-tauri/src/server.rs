@@ -20,8 +20,8 @@ use std::{
     process::{Command, Stdio},
     ptr,
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
-        mpsc, Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        mpsc, Arc, Condvar, Mutex, OnceLock,
     },
     thread,
     time::{Duration, Instant},
@@ -137,8 +137,9 @@ fn is_trusted_host(host_header: Option<&str>) -> bool {
 // Two PCs each running a companion have two datasets. "Follow" turns this
 // one into a relay: every data request is forwarded to the other PC's
 // companion with its sync password, so everything on this PC — wallpaper,
-// extension, browser, MCP — shows that room. Nothing is copied; the data
-// stays on the PC being followed.
+// extension, browser, MCP — shows that room. The room lives on the PC being
+// followed; this one keeps a copy of it to carry on with while that PC is
+// away (asleep, off the network), and catches up when it is back (`Copy`).
 const FOLLOW_TIMEOUT: Duration = Duration::from_secs(8);
 /// A relayed request carries a whole room (megabytes, with uploaded
 /// wallpapers), maybe over a slow Tailscale route: the whole exchange gets
@@ -154,6 +155,10 @@ const MERGE_TIMEOUT: Duration = Duration::from_secs(120);
 const SETTINGS_COLLECTION: &str = "core.settings";
 /// GET /api/follow asks on every look, so Settings can say whether the room is really there.
 const FOLLOW_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
+/// How often a follower whose room is away (or has changes of its to take)
+/// tries again, and how often it refreshes its whole copy while all is well.
+const SYNC_EVERY: Duration = Duration::from_secs(5);
+const PULL_EVERY: Duration = Duration::from_secs(10 * 60);
 /// However long the whole exchange may take, a PC that is there accepts the
 /// connection in well under a second — over Tailscale too. Waiting for
 /// Windows to give up on one that isn't took 21 s, and a room that can't be
@@ -184,6 +189,490 @@ fn is_relayed(pathname: &str) -> bool {
         || pathname.starts_with("/api/collection/")
 }
 
+/// This PC's copy of the room it follows, kept in followed.json next to the
+/// data file (the same file the Node server keeps). Every answer the
+/// followed room gives refreshes it; while that room is away the data
+/// routes read and write the copy instead — each write queued — and the
+/// queue goes over as soon as the room answers again, before the copy is
+/// refreshed whole (`Store::catch_up`). It names its room by address and by
+/// the PC's name, which outlives a new address (home Wi-Fi, Tailscale).
+#[derive(Default, Debug, PartialEq)]
+struct Copy {
+    /// The room it is a copy of.
+    url: Option<String>,
+    name: Option<String>,
+    /// Filled whole at least once: until then there is nothing to carry on with.
+    synced: bool,
+    collections: HashMap<String, Map<String, Value>>,
+    queue: Vec<Change>,
+    /// The last change's number.
+    seq: u64,
+}
+
+/// A write made to the copy while the room was away, queued for it.
+#[derive(Clone, Debug, PartialEq)]
+struct Change {
+    seq: u64,
+    collection: String,
+    id: String,
+    /// None for a delete.
+    entity: Option<Value>,
+    /// The record as the room last had it; None: it had none.
+    was: Option<Value>,
+    /// A record sent for it whose answer never came — it may have landed;
+    /// None otherwise.
+    sent: Option<Value>,
+}
+
+impl Change {
+    fn to_json(&self) -> Value {
+        json!({ "seq": self.seq, "collection": self.collection, "id": self.id, "entity": self.entity, "was": self.was, "sent": self.sent })
+    }
+
+    fn from_json(value: &Value) -> Option<Change> {
+        Some(Change {
+            seq: value.get("seq")?.as_u64()?,
+            collection: value.get("collection")?.as_str()?.to_string(),
+            id: value.get("id")?.as_str()?.to_string(),
+            entity: value.get("entity").filter(|entity| entity.is_object()).cloned(),
+            was: value.get("was").filter(|was| was.is_object()).cloned(),
+            sent: value.get("sent").filter(|sent| sent.is_object()).cloned(),
+        })
+    }
+}
+
+impl Copy {
+    fn of(url: Option<String>, name: Option<String>) -> Copy {
+        Copy { url, name, ..Copy::default() }
+    }
+
+    fn to_json(&self) -> Value {
+        let collections: Map<String, Value> =
+            self.collections.iter().map(|(name, rows)| (name.clone(), Value::Object(rows.clone()))).collect();
+        let queue: Vec<Value> = self.queue.iter().map(Change::to_json).collect();
+        json!({ "url": self.url, "name": self.name, "synced": self.synced, "collections": collections, "queue": queue, "seq": self.seq })
+    }
+
+    fn from_json(value: &Value) -> Option<Copy> {
+        let collections = value
+            .get("collections")?
+            .as_object()?
+            .iter()
+            .filter_map(|(name, rows)| Some((name.clone(), rows.as_object()?.clone())))
+            .collect();
+        Some(Copy {
+            url: value.get("url").and_then(Value::as_str).map(str::to_string),
+            name: value.get("name").and_then(Value::as_str).map(str::to_string),
+            synced: value.get("synced") == Some(&Value::Bool(true)),
+            collections,
+            queue: value.get("queue")?.as_array()?.iter().filter_map(Change::from_json).collect(),
+            seq: value.get("seq").and_then(Value::as_u64).unwrap_or(0),
+        })
+    }
+
+    fn apply(&mut self, collection: &str, id: &str, entity: Option<Value>) {
+        let rows = self.collections.entry(collection.to_string()).or_default();
+        match entity {
+            Some(entity) => {
+                rows.insert(id.to_string(), entity);
+            }
+            None => {
+                rows.remove(id);
+            }
+        }
+    }
+
+    /// Changes still queued stay in the copy whatever the room last said.
+    fn reapply_queue(&mut self) {
+        for change in self.queue.clone() {
+            self.apply(&change.collection, &change.id, change.entity);
+        }
+    }
+}
+
+/// A record's version as rooms compare them: its `updatedAt` ("" without
+/// one); None for no record. Same as Node's `versionOf`.
+fn version_of(entity: Option<&Value>) -> Option<String> {
+    entity.map(|entity| match entity.get("updatedAt") {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(text)) => text.clone(),
+        Some(other) => other.to_string(),
+    })
+}
+
+fn is_scalar(value: &Value) -> bool {
+    !value.is_object() && !value.is_array()
+}
+
+fn distinct_scalars(list: &[Value]) -> bool {
+    list.iter().all(is_scalar) && list.iter().enumerate().all(|(at, item)| !list[..at].contains(item))
+}
+
+/// The id of a record in a list, if it is one.
+fn record_id(item: &Value) -> Option<&str> {
+    item.as_object()?.get("id")?.as_str()
+}
+
+fn id_list(list: &[Value]) -> bool {
+    list.iter().all(|item| record_id(item).is_some())
+        && list.iter().enumerate().all(|(at, item)| !list[..at].iter().any(|other| record_id(other) == record_id(item)))
+}
+
+fn nothing(value: Option<&Value>) -> bool {
+    matches!(value, None | Some(Value::Null))
+}
+
+/// Fields that belong together (companion/coupled-fields.json, read by the
+/// Node companion too), groups that share a field joined into one.
+fn coupled_fields() -> &'static [Vec<String>] {
+    static GROUPS: OnceLock<Vec<Vec<String>>> = OnceLock::new();
+    GROUPS.get_or_init(|| {
+        let listed: Value = serde_json::from_str(include_str!("../../../companion/coupled-fields.json")).unwrap_or_default();
+        let mut groups: Vec<Vec<String>> = Vec::new();
+        for group in listed.get("groups").and_then(Value::as_array).into_iter().flatten() {
+            let group: Vec<String> = group.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+            let (touching, rest): (Vec<_>, Vec<_>) = groups.into_iter().partition(|other| group.iter().any(|key| other.contains(key)));
+            let mut joined: Vec<String> = touching.into_iter().flatten().collect();
+            for key in group {
+                if !joined.contains(&key) {
+                    joined.push(key);
+                }
+            }
+            groups = rest;
+            groups.push(joined);
+        }
+        groups
+    })
+}
+
+/// A value both sides changed, differently, since `before` (None: no side
+/// had one). Objects merge field by field (`merge_object`); lists of records
+/// with ids by id — what each side added stays, what either side removed
+/// goes, one both kept merges; lists of distinct plain values (tags) as
+/// sets; lists of one length (a day's hours) place by place; anything else
+/// goes to the newer side — or, with nothing before, to whichever side has a
+/// value at all. Same as Node's `mergeValue`.
+fn merge_value(before: Option<&Value>, mine: Option<&Value>, yours: Option<&Value>, ours_newer: bool) -> Option<Value> {
+    match (mine, yours, before) {
+        (Some(Value::Object(mine)), Some(Value::Object(yours)), None | Some(Value::Object(_))) => {
+            let empty = Map::new();
+            let before = before.and_then(Value::as_object).unwrap_or(&empty);
+            return Some(Value::Object(merge_object(&|key| before.get(key), mine, yours, ours_newer)));
+        }
+        (Some(Value::Array(mine)), Some(Value::Array(yours)), None | Some(Value::Array(_))) => {
+            let empty = Vec::new();
+            let was = before.and_then(Value::as_array).unwrap_or(&empty);
+            if id_list(mine) && id_list(yours) && id_list(was) {
+                let find = |list: &'_ [Value], id: Option<&str>| list.iter().find(|item| record_id(item) == id).cloned();
+                let mut merged = Vec::new();
+                for item in yours {
+                    let id = record_id(item);
+                    let (had, kept) = (find(was, id), find(mine, id));
+                    if had.is_some() && kept.is_none() {
+                        continue; // removed here
+                    }
+                    match kept {
+                        Some(kept) => merged.extend(pick(had.as_ref(), Some(&kept), Some(item), ours_newer)),
+                        None => merged.push(item.clone()),
+                    }
+                }
+                for item in mine {
+                    let id = record_id(item);
+                    if find(was, id).is_none() && find(yours, id).is_none() {
+                        merged.push(item.clone()); // added here
+                    }
+                }
+                return Some(Value::Array(merged));
+            }
+            if distinct_scalars(mine) && distinct_scalars(yours) && distinct_scalars(was) {
+                let mut merged: Vec<Value> = yours.iter().filter(|item| !(was.contains(item) && !mine.contains(item))).cloned().collect();
+                merged.extend(mine.iter().filter(|item| !was.contains(item) && !yours.contains(item)).cloned());
+                return Some(Value::Array(merged));
+            }
+            if mine.len() == yours.len() && (before.is_none() || was.len() == mine.len()) {
+                let merged = (0..mine.len())
+                    .map(|at| pick(before.map(|_| &was[at]), Some(&mine[at]), Some(&yours[at]), ours_newer).unwrap_or(Value::Null))
+                    .collect();
+                return Some(Value::Array(merged));
+            }
+        }
+        _ => {}
+    }
+    if before.is_none() && nothing(mine) {
+        return yours.cloned();
+    }
+    if before.is_none() && nothing(yours) {
+        return mine.cloned();
+    }
+    if ours_newer { mine.cloned() } else { yours.cloned() }
+}
+
+/// One value since `before`: the side that changed it, or both merged
+/// (`merge_value`). Same as Node's `pick`.
+fn pick(before: Option<&Value>, mine: Option<&Value>, yours: Option<&Value>, ours_newer: bool) -> Option<Value> {
+    let changed_here = mine != before;
+    let changed_there = yours != before;
+    if changed_here && changed_there && mine != yours {
+        merge_value(before, mine, yours, ours_newer)
+    } else if changed_here {
+        mine.cloned()
+    } else {
+        yours.cloned()
+    }
+}
+
+/// An object both sides changed: field by field (`pick`), except that a
+/// group of fields that belong together (`coupled_fields`) which both sides
+/// changed comes whole from the newer side. `before_of`: each field's value
+/// before. Same as Node's `mergeObject`.
+fn merge_object<'a>(
+    before_of: &dyn Fn(&str) -> Option<&'a Value>,
+    ours: &Map<String, Value>,
+    theirs: &Map<String, Value>,
+    ours_newer: bool,
+) -> Map<String, Value> {
+    let mut merged = Map::new();
+    let mut settled: Vec<&str> = Vec::new();
+    let newer = if ours_newer { ours } else { theirs };
+    for group in coupled_fields() {
+        let members: Vec<&str> = group
+            .iter()
+            .map(String::as_str)
+            .filter(|key| ours.contains_key(*key) || theirs.contains_key(*key) || before_of(key).is_some())
+            .collect();
+        if members.len() < 2 {
+            continue;
+        }
+        let changed_here = members.iter().any(|key| ours.get(*key) != before_of(key));
+        let changed_there = members.iter().any(|key| theirs.get(*key) != before_of(key));
+        if !changed_here || !changed_there || members.iter().all(|key| ours.get(*key) == theirs.get(*key)) {
+            continue;
+        }
+        for key in members {
+            settled.push(key);
+            if let Some(value) = newer.get(key) {
+                merged.insert(key.to_string(), value.clone());
+            }
+        }
+    }
+    let keys: Vec<&String> = theirs.keys().chain(ours.keys().filter(|key| !theirs.contains_key(*key))).collect();
+    for key in keys {
+        if settled.contains(&key.as_str()) {
+            continue;
+        }
+        if let Some(value) = pick(before_of(key), ours.get(key), theirs.get(key), ours_newer) {
+            merged.insert(key.clone(), value);
+        }
+    }
+    merged
+}
+
+/// Where things stood before, after a send whose answer never came: what was
+/// sent, wherever the room still holds it (a field the send left out and the
+/// room lacks too stood absent), and inside objects key by key; elsewhere
+/// `was`. Same as Node's `baseOf`.
+fn base_of(was: Option<&Value>, sent: Option<&Value>, theirs: Option<&Value>) -> Option<Value> {
+    if theirs == sent {
+        return sent.cloned();
+    }
+    if let (Some(Value::Object(was)), Some(Value::Object(sent)), Some(Value::Object(theirs))) = (was, sent, theirs) {
+        let mut base = Map::new();
+        let keys: Vec<&String> = was
+            .keys()
+            .chain(sent.keys().filter(|key| !was.contains_key(*key)))
+            .chain(theirs.keys().filter(|key| !was.contains_key(*key) && !sent.contains_key(*key)))
+            .collect();
+        for key in keys {
+            if let Some(value) = base_of(was.get(key), sent.get(key), theirs.get(key)) {
+                base.insert(key.clone(), value);
+            }
+        }
+        return Some(Value::Object(base));
+    }
+    was.cloned()
+}
+
+/// One record as this PC made it (`ours`) and as the room has it now
+/// (`theirs`), both from `was` (empty when neither had it): only what each
+/// side changed counts, field by field — a field both changed differently
+/// goes to the newer record, fields that belong together move as one, and
+/// object and list fields merge inside. `sent`: a record this PC sent whose
+/// answer never came — wherever the room still holds what it sent, that is
+/// where the field stood before, not a change of the room's. The room's
+/// `createdAt` stays; the newer `updatedAt` is kept. Same as Node's `mergeRecord`.
+fn merge_record(
+    was: &Map<String, Value>,
+    ours: &Map<String, Value>,
+    theirs: &Map<String, Value>,
+    ours_newer: bool,
+    sent: Option<&Map<String, Value>>,
+) -> Map<String, Value> {
+    let own = |record: &Map<String, Value>| -> Map<String, Value> {
+        record.iter().filter(|(key, _)| key.as_str() != "createdAt" && key.as_str() != "updatedAt").map(|(k, v)| (k.clone(), v.clone())).collect()
+    };
+    let base = match sent {
+        Some(sent) => {
+            let (was, sent, theirs) = (Value::Object(own(was)), Value::Object(own(sent)), Value::Object(own(theirs)));
+            base_of(Some(&was), Some(&sent), Some(&theirs)).and_then(|base| base.as_object().cloned()).unwrap_or_default()
+        }
+        None => own(was),
+    };
+    let mut merged = merge_object(&|key| base.get(key), &own(ours), &own(theirs), ours_newer);
+    if let Some(created) = theirs.get("createdAt").or_else(|| ours.get("createdAt")) {
+        merged.insert("createdAt".into(), created.clone());
+    }
+    if ours.contains_key("updatedAt") || theirs.contains_key("updatedAt") {
+        let ours_version = version_of(Some(&Value::Object(ours.clone()))).unwrap_or_default();
+        let theirs_version = version_of(Some(&Value::Object(theirs.clone()))).unwrap_or_default();
+        merged.insert("updatedAt".into(), Value::String(ours_version.max(theirs_version)));
+    }
+    merged
+}
+
+/// Queue a write made to the copy. One entry per record: a later change
+/// takes the latest entry's place, keeping its `was` and `sent`, and a
+/// record made and deleted while away is never sent — unless it may already
+/// have landed. `sending`: the seq of the entry on its way right now, left
+/// alone — a change made meanwhile queues behind it. Same as Node's `queueChange`.
+fn queue_change(queue: &mut Vec<Change>, change: Change, sending: u64) {
+    let at = queue.iter().rposition(|queued| queued.collection == change.collection && queued.id == change.id && queued.seq != sending);
+    match at {
+        None => {
+            if change.entity.is_some() || change.was.is_some() || change.sent.is_some() {
+                queue.push(change);
+            }
+        }
+        Some(at) if change.entity.is_none() && queue[at].was.is_none() && queue[at].sent.is_none() => {
+            queue.remove(at);
+        }
+        Some(at) => queue[at].entity = change.entity,
+    }
+}
+
+/// What a queued change sends once the room answers again.
+#[derive(Clone, Debug, PartialEq)]
+enum Plan {
+    Put(Value),
+    Delete,
+    Skip,
+}
+
+/// Given the room's record now (`theirs`): only what changed here goes over
+/// (`merge_record`). A delete wins over an edit, on either side — except a
+/// record made here whose sending was cut off, which the room may have
+/// deleted meanwhile: it is sent again. A record made on both sides (the
+/// same id: a day's log, a default made on reading) merges as if both had
+/// started from nothing — a value fills in where the other side has none.
+/// Same as Node's `planFor`.
+fn plan_for(change: &Change, theirs: Option<&Value>) -> Plan {
+    let sent = change.sent.as_ref();
+    // The room has the record this PC made and sent: the same one, edited there since or not.
+    let delivered = change.was.is_none()
+        && match (sent, theirs) {
+            (Some(sent), Some(theirs)) => {
+                sent == theirs || (sent.get("createdAt").is_some() && theirs.get("createdAt") == sent.get("createdAt"))
+            }
+            _ => false,
+        };
+    let Some(entity) = &change.entity else {
+        return match theirs {
+            None => Plan::Skip,
+            // Made here: only ever delete the record this PC sent, never the room's own.
+            Some(_) if change.was.is_none() && !delivered => Plan::Skip,
+            Some(_) => Plan::Delete,
+        };
+    };
+    let Some(theirs) = theirs else {
+        return if change.was.is_none() { Plan::Put(entity.clone()) } else { Plan::Skip };
+    };
+    let empty = Map::new();
+    let (ours_fields, their_fields) = (entity.as_object().unwrap_or(&empty), theirs.as_object().unwrap_or(&empty));
+    let was = match (&change.was, delivered) {
+        (Some(was), _) => was.as_object().unwrap_or(&empty),
+        (None, true) => sent.and_then(Value::as_object).unwrap_or(&empty),
+        (None, false) => &empty,
+    };
+    let merged = merge_record(was, ours_fields, their_fields, version_of(Some(entity)) >= version_of(Some(theirs)), sent.and_then(Value::as_object));
+    if &merged == their_fields {
+        Plan::Skip
+    } else {
+        Plan::Put(Value::Object(merged))
+    }
+}
+
+/// An `/api/import` body applied to collections.
+fn import_into(collections: &mut HashMap<String, Map<String, Value>>, payload: &Value) {
+    let replace = payload.get("mode").and_then(Value::as_str) == Some("replace");
+    let Some(Value::Object(incoming)) = payload.get("collections") else { return };
+    for (name, entities) in incoming {
+        let Value::Array(entities) = entities else { continue };
+        if !valid_name(name) {
+            continue;
+        }
+        let table = collections.entry(name.clone()).or_default();
+        if replace {
+            table.clear();
+        }
+        for entity in entities {
+            if let Some(id) = entity.get("id").and_then(Value::as_str) {
+                table.insert(id.to_string(), entity.clone());
+            }
+        }
+    }
+}
+
+/// Records keyed by id, from an array of them.
+fn rows_by_id(rows: &Value) -> Map<String, Value> {
+    rows.as_array()
+        .map(|rows| {
+            rows.iter().filter_map(|row| Some((row.get("id")?.as_str()?.to_string(), row.clone()))).collect()
+        })
+        .unwrap_or_default()
+}
+
+/// An id as one path segment (`encodeURIComponent`).
+fn encode_component(text: &str) -> String {
+    text.bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => {
+                (byte as char).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
+}
+
+/// One request to the followed room: (status, body) as it answered, or why
+/// it can't be used now — not reached, the sync password turned away, or it
+/// follows another PC itself (a FollowFailure reason).
+fn ask_followed(follow: &Follow, method: &str, path: &str, body: Option<&[u8]>, timeout: Duration) -> Result<(u16, Vec<u8>), &'static str> {
+    let authorization = format!("Bearer {}", follow.password);
+    let headers = [("Authorization", authorization.as_str()), (RELAY_HEADER, "1")];
+    match http_exchange(&follow.url, method, path, &headers, body, timeout, RELAY_MAX_BYTES) {
+        Err(_) => Err("unreachable"),
+        // Never relay a 401: the client would treat it as its own password
+        // going stale. The follower's Settings shows the real reason instead.
+        Ok((401 | 403, _)) => Err("wrong-password"),
+        // The followed PC follows another itself now: a loop guard (508), or
+        // the answer it gives a device that paired with it (409 "follows") —
+        // which is for phones, never for this PC's own pages.
+        Ok((508, _)) => Err("is-follower"),
+        Ok((409, body)) if serde_json::from_slice::<Value>(&body).ok().and_then(|b| b.get("reason").cloned()) == Some(json!("follows")) => {
+            Err("is-follower")
+        }
+        Ok(answer) => Ok(answer),
+    }
+}
+
+/// What a page is told when the room is away and there is no copy to carry on with.
+fn away_error(reason: Option<&str>, url: &str) -> String {
+    match reason {
+        Some("wrong-password") => format!("the room on {url} refused the sync password — check it under Settings"),
+        Some("is-follower") => format!("the room on {url} follows another PC — follow that one instead"),
+        _ => format!("couldn't reach the room on {url}"),
+    }
+}
+
 /// `http://host:port` from whatever the user typed (port defaults to 13180), or None.
 fn normalize_follow_url(value: &str) -> Option<String> {
     let text = value.trim();
@@ -199,7 +688,8 @@ fn normalize_follow_url(value: &str) -> Option<String> {
     if host.is_empty() || host.contains(|c: char| c.is_whitespace() || c == '@') {
         return None;
     }
-    Some(format!("http://{host}:{port}"))
+    // Lower case, as the Node server's URL.origin has it: one followed.json, one spelling.
+    Some(format!("http://{}:{port}", host.to_ascii_lowercase()))
 }
 
 /// One plain HTTP/1.1 exchange with another companion: (status, body).
@@ -752,6 +1242,25 @@ pub struct Store {
     failures: Mutex<HashMap<IpAddr, u32>>,
     /// The PC this one relays to, or None for its own data.
     follow: Mutex<Option<Follow>>,
+    /// The copy of the room followed, and followed.json where it is kept.
+    copy: Mutex<Copy>,
+    copy_dirty: AtomicBool,
+    copy_path: PathBuf,
+    /// Why the followed room can't be used right now (a FollowFailure
+    /// reason); None while it answers.
+    away: Mutex<Option<&'static str>>,
+    /// The seq of the queued change on its way to the room (0: none).
+    sending: AtomicU64,
+    /// One catching-up at a time.
+    syncing: Mutex<()>,
+    /// When the copy was last refreshed whole.
+    pulled_at: Mutex<Option<Instant>>,
+    /// Bumped by every write the room confirms: a read that set out before
+    /// one must not put the older picture back into the copy.
+    learned_writes: AtomicU64,
+    /// Wakes the catching-up early: a change to send, a room seen back.
+    kick: Mutex<bool>,
+    kicked: Condvar,
     /// The file `/api/desktop-picture` serves (`desktop_picture_file`).
     desktop_picture: Option<PathBuf>,
 }
@@ -807,6 +1316,20 @@ impl Store {
                 merged: follow.get("merged") == Some(&Value::Bool(true)),
             })
         });
+        let copy_path = path.parent().map(|p| p.join("followed.json")).unwrap_or_else(|| PathBuf::from("followed.json"));
+        let follow_url = follow.as_ref().map(|follow: &Follow| follow.url.clone());
+        // A copy kept after going home is read back too: joining the same
+        // room again carries on from it.
+        let copy = match fs::read_to_string(&copy_path).ok().map(|text| serde_json::from_str::<Value>(&text)) {
+            None => Copy::of(follow_url.clone(), None),
+            Some(Ok(value)) => Copy::from_json(&value)
+                .filter(|copy| follow_url.is_none() || copy.url == follow_url)
+                .unwrap_or_else(|| Copy::of(follow_url.clone(), None)),
+            Some(Err(_)) => {
+                set_aside_unreadable(&copy_path);
+                Copy::of(follow_url.clone(), None)
+            }
+        };
         // Sharing never runs open: a missing password is generated on the spot.
         let generated = lan && password.is_none();
         if generated {
@@ -823,6 +1346,16 @@ impl Store {
             password: Mutex::new(password),
             failures: Mutex::new(HashMap::new()),
             follow: Mutex::new(follow),
+            copy: Mutex::new(copy),
+            copy_dirty: AtomicBool::new(false),
+            copy_path,
+            away: Mutex::new(None),
+            sending: AtomicU64::new(0),
+            syncing: Mutex::new(()),
+            pulled_at: Mutex::new(None),
+            learned_writes: AtomicU64::new(0),
+            kick: Mutex::new(false),
+            kicked: Condvar::new(),
             desktop_picture: desktop_picture_file(),
         };
         if generated {
@@ -955,6 +1488,254 @@ impl Store {
         if self.dirty.swap(false, Ordering::SeqCst) {
             self.save();
         }
+        if self.copy_dirty.swap(false, Ordering::SeqCst) {
+            let body = self.copy.lock().unwrap().to_json().to_string();
+            if let Some(parent) = self.copy_path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let tmp = self.copy_path.with_extension("json.tmp");
+            if fs::write(&tmp, body).is_ok() {
+                let _ = fs::rename(&tmp, &self.copy_path);
+            }
+        }
+    }
+
+    // ---- following, and the room away -----------------------------------
+
+    /// Catch up now, unless the room is away (the sync loop tries that again).
+    fn sync_soon(&self) {
+        if self.away.lock().unwrap().is_none() {
+            self.wake_sync();
+        }
+    }
+
+    fn wake_sync(&self) {
+        *self.kick.lock().unwrap() = true;
+        self.kicked.notify_one();
+    }
+
+    /// The sync loop's wait: `SYNC_EVERY`, or less when woken.
+    fn wait_for_sync(&self) {
+        let mut kicked = self.kick.lock().unwrap();
+        if !*kicked {
+            kicked = self.kicked.wait_timeout(kicked, SYNC_EVERY).unwrap().0;
+        }
+        *kicked = false;
+    }
+
+    /// Whether there is catching up to do: the room away, changes queued, no
+    /// whole copy yet, or one not refreshed for a while.
+    fn sync_due(&self) -> bool {
+        if self.follow.lock().unwrap().is_none() {
+            return false;
+        }
+        let stale = self.pulled_at.lock().unwrap().is_none_or(|at| at.elapsed() >= PULL_EVERY);
+        let copy = self.copy.lock().unwrap();
+        self.away.lock().unwrap().is_some() || !copy.queue.is_empty() || !copy.synced || stale
+    }
+
+    /// What an answer the followed room (at `url`) gave says about it, kept
+    /// in the copy — if the copy is still of that room, and, for a read, if
+    /// no write it confirmed came in since the read set out (`writes_before`).
+    #[allow(clippy::too_many_arguments)]
+    fn learn(&self, url: &str, writes_before: u64, method: &str, pathname: &str, parts: &[String], body: Option<&[u8]>, status: u16, answer: &[u8]) {
+        let ok = (200..300).contains(&status);
+        let parsed = || serde_json::from_slice::<Value>(answer).ok();
+        let mut pulled = false;
+        let mut copy = self.copy.lock().unwrap();
+        if copy.url.as_deref() != Some(url) {
+            return;
+        }
+        if method == "GET" && self.learned_writes.load(Ordering::SeqCst) != writes_before {
+            return;
+        }
+        if method != "GET" && ok {
+            self.learned_writes.fetch_add(1, Ordering::SeqCst);
+        }
+        // A read that finds the copy as it is changes nothing — nor rewrites
+        // followed.json (a room's layout can carry a picture of many megabytes).
+        let learned = if pathname == "/api/data" && method == "GET" && ok {
+            match parsed().and_then(|answer| answer.get("collections").cloned()) {
+                Some(Value::Object(collections)) => {
+                    let collections: HashMap<String, Map<String, Value>> =
+                        collections.iter().map(|(name, rows)| (name.clone(), rows_by_id(rows))).collect();
+                    pulled = true;
+                    if copy.synced && collections == copy.collections {
+                        false
+                    } else {
+                        copy.collections = collections;
+                        copy.synced = true;
+                        true
+                    }
+                }
+                _ => false,
+            }
+        } else if pathname == "/api/clear" && method == "POST" && ok {
+            copy.collections.clear();
+            true
+        } else if pathname == "/api/import" && method == "POST" && ok {
+            match body.and_then(|body| serde_json::from_slice::<Value>(body).ok()) {
+                Some(payload) => {
+                    import_into(&mut copy.collections, &payload);
+                    true
+                }
+                None => false,
+            }
+        } else if parts.len() >= 3 && parts[1] == "collection" && valid_name(&parts[2]) {
+            let name = parts[2].as_str();
+            match (parts.get(3), method) {
+                (None, "GET") if ok => match parsed() {
+                    Some(rows @ Value::Array(_)) => {
+                        let rows = rows_by_id(&rows);
+                        let same = copy.collections.get(name).map_or(rows.is_empty(), |kept| *kept == rows);
+                        if !same {
+                            copy.collections.insert(name.to_string(), rows);
+                        }
+                        !same
+                    }
+                    _ => false,
+                },
+                (Some(id), "GET" | "PUT") if ok => match parsed() {
+                    Some(entity) => {
+                        let same = copy.collections.get(name).and_then(|rows| rows.get(id)) == Some(&entity);
+                        if !same {
+                            copy.apply(name, id, Some(entity));
+                        }
+                        !same
+                    }
+                    None => false,
+                },
+                (Some(id), "GET") if status == 404 => {
+                    let had = copy.collections.get(name).is_some_and(|rows| rows.contains_key(id));
+                    copy.apply(name, id, None);
+                    had
+                }
+                (Some(id), "DELETE") if ok => {
+                    let had = copy.collections.get(name).is_some_and(|rows| rows.contains_key(id));
+                    copy.apply(name, id, None);
+                    had
+                }
+                _ => false,
+            }
+        } else {
+            false
+        };
+        if learned {
+            copy.reapply_queue();
+            self.copy_dirty.store(true, Ordering::SeqCst);
+        }
+        drop(copy);
+        if pulled {
+            *self.pulled_at.lock().unwrap() = Some(Instant::now());
+        }
+    }
+
+    /// Catching up: the queue goes over one change at a time (each checked
+    /// against the room's record now — `plan_for`), then the whole room comes
+    /// back into the copy. One run at a time; a room still away ends it, to
+    /// be tried again `SYNC_EVERY` later. Same as Node's `catchUp`.
+    fn catch_up(&self) {
+        let Ok(_one) = self.syncing.try_lock() else { return };
+        let Some(target) = self.follow.lock().unwrap().clone() else { return };
+        let still = || self.follow.lock().unwrap().as_ref().is_some_and(|follow| follow.url == target.url && follow.password == target.password);
+        loop {
+            let change = {
+                let copy = self.copy.lock().unwrap();
+                let Some(change) = copy.queue.first().cloned() else { break };
+                self.sending.store(change.seq, Ordering::SeqCst);
+                change
+            };
+            let sent = send_change(&target, &change);
+            // Under the copy's lock, with `sending` let go in the same breath:
+            // a change made meanwhile either queued behind this one or comes after.
+            let mut copy = self.copy.lock().unwrap();
+            let head = still()
+                && copy.url.as_deref() == Some(target.url.as_str())
+                && copy.queue.first().is_some_and(|queued| queued.seq == change.seq);
+            if let Ok(true) = sent {
+                self.learned_writes.fetch_add(1, Ordering::SeqCst);
+            }
+            match &sent {
+                Ok(_) if head => {
+                    copy.queue.remove(0);
+                }
+                // The record sent may have landed all the same. From now on the
+                // entry is that record, made against the room's as it was: the
+                // next try finds it there (nothing to do), or not (sent again),
+                // or there and edited since (merged with what the room changed).
+                Err((_, Some((record, theirs)))) if head => {
+                    let entry = &mut copy.queue[0];
+                    entry.entity = Some(record.clone());
+                    entry.was = theirs.clone();
+                    entry.sent = Some(record.clone());
+                    let later = copy.queue.iter().skip(1).any(|other| other.collection == change.collection && other.id == change.id);
+                    if !later {
+                        copy.apply(&change.collection, &change.id, Some(record.clone()));
+                    }
+                }
+                _ => {}
+            }
+            self.sending.store(0, Ordering::SeqCst);
+            drop(copy);
+            self.copy_dirty.store(true, Ordering::SeqCst);
+            if !still() {
+                return;
+            }
+            if let Err((reason, _)) = sent {
+                *self.away.lock().unwrap() = Some(reason);
+                return;
+            }
+        }
+        let writes_before = self.learned_writes.load(Ordering::SeqCst);
+        match ask_followed(&target, "GET", "/api/data", None, RELAY_TIMEOUT) {
+            _ if !still() => {}
+            Ok((200, answer)) => {
+                *self.away.lock().unwrap() = None;
+                // Answered: the next whole pull is due in PULL_EVERY, even when
+                // this one is set aside for a write that came in meanwhile.
+                *self.pulled_at.lock().unwrap() = Some(Instant::now());
+                self.learn(&target.url, writes_before, "GET", "/api/data", &[], None, 200, &answer);
+            }
+            Ok(_) => *self.away.lock().unwrap() = Some("unreachable"),
+            Err(reason) => *self.away.lock().unwrap() = Some(reason),
+        }
+    }
+
+    /// Whether this process is the companion answering on the port. One that
+    /// only rides on another (the Node script) leaves following to it: two
+    /// sending one queue would each act on a stale copy of it.
+    fn serving(&self) -> bool {
+        self.listening.lock().unwrap().is_some()
+    }
+}
+
+/// One queued change, sent to the room as `plan_for` says: whether the room
+/// took a write. On failure, why — and, for a put whose answer never came
+/// (it may have landed), the record sent and the room's as it was. Any refusal short of the room failing (a record it won't take)
+/// is not worth holding the rest of the queue for. Records can be large (a
+/// room's layout with an uploaded picture): the whole relay timeout.
+/// A put sent whose answer never came: the record sent, and the room's as it was.
+type Unanswered = (Value, Option<Value>);
+
+fn send_change(target: &Follow, change: &Change) -> Result<bool, (&'static str, Option<Unanswered>)> {
+    let path = format!("/api/collection/{}/{}", change.collection, encode_component(&change.id));
+    let theirs = match ask_followed(target, "GET", &path, None, RELAY_TIMEOUT).map_err(|reason| (reason, None))? {
+        (200, body) => Some(serde_json::from_slice::<Value>(&body).map_err(|_| ("unreachable", None))?),
+        (404, _) => None,
+        _ => return Err(("unreachable", None)),
+    };
+    let (sent, unanswered) = match plan_for(change, theirs.as_ref()) {
+        Plan::Skip => return Ok(false),
+        Plan::Put(record) => {
+            let body = serde_json::to_vec(&record).unwrap_or_default();
+            (ask_followed(target, "PUT", &path, Some(&body), RELAY_TIMEOUT), Some((record, theirs)))
+        }
+        Plan::Delete => (ask_followed(target, "DELETE", &path, None, RELAY_TIMEOUT), None),
+    };
+    match sent {
+        Err(reason) => Err((reason, unanswered)),
+        Ok((status, _)) if status >= 500 => Err(("unreachable", unanswered)),
+        Ok((status, _)) => Ok(status < 300),
     }
 }
 
@@ -1000,6 +1781,15 @@ pub fn start(dist: PathBuf, data_file: PathBuf) -> Arc<Store> {
     thread::spawn(move || loop {
         thread::sleep(Duration::from_millis(300));
         saver.flush();
+    });
+
+    // Following: catching up with the room whenever there is something to catch up on.
+    let syncer = store.clone();
+    thread::spawn(move || loop {
+        syncer.wait_for_sync();
+        if syncer.serving() && syncer.sync_due() {
+            syncer.catch_up();
+        }
     });
 
     let address = bind_address(store.lan.load(Ordering::SeqCst));
@@ -1193,7 +1983,10 @@ fn body_or_400(request: &mut Request) -> Result<Option<Value>, ()> {
 }
 
 /// Forward a data request to the followed PC and relay its answer.
-fn relay(mut request: Request, follow: &Follow, url: &str) {
+/// A data request on a follower: relayed while the room answers, answered
+/// from the copy while it is away. Changes made while away go over before
+/// anything else is asked — until then the room would answer without them.
+fn followed(mut request: Request, store: &Store, follow: &Follow, url: &str, pathname: &str, parts: &[String]) {
     let method = request.method().to_string();
     let body = if method == "GET" || method == "HEAD" {
         None
@@ -1202,40 +1995,110 @@ fn relay(mut request: Request, follow: &Follow, url: &str) {
         let _ = request.as_reader().read_to_end(&mut bytes);
         (!bytes.is_empty()).then_some(bytes)
     };
-    let authorization = format!("Bearer {}", follow.password);
-    let headers = [("Authorization", authorization.as_str()), (RELAY_HEADER, "1")];
-    match http_exchange(&follow.url, &method, url, &headers, body.as_deref(), RELAY_TIMEOUT, RELAY_MAX_BYTES) {
-        Err(_) => send_json(request, 502, json!({ "error": format!("couldn't reach the room on {}", follow.url) })),
-        // Never relay a 401: the client would treat it as its own password
-        // going stale. The follower's Settings shows the real reason instead.
-        Ok((401 | 403, _)) => send_json(
-            request,
-            502,
-            json!({ "error": format!("the room on {} refused the sync password — check it under Settings", follow.url) }),
-        ),
-        // The followed PC follows another itself now: a loop guard (508), or
-        // the answer it gives a device that paired with it (409 "follows") —
-        // which is for phones, never for this PC's own pages.
-        Ok((508, _)) => send_json(
-            request,
-            502,
-            json!({ "error": format!("the room on {} follows another PC — follow that one instead", follow.url) }),
-        ),
-        Ok((409, body)) if serde_json::from_slice::<Value>(&body).ok().and_then(|b| b.get("reason").cloned()) == Some(json!("follows")) => {
-            send_json(
-                request,
-                502,
-                json!({ "error": format!("the room on {} follows another PC — follow that one instead", follow.url) }),
-            )
+    let queued = !store.copy.lock().unwrap().queue.is_empty();
+    let away = *store.away.lock().unwrap();
+    let reason = if away.is_none() && !queued {
+        let writes_before = store.learned_writes.load(Ordering::SeqCst);
+        match ask_followed(follow, &method, url, body.as_deref(), RELAY_TIMEOUT) {
+            Ok((status, answer)) => {
+                store.learn(&follow.url, writes_before, &method, pathname, parts, body.as_deref(), status, &answer);
+                let response = Response::from_data(answer)
+                    .with_status_code(status)
+                    .with_header(Header::from_bytes(&b"content-type"[..], &b"application/json; charset=utf-8"[..]).unwrap())
+                    .with_header(Header::from_bytes(&b"cache-control"[..], &b"no-store"[..]).unwrap());
+                let _ = request.respond(cors(response));
+                return;
+            }
+            Err(reason) => {
+                *store.away.lock().unwrap() = Some(reason);
+                (Some(reason), reason == "unreachable" && method == "PUT")
+            }
         }
-        Ok((status, body)) => {
-            let response = Response::from_data(body)
-                .with_status_code(status)
-                .with_header(Header::from_bytes(&b"content-type"[..], &b"application/json; charset=utf-8"[..]).unwrap())
-                .with_header(Header::from_bytes(&b"cache-control"[..], &b"no-store"[..]).unwrap());
-            let _ = request.respond(cors(response));
+    } else {
+        store.sync_soon();
+        (away, false)
+    };
+    let (reason, may_have_landed) = reason;
+    {
+        let copy = store.copy.lock().unwrap();
+        if !copy.synced || copy.url.as_deref() != Some(follow.url.as_str()) {
+            drop(copy);
+            return send_json(request, 502, json!({ "error": away_error(reason, &follow.url) }));
         }
     }
+    from_copy(request, store, &method, pathname, parts, body.as_deref(), &away_error(reason, &follow.url), may_have_landed)
+}
+
+/// The data routes, answered from the copy while the room is away; writes
+/// are queued for it. A whole import, or clearing everything, waits for the
+/// room itself (`error` says why). `may_have_landed`: a record put that was
+/// sent and whose answer never came — if it is new, the room may have it
+/// already. Same as Node's `fromCopy`.
+#[allow(clippy::too_many_arguments)]
+fn from_copy(
+    request: Request,
+    store: &Store,
+    method: &str,
+    pathname: &str,
+    parts: &[String],
+    body: Option<&[u8]>,
+    error: &str,
+    may_have_landed: bool,
+) {
+    if pathname == "/api/data" && method == "GET" {
+        let copy = store.copy.lock().unwrap();
+        let collections: Map<String, Value> =
+            copy.collections.iter().map(|(name, rows)| (name.clone(), Value::Array(rows.values().cloned().collect()))).collect();
+        drop(copy);
+        return send_json(request, 200, json!({ "collections": collections }));
+    }
+    if parts.len() >= 3 && parts[1] == "collection" && valid_name(&parts[2]) {
+        let name = parts[2].as_str();
+        match (parts.get(3), method) {
+            (None, "GET") => {
+                let copy = store.copy.lock().unwrap();
+                let rows: Vec<Value> = copy.collections.get(name).map(|rows| rows.values().cloned().collect()).unwrap_or_default();
+                drop(copy);
+                return send_json(request, 200, Value::Array(rows));
+            }
+            (Some(id), "GET") => {
+                let entity = store.copy.lock().unwrap().collections.get(name).and_then(|rows| rows.get(id)).cloned();
+                return match entity {
+                    Some(entity) => send_json(request, 200, entity),
+                    None => send_json(request, 404, json!({ "error": "not found" })),
+                };
+            }
+            (Some(id), "PUT" | "DELETE") => {
+                let entity = if method == "PUT" {
+                    match body.and_then(|body| serde_json::from_slice::<Value>(body).ok()) {
+                        Some(entity) if entity.is_object() && entity.get("id").and_then(Value::as_str) == Some(id.as_str()) => Some(entity),
+                        _ => return send_json(request, 400, json!({ "error": "entity id mismatch" })),
+                    }
+                } else {
+                    None
+                };
+                {
+                    let mut copy = store.copy.lock().unwrap();
+                    let was = copy.collections.get(name).and_then(|rows| rows.get(id)).cloned();
+                    let sent = if may_have_landed { entity.clone() } else { None };
+                    copy.seq += 1;
+                    let change = Change { seq: copy.seq, collection: name.to_string(), id: id.clone(), entity: entity.clone(), was, sent };
+                    queue_change(&mut copy.queue, change, store.sending.load(Ordering::SeqCst));
+                    copy.apply(name, id, entity.clone());
+                }
+                store.copy_dirty.store(true, Ordering::SeqCst);
+                return match entity {
+                    Some(entity) => send_json(request, 200, entity),
+                    None => send_empty(request, 204),
+                };
+            }
+            _ => {}
+        }
+    }
+    if pathname == "/api/import" || pathname == "/api/clear" {
+        return send_json(request, 503, json!({ "error": format!("{error} — try again once it's back") }));
+    }
+    send_json(request, 404, json!({ "error": "unknown api route" }))
 }
 
 /// This PC's own records, added to the room on `target` (its sync code
@@ -1375,7 +2238,17 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
     if pathname == "/api/follow" && method == Method::Get {
         // Copy the target out so the lock never waits on a slow upstream.
         let current = store.follow.lock().unwrap().clone();
-        let Some(current) = current else { return send_json(request, 200, json!({ "url": null })) };
+        let Some(current) = current else {
+            // Changes kept for a room left: joining another would drop them.
+            let copy = store.copy.lock().unwrap();
+            let mut answer = json!({ "url": null });
+            if !copy.queue.is_empty() {
+                answer["pending"] = json!(copy.queue.len());
+                answer["kept"] = json!({ "url": copy.url, "name": copy.name });
+            }
+            drop(copy);
+            return send_json(request, 200, answer);
+        };
         // Not just "is it there": a PC that answers but turns the stored code
         // away (its code changed) or now shows another room needs different
         // advice from one that is off. Same as Node.
@@ -1391,7 +2264,19 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
                 (problem, probe.name)
             }
         };
-        let mut answer = json!({ "url": current.url, "reachable": problem.is_none(), "merged": current.merged });
+        let (pending, has_copy) = {
+            let mut copy = store.copy.lock().unwrap();
+            if problem.is_none() && name.is_some() && copy.url.as_deref() == Some(current.url.as_str()) && copy.name.is_none() {
+                copy.name = name.clone();
+                store.copy_dirty.store(true, Ordering::SeqCst);
+            }
+            (copy.queue.len(), copy.synced)
+        };
+        if problem.is_none() && (store.away.lock().unwrap().take().is_some() || pending > 0) {
+            store.wake_sync();
+        }
+        let mut answer =
+            json!({ "url": current.url, "reachable": problem.is_none(), "merged": current.merged, "pending": pending, "copy": has_copy });
         if let Some(name) = name {
             answer["name"] = json!(name);
         }
@@ -1406,7 +2291,9 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
             Err(error) => return send_json(request, 400, json!({ "error": error })),
         };
         if body.get("url") == Some(&Value::Null) {
+            // The copy stays on disk: following the same room again carries on from it.
             *store.follow.lock().unwrap() = None;
+            *store.away.lock().unwrap() = None;
             store.save_config();
             return send_json(request, 200, json!({ "url": null }));
         }
@@ -1429,6 +2316,33 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
                 refuse(request, 409, "is-follower", "that PC follows another room itself — join that one instead")
             }
             Ok(probe) => {
+                // A copy of another room is no use here; one of this room carries
+                // on, its queue first: followed before (even from another address —
+                // the same PC, by name, at home and over Tailscale), or its code put
+                // right. Another PC answering at an address once followed is another room.
+                let (same_room, kept) = {
+                    let copy = store.copy.lock().unwrap();
+                    let same_room = if copy.url.as_deref() == Some(target.as_str()) {
+                        !(probe.name.is_some() && copy.name.is_some() && copy.name != probe.name)
+                    } else {
+                        probe.name.is_some() && copy.name == probe.name
+                    };
+                    (same_room, (copy.queue.len(), copy.url.clone(), copy.name.clone()))
+                };
+                let (pending, kept_url, kept_name) = kept;
+                if !same_room && pending > 0 && body.get("dropKept") != Some(&Value::Bool(true)) {
+                    let who = kept_name.clone().or_else(|| kept_url.clone()).unwrap_or_default();
+                    return send_json(
+                        request,
+                        409,
+                        json!({
+                            "error": format!("{pending} changes made for {who} haven't reached it — joining another room drops them"),
+                            "reason": "drops-kept",
+                            "pending": pending,
+                            "kept": { "url": kept_url, "name": kept_name },
+                        }),
+                    );
+                }
                 // Asked to: this PC's own records go into that room first, and a
                 // merge that fails leaves this PC as it was.
                 let merged = if body.get("merge") == Some(&Value::Bool(true)) {
@@ -1441,6 +2355,20 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
                 };
                 *store.follow.lock().unwrap() = Some(Follow { url: target.clone(), password: key, merged: merged.is_some() });
                 store.save_config();
+                {
+                    let mut copy = store.copy.lock().unwrap();
+                    if same_room {
+                        copy.url = Some(target.clone());
+                        if copy.name.is_none() {
+                            copy.name = probe.name.clone();
+                        }
+                    } else {
+                        *copy = Copy::of(Some(target.clone()), probe.name.clone());
+                    }
+                    store.copy_dirty.store(true, Ordering::SeqCst);
+                }
+                *store.away.lock().unwrap() = None;
+                store.wake_sync();
                 let mut answer = json!({ "url": target });
                 if let Some(name) = probe.name {
                     answer["name"] = json!(name);
@@ -1571,7 +2499,7 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
             if header(&request, RELAY_HEADER).is_some() {
                 return send_json(request, 508, json!({ "error": "relay loop: this PC follows another PC" }));
             }
-            return relay(request, &follow, url);
+            return followed(request, store, &follow, url, pathname, &parts);
         }
     }
     if pathname == "/api/data" && method == Method::Get {
@@ -1587,24 +2515,8 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
         let Ok(body) = body_or_400(&mut request) else {
             return send_json(request, 400, json!({ "error": "body is not JSON" }));
         };
-        let mode = body.as_ref().and_then(|b| b.get("mode")).and_then(Value::as_str).unwrap_or("merge");
-        if let Some(Value::Object(collections)) = body.as_ref().and_then(|b| b.get("collections")).cloned() {
-            let mut data = store.data.lock().unwrap();
-            for (name, entities) in collections {
-                let Value::Array(entities) = entities else { continue };
-                if !valid_name(&name) {
-                    continue;
-                }
-                let table = data.entry(name).or_default();
-                if mode == "replace" {
-                    table.clear();
-                }
-                for entity in entities {
-                    if let Some(id) = entity.get("id").and_then(Value::as_str) {
-                        table.insert(id.to_string(), entity.clone());
-                    }
-                }
-            }
+        if let Some(payload) = body.as_ref() {
+            import_into(&mut store.data.lock().unwrap(), payload);
         }
         store.mark_dirty();
         return send_json(request, 200, json!({ "ok": true }));
@@ -1979,6 +2891,7 @@ mod tests {
         assert_eq!(normalize_follow_url("192.168.1.20").as_deref(), Some("http://192.168.1.20:13180"));
         assert_eq!(normalize_follow_url(" 192.168.1.20:13180 ").as_deref(), Some("http://192.168.1.20:13180"));
         assert_eq!(normalize_follow_url("http://study-pc.local:13180/").as_deref(), Some("http://study-pc.local:13180"));
+        assert_eq!(normalize_follow_url("STUDY-PC").as_deref(), Some("http://study-pc:13180"));
         assert_eq!(normalize_follow_url(""), None);
         assert_eq!(normalize_follow_url("https://x"), None);
     }
@@ -2048,6 +2961,8 @@ mod tests {
     /// A store in a fresh temp folder, sharing `lan`, password `k7mq-x2pd`.
     fn temp_store(name: &str, lan: bool) -> (PathBuf, Arc<Store>) {
         let dir = std::env::temp_dir().join(format!("myroom-{name}-{}", std::process::id()));
+        // A folder left by an earlier run under the same process id starts clean.
+        let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("companion.json"), json!({ "lan": lan, "password": "k7mq-x2pd" }).to_string()).unwrap();
         let store = Arc::new(Store::load(dir.join("data.json"), dir.clone()));
@@ -2543,5 +3458,428 @@ mod tests {
         // domain, never the fallback.
         let name = computer_name();
         assert!(!name.is_empty() && !name.contains('.') && name != "this PC", "{name}");
+    }
+
+    // ---- following while the room is away -----------------------------------
+
+    fn rec(id: &str, updated_at: &str, fields: Value) -> Value {
+        let mut record = json!({ "id": id, "updatedAt": updated_at });
+        if let (Some(record), Value::Object(fields)) = (record.as_object_mut(), fields) {
+            record.extend(fields);
+        }
+        record
+    }
+
+    fn change(seq: u64, id: &str, entity: Option<Value>, was: Option<Value>, sent: Option<Value>) -> Change {
+        Change { seq, collection: "test.notes".into(), id: id.into(), entity, was, sent }
+    }
+
+    fn plan_title() -> Value {
+        rec("a", "t1", json!({ "title": "Plan", "done": false, "priority": 3 }))
+    }
+
+    #[test]
+    fn sends_only_what_changed_here_and_keeps_what_the_room_changed_like_the_node_server() {
+        let was = plan_title();
+        let ours = rec("a", "t3", json!({ "title": "Plan the trip", "done": false, "priority": 3 }));
+        let theirs = rec("a", "t2", json!({ "title": "Plan", "done": true, "priority": 3 }));
+        assert_eq!(
+            plan_for(&change(1, "a", Some(ours.clone()), Some(was.clone()), None), Some(&theirs)),
+            Plan::Put(rec("a", "t3", json!({ "title": "Plan the trip", "done": true, "priority": 3 })))
+        );
+        assert_eq!(plan_for(&change(1, "a", Some(ours.clone()), Some(was.clone()), None), Some(&was)), Plan::Put(ours));
+        assert_eq!(plan_for(&change(1, "a", Some(theirs.clone()), Some(was), None), Some(&theirs)), Plan::Skip);
+    }
+
+    #[test]
+    fn gives_a_field_both_changed_to_the_newer_and_merges_objects_key_by_key() {
+        let before = rec("s", "t1", json!({ "values": { "theme": "light", "clock": true } }));
+        let ours = rec("s", "t3", json!({ "values": { "theme": "dark", "clock": true } }));
+        let theirs = rec("s", "t2", json!({ "values": { "theme": "light", "clock": false } }));
+        assert_eq!(
+            plan_for(&change(1, "s", Some(ours), Some(before), None), Some(&theirs)),
+            Plan::Put(rec("s", "t3", json!({ "values": { "theme": "dark", "clock": false } })))
+        );
+        let older = rec("a", "t2", json!({ "title": "mine, older", "done": false, "priority": 3 }));
+        let newer = rec("a", "t3", json!({ "title": "theirs, newer", "done": false, "priority": 3 }));
+        assert_eq!(plan_for(&change(1, "a", Some(older), Some(plan_title()), None), Some(&newer)), Plan::Skip);
+    }
+
+    #[test]
+    fn lets_a_delete_win_over_an_edit_on_either_side() {
+        let was = plan_title();
+        assert_eq!(plan_for(&change(1, "a", None, Some(was.clone()), None), Some(&rec("a", "t2", json!({ "title": "x" })))), Plan::Delete);
+        assert_eq!(plan_for(&change(1, "a", Some(rec("a", "t3", json!({ "title": "y" }))), Some(was.clone()), None), None), Plan::Skip);
+        assert_eq!(plan_for(&change(1, "a", None, Some(was), None), None), Plan::Skip);
+    }
+
+    #[test]
+    fn never_lets_a_record_made_here_empty_the_rooms_own_values_fill_in() {
+        let made_here = rec("weekday", "t9", json!({ "dayType": "weekday", "slots": [], "note": "from here" }));
+        let theirs = rec("weekday", "t2", json!({ "dayType": "weekday", "slots": ["sleep", "work"] }));
+        assert_eq!(
+            plan_for(&change(1, "weekday", Some(made_here), None, None), Some(&theirs)),
+            Plan::Put(rec("weekday", "t9", json!({ "dayType": "weekday", "slots": ["sleep", "work"], "note": "from here" })))
+        );
+        let same = rec("weekday", "t9", json!({ "slots": ["x"] }));
+        assert_eq!(plan_for(&change(1, "weekday", Some(rec("weekday", "t9", json!({ "slots": [] }))), None, None), Some(&same)), Plan::Skip);
+        assert_eq!(plan_for(&change(1, "new", Some(rec("new", "t1", json!({}))), None, None), None), Plan::Put(rec("new", "t1", json!({}))));
+        assert_eq!(plan_for(&change(1, "new", None, None, None), Some(&rec("new", "t5", json!({})))), Plan::Skip);
+    }
+
+    #[test]
+    fn treats_a_record_whose_sending_may_have_landed_as_the_rooms() {
+        let sent = rec("x", "t1", json!({ "title": "made here", "createdAt": "c1" }));
+        assert_eq!(plan_for(&change(1, "x", None, None, Some(sent.clone())), Some(&sent)), Plan::Delete);
+        let renamed = rec("x", "t2", json!({ "title": "renamed here", "createdAt": "c1" }));
+        assert_eq!(plan_for(&change(1, "x", Some(renamed.clone()), None, Some(sent.clone())), Some(&sent)), Plan::Put(renamed));
+        // Landed, then completed there: still the same record (its createdAt), so the delete reaches it.
+        let completed = rec("x", "t3", json!({ "title": "made here", "createdAt": "c1", "done": true }));
+        assert_eq!(plan_for(&change(1, "x", None, None, Some(sent)), Some(&completed)), Plan::Delete);
+        assert_eq!(version_of(Some(&json!({ "id": "x" }))), Some(String::new()));
+    }
+
+    #[test]
+    fn takes_what_it_sent_where_the_room_still_holds_it_for_where_a_field_stood() {
+        let before = rec("y", "t1", json!({ "status": "active" }));
+        let sent = rec("y", "t2", json!({ "status": "completed", "completedAt": "T" }));
+        let undone = rec("y", "t3", json!({ "status": "active" }));
+        assert_eq!(
+            plan_for(&change(1, "y", Some(undone.clone()), Some(before.clone()), Some(sent.clone())), Some(&sent)),
+            Plan::Put(rec("y", "t3", json!({ "status": "active" })))
+        );
+        let renamed = rec("y", "t2b", json!({ "status": "completed", "completedAt": "T", "title": "renamed there" }));
+        assert_eq!(
+            plan_for(&change(1, "y", Some(undone), Some(before), Some(sent)), Some(&renamed)),
+            Plan::Put(rec("y", "t3", json!({ "status": "active", "title": "renamed there" })))
+        );
+        let in_project = rec("p", "t1", json!({ "title": "T", "projectId": "p1" }));
+        let out_of_it = rec("p", "t2", json!({ "title": "T" }));
+        let back_in = rec("p", "t3", json!({ "title": "T", "projectId": "p1" }));
+        assert_eq!(plan_for(&change(1, "p", Some(back_in.clone()), Some(in_project), Some(out_of_it.clone())), Some(&out_of_it)), Plan::Put(back_in));
+        let room_before = rec("room", "t1", json!({ "values": { "background": "room", "showHints": true } }));
+        let clear = rec("room", "t2", json!({ "values": { "background": "clear", "showHints": true } }));
+        let hints_off = rec("room", "t2b", json!({ "values": { "background": "clear", "showHints": false } }));
+        let back = rec("room", "t3", json!({ "values": { "background": "room", "showHints": true } }));
+        assert_eq!(
+            plan_for(&change(1, "room", Some(back), Some(room_before), Some(clear)), Some(&hints_off)),
+            Plan::Put(rec("room", "t3", json!({ "values": { "background": "room", "showHints": false } })))
+        );
+    }
+
+    #[test]
+    fn moves_a_group_whole_when_each_side_changed_a_different_field_of_it() {
+        let one_day = rec("e", "t1", json!({ "date": "2026-10-10" }));
+        let rescheduled = rec("e", "t2", json!({ "date": "2026-10-15" }));
+        let three_days = rec("e", "t3", json!({ "date": "2026-10-10", "endDate": "2026-10-12" }));
+        assert_eq!(plan_for(&change(1, "e", Some(three_days.clone()), Some(one_day), None), Some(&rescheduled)), Plan::Put(three_days));
+        let room = rec("room", "t1", json!({ "values": { "wallpaperId": "custom", "customWallpaper": "A", "customAspect": 1.78, "customKind": "image", "showHints": true } }));
+        let video = rec("room", "t2", json!({ "values": { "wallpaperId": "custom", "customWallpaper": "B", "customAspect": 2.33, "customKind": "video", "showHints": true } }));
+        let image = rec("room", "t3", json!({ "values": { "wallpaperId": "custom", "customWallpaper": "C", "customAspect": 1.33, "customKind": "image", "showHints": false } }));
+        assert_eq!(plan_for(&change(1, "room", Some(video.clone()), Some(room.clone()), None), Some(&image)), Plan::Skip);
+        assert_eq!(plan_for(&change(1, "room", Some(image.clone()), Some(room), None), Some(&video)), Plan::Put(image));
+    }
+
+    #[test]
+    fn keeps_a_days_note_from_one_pc_when_the_other_later_only_coloured_it() {
+        let there = rec("2026-10-15", "t2", json!({ "date": "2026-10-15", "dayColor": "red", "note": "long day" }));
+        let here = rec("2026-10-15", "t3", json!({ "date": "2026-10-15", "dayColor": "green" }));
+        assert_eq!(
+            plan_for(&change(1, "2026-10-15", Some(here), None, None), Some(&there)),
+            Plan::Put(rec("2026-10-15", "t3", json!({ "date": "2026-10-15", "dayColor": "green", "note": "long day" })))
+        );
+    }
+
+    #[test]
+    fn merges_lists_of_records_by_id_like_the_node_server() {
+        let spot = |id: &str, x: u32| json!({ "id": id, "x": x });
+        let before = rec("room", "t1", json!({ "hotspots": [spot("a", 1), spot("b", 1), spot("c", 1)] }));
+        let ours = rec("room", "t2", json!({ "hotspots": [spot("b", 1), spot("c", 2), spot("d", 1)] }));
+        let theirs = rec("room", "t3", json!({ "hotspots": [spot("a", 1), spot("b", 5), spot("e", 1)] }));
+        assert_eq!(
+            plan_for(&change(1, "room", Some(ours), Some(before), None), Some(&theirs)),
+            Plan::Put(rec("room", "t3", json!({ "hotspots": [spot("b", 5), spot("e", 1), spot("d", 1)] })))
+        );
+        assert_eq!(coupled_fields().iter().find(|group| group.contains(&"completedAt".to_string())).map(Vec::len), Some(3));
+    }
+
+    #[test]
+    fn keeps_fields_that_belong_together_on_one_side_like_the_node_server() {
+        let task = rec("t", "t1", json!({ "status": "active", "orderIndex": 1 }));
+        let completed = rec("t", "t2", json!({ "status": "completed", "completedAt": "T", "orderIndex": 1 }));
+        let later = rec("t", "t3", json!({ "status": "planned", "orderIndex": 4 }));
+        assert_eq!(plan_for(&change(1, "t", Some(later), Some(task.clone()), None), Some(&completed)), Plan::Put(rec("t", "t3", json!({ "status": "planned", "orderIndex": 4 }))));
+        let event = rec("e", "t1", json!({ "date": "2026-10-20", "endDate": "2026-10-22" }));
+        let moved = rec("e", "t2", json!({ "date": "2026-10-27", "endDate": "2026-10-29" }));
+        let longer = rec("e", "t3", json!({ "date": "2026-10-20", "endDate": "2026-10-24" }));
+        assert_eq!(plan_for(&change(1, "e", Some(longer.clone()), Some(event), None), Some(&moved)), Plan::Put(longer));
+        let dragged = rec("t", "t3", json!({ "status": "active", "orderIndex": 4 }));
+        assert_eq!(
+            plan_for(&change(1, "t", Some(dragged), Some(task), None), Some(&completed)),
+            Plan::Put(rec("t", "t3", json!({ "status": "completed", "completedAt": "T", "orderIndex": 4 })))
+        );
+    }
+
+    #[test]
+    fn gives_a_day_both_pcs_wrote_to_the_later_writing() {
+        let there = rec("2026-10-15", "t1", json!({ "date": "2026-10-15", "note": "gym" }));
+        let here = rec("2026-10-15", "t2", json!({ "date": "2026-10-15", "note": "evening: read", "dayColor": "blue" }));
+        assert_eq!(plan_for(&change(1, "2026-10-15", Some(here.clone()), None, None), Some(&there)), Plan::Put(here));
+        let colour_only = rec("2026-10-15", "t2", json!({ "date": "2026-10-15", "dayColor": "blue" }));
+        assert_eq!(
+            plan_for(&change(1, "2026-10-15", Some(colour_only), None, None), Some(&there)),
+            Plan::Put(rec("2026-10-15", "t2", json!({ "date": "2026-10-15", "note": "gym", "dayColor": "blue" })))
+        );
+    }
+
+    #[test]
+    fn merges_lists_inside_tags_as_sets_and_hours_one_by_one() {
+        let tagged = rec("a", "t1", json!({ "tags": ["a", "b"] }));
+        assert_eq!(
+            plan_for(&change(1, "a", Some(rec("a", "t3", json!({ "tags": ["a", "b", "c"] }))), Some(tagged), None), Some(&rec("a", "t2", json!({ "tags": ["b", "d"] })))),
+            Plan::Put(rec("a", "t3", json!({ "tags": ["b", "d", "c"] })))
+        );
+        let day = rec("d", "t1", json!({ "slots": [null, null, null, null] }));
+        assert_eq!(
+            plan_for(
+                &change(1, "d", Some(rec("d", "t3", json!({ "slots": [null, null, "s", "s"] }))), Some(day), None),
+                Some(&rec("d", "t2", json!({ "slots": ["w", "w", null, null] })))
+            ),
+            Plan::Put(rec("d", "t3", json!({ "slots": ["w", "w", "s", "s"] })))
+        );
+    }
+
+    #[test]
+    fn queues_one_change_per_record_and_forgets_one_made_and_deleted_while_away() {
+        let was = plan_title();
+        let mut queue = Vec::new();
+        queue_change(&mut queue, change(1, "a", Some(rec("a", "t2", json!({}))), Some(was.clone()), None), 0);
+        queue_change(&mut queue, change(2, "a", Some(rec("a", "t3", json!({}))), Some(rec("a", "t2", json!({}))), None), 0);
+        assert_eq!(queue, vec![change(1, "a", Some(rec("a", "t3", json!({}))), Some(was), None)]);
+        queue_change(&mut queue, change(3, "new", Some(rec("new", "t3", json!({}))), None, None), 0);
+        queue_change(&mut queue, change(4, "new", None, Some(rec("new", "t3", json!({}))), None), 0);
+        assert_eq!(queue.iter().map(|queued| queued.id.as_str()).collect::<Vec<_>>(), ["a"]);
+        queue_change(&mut queue, change(5, "never-there", None, None, None), 0);
+        assert_eq!(queue.len(), 1);
+    }
+
+    #[test]
+    fn keeps_a_record_that_may_have_landed_and_changes_the_latest_entry_of_a_record() {
+        let mut maybe_sent = vec![change(1, "x", Some(rec("x", "t1", json!({}))), None, Some(rec("x", "t1", json!({}))))];
+        queue_change(&mut maybe_sent, change(2, "x", None, Some(rec("x", "t1", json!({}))), None), 0);
+        assert_eq!(maybe_sent, vec![change(1, "x", None, None, Some(rec("x", "t1", json!({}))))]);
+        let mut queue = vec![change(1, "x", Some(rec("x", "t1", json!({}))), None, None)];
+        queue_change(&mut queue, change(2, "x", Some(rec("x", "t2", json!({}))), Some(rec("x", "t1", json!({}))), None), 1);
+        queue_change(&mut queue, change(3, "x", None, Some(rec("x", "t2", json!({}))), None), 0);
+        assert_eq!(
+            queue,
+            vec![change(1, "x", Some(rec("x", "t1", json!({}))), None, None), change(2, "x", None, Some(rec("x", "t1", json!({}))), None)]
+        );
+    }
+
+    #[test]
+    fn keeps_the_copy_in_the_node_servers_shape() {
+        let mut copy = Copy::of(Some("http://192.168.1.20:13180".into()), Some("STUDY-PC".into()));
+        copy.synced = true;
+        copy.apply("test.notes", "a", Some(rec("a", "t1", json!({}))));
+        copy.seq = 7;
+        copy.queue.push(change(7, "a", Some(rec("a", "t1", json!({}))), None, Some(rec("a", "t1", json!({})))));
+        copy.queue.push(change(6, "b", None, Some(rec("b", "t0", json!({}))), None));
+        let saved = copy.to_json();
+        assert_eq!(saved["name"], "STUDY-PC");
+        assert_eq!(saved["collections"]["test.notes"]["a"], rec("a", "t1", json!({})));
+        assert_eq!(
+            saved["queue"][1],
+            json!({ "seq": 6, "collection": "test.notes", "id": "b", "entity": null, "was": { "id": "b", "updatedAt": "t0" }, "sent": null })
+        );
+        assert_eq!(Copy::from_json(&saved), Some(copy));
+    }
+
+    #[test]
+    fn encodes_an_id_like_encode_uri_component() {
+        assert_eq!(encode_component("module:schedule"), "module%3Aschedule");
+        assert_eq!(encode_component("a b/c?é"), "a%20b%2Fc%3F%C3%A9");
+        assert_eq!(encode_component("plain-id_1.2~(x)*!'"), "plain-id_1.2~(x)*!'");
+    }
+
+    /// An HTTP exchange with a test server: (status, body as JSON or Null).
+    fn call(port: u16, method: &str, path: &str, body: Option<&Value>) -> (u16, Value) {
+        let body = body.map(Value::to_string).unwrap_or_default();
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let (head, answer) = exchange(port, &request);
+        let status = head.split_whitespace().nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
+        (status, serde_json::from_slice(&answer).unwrap_or(Value::Null))
+    }
+
+    fn titles(rows: &Value) -> Vec<String> {
+        let mut titles: Vec<String> = rows.as_array().unwrap().iter().map(|row| row["title"].as_str().unwrap().to_string()).collect();
+        titles.sort();
+        titles
+    }
+
+    #[test]
+    fn carries_on_from_its_copy_while_the_room_is_away_and_catches_up_when_it_is_back() {
+        let (host_dir, host) = temp_store("away-host", false);
+        let (follower_dir, follower) = temp_store("away-follower", false);
+        let host_listening = listen(&host, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let host_port = host_listening.port;
+        let following = listen(&follower, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = following.port;
+        let entity = |id: &str, title: &str, at: &str| json!({ "id": id, "title": title, "updatedAt": at });
+        let notes = "/api/collection/test.notes";
+
+        let (status, _) = call(port, "POST", "/api/follow", Some(&json!({ "url": format!("http://127.0.0.1:{host_port}"), "password": "k7mq-x2pd" })));
+        assert_eq!(status, 200);
+        for (id, title) in [("kept", "kept"), ("edited", "to edit"), ("deleted", "to delete")] {
+            let (status, _) = call(port, "PUT", &format!("{notes}/{id}"), Some(&entity(id, title, "2026-10-14T09:00:00.000Z")));
+            assert_eq!(status, 200);
+        }
+        assert_eq!(call(port, "GET", "/api/data", None).0, 200); // the copy is whole
+        host_listening.retire();
+
+        // Away: read and written on the copy, every write queued.
+        let (status, rows) = call(port, "GET", notes, None);
+        assert_eq!((status, titles(&rows)), (200, vec!["kept".to_string(), "to delete".into(), "to edit".into()]));
+        assert_eq!(call(port, "PUT", &format!("{notes}/made"), Some(&entity("made", "made while away", "2026-10-14T10:00:00.000Z"))).0, 200);
+        assert_eq!(call(port, "PUT", &format!("{notes}/edited"), Some(&entity("edited", "edited while away", "2026-10-14T10:00:00.000Z"))).0, 200);
+        assert_eq!(call(port, "DELETE", &format!("{notes}/deleted"), None).0, 204);
+        assert_eq!(call(port, "PUT", &format!("{notes}/brief"), Some(&entity("brief", "here and gone", "2026-10-14T10:00:00.000Z"))).0, 200);
+        assert_eq!(call(port, "DELETE", &format!("{notes}/brief"), None).0, 204);
+        assert_eq!(call(port, "PUT", &format!("{notes}/edited"), Some(&entity("other", "wrong id", "t"))).0, 400);
+        let (_, rows) = call(port, "GET", notes, None);
+        assert_eq!(titles(&rows), vec!["edited while away".to_string(), "kept".into(), "made while away".into()]);
+        let (_, state) = call(port, "GET", "/api/follow", None);
+        assert_eq!((state["reachable"].clone(), state["pending"].clone()), (json!(false), json!(3)));
+        assert_eq!(call(port, "POST", "/api/import", Some(&json!({ "collections": {} }))).0, 503);
+        follower.flush();
+        let saved: Value = serde_json::from_str(&fs::read_to_string(follower_dir.join("followed.json")).unwrap()).unwrap();
+        assert_eq!(saved["queue"].as_array().map(Vec::len), Some(3));
+
+        // Meanwhile on the host: an edit of its own, newer than anything here.
+        host.data.lock().unwrap().get_mut("test.notes").unwrap().insert("kept".into(), entity("kept", "kept, edited on the host", "2026-10-14T11:00:00.000Z"));
+        let host_back = listen(&host, format!("127.0.0.1:{host_port}").parse().unwrap()).unwrap();
+        let (_, state) = call(port, "GET", "/api/follow", None);
+        assert_eq!(state["reachable"], json!(true));
+        follower.catch_up(); // what the sync loop does, woken by that look
+
+        let on_host: Vec<String> = {
+            let data = host.data.lock().unwrap();
+            let mut titles: Vec<String> = data["test.notes"].values().map(|row| row["title"].as_str().unwrap().to_string()).collect();
+            titles.sort();
+            titles
+        };
+        assert_eq!(on_host, vec!["edited while away".to_string(), "kept, edited on the host".into(), "made while away".into()]);
+        let (_, state) = call(port, "GET", "/api/follow", None);
+        assert_eq!(state["pending"], json!(0));
+        // Relayed again: the host's room, its own edit included.
+        let (_, rows) = call(port, "GET", notes, None);
+        assert_eq!(titles(&rows), vec!["edited while away".to_string(), "kept, edited on the host".into(), "made while away".into()]);
+
+        host_back.retire();
+        following.retire();
+        fs::remove_dir_all(&host_dir).unwrap();
+        fs::remove_dir_all(&follower_dir).unwrap();
+    }
+
+    #[test]
+    fn says_so_when_a_room_it_never_reached_is_away() {
+        let (dir, _) = temp_store("away-never", false);
+        fs::write(dir.join("companion.json"), json!({ "follow": { "url": "http://127.0.0.1:1", "password": "k7mq-x2pd" } }).to_string()).unwrap();
+        let store = Arc::new(Store::load(dir.join("data.json"), dir.clone()));
+        let listening = listen(&store, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let (status, answer) = call(listening.port, "GET", "/api/collection/test.notes", None);
+        listening.retire();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(status, 502);
+        assert!(answer["error"].as_str().unwrap().contains("couldn't reach"), "{answer}");
+    }
+
+    #[test]
+    fn sends_what_was_queued_after_going_home_restarting_and_joining_the_same_room_by_name() {
+        let (host_dir, host) = temp_store("kept-host", false);
+        let (follower_dir, follower) = temp_store("kept-follower", false);
+        let host_listening = listen(&host, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let host_port = host_listening.port;
+        let following = listen(&follower, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = following.port;
+        let entity = |id: &str, title: &str, at: &str| json!({ "id": id, "title": title, "updatedAt": at });
+        let notes = "/api/collection/test.notes";
+
+        assert_eq!(call(port, "POST", "/api/follow", Some(&json!({ "url": format!("http://127.0.0.1:{host_port}"), "password": "k7mq-x2pd" }))).0, 200);
+        assert_eq!(call(port, "PUT", &format!("{notes}/a"), Some(&entity("a", "Plan", "2026-10-14T09:00:00.000Z"))).0, 200);
+        assert_eq!(call(port, "GET", "/api/data", None).0, 200);
+        let (_, state) = call(port, "GET", "/api/follow", None);
+        assert_eq!(state["copy"], json!(true));
+        host_listening.retire();
+
+        assert_eq!(call(port, "PUT", &format!("{notes}/made"), Some(&entity("made", "made while away", "2026-10-14T10:00:00.000Z"))).0, 200);
+        assert_eq!(call(port, "PUT", &format!("{notes}/a"), Some(&entity("a", "Plan the trip", "2026-10-14T10:00:00.000Z"))).0, 200);
+        // Home, then a restart of this PC's companion.
+        assert_eq!(call(port, "POST", "/api/follow", Some(&json!({ "url": null }))).0, 200);
+        follower.flush();
+        following.retire();
+        drop(follower);
+        let follower = Arc::new(Store::load(follower_dir.join("data.json"), follower_dir.clone()));
+        let following = listen(&follower, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = following.port;
+
+        // Meanwhile the room: completed elsewhere, a field this PC never touched.
+        {
+            let mut data = host.data.lock().unwrap();
+            let a = data.get_mut("test.notes").unwrap().get_mut("a").unwrap();
+            a["done"] = json!(true);
+            a["updatedAt"] = json!("2026-10-14T09:30:00.000Z");
+        }
+        let host_back = listen(&host, format!("127.0.0.1:{host_port}").parse().unwrap()).unwrap();
+        // Joined again by name, not by number: the same PC.
+        assert_eq!(call(port, "POST", "/api/follow", Some(&json!({ "url": format!("http://localhost:{host_port}"), "password": "k7mq-x2pd" }))).0, 200);
+        follower.catch_up();
+        let on_host: Vec<(String, String, bool)> = {
+            let data = host.data.lock().unwrap();
+            let mut rows: Vec<_> = data["test.notes"]
+                .values()
+                .map(|row| (row["id"].as_str().unwrap().to_string(), row["title"].as_str().unwrap().to_string(), row["done"] == json!(true)))
+                .collect();
+            rows.sort();
+            rows
+        };
+        host_back.retire();
+        following.retire();
+        fs::remove_dir_all(&host_dir).unwrap();
+        fs::remove_dir_all(&follower_dir).unwrap();
+        assert_eq!(on_host, vec![("a".to_string(), "Plan the trip".to_string(), true), ("made".into(), "made while away".into(), false)]);
+    }
+
+    #[test]
+    fn asks_before_joining_another_room_would_drop_changes_kept_for_one_left() {
+        let (host_dir, host) = temp_store("drops-host", false);
+        let host_listening = listen(&host, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let (dir, _) = temp_store("drops-follower", false);
+        // Went home from STUDY-PC's room with a change still kept for it.
+        let mut kept = Copy::of(Some("http://192.168.1.20:13180".into()), Some("STUDY-PC".into()));
+        kept.synced = true;
+        kept.seq = 1;
+        kept.queue.push(change(1, "a", Some(rec("a", "t1", json!({ "title": "kept" }))), None, None));
+        fs::write(dir.join("followed.json"), kept.to_json().to_string()).unwrap();
+        let follower = Arc::new(Store::load(dir.join("data.json"), dir.clone()));
+        let following = listen(&follower, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = following.port;
+        let (_, state) = call(port, "GET", "/api/follow", None);
+        assert_eq!((state["pending"].clone(), state["kept"]["name"].clone()), (json!(1), json!("STUDY-PC")));
+        let other = json!({ "url": format!("http://127.0.0.1:{}", host_listening.port), "password": "k7mq-x2pd" });
+        let (status, refused) = call(port, "POST", "/api/follow", Some(&other));
+        let mut asked = other.clone();
+        asked["dropKept"] = json!(true);
+        let (joined, _) = call(port, "POST", "/api/follow", Some(&asked));
+        let (_, after) = call(port, "GET", "/api/follow", None);
+        following.retire();
+        host_listening.retire();
+        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&host_dir).unwrap();
+        assert_eq!((status, refused["reason"].clone(), refused["pending"].clone()), (409, json!("drops-kept"), json!(1)));
+        assert_eq!((joined, after["pending"].clone()), (200, json!(0)));
     }
 }

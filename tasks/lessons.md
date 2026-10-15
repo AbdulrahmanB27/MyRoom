@@ -1160,3 +1160,60 @@ From a WebView2 callback — or anything a callback can drop — never call
 Tauri's window or webview API directly: go through `relay`. And a page
 that must have data to show anything at all retries; it never waits on
 a single request.
+
+## Offline following: a record is not the unit of a change (2026-10-15)
+
+### Problem
+The first cut of "carry on while the followed PC is away" (0.1.10, before
+release) queued whole records and settled conflicts by the newer
+`updatedAt`. A four-lens review found it would lose data in ordinary use.
+
+### Root Cause
+- Clients write whole records (GET, patch, PUT), so a record carries
+  every field whether it changed or not: a drag on the laptop (a new
+  `orderIndex` on each card it moves) would have put back the title and
+  the done-ness the PC had changed meanwhile.
+- "An edit beats a delete" brought deleted records back the same way.
+- Views that create a default on reading under a fixed id (an empty
+  ideal day, a starter category) would have overwritten the room's real
+  record, being newer.
+- Records kept one per day were created under random ids, so both PCs
+  writing a day made two records, not one.
+- The copy was tied to the room's address (lost on a new address or a
+  restart while home), and edge paths (a lost answer, the in-flight
+  entry, Node's unguarded body read, an 8 s deadline on records of many
+  megabytes, a Rust process riding on a Node companion) dropped or
+  resurrected changes.
+
+### Correct Solution
+Queue the record as the room last had it (`was`) and merge field by
+field, objects key by key; a field both changed goes to the newer; a
+delete wins; a record made here only fills in the room's own of the same
+id; one-per-day records use their day as the id; the copy is known by
+address and PC name and survives a restart; `sending` is let go under
+the copy's lock; maybe-delivered creates are remembered (`tried`).
+
+A second review of that fix found the next layer: a failed send of a
+merge must never be remembered as "maybe delivered" (the retry took the
+room's own version for this PC's and overwrote it), lists need merging
+inside (hours, tags), and a clash on a plain field must keep that
+record's fields together (status with its completion date) — so the
+rule became: different fields merge, the same field clashes and the
+newer record's fields win together, containers always merge inside.
+Each fix got a test that fails without it (checked by putting the old
+line back). A third review moved the line once more: a clash on one
+field must not drag the whole record (it dropped a day's note when the
+other PC only coloured the day), while fields that belong together must
+move as one even when each side changed a different one (an event ended
+before it began). The settled rule: field by field; known groups of
+fields (companion/coupled-fields.json, read by both servers) as one;
+lists of records by id; a lost answer remembered as the record sent
+(`sent`), not a version string; and the server, which knows the PC's
+name, decides when joining would drop kept changes.
+
+### Rule
+Sync the change, not the record: anything that reconciles two copies of
+a room must know what each side started from, and must never let a
+default, an order write or a stale whole record count as an edit of
+fields it didn't touch. Records that are "one per X" get X as their id.
+And prove a sync fix with a test that fails on the old code.

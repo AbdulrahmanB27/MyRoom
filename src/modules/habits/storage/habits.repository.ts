@@ -29,14 +29,17 @@ export function createHabitsRepository(storage: StorageInterface) {
       (await entries.list()).filter((entry) => entry.date >= from && entry.date <= to),
     findEntry: async (habitId: string, date: string) =>
       (await entries.list({ filter: { habitId, date } }))[0],
-    createEntry: (habitId: string, date: string) => entries.create({ habitId, date, value: true }),
+    // One entry per habit and day, one log per day: the natural key is the
+    // id, so two devices writing the same day (a PC that follows another,
+    // offline) make one record that merges, never two (docs/COMPANION.md).
+    createEntry: (habitId: string, date: string) => entries.create({ habitId, date, value: true }, { id: `${habitId}@${date}` }),
     deleteEntry: (id: string) => entries.delete(id),
 
     getDayLog: async (date: string) => (await dayLogs.list({ filter: { date } }))[0],
     listDayLogs: () => dayLogs.list(),
     listDayLogsInRange: async (from: string, to: string) =>
       (await dayLogs.list()).filter((log) => log.date >= from && log.date <= to),
-    createDayLog: (input: CreateInput<DayLog>) => dayLogs.create(input),
+    createDayLog: (input: CreateInput<DayLog>) => dayLogs.create(input, { id: input.date }),
     updateDayLog: (id: string, patch: Partial<Omit<DayLog, 'id' | 'userId' | 'createdAt' | 'date'>>) =>
       dayLogs.update(id, patch),
   }

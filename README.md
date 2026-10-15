@@ -105,10 +105,17 @@ Already joined? *Add this PC's own room to it* in the same place does the
 same any time. (Typing the same code into both PCs' *Share* boxes doesn't
 link them — one shares, the other joins.)
 
-The joined PC needs the first one awake to show the room. While it can't
-reach it — that PC asleep, or the Wi-Fi still reconnecting after a wake —
-its room says *Can't reach your room yet* and keeps trying, and shows up
-by itself once it can.
+When the first PC is asleep or off the network, the joined PC carries on
+as normal with its own copy of the room, and anything you change there
+goes over as soon as the first PC is back. Only what you changed goes
+over: a task renamed on one PC and completed on the other ends up both,
+tags added on each are all kept, and hours painted on each are all
+there; if both changed the same thing — the same task's due date, say —
+the later change wins, and things that go together (an event's days and
+times) come together from whichever PC changed them last. Something
+deleted on either PC stays deleted. *Settings → Sync* shows how many changes are waiting. Only right after joining, before the joined PC
+has ever reached the first one, does its room say *Can't reach your room
+yet* — and it keeps trying until it can.
 
 If the first PC doesn't show up in the list, press **Allow MyRoom
 through Windows Firewall** on it — Windows blocks other devices unless

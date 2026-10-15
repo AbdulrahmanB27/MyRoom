@@ -20,6 +20,31 @@ export declare function isAllowedOrigin(origin: unknown, hostHeader: unknown): b
 /** `http://host:port` for a typed companion address (port defaults to 13180), or undefined. */
 export declare function normalizeFollowUrl(value: unknown): string | undefined
 
+/** A record as the companions store it: an object with an id (and, from the app, an `updatedAt`). */
+export interface StoredRecord {
+  id: string
+  updatedAt?: string
+  [field: string]: unknown
+}
+/** A write made to a follower's copy of its room while that room was away, queued for it. */
+export interface QueuedChange {
+  seq: number
+  collection: string
+  id: string
+  /** null for a delete. */
+  entity: StoredRecord | null
+  /** The record as the room last had it; null: it had none. */
+  was: StoredRecord | null
+  /** A record sent for it whose answer never came (it may have landed), else null. */
+  sent: StoredRecord | null
+}
+/** Queue a change: one entry per record (its `was` and `sent` kept), a record made and deleted while away dropped unless it may have landed; `sending` (a seq) is left alone. */
+export declare function queueChange(queue: QueuedChange[], change: QueuedChange, sending: number | undefined): void
+/** What a queued change sends once the room is back, given its record there now (null: none). */
+export declare function planFor(change: QueuedChange, theirs: StoredRecord | null): { put: StoredRecord } | 'delete' | 'skip'
+/** Fields that belong together when two copies of a room are merged (companion/coupled-fields.json, overlapping groups joined). */
+export declare const COUPLED_FIELDS: string[][]
+
 /** One of this PC's IPv4 addresses, the network (adapter) it is on, and its prefix length. */
 export interface OwnAddressInfo {
   address: string
@@ -50,6 +75,8 @@ export declare function sniffImageType(
 export interface CompanionServer {
   server: Server
   flush(): void
+  /** Write the copy of a followed room (followed.json) now, if it has changes waiting. */
+  flushCopy(): void
   start(): Promise<{ port: number }>
   stop(): Promise<void>
 }

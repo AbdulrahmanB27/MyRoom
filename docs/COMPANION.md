@@ -151,11 +151,15 @@ on, or "Tailscale". `GET/POST /api/follow` (local only) read and set
 `{ url, password }` (`{ url: null }` stops); GET pings the followed PC
 with the stored code and adds `name`, `reachable` and — when it isn't —
 `problem`: one of the connection reasons below, or `wrong-password`,
-`sharing-off`, `is-follower`. POST answers `{ url, name }` or
-`{ error, reason }` with the reasons listed below. A follower relays
+`sharing-off`, `is-follower` — plus `merged`, `pending` (changes made
+here while that PC was away, not yet sent) and `copy` (whether this PC
+has a copy of that room to carry on with). POST answers `{ url, name }`
+or `{ error, reason }` with the reasons listed below. A follower relays
 `/api/data`, `/api/import`, `/api/clear` and `/api/collection/*`
-verbatim with its stored bearer, turning the followed PC's 401/403 into
-502. `POST /api/firewall` (local only, desktop app) runs one elevated
+verbatim with its stored bearer — and when the followed PC can't be
+used (not reached, its 401/403, it following another PC) answers from
+its copy of that room instead, never with a 401 (*When PC 1 is away*,
+below). `POST /api/firewall` (local only, desktop app) runs one elevated
 `netsh` — delete, then add, an inbound rule named "MyRoom" for this
 executable on TCP 13180, Private and Public profiles — behind Windows'
 own administrator confirmation: 200, 409 `reason: cancelled` when the
@@ -272,8 +276,10 @@ deleted since. Going home and joining again starts a new follow.
 From then on PC 2's companion is a relay: every data request from
 anything on PC 2 — the wallpaper, the new-tab extension, a browser tab,
 the MCP server — is forwarded to PC 1 with the password, and answered
-from PC 1's file. Nothing is copied; PC 2's own data waits untouched
-until **Go back to this PC's own room**. Only PC 2 itself is relayed: a phone that had
+from PC 1's file. PC 2 also keeps a **copy** of PC 1's room
+(`followed.json`, see *When PC 1 is away* below) to carry on with while
+PC 1 can't be reached; PC 2's own data waits untouched until **Go back
+to this PC's own room**. Only PC 2 itself is relayed: a phone that had
 paired with PC 2 gets "this PC follows another room — pair with that PC
 instead" (409, `reason: 'follows'`, `follow`: PC 1's address), because
 PC 1's owner never handed that phone PC 1's password. A relay never
@@ -289,18 +295,116 @@ someone can't be followed (its ping says so), a PC can't follow itself
 by any of its names, and a relayed request is stamped so it is never
 relayed twice.
 
-When PC 1 is asleep or off the network, PC 2 gets 502s ("couldn't reach
-the room on …") rather than stale data. A room page that loads then —
-PC 2's wallpaper reloading after a wake, before PC 1 or the Wi-Fi is
-back — keeps asking for the room's settings (2 s, then ever less often
-up to every 30 s, and at once when the page is shown again or the
-browser comes back online) and, after a miss, says *Can't reach your
-room yet — trying again* over its blank; the room appears by itself
-once PC 1 answers. The relay gives up on a PC that doesn't take the
-connection within 8 s (Windows itself waits 21 s). If PC 1's password changes
-the relay answers 502 with the reason instead of a 401 — a 401 would
-make PC 2's own app think *its* password had gone stale. PC 2's Sync
-card says the code changed and asks for the new one in place.
+#### When PC 1 is away
+
+PC 1 asleep, off the network, its code changed, or following another PC
+itself: PC 2 **carries on as normal** from its copy, and catches up as
+soon as PC 1 answers again (since 0.1.10; until then it answered 502).
+
+- **The copy** (`followed.json` next to PC 2's `data.json`, the same
+  file in both servers): every answer PC 1 gives refreshes it — a
+  collection read replaces that collection, `GET /api/data` the lot, a
+  write lands in it as it goes through — and it is refreshed whole after
+  every catch-up and every 10 minutes while PC 1 answers. A read that set
+  out before a write PC 1 confirmed never puts the older picture back,
+  and an answer from a room no longer followed is not kept. The copy
+  belongs to one room, known by its address and by its PC's name: going
+  home keeps it (a restart too), so joining the same room again — even
+  at another address, say over Tailscale instead of the home Wi-Fi —
+  carries on from it, queue and all; joining another room starts it
+  afresh. Going home with changes still waiting asks first, and says
+  they go over when that room is joined again. Only the companion
+  answering on the port follows: the desktop app riding on a Node
+  companion leaves the copy to it.
+- **Away.** A relayed request that can't be answered — PC 1 not taking
+  the connection within 8 s (Windows itself waits 21 s), its code
+  turned away, or it following another PC — marks PC 1 *away*, and from
+  then on the data routes answer from the copy straight away, without
+  asking PC 1 each time. Reads read the copy; a write (`PUT`/`DELETE`
+  of a record) changes the copy and is **queued** for PC 1, one entry per
+  record: the entry keeps the record as PC 1 last had it (`was`), later
+  changes replace the entry's content, and a record made and deleted
+  while away is never sent — unless a try to send it may have landed
+  (its answer never came: `tried`), when the delete goes too.
+  `POST /api/import` and `/api/clear` wait for PC 1 (503). With no copy
+  yet — PC 2 has never reached PC 1 since joining — reads answer 502
+  ("couldn't reach the room on …", or the reason), and a room page says
+  *Can't reach your room yet — trying again* over its blank, asking
+  again (2 s, then ever less often up to every 30 s, and at once when
+  shown again or back online) until the room appears by itself.
+- **Catching up.** Every 5 s while PC 1 is away or changes are queued
+  (and at once when `GET /api/follow` finds PC 1 back), PC 2 sends the
+  queue in order, each exchange given the relay's full minute (a room's
+  layout can carry a picture of many megabytes; the Node script relays
+  with the same minute, its connection giving up after about 10 s).
+  Each change is checked against PC 1's record now:
+  - **Only what changed here goes over, field by field** (against
+    `was`): a field only PC 2 changed takes PC 2's value, one only PC 1
+    changed keeps PC 1's, and one both changed differently goes to the
+    newer record (`updatedAt`). A drag on PC 2 (a new place in the
+    order) and a task completed on PC 1 both stay; a task's due date
+    changed on both ends up the later one.
+  - **Fields that belong together move as one** — a task's (goal's,
+    idea's) status and completion date, a step's done-ness and its date,
+    archived and when, an event's days and times, the room's wallpaper
+    picture, shape and kind, a hotspot's outline and box. If each side
+    changed a field of such a group, even different ones, the whole
+    group comes from the newer record, so an event never ends before it
+    starts. The groups live in `companion/coupled-fields.json`, read by
+    both servers.
+  - **Inside a field it merges too**: an object (a settings scope's
+    values, a room's layout) field by field, the same way; a list of
+    records with ids (a room's hotspots) by id — added on either side
+    stays, removed on either side goes, one changed on both merges; a
+    list of distinct values (tags) as a set; a list of one length (a
+    day's 24 hours) hour by hour.
+  - **A delete wins over an edit**, whichever side made which: nothing
+    deleted comes back. The one exception: a record made on PC 2 whose
+    sending was cut off (it may have landed, its answer never came) and
+    which PC 1 then deleted comes back — it can't be told from a record
+    that never arrived, and losing a made record is the worse mistake.
+  - **A record made on both PCs while apart** — the same id: a day's
+    habit check-in, note or painted schedule (their day is their id,
+    since 0.1.10), a default made just by opening a view — merges as if
+    both had started from nothing: a value fills in where the other side
+    has none (an empty default never blanks the room's real one, a day's
+    note stays when the other PC only coloured the day), and a field both
+    set goes to the newer record. The room's `createdAt` stays. (A
+    starter made later on PC 2 than PC 1 renamed it would put the
+    starter's name back — only when PC 2's copy predates the starters.)
+  - **Lost answers.** A put whose answer never came may have landed:
+    the queue entry becomes the record sent (`sent`), made against the
+    room's as it was, and the copy shows it. The next try finds it there
+    (nothing to send), or not (sent again), or there and edited since —
+    wherever the room still holds what was sent, that counts as where the
+    field stood, so PC 1's later edits stay and a later undo on PC 2 goes
+    over. A record made on PC 2 counts as there when the room's copy has
+    the same `createdAt`; a later delete then reaches it. A relayed write
+    the room confirms, or one catching up sends, counts as news: an older
+    read never puts the picture from before it back.
+  - **Another room in between.** Going home keeps the changes for that
+    room (`GET /api/follow` says `pending` and `kept` while home); joining
+    a different one is answered 409 `drops-kept` until asked again with
+    `dropKept: true` — the Sync card asks first. Which room is "the same"
+    is the companion's call: the same address, or the same PC name at
+    another; another PC answering at an address once followed is another
+    room, with a fresh copy.
+
+  Then the whole room comes back into the copy and requests are
+  relayed again. Until the queue is empty, requests keep answering from
+  the copy — PC 1 would answer without those changes. A change made
+  while its record is on its way queues behind it. "Newer" is each PC's
+  own clock, as everywhere in MyRoom; Windows keeps clocks within
+  seconds, so this only matters for one field changed on both PCs in
+  the same few seconds.
+- **Settings → Sync** says PC 1 can't be reached and why, that this PC
+  carries on with its copy meanwhile (when it has one: `copy`), and how
+  many changes are waiting (`pending`); once PC 1 is back, that they are
+  being sent.
+- **Never a 401.** If PC 1's code changes, a 401 passed on would make
+  PC 2's own app think *its* password had gone stale; PC 2 carries on
+  from its copy instead, and its Sync card says the code changed and
+  takes the new one in place — the queue then goes over.
 
 ### Which pages may talk to it
 

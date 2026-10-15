@@ -52,6 +52,8 @@ export type FollowFailure =
   | 'sharing-off'
   | 'merge-failed'
   | 'is-follower'
+  /** Joining that room would drop changes this PC still keeps for another (ask, then `dropKept`). */
+  | 'drops-kept'
 
 /**
  * The companion refused a sharing or following change. `message` is its
@@ -83,6 +85,24 @@ export interface FollowState {
    * (once per follow).
    */
   merged?: number | boolean
+  /**
+   * Changes made on this PC while that room was away, not yet sent to it:
+   * this PC carries on with its copy of the room meanwhile, and sends them
+   * as soon as it answers (docs/COMPANION.md → "Following").
+   */
+  pending?: number
+  /**
+   * Whether this PC has a copy of that room to carry on with (it has reached
+   * it at least once since joining). Absent from companions before 0.1.10,
+   * which have none.
+   */
+  copy?: boolean
+  /**
+   * Not following: the room whose changes this PC still keeps (made while it
+   * was away, then this PC went home) — with `pending`, how many. Joining
+   * that room again sends them; joining another drops them.
+   */
+  kept?: { url?: string; name?: string }
 }
 
 /** A PC on this network that is sharing its room. */
@@ -152,7 +172,7 @@ export async function getFollow(base: string): Promise<FollowState> {
  */
 export async function updateFollow(
   base: string,
-  target: { url: string; password: string; merge?: boolean } | null,
+  target: { url: string; password: string; merge?: boolean; dropKept?: boolean } | null,
 ): Promise<FollowState> {
   const response = await fetch(`${base}/api/follow`, {
     method: 'POST',
