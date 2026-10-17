@@ -12,14 +12,34 @@
   --font-clock: 'Segoe UI Variable Display', 'Segoe UI Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Display',
     'Segoe UI', system-ui, sans-serif;
 
-  /* Warm neutral base */
+  /* The 11px floor: nothing smaller than this is ever set as text. */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+
+  /* Warm neutral base. Three ink tiers, each AA (4.5:1) on canvas and
+     surface: ink, ink-soft, ink-faint. Never fade text with an alpha
+     step (text-ink-soft/70) — it falls below AA; use the next tier. */
   --color-canvas: #f6f1e8;
   --color-surface: #fffdf8;
   --color-surface-2: #efe8db;
   --color-ink: #32291e;
   --color-ink-soft: #70634f;
+  --color-ink-faint: #786a55;
   --color-line: #e3d8c4;
   --color-line-strong: #cfc0a6;
+
+  /* Keyboard focus: a warm lamp amber, 3:1 or better on canvas and
+     surface — every focusable thing rings in it (`:focus-visible`). */
+  --color-focus: #9a6a10;
+
+  /* Status, never a module's accent: overdue, errors and destructive
+     actions are danger; done, saved and connected are success. Both read
+     as text on surface (4.5:1) and carry text-surface as a fill. */
+  --color-danger: #b3412f;
+  --color-success: #3b7a52;
+
+  /* Behind a dialog: the page dimmed warm, not grey. */
+  --color-scrim: rgb(36 27 17 / 0.38);
 
   /* Module accents — used for tabs, icons, badges, highlights; never floods */
   --color-ideas: #a8770e;
@@ -77,8 +97,14 @@
   --color-surface-2: #2d251c;
   --color-ink: #ece3d3;
   --color-ink-soft: #a49481;
+  --color-ink-faint: #9a8a77;
   --color-line: #3a3128;
   --color-line-strong: #55483a;
+
+  --color-focus: #e0b257;
+  --color-danger: #e8867a;
+  --color-success: #63b283;
+  --color-scrim: rgb(0 0 0 / 0.6);
 
   --color-ideas: #d9a439;
   --color-habits: #63b283;
@@ -99,6 +125,28 @@
   --color-glass-line: rgb(255 255 255 / 0.14);
   --color-glass-well: rgb(255 255 255 / 0.08);
   --shadow-glass: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 30px rgb(0 0 0 / 0.4);
+}
+
+/* `dark:` follows the app's theme (<html data-theme>), not the OS — the
+   theme controller may pick dark by the clock or by hand. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* The room is its own night whatever the theme (its ambience tokens stay
+   put), so its chrome — the controls, the editor — rings in the night
+   amber. A dialog over it (a module overlay, quick add) is paper again
+   and rings in the theme's own. --focus-paper is resolved on the root,
+   so it carries the theme's value down past the room's override. In the
+   base layer, so glass (a utility) still re-points it on its own. */
+@layer base {
+  :root {
+    --focus-paper: var(--color-focus);
+  }
+  .room-frame {
+    --color-focus: #e0b257;
+  }
+  .room-frame [role='dialog'] {
+    --color-focus: var(--focus-paper);
+  }
 }
 
 /*
@@ -190,8 +238,12 @@
   --glass-quotes: color-mix(in oklab, var(--color-quotes) 55%, var(--color-glass-ink));
   --glass-schedule: color-mix(in oklab, var(--color-schedule) 55%, var(--color-glass-ink));
   --glass-calendar: color-mix(in oklab, var(--color-calendar) 55%, var(--color-glass-ink));
+  --glass-danger: color-mix(in oklab, var(--color-danger) 55%, var(--color-glass-ink));
+  --glass-success: color-mix(in oklab, var(--color-success) 55%, var(--color-glass-ink));
 }
 :root[data-theme='dark'] {
+  --glass-danger: color-mix(in oklab, var(--color-danger) 60%, var(--color-glass-ink));
+  --glass-success: color-mix(in oklab, var(--color-success) 60%, var(--color-glass-ink));
   --glass-ideas: color-mix(in oklab, var(--color-ideas) 60%, var(--color-glass-ink));
   --glass-habits: color-mix(in oklab, var(--color-habits) 60%, var(--color-glass-ink));
   --glass-tasks: color-mix(in oklab, var(--color-tasks) 60%, var(--color-glass-ink));
@@ -207,8 +259,14 @@
 @utility glass {
   --color-ink: var(--color-glass-ink);
   --color-ink-soft: var(--color-glass-ink-soft);
+  /* No faint tier on glass: the photo behind leaves no contrast to spare. */
+  --color-ink-faint: var(--color-glass-ink-soft);
   --color-line: var(--color-glass-line);
   --color-surface-2: var(--color-glass-well);
+  --color-danger: var(--glass-danger);
+  --color-success: var(--glass-success);
+  /* Rings inside glass (the dock's buttons) draw in its ink, like its own. */
+  --color-focus: var(--color-glass-ink);
   --color-ideas: var(--glass-ideas);
   --color-habits: var(--glass-habits);
   --color-tasks: var(--glass-tasks);
@@ -226,7 +284,9 @@
   /* Faded secondary text (text-ink-soft/70, /80) shows at full strength:
      the photo behind can be as dark (or as bright) as the ink, so there
      is no contrast to spare for fading. The plain class only — not
-     placeholder: or hover: variants, which colour something else. */
+     placeholder: or hover: variants, which colour something else. The
+     alpha steps are retired (text-ink-faint replaces them); drop this
+     once no module uses them. */
   & [class^='text-ink-soft/'],
   & [class*=' text-ink-soft/'] {
     color: var(--color-ink-soft);
@@ -385,16 +445,12 @@
 }
 
 /* Drag to reorder (useDragReorder): the carried item is lifted above the
-   ones making room for it, and no tooltip pops up from under the pointer. */
+   ones making room for it (and shows no tooltip — after the tooltip rules). */
 [data-dragging] {
   position: relative;
   z-index: 20;
   box-shadow: var(--shadow-lift);
   cursor: grabbing;
-}
-[data-dragging] [data-tip]::after,
-[data-dragging][data-tip]::after {
-  display: none;
 }
 
 /* Tooltips: `data-tip="…"` on any control shows its text on hover or
@@ -402,18 +458,23 @@
    separate windows that never surface inside the desktop wallpaper layer.
    Below the control by default; `data-tip-side="top"` for controls at
    the bottom, `data-tip-align="end"` for ones at the right edge and
-   `data-tip-align="start"` for ones at the left. */
+   `data-tip-align="start"` for ones at the left.
+   At rest a tip is out of the layout (display: none): an invisible one
+   still counted as overflow and made every phone page scroll sideways.
+   It fades in after a short wait — passing the pointer along a row of
+   controls doesn't flash every tip — and fades out before it goes. */
 [data-tip] {
   position: relative;
 }
 [data-tip]::after {
   content: attr(data-tip);
+  display: none;
   position: absolute;
   top: calc(100% + 7px);
   left: 50%;
-  transform: translate(-50%, -2px);
+  transform: translateX(-50%);
   z-index: 60;
-  /* One line for a short tip; a long one wraps at 18rem instead of running off. */
+  /* One line for a short tip; a long one wraps at 18rem, in even lines. */
   width: max-content;
   max-width: 18rem;
   padding: 5px 9px;
@@ -426,16 +487,28 @@
   line-height: 1.3;
   letter-spacing: 0.01em;
   white-space: normal;
+  text-wrap: balance;
   text-align: left;
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.28);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 120ms ease-out 350ms, transform 120ms ease-out 350ms;
+  transition:
+    opacity 120ms ease-out,
+    display 120ms allow-discrete;
 }
 [data-tip]:hover::after,
 [data-tip]:focus-visible::after {
+  display: block;
   opacity: 1;
-  transform: translate(-50%, 0);
+  transition:
+    opacity 120ms ease-out 350ms,
+    display 0s allow-discrete;
+}
+@starting-style {
+  [data-tip]:hover::after,
+  [data-tip]:focus-visible::after {
+    opacity: 0;
+  }
 }
 [data-tip][data-tip-side='top']::after {
   top: auto;
@@ -445,7 +518,7 @@
 [data-tip][data-tip-side='right']::after,
 [data-tip][data-tip-side='left']::after {
   top: 50%;
-  transform: translate(0, -50%);
+  transform: translateY(-50%);
 }
 [data-tip][data-tip-side='right']::after {
   left: calc(100% + 9px);
@@ -454,34 +527,62 @@
   left: auto;
   right: calc(100% + 9px);
 }
-[data-tip][data-tip-side='right']:hover::after,
-[data-tip][data-tip-side='right']:focus-visible::after,
-[data-tip][data-tip-side='left']:hover::after,
-[data-tip][data-tip-side='left']:focus-visible::after {
-  transform: translate(0, -50%);
-}
 [data-tip][data-tip-align='end']::after {
   left: auto;
   right: 0;
-  transform: translate(0, -2px);
-}
-[data-tip][data-tip-align='end']:hover::after,
-[data-tip][data-tip-align='end']:focus-visible::after {
-  transform: translate(0, 0);
+  transform: none;
 }
 /* Anchored to the left edge, for controls at the left of a panel. */
 [data-tip][data-tip-align='start']::after {
   left: 0;
-  transform: translate(0, -2px);
+  transform: none;
 }
-[data-tip][data-tip-align='start']:hover::after,
-[data-tip][data-tip-align='start']:focus-visible::after {
-  transform: translate(0, 0);
+/* No tooltip pops up from under the pointer while an item is carried. */
+[data-dragging] [data-tip]::after,
+[data-dragging][data-tip]::after {
+  display: none;
+}
+/* Touch screens have no hover: a tap would leave the tip stuck open. */
+@media (hover: none) {
+  [data-tip]::after {
+    display: none !important;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-tip]::after {
     transition-duration: 0ms;
   }
+}
+
+/* LoadingState: local loads finish in milliseconds, so the line only
+   shows once one has taken longer than 250ms — no flash of text. */
+.loading-delay {
+  animation: room-fade-in 150ms ease-out 250ms both;
+}
+
+/* A toast rises into place (ToastHost). */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.toast-in {
+  animation: toast-in 180ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-delay,
+  .toast-in {
+    animation: none;
+  }
+}
+:root[data-motion='reduced'] .loading-delay,
+:root[data-motion='reduced'] .toast-in {
+  animation: none;
 }
 
 /* Hide scrollbars where swiping is the natural gesture (mobile nav rail). */
@@ -509,5 +610,12 @@
   }
   #root {
     height: 100%;
+  }
+  /* One keyboard ring everywhere, in the lamp amber. Fields add a soft
+     halo of it (Input and friends); glass draws its own; `outline-none`
+     opts out where something else shows focus. */
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
   }
 }
