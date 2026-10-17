@@ -28,6 +28,8 @@ export function Switch({ checked, onChange, accent, label, className, style, onC
       }}
       className={cn(
         'relative inline-flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors duration-150',
+        // A 44px-tall target on touch screens, the track drawn the same size.
+        "pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-2.5 pointer-coarse:after:content-['']",
         checked ? 'bg-ink' : 'bg-surface-2 inset-ring inset-ring-line-strong',
         'disabled:cursor-not-allowed disabled:opacity-50',
         className,

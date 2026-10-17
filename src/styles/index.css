@@ -463,8 +463,13 @@
    still counted as overflow and made every phone page scroll sideways.
    It fades in after a short wait — passing the pointer along a row of
    controls doesn't flash every tip — and fades out before it goes. */
-[data-tip] {
-  position: relative;
+/* The anchor for the tip, in the base layer: a control placed with a
+   utility (`absolute`, as a search field's clear button is) keeps its
+   place — an unlayered rule here would beat every utility. */
+@layer base {
+  [data-tip] {
+    position: relative;
+  }
 }
 [data-tip]::after {
   content: attr(data-tip);
