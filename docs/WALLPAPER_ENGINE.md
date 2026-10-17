@@ -65,7 +65,8 @@ overwrites the app's own stored settings.
   Engine can't lend a web wallpaper the Windows desktop picture, so
   clear mode borrows it from MyRoom for Windows (or the companion) when
   that runs on the same PC, and shows a quiet gradient otherwise.
-- **Room artwork**: App setting or force a preset.
+- **Room artwork**: App setting, or force the Study Loft preset (with
+  its own hotspots) over a custom image.
 - **Show Ideas/Habits/Tasks/Goals/Quotes**: hide a module's hotspot (in
   clear mode its tile, dock button or card) and dashboard widget on the
   wallpaper.
@@ -106,9 +107,8 @@ mouse-only. The shortcut list is still one click away — Settings →
 
 ## Setting up your room
 
-- The room opens with the **Midnight Study** preset and its hotspots
-  already mapped. Two more presets ship in the pencil menu: Sunset Loft
-  and Cozy Library.
+- The room opens with the **Study Loft** preset — one room drawn at
+  three hours (day, dusk, night) — with its hotspots already mapped.
 - Click the **pencil** (top-right, appears on hover) to edit: pick a
   preset, or **Upload** your own wallpaper image, then drag directly on
   the image to draw hotspot regions. Drag to move, corner handle to

@@ -102,7 +102,7 @@ export interface RoomConfig {
   /**
    * Ambient weather: a fixed condition, or 'auto' following the real
    * local weather (Open-Meteo, keyless) at the coordinates below.
-   * Unset = the wallpaper's own default (the midnight study rains).
+   * Unset = the wallpaper's own default (none of the presets has one).
    * Lives inside preset window regions; sparse full-scene on customs.
    */
   weatherMode?: WeatherMode

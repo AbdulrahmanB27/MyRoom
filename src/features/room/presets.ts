@@ -6,7 +6,7 @@ import type { DayPhase } from '@/core/theme/daylight'
 export interface PresetWeather {
   /** Window glass rects (percent) — where weather lives, behind the panes. */
   regions: WeatherRegion[]
-  /** Conditions that fit the artwork (no sun over the midnight study). */
+  /** Conditions that fit the artwork. */
   supported: WeatherKind[]
   /** Played when the user hasn't chosen; also the unsupported-fallback. */
   default?: WeatherKind
@@ -30,86 +30,65 @@ function spots(list: [target: string, x: number, y: number, w: number, h: number
 }
 
 /**
- * Bundled wallpapers. Each ships with a hotspot map matching its own
- * artwork, so a preset works the moment it's selected. Users can swap in
- * their own image and map their own hotspots in the room editor.
+ * The bundled wallpaper: one study loft drawn at three hours, with a
+ * hotspot map matching its artwork, so the room works the moment it
+ * opens. Users can swap in their own image and map their own hotspots in
+ * the room editor.
  */
 export const wallpaperPresets: WallpaperPreset[] = [
   {
-    id: 'midnight-study',
-    name: 'Midnight Study',
-    src: 'wallpapers/midnight-study.svg',
+    id: 'study-loft',
+    name: 'Study Loft',
+    src: 'wallpapers/study-loft-dusk.svg',
     srcByPhase: {
-      day: 'wallpapers/midnight-study-day.svg',
-      dusk: 'wallpapers/midnight-study-dusk.svg',
-      night: 'wallpapers/midnight-study.svg',
+      day: 'wallpapers/study-loft-day.svg',
+      dusk: 'wallpapers/study-loft-dusk.svg',
+      night: 'wallpapers/study-loft-night.svg',
     },
     aspect: 1920 / 1080,
+    // Measured from the artwork's own geometry (SVG units on 1920×1080).
     defaultHotspots: spots([
-      [DASHBOARD_TARGET, 51.8, 47.6, 14.9, 20.0], // monitor
-      ['tasks', 35.4, 58.5, 11.4, 7.5], // notepad
-      ['goals', 77.8, 39.3, 16.3, 24.3], // pinboard
-      ['quotes', 81.0, 67.6, 9.8, 12.6], // framed quote
-      ['ideas', 7.3, 44.4, 14.1, 14.8], // card box on shelf
-      ['habits', 9.3, 27.6, 8.0, 16.1], // wall calendar
+      [DASHBOARD_TARGET, 57.29, 43.52, 15.63, 16.85], // monitor (bezel 1100,470 300×182): the clock sits on its screen
+      ['tasks', 36.77, 67.04, 13.33, 8.7], // to-do pad
+      ['ideas', 22.29, 57.22, 12.71, 17.04], // index-card box and the jar of notes
+      ['goals', 56.88, 13.52, 15.42, 22.78], // cork board climbing to a summit
+      ['quotes', 7.4, 18.15, 7.6, 21.85], // framed handwritten quote
+      ['habits', 73.85, 29.44, 7.92, 14.81], // habit clipboard
+      ['calendar', 83.33, 13.89, 8.13, 22.59], // wall calendar
+      ['schedule', 73.96, 14.07, 7.29, 12.96], // wall clock
     ]),
-    // The skylight glass (SVG rect 566,64 788×332 on 1920×1080). A rainy
-    // night room by nature: rain is its resting state, sun never fits.
+    // The window glass (SVG rect 347,93 694×527), above the sill and the
+    // card lifted out of the ideas box.
     weather: {
-      regions: [{ x: 29.5, y: 5.9, w: 41.0, h: 30.8 }],
-      supported: ['rain', 'snow', 'thunder', 'cloudy'],
-      default: 'rain',
-    },
-  },
-  {
-    id: 'sunset-loft',
-    name: 'Sunset Loft',
-    src: 'wallpapers/sunset-loft.svg',
-    srcByPhase: {
-      day: 'wallpapers/sunset-loft-day.svg',
-      dusk: 'wallpapers/sunset-loft.svg',
-      night: 'wallpapers/sunset-loft-night.svg',
-    },
-    aspect: 1920 / 1080,
-    defaultHotspots: spots([
-      [DASHBOARD_TARGET, 45.0, 64.8, 11.5, 8.3], // turntable
-      ['tasks', 34.9, 73.7, 7.4, 5.6], // notebook
-      ['ideas', 59.6, 71.3, 11.0, 8.0], // sketchbook + jar
-      ['goals', 3.1, 16.7, 12.5, 20.6], // pinboard
-      ['quotes', 4.3, 41.9, 10.2, 22.0], // poster
-      ['habits', 86.0, 17.8, 8.9, 17.8], // calendar
-    ]),
-    // The loft's floor-to-ceiling glass (SVG rect 372,72 1176×796).
-    weather: {
-      regions: [{ x: 19.4, y: 6.7, w: 61.2, h: 73.7 }],
-      supported: ['rain', 'snow', 'thunder', 'cloudy', 'sunny'],
-    },
-  },
-  {
-    id: 'cozy-library',
-    name: 'Cozy Library',
-    src: 'wallpapers/cozy-library.svg',
-    srcByPhase: {
-      day: 'wallpapers/cozy-library.svg',
-      dusk: 'wallpapers/cozy-library-dusk.svg',
-      night: 'wallpapers/cozy-library-night.svg',
-    },
-    aspect: 1920 / 1080,
-    defaultHotspots: spots([
-      [DASHBOARD_TARGET, 76.9, 51.4, 18.8, 15.5], // reading desk + screen
-      ['tasks', 19.2, 62.0, 8.8, 6.5], // notebook on side table
-      ['ideas', 4.5, 58.3, 9.9, 20.4], // card box
-      ['goals', 46.9, 9.8, 11.3, 9.4], // roadmap board
-      ['quotes', 31.0, 10.9, 9.2, 8.3], // framed quote
-      ['habits', 61.5, 22.4, 8.2, 10.0], // calendar
-    ]),
-    // The tall side window (SVG rect 56,140 212×450).
-    weather: {
-      regions: [{ x: 2.9, y: 13.0, w: 11.0, h: 41.7 }],
+      regions: [{ x: 18.07, y: 8.61, w: 36.15, h: 48.8 }],
       supported: ['rain', 'snow', 'thunder', 'cloudy', 'sunny'],
     },
   },
 ]
+
+/**
+ * Presets that have been retired for the study loft. A room still saved
+ * on one reads as the loft with the loft's own hotspots — the old ones
+ * were mapped onto artwork that no longer ships. Applied on every read;
+ * the stored room keeps the old id until it is next saved whole.
+ */
+const RETIRED_PRESETS = new Set(['midnight-study', 'sunset-loft', 'cozy-library'])
+
+export function withCurrentPreset(config: RoomConfig): RoomConfig {
+  return RETIRED_PRESETS.has(config.wallpaperId) ? withPreset(config, config.wallpaperId) : config
+}
+
+/**
+ * The room shown on a preset (Wallpaper Engine's Room artwork forces one,
+ * an unknown id the first): that preset's own hotspots come with it,
+ * unless it already is the room's.
+ */
+export function withPreset(config: RoomConfig, id: string): RoomConfig {
+  const preset = getPreset(id) ?? wallpaperPresets[0]
+  return preset.id === config.wallpaperId
+    ? config
+    : { ...config, wallpaperId: preset.id, hotspots: preset.defaultHotspots }
+}
 
 export function getPreset(id: string): WallpaperPreset | undefined {
   return wallpaperPresets.find((preset) => preset.id === id)

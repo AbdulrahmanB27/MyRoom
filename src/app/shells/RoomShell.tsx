@@ -18,7 +18,7 @@ import { overlayOriginFrom, RoomDashboardOverlay, RoomModuleOverlay, RoomSetting
 import { RoomClock } from '@/features/room/RoomClock'
 import { RoomControls } from '@/features/room/RoomControls'
 import { RoomEditor } from '@/features/room/RoomEditor'
-import { defaultRoomConfig, phaseScrims, resolveWallpaper } from '@/features/room/presets'
+import { defaultRoomConfig, phaseScrims, resolveWallpaper, withPreset } from '@/features/room/presets'
 import { quadClipPath, quadSvgPoints } from '@/features/room/quad'
 import { DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
 import { saveRoomConfig, updateRoomConfig, useRoomConfig, useRoomConfigLoad } from '@/features/room/roomConfigStore'
@@ -249,7 +249,7 @@ export function RoomShell() {
   const appHidden = useModuleVisibility((state) => state.hiddenModules)
 
   const baseConfig = config ?? defaultRoomConfig
-  const effectiveConfig = weWallpaperId ? { ...baseConfig, wallpaperId: weWallpaperId } : baseConfig
+  const effectiveConfig = weWallpaperId ? withPreset(baseConfig, weWallpaperId) : baseConfig
   const clearSettings = readClearSettings(effectiveConfig)
   const clear = (weBackground ?? clearSettings.background) === 'clear'
   // Clear mode has no artwork to light: no day phases, no weather, no polling for either.
@@ -270,8 +270,8 @@ export function RoomShell() {
     ? effectiveConfig.hotspots.find((hotspot) => hotspot.target === DASHBOARD_TARGET)
     : undefined
   // Weather: explicit mode wins; unset falls to the wallpaper's own
-  // default (the midnight study rains). A condition the artwork doesn't
-  // support (sun over the midnight study) clamps to that default too.
+  // default, if it has one. A condition the artwork doesn't support
+  // clamps to that default too.
   const weatherMode = weWeatherMode ?? effectiveConfig.weatherMode
   const autoKind = useAutoWeather(
     weatherMode === 'auto' && !clear,

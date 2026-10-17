@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
-import { defaultRoomConfig } from './presets'
+import { defaultRoomConfig, withCurrentPreset } from './presets'
 import { createRoomConfigService, type RoomConfig } from './roomConfig'
 import type { StorageInterface } from '@/core/types'
 
@@ -26,9 +26,12 @@ let writes = 0
 
 const service = (storage: StorageInterface) => createRoomConfigService(storage, defaultRoomConfig)
 
+// A room saved on a preset that has since been retired reads as today's.
+const read = async (storage: StorageInterface) => withCurrentPreset(await service(storage).load())
+
 export async function loadRoomConfig(storage: StorageInterface): Promise<RoomConfig> {
   const startedAt = writes
-  const config = await service(storage).load()
+  const config = await read(storage)
   if (writes === startedAt) useRoomConfig.setState({ config })
   return useRoomConfig.getState().config ?? config
 }
@@ -90,7 +93,7 @@ export function useRoomConfigLoad(storage: StorageInterface, revision: unknown):
 /** Change some fields: applied here first, then persisted. */
 export async function updateRoomConfig(storage: StorageInterface, patch: Partial<RoomConfig>): Promise<void> {
   writes++
-  const current = useRoomConfig.getState().config ?? (await service(storage).load())
+  const current = useRoomConfig.getState().config ?? (await read(storage))
   useRoomConfig.setState({ config: { ...current, ...patch } })
   await service(storage).update(patch)
 }

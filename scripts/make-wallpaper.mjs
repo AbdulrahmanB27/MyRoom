@@ -75,9 +75,7 @@ const project = {
         value: 'app',
         options: [
           { label: 'App setting', value: 'app' },
-          { label: 'Midnight Study', value: 'midnight-study' },
-          { label: 'Sunset Loft', value: 'sunset-loft' },
-          { label: 'Cozy Library', value: 'cozy-library' },
+          { label: 'Study Loft', value: 'study-loft' },
         ],
       },
       showideas: { order: 5, text: 'Show Ideas', type: 'bool', value: true },

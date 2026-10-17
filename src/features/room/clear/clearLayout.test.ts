@@ -46,7 +46,7 @@ const stacked = (side: 'left' | 'right'): CardLayout => ({ side, stack: side, or
 
 describe('readClearSettings', () => {
   it('reads an old config (no clear fields) as the illustrated room with every default', () => {
-    expect(readClearSettings({ hotspots: [], wallpaperId: 'midnight-study' })).toEqual({
+    expect(readClearSettings({ hotspots: [], wallpaperId: 'study-loft' })).toEqual({
       background: 'room',
       layout: 'tiles',
       dockEdge: 'left',
