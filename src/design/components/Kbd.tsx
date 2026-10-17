@@ -8,7 +8,7 @@ export function Kbd({ children, className }: { children: ReactNode; className?: 
     <kbd
       className={cn(
         'inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] border border-b-2 border-line-strong/70',
-        'bg-surface-2 px-1.5 font-sans text-[11px] leading-none font-medium text-ink-soft',
+        'bg-surface-2 px-1.5 font-sans text-2xs leading-none font-medium text-ink-soft',
         className,
       )}
     >

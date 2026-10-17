@@ -21,12 +21,14 @@ export function StandaloneShell({ module }: { module: ModuleManifest }) {
     <div className="flex h-full flex-col">
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-5 py-3">
-          <div className="flex items-center gap-2.5">
-            <module.icon className="size-5" style={{ color: module.accentColor }} />
-            <div>
-              <h1 className="text-base leading-tight font-semibold">{module.name}</h1>
-              <p className="text-xs text-ink-soft">{module.description}</p>
-            </div>
+          {/* The module's name in the display face, as the hub titles its page. The
+              tagline is for a wide header; on a phone it would wrap to three lines. */}
+          <div className="min-w-0">
+            <h1 className="flex items-center gap-2 font-display text-xl leading-tight font-normal">
+              <module.icon className="size-5 shrink-0" style={{ color: module.accentColor }} />
+              <span className="min-w-0">{module.name}</span>
+            </h1>
+            <p className="hidden pl-7 text-xs text-ink-soft sm:block">{module.description}</p>
           </div>
           <div className="flex items-center gap-1">
             <ExportImportButtons module={module} />
@@ -48,7 +50,7 @@ export function StandaloneShell({ module }: { module: ModuleManifest }) {
           </ErrorBoundary>
         </div>
       </main>
-      <footer className="px-5 py-3 text-center text-xs text-ink-soft/70">MyRoom · standalone</footer>
+      <footer className="px-5 py-3 text-center text-xs text-ink-faint">MyRoom · standalone</footer>
       <Modal open={settingsOpen} onClose={() => setSettingsOpen(false)} title={`${module.name} settings`}>
         <AppearanceRow />
         {hasModuleFields && (

@@ -121,7 +121,7 @@ export function RoomSettingsOverlay() {
       icon={<SettingsIcon className="size-5" />}
       accent="var(--color-ink-soft)"
     >
-      <SettingsView />
+      <SettingsView embedded />
     </OverlayFrame>
   )
 }

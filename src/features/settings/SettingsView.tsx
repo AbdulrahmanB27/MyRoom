@@ -100,8 +100,12 @@ function WallpaperMarginsRow({
   )
 }
 
-/** The hub settings surface: app-level settings plus every module's. */
-export function SettingsView() {
+/**
+ * The hub settings surface: app-level settings plus every module's.
+ * `embedded`: drawn inside a frame that already says "Settings" (the room's
+ * overlay header), so it skips its own page title.
+ */
+export function SettingsView({ embedded = false }: { embedded?: boolean }) {
   const storage = useStorage()
   const fileInput = useRef<HTMLInputElement>(null)
   const [version, setVersion] = useState(0)
@@ -177,7 +181,9 @@ export function SettingsView() {
 
   return (
     <div className="space-y-6">
-      <SectionHeader title="Settings" description="App preferences, module preferences, and your data." />
+      {!embedded && (
+        <SectionHeader level="page" title="Settings" description="App preferences, module preferences, and your data." />
+      )}
 
       <Panel className="space-y-1">
         <h3 className="mb-1 text-sm font-semibold">App</h3>

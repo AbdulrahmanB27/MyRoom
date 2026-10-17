@@ -5,7 +5,13 @@ import type { ModuleManifest } from '@/core/types'
 export function HubModuleView({ module }: { module: ModuleManifest }) {
   return (
     <div className="space-y-6">
-      <SectionHeader title={module.name} description={module.description} />
+      <SectionHeader
+        level="page"
+        title={module.name}
+        description={module.description}
+        icon={module.icon}
+        accent={module.accentColor}
+      />
       <module.View />
     </div>
   )

@@ -26,6 +26,7 @@ export function Dashboard() {
   return (
     <div className="space-y-6">
       <SectionHeader
+        level="page"
         title="Home"
         description="Everything that matters, one click away."
         actions={

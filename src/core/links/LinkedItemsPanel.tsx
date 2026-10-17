@@ -2,7 +2,7 @@ import { ExternalLink, Link2, X } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAsyncValue } from '../hooks/useAsyncValue'
-import { Panel, SearchInput, SectionHeader, Tag } from '@/design/components'
+import { IconButton, Panel, SearchInput, SectionHeader, Tag } from '@/design/components'
 import { useLinks } from './LinksProvider'
 import type { EntityRef } from './linkService'
 import type { Link, ModuleItemRef } from '../types'
@@ -75,28 +75,26 @@ export function LinkedItemsPanel({ module, type, id }: { module: string; type: s
                   {item?.subtitle && <span className="block truncate text-xs text-ink-soft">{item.subtitle}</span>}
                 </span>
                 {manifest && item && (
-                  <button
-                    type="button"
-                    data-tip={`Open in ${manifest.name}`} data-tip-align="end"
-                    aria-label={`Open linked ${otherRef.type}`}
+                  <IconButton
+                    size="sm"
+                    label={`Open in ${manifest.name}`}
+                    tipAlign="end"
                     onClick={() => navigate(links.buildPath(manifest.basePath, item.path))}
-                    className="flex size-7 items-center justify-center rounded-control text-ink-soft/60 hover:bg-surface-2 hover:text-ink"
                   >
-                    <ExternalLink className="size-3.5" />
-                  </button>
+                    <ExternalLink className="size-4" />
+                  </IconButton>
                 )}
-                <button
-                  type="button"
-                  data-tip="Remove link"
-                  aria-label="Remove link"
+                <IconButton
+                  size="sm"
+                  label="Remove link"
+                  tipAlign="end"
                   onClick={async () => {
                     await links.remove(link.id)
                     setVersion((v) => v + 1)
                   }}
-                  className="flex size-7 items-center justify-center rounded-control text-ink-soft/60 hover:bg-surface-2 hover:text-ink"
                 >
-                  <X className="size-3.5" />
-                </button>
+                  <X className="size-4" />
+                </IconButton>
               </li>
             )
           })}
@@ -110,7 +108,7 @@ export function LinkedItemsPanel({ module, type, id }: { module: string; type: s
       {query.trim() && (
         <ul className="max-h-56 space-y-1 overflow-y-auto">
           {(results ?? []).length === 0 && (
-            <li className="px-1 py-2 text-sm text-ink-soft/80">No matches.</li>
+            <li className="px-1 py-2 text-sm text-ink-soft">No matches.</li>
           )}
           {(results ?? [])
             .filter((hit) => !(hit.module.id === module && hit.item.id === id))
@@ -126,7 +124,7 @@ export function LinkedItemsPanel({ module, type, id }: { module: string; type: s
                   }}
                   className="flex w-full items-center gap-2.5 rounded-control px-3 py-2 text-left transition-colors duration-150 hover:bg-surface-2"
                 >
-                  <Link2 className="size-4 shrink-0 text-ink-soft/60" />
+                  <Link2 className="size-4 shrink-0 text-ink-faint" />
                   <hit.module.icon className="size-4 shrink-0" style={{ color: hit.module.accentColor }} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm">{hit.item.title}</span>
