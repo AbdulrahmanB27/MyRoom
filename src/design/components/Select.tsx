@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react'
 import { Children, isValidElement, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { cn } from '../cn'
+import { fieldFocus } from './field'
 
 /**
  * Custom dropdown with the native-select API surface (value, onChange
@@ -144,11 +145,16 @@ export function Select({ value, onChange, disabled, className, 'aria-label': ari
         onClick={() => (open ? setOpen(false) : openList())}
         className={cn(
           'flex w-full items-center justify-between gap-1.5',
-          'rounded-control border px-2.5 py-2 text-sm',
+          'rounded-control border px-2.5 py-2 text-sm transition-[border-color,box-shadow] duration-150',
+          'disabled:cursor-not-allowed',
           tone === 'dark'
-            ? 'border-white/15 bg-black/35 text-room-ink focus:border-white/40'
-            : 'border-line bg-surface text-ink focus:border-line-strong',
-          'focus:outline-none disabled:cursor-not-allowed disabled:opacity-45',
+            ? cn(
+                // The room's chrome is night in either theme: a white halo, a dimmer well when disabled.
+                'border-white/15 bg-black/35 text-room-ink',
+                'focus-visible:border-white/60 focus-visible:ring-3 focus-visible:ring-white/15 focus-visible:outline-none',
+                'disabled:bg-white/5 disabled:text-room-ink/55',
+              )
+            : cn('border-line bg-surface text-ink', fieldFocus, 'disabled:bg-surface-2 disabled:text-ink-soft'),
           className,
         )}
       >

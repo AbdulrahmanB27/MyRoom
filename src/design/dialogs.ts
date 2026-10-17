@@ -17,6 +17,8 @@ export interface ConfirmOptions {
   /** The button that goes ahead — say what it does ('Delete'). */
   confirmLabel?: string
   cancelLabel?: string
+  /** 'danger' draws the confirm button in the danger colour: for anything that can't be undone (delete for good). */
+  tone?: 'danger'
 }
 
 export interface DialogRequest extends ConfirmOptions {

@@ -35,7 +35,7 @@ export function ProgressRing({
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke="var(--color-surface-2)"
+          stroke="var(--color-line)"
           strokeWidth={strokeWidth}
         />
         <circle
@@ -53,7 +53,7 @@ export function ProgressRing({
       </svg>
       <span className="absolute inset-0 flex flex-col items-center justify-center">
         <span className="text-lg leading-none font-semibold tabular-nums">{clamped}%</span>
-        {hint && <span className="mt-1 text-[10px] text-ink-soft">{hint}</span>}
+        {hint && <span className="mt-1 text-2xs text-ink-soft">{hint}</span>}
       </span>
     </div>
   )

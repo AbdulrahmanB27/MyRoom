@@ -26,8 +26,12 @@ export function ReorderGrip({ name, className, onClick, ...handle }: ComponentPr
         onClick?.(event)
       }}
       className={cn(
-        'flex shrink-0 cursor-grab items-center justify-center rounded text-ink-soft/60 transition-colors duration-150',
+        'relative flex shrink-0 cursor-grab items-center justify-center rounded text-ink-faint transition-colors duration-150',
         'hover:text-ink focus-visible:text-ink',
+        // A hit area bigger than the icon, without moving anything: at least
+        // 32×24 (44×44 on touch), centred on the grip. ::before, since a tip owns ::after.
+        "before:absolute before:top-1/2 before:left-1/2 before:size-full before:min-h-8 before:min-w-6 before:-translate-1/2 before:content-['']",
+        'pointer-coarse:before:min-h-11 pointer-coarse:before:min-w-11',
         className,
       )}
       {...handle}

@@ -11,7 +11,8 @@ export interface ProgressBarProps {
 }
 
 /**
- * Thin determinate progress bar driven by design tokens. Spans, not divs:
+ * Thin determinate progress bar driven by design tokens; the track is the
+ * line colour, so an empty bar still shows on a card. Spans, not divs:
  * it sits inside widget buttons, where only phrasing content belongs.
  */
 export function ProgressBar({ value, max, accent = 'var(--color-ink)', label, className }: ProgressBarProps) {
@@ -24,7 +25,7 @@ export function ProgressBar({ value, max, accent = 'var(--color-ink)', label, cl
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuetext={`${pct}%`}
-      className={cn('block h-1.5 w-full overflow-hidden rounded-full bg-surface-2', className)}
+      className={cn('block h-1.5 w-full overflow-hidden rounded-full bg-line', className)}
     >
       <span
         className="block h-full rounded-full transition-[width] duration-300"

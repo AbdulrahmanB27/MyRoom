@@ -30,7 +30,7 @@ export function TagInput({ tags, onChange, draftKey = '' }: {
                 type="button"
                 aria-label={`Remove tag ${tag}`}
                 onClick={() => onChange(tags.filter((existing) => existing !== tag))}
-                className="text-ink-soft/70 hover:text-ink"
+                className="-mr-1 flex size-5 items-center justify-center rounded-full text-ink-soft hover:bg-line hover:text-ink pointer-coarse:size-7"
               >
                 <X className="size-3" />
               </button>

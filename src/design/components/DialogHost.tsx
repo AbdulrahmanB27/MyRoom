@@ -20,7 +20,7 @@ export function DialogHost() {
             {request.cancelLabel ?? 'Cancel'}
           </Button>
         )}
-        <Button variant="primary" onClick={() => request.answer(true)}>
+        <Button variant={request.tone === 'danger' ? 'danger' : 'primary'} onClick={() => request.answer(true)}>
           {request.confirmLabel ?? 'OK'}
         </Button>
       </div>

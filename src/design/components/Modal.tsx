@@ -72,8 +72,11 @@ function ModalDialog({ title, onClose, children }: Omit<ModalProps, 'open'>) {
 
   return (
     // Fixed layers ignore the wallpaper band's padding; follow it by its CSS variables.
+    // Top-aligned on phones, where the keyboard rises over the lower half; centred
+    // from sm. A dialog taller than the screen scrolls with this layer rather than
+    // inside itself, so its Selects' dropdowns are never clipped by the dialog.
     <div
-      className="fixed z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed z-50 flex items-start justify-center overflow-y-auto bg-scrim p-4 pt-[12vh] backdrop-blur-[2px] sm:pt-4"
       style={{
         top: 'var(--frame-top, 0px)',
         right: 'var(--frame-right, 0px)',
@@ -88,12 +91,12 @@ function ModalDialog({ title, onClose, children }: Omit<ModalProps, 'open'>) {
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className="w-full max-w-lg rounded-panel border border-line bg-surface p-5 text-ink shadow-lift outline-none"
+        className="w-full max-w-lg rounded-panel border border-line bg-surface p-5 text-ink shadow-lift outline-none sm:my-auto dark:border-line-strong"
         onClick={(event) => event.stopPropagation()}
         onKeyDown={keepTabInside}
       >
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold">{title}</h2>
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 className="font-display text-xl leading-tight font-normal">{title}</h2>
           <IconButton label="Close" onClick={onClose}>
             <X className="size-4" />
           </IconButton>

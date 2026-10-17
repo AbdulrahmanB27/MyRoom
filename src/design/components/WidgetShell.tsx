@@ -1,4 +1,4 @@
-import { useId, type ComponentType, type MouseEvent, type ReactNode } from 'react'
+import { useId, type ComponentType, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { cn } from '../cn'
 
 export interface WidgetShellProps {
@@ -17,7 +17,8 @@ export interface WidgetShellProps {
   /**
    * 'glass' floats over a desktop picture (clear mode's widget cards): the
    * glass material re-points ink, lines and accents, so the widget inside
-   * re-skins without knowing — and draws its own focus ring.
+   * re-skins without knowing — and draws its own focus ring (the surface
+   * variant takes the global one).
    */
   variant?: 'surface' | 'glass'
 }
@@ -44,14 +45,16 @@ export function WidgetShell({
       aria-label={label}
       aria-describedby={label ? bodyId : undefined}
       className={cn(
-        'flex w-full flex-col rounded-panel text-left',
-        variant === 'glass'
-          ? 'glass hover:bg-glass-hover'
-          : 'border border-line bg-surface shadow-soft focus-visible:outline-2 focus-visible:outline-offset-2',
-        'transition-shadow duration-150 hover:shadow-lift',
+        'relative flex w-full flex-col rounded-panel text-left transition-shadow duration-150 hover:shadow-lift',
+        variant === 'glass' ? 'glass hover:bg-glass-hover' : 'border border-line bg-surface shadow-soft',
+        // The accent band: an inset shadow on a layer of its own, not a thick top
+        // border — it follows the corner radius instead of tapering into the
+        // sides, and leaves the frame's own shadow (and glass's focus ring) alone.
+        "before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] before:content-['']",
+        'before:shadow-[inset_0_3px_0_var(--accent)]',
         className,
       )}
-      style={{ borderTopColor: accent, borderTopWidth: 3 }}
+      style={{ '--accent': accent } as CSSProperties}
     >
       <span className="flex items-center gap-2 px-4 pt-3 pb-2">
         <span className="flex size-6 items-center justify-center rounded-md" style={{ color: accent }}>
