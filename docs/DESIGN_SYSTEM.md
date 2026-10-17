@@ -70,7 +70,47 @@ warm-light (paper by day) and warm-dark (the same study after sundown —
 near-black warm browns, cream ink, accents lifted for contrast). The theme
 controller (`src/core/theme/`) applies light / dark / auto (system) /
 daylight (by the clock) via `<html data-theme>`. Components must style
-through tokens only, so both themes come for free.
+through tokens only, so both themes come for free. The `dark:` variant
+follows `data-theme` (not the OS), for the rare case a token can't carry
+the difference.
+
+### Tokens and their rules
+
+Contrast below is measured (WCAG ratio, light / dark), not estimated.
+
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `--color-ink` | `#32291e` | `#ece3d3` | Body text, titles. |
+| `--color-ink-soft` | `#70634f` | `#a49481` | Secondary text, icons at rest. 5.2 / 6.2:1 on canvas. |
+| `--color-ink-faint` | `#786a55` | `#9a8a77` | The third tier: dates, hints, placeholders, "Loading…". 4.7 / 5.5:1 on canvas, 5.2 / 5.0:1 on surface. |
+| `--color-focus` | `#9a6a10` | `#e0b257` | The keyboard ring (a warm lamp amber). 4.2 / 9.3:1 on canvas. |
+| `--color-danger` | `#b3412f` | `#e8867a` | Overdue, errors, delete-for-good. 5.6 / 6.5:1 as text on surface. |
+| `--color-success` | `#3b7a52` | `#63b283` | Done, saved, connected. 5.1 / 6.6:1 as text on surface. |
+| `--color-scrim` | `rgb(36 27 17 / .38)` | `rgb(0 0 0 / .6)` | Behind a dialog: the page dimmed warm, never grey. |
+| `--text-2xs` | 11px / 16px | | The smallest text there is. |
+
+- **Three ink tiers, no faded text.** Text is `text-ink`, `text-ink-soft`
+  or `text-ink-faint`, nothing else. Never fade text with an alpha step
+  (`text-ink-soft/70` is 3.0:1, `/60` is 2.5:1, both under AA); take the
+  next tier down instead. Alpha belongs to fills and lines, not to words.
+  (Some module code still carries the old alpha steps while it is
+  migrated; don't add new ones.)
+- **Danger and success are status, accents are identity.** A module's
+  accent says "this is Tasks", never "this is wrong" or "this is fine".
+  Overdue, failed and destructive things use `danger`; done, connected
+  and OK use `success`. As fills both carry `text-surface` (5.6 / 6.5:1
+  and 5.1 / 6.6:1).
+- **The 11px floor.** Nothing is set smaller than `text-2xs` — no
+  `text-[9px]` or `text-[10px]`, not in a calendar cell, not in a ring.
+- **One focus ring.** `:focus-visible` draws a 2px `--color-focus`
+  outline 2px out, everywhere (`@layer base` in `index.css`); components
+  don't add their own. Fields show focus as an amber border with a soft
+  3px halo of it instead (`fieldFocus` in `design/components/field.ts`),
+  and so do the borderless fields built on it (`TitleField`). Glass draws
+  its own two-tone ring, and the room's chrome rings in the night amber
+  whatever the theme (a dialog over the room is paper again and takes
+  the theme's). Something that clips its children (a scrolling tab row)
+  pulls the ring inside with `focus-visible:-outline-offset-2`.
 
 ### Suggested Module Accents
 
@@ -89,24 +129,30 @@ Module accents should be used for:
 - badges
 - highlights
 - widget accents
+- a selected segment or an on toggle inside that module
 
-Not for full-screen color flooding.
+Not for full-screen color flooding, and never as a status colour (see
+danger and success above).
 
 ## Typography
 
-Use one primary sans-serif for core UI.
+One sans-serif (`--font-sans`) for the working UI: labels, body, fields,
+buttons. A serif display face (`--font-display`, Iowan Old Style or
+Palatino) is the study's voice, kept for the things that name a page:
 
-Possible second style only for light display use in room elements such as:
+- **Page titles** — `SectionHeader level="page"`: an `<h1>` at 1.75rem,
+  normal weight, tight leading, with the module's icon before it in its
+  accent on a module page. One per page (a module's page in the hub,
+  Home, Settings).
+- **Section titles** — `SectionHeader` (default `level="section"`): an
+  `<h2>`, `text-base` semibold sans, with a `text-xs` description. Panels
+  and parts of a page use this; it never competes with the page title.
+- **The standalone header** (the module's name, `text-xl`), **dialog
+  titles** (`Modal`), **detail-page titles** (`TitleField`), posters
+  (a goal, a quote) and the MyRoom wordmark.
 
-- wall labels
-- posters
-- decorative headings
-
-Keep:
-
-- body text consistent
-- labels readable
-- hierarchy clear
+Body text stays `text-sm`, metadata `text-xs`, and `text-2xs` (11px) is
+the floor.
 
 ## Layout and Spacing
 
@@ -149,19 +195,22 @@ that, defined in `src/styles/index.css`:
   `--color-glass-well`, `--shadow-glass`.
 - **`glass` utility** — the tint, rim and shadow plus
   `backdrop-filter: blur(18px) saturate(1.35)`, and it re-points
-  `--color-ink`, `--color-ink-soft`, `--color-line`, `--color-surface-2`
-  and the seven module accents to glass values, so a module's widget
-  dropped on glass re-skins without knowing (the overlay materials'
-  technique). `WidgetShell` takes `variant="glass"`.
+  `--color-ink`, `--color-ink-soft`, `--color-line`, `--color-surface-2`,
+  `--color-danger`, `--color-success`, `--color-focus` and the seven
+  module accents to glass values, so a module's widget dropped on glass
+  re-skins without knowing (the overlay materials' technique).
+  `--color-ink-faint` maps to the glass `ink-soft`: there is no faint
+  tier on glass. `WidgetShell` takes `variant="glass"`.
 - **Readable without blur.** Blur isn't always there: over the desktop
   app's see-through layer the picture is drawn by Windows outside the
   page, so nothing exists for `backdrop-filter` to blur. There
   (`:root[data-backdrop='see-through']`) the tint rises to 82%. Measured
   at the 70% tint over the worst photo (pure black under light glass,
   pure white under dark), no blur: ink 6.7:1 light / 5.6:1 dark, and
-  full-strength `ink-soft` 4.8:1 / 4.7:1. Faded secondary text
-  (`text-ink-soft/70`, `/80`) would fall to 2.8–3.6:1, so inside glass
-  it shows at full strength. Module accents are drawn toward the glass
+  full-strength `ink-soft` 4.8:1 / 4.7:1. Fainter text would fall to
+  2.8–3.6:1, so inside glass `ink-faint` is `ink-soft` and any leftover
+  alpha step (`text-ink-soft/70`) shows at full strength. Module accents
+  and danger/success are drawn toward the glass
   ink (`color-mix` in oklab: 55% accent light, 60% dark), which lifts an
   accent-coloured line such as Tasks' "2 overdue" from 1.9–3.0:1 to
   3.3–4.0:1 there and to 4.6:1 or better at the 82% tint — enough for a
@@ -213,6 +262,107 @@ Never blocking.
 
 ## Shared Component Expectations
 
+Everything below comes from `@/design/components` unless it says
+otherwise. `cn()` only joins class names — it doesn't merge them — so a
+`className` that sets the same property as a component's own class (a
+second text colour, another padding) doesn't reliably win. Use the
+component's props for its look; `className` is for layout (width,
+margin, placement).
+
+### Which component for what
+
+- **`Button`** — `variant`: `primary` (the one main action), `subtle`
+  (default), `ghost` (quiet secondary), `danger` (delete for good).
+  `size`: `md` (38px, the height of the fields beside it) or `sm` (34px).
+  A disabled primary or danger rests as a quiet warm well, never a faded
+  slab. `done` is the success confirmation after an action ("✓ Captured",
+  "✓ Added"): the success fill at full strength, never drawn as disabled
+  — pass `disabled={!done && !text.trim()}` and `done={flash}`. Labels
+  don't wrap.
+- **`IconButton`** — every icon-only control. `label` (required) is its
+  name and its tooltip. `size`: `md` (36px, headers and toolbars,
+  default) or `sm` (32px, card and row actions); both grow to 44 / 40px
+  on touch screens. `tone="danger"` for delete-for-good (danger on
+  hover). `active` + `accent` for an on toggle — starred, favourited,
+  pinned — drawn in the module's accent (say the state in `label` or
+  `aria-pressed`). `tipAlign="end"` at a right edge.
+- **`Input`, `Textarea`, `Select`, `SearchInput`** — the boxed fields;
+  one focus look (amber border and halo), `ink-faint` placeholders, a
+  quiet well when disabled. `SearchInput` draws its own clear button
+  (the browser's blue one is hidden): clearing fires `onChange` with an
+  empty value, so the caller's handler needs nothing new; `onClear` is
+  for more (resetting filters with the search). `Select`'s `tone="dark"`
+  is for the room's night chrome.
+- **`TitleField`** — the title of a detail page: the display face, no
+  box until hovered or focused, growing with its text so a long thought
+  shows whole. `size`: `lg` (an item: an idea, a task) or `xl` (a
+  poster: a goal, a quote). `align`: `left` or `center`. Enter never
+  adds a line (pasted line breaks become spaces); it calls `onEnter`.
+  `aria-label` is required — the title has no visible label.
+- **`DetailToolbar`** — the one header row of every detail and editor
+  page: `backTo` / `backLabel` (a real link with a 36px hit area),
+  `actions`, `notice` (the `DraftNotice`, in flow — never absolutely
+  placed over the panel below) and `primary` (Save). It lays itself out
+  by its own width, so a phone and a 600px room overlay get the narrow
+  arrangement, where the notice takes a line of its own. On a phone,
+  secondary actions show icons only: put each label in
+  `<span className="hidden sm:inline">` and give the button `aria-label`
+  and `data-tip`; Save stays labelled.
+- **`SectionHeader`** — a title, description and actions (see
+  Typography for `level`). The actions keep the top-right corner at every
+  width; the title block wraps instead.
+- **`Tabs`** — a module's sections. One Tab stop, ←/→ select. A row too
+  wide for its box (a phone) scrolls sideways, keeps the active tab in
+  view and fades at the right while there is more — it never wraps and
+  never widens the page.
+- **`SegmentedControl`** — one choice of a few, all in view (a status, a
+  scope). A radiogroup: one Tab stop, the arrow keys move and choose.
+  The selected segment is the `accent` mixed into the paper with an
+  inset ring of it and ink text, legible in both themes. Use it instead
+  of a row of hand-styled buttons. `fill` stretches it to the full width.
+- **`Switch`** — an on/off setting that applies at once, in place of a
+  raw checkbox. `accent` colours the on track (ink without one). Inside a
+  `SettingRow as="label"` the row names it and the whole row toggles it;
+  alone it needs `label`.
+- **`SettingRow`** — one setting: `label` and `description` on the left,
+  the control (children) on the right, right-aligned and vertically
+  centred however long the description runs; the control drops under the
+  text on a phone. `as="label"` (for a `Switch`) makes the whole row the
+  hit area and keeps the switch beside the text on phones too; `htmlFor`
+  names a field control otherwise. Put `divide-y divide-line` on the
+  panel that stacks them.
+- **`ColorSwatches`** — pick a colour from a palette: a radiogroup of
+  round swatches, the selected one ringed in its own colour. A current
+  colour outside the palette (a built-in, an old choice) is shown first,
+  so the selection never disappears. `nameOf` gives swatches names
+  (their label and tip).
+- **`LoadingState`** — the one "Loading…" line (`role="status"`,
+  `ink-faint`). It appears only once loading has taken 250ms, so a local
+  load never flashes it (reduced motion shows it at once). Pair it with
+  `keepPrevious` on list loads so a refresh never blanks the list.
+- **`EmptyState`**, **`Panel`**, **`Card`**, **`Tag`**, **`TagInput`**,
+  **`ProgressBar`** / **`ProgressRing`** (their track is the line colour,
+  so an empty bar still shows on a card), **`WidgetShell`** (the accent
+  band is an inset shadow that follows the radius), **`ReorderGrip`**
+  (a 32×24 hit area, 44px on touch, around a 16px icon).
+- **`Modal`** — a dialog over everything: a warm scrim with a little
+  blur, top-aligned on phones (the keyboard rises over the lower half)
+  and centred from `sm`, scrolling when taller than the screen, a visible
+  edge in dark, the title in the display face.
+- **Confirms, notices, toasts** (`@/design/dialogs`, `@/design/toasts`):
+  `confirmAction` asks before something that can't be undone —
+  `tone: 'danger'` draws its button in the danger colour, for every
+  delete-for-good. `showNotice` tells something that needs an OK (a
+  failed import). `showToast({ message, action?: { label, run },
+  duration? })` confirms something that already happened and can be
+  undone — "Archived · Undo", "Completed · Undo", "Added to Tasks ·
+  Open": a pill at the bottom centre, above everything (room overlays,
+  clear mode, dialogs), at most three, gone after 5s and held while the
+  pointer or focus is on it. Prefer a toast with Undo over a confirm for
+  anything reversible.
+
+### Also shared
+
 All modules should prefer shared components for:
 
 - buttons
@@ -233,7 +383,9 @@ All modules should prefer shared components for:
   through `data-tip="…"` (`IconButton` does this from its label). The
   tooltip is drawn in the page (`[data-tip]` in `src/styles/index.css`),
   never with the `title` attribute — native tooltips are separate windows
-  that don't surface inside the desktop wallpaper layer.
+  that don't surface inside the desktop wallpaper layer. A hidden tip
+  takes no room (it would widen a phone page), and touch screens show
+  none at all: there an icon must say enough on its own.
 - key caps: `Kbd` for one key, `KbdCombo` for a combo in the platform's
   words (`mod+k` reads Ctrl K, ⌘ K on a Mac); in a tooltip or placeholder,
   `comboText()` from `@/design/keyboard`
@@ -310,6 +462,9 @@ nothing adds its own `keydown` listener to the window. The rules:
 on open (an `autoFocus` field keeps it, else the body's first control),
 Tab and Shift+Tab stay inside, and focus returns where it was on close.
 `Tabs` is one Tab stop; ←/→ move and select, Home/End jump to the ends.
+`SegmentedControl` and `ColorSwatches` are radiogroups that work the
+same way (all four arrows, Home/End; `rovingNext` in `design/roving.ts`
+for any new group).
 
 ## Widget Design Rules
 
@@ -358,8 +513,13 @@ Standalone modules may lean slightly more into module identity, but must still u
 
 Always support:
 
-- readable contrast
-- large enough tap targets
+- readable contrast: text 4.5:1 on its background (the three ink tiers
+  are tuned for it), icons and focus rings 3:1; no alpha-faded text
+- large enough tap targets: 32px or more for row actions, 44px on touch
+  screens (`pointer-coarse:`) — enlarge the hit area, not the icon
+- a visible keyboard focus on everything focusable (the amber ring)
 - keyboard access everywhere it matters (see Keyboard above)
-- reduced motion option later
+- reduced motion (the OS setting, or the host's `data-motion='reduced'`)
 - a non-room path to every important feature
+- nothing that widens a phone page: rows scroll or wrap inside
+  themselves, and hidden tooltips take no room
