@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import { DialogHost } from '@/design/components/DialogHost'
+import { ToastHost } from '@/design/components/ToastHost'
 import { useKeyboardDispatcher } from '@/design/keyboard'
 import { useCelebrationsController } from '../settings/celebrations'
 import { useModuleVisibilityController } from '../settings/moduleVisibility'
@@ -37,6 +38,7 @@ export function RuntimeProvider({ shell, children }: { shell: ShellKind; childre
       <WallpaperFrame shell={shell}>{children}</WallpaperFrame>
       <HostContextMenu />
       <DialogHost />
+      <ToastHost />
     </Context.Provider>
   )
 }

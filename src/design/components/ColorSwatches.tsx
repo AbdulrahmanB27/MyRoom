@@ -1,0 +1,73 @@
+import { useRef, type KeyboardEvent } from 'react'
+import { cn } from '../cn'
+import { rovingNext } from '../roving'
+
+export interface ColorSwatchesProps {
+  /** The palette, as CSS colours. */
+  colors: string[]
+  value: string
+  onChange: (color: string) => void
+  /** The group's name, e.g. 'Colour'. */
+  label: string
+  /** A swatch's name, for its label and tip ('Sage'); the colour value without one. */
+  nameOf?: (color: string) => string
+  className?: string
+}
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/**
+ * Pick a colour from a palette: a radiogroup of round swatches (one Tab stop,
+ * arrows move and choose). The selected one wears a ring in its own colour.
+ * A current colour that isn't in the palette (a built-in, an old choice) is
+ * shown first, so the selection is never invisible.
+ */
+export function ColorSwatches({ colors, value, onChange, label, nameOf, className }: ColorSwatchesProps) {
+  const refs = useRef<Array<HTMLButtonElement | null>>([])
+  const palette = !value || colors.some((color) => same(color, value)) ? colors : [value, ...colors]
+  const selectedIndex = palette.findIndex((color) => same(color, value))
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    const focused = refs.current.findIndex((button) => button === event.target)
+    const next = rovingNext(event.key, focused >= 0 ? focused : Math.max(0, selectedIndex), palette.length)
+    if (next === undefined) return
+    event.preventDefault()
+    refs.current[next]?.focus()
+    onChange(palette[next])
+  }
+
+  return (
+    <div role="radiogroup" aria-label={label} onKeyDown={onKeyDown} className={cn('flex flex-wrap items-center gap-2', className)}>
+      {palette.map((color, index) => {
+        const selected = index === selectedIndex
+        const name = nameOf?.(color) ?? color
+        return (
+          <button
+            // Keyed by colour, not position: picking a palette colour drops the
+            // prepended one, and the focused swatch must stay the same element.
+            key={color}
+            ref={(element) => {
+              refs.current[index] = element
+            }}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            aria-label={name}
+            data-tip={nameOf ? name : undefined}
+            tabIndex={selected || (selectedIndex < 0 && index === 0) ? 0 : -1}
+            onClick={() => onChange(color)}
+            className={cn(
+              // A faint inner edge keeps pale swatches visible on paper.
+              'size-6 shrink-0 rounded-full inset-ring inset-ring-ink/15 transition-transform duration-150 pointer-coarse:size-8',
+              'focus-visible:outline-offset-4',
+              selected ? 'ring-2 ring-offset-2 ring-offset-surface' : 'hover:scale-110',
+            )}
+            // The ring takes currentColor: the swatch's own.
+            style={{ backgroundColor: color, color }}
+          />
+        )
+      })}
+    </div>
+  )
+}
