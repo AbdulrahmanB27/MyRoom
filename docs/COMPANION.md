@@ -640,6 +640,21 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   its own private copy of that key — still found it. To see the entry as
   Windows does, read it from a process started outside that shell (for
   example through WMI, `Win32_Process.Create`).
+  **Since 0.1.12 a Task Scheduler task starts it at sign-in** too: the
+  Run entry alone started MyRoom almost five minutes after signing in
+  (2026-10-17) — Explorer holds its startup list back a couple of
+  minutes after boot, then starts each entry in turn, waiting up to 30 s
+  for each to settle, and MyRoom came after the machine's audio, vendor
+  and update helpers. The task (`MyRoom` in Task Scheduler's root, a
+  log-on trigger for this user, interactive, normal priority, on battery
+  too, no time limit) starts it within seconds, outside that queue; a
+  standard user may make one for themselves. It is written afresh with
+  the Run entry at every start while Start with Windows is on (re-pointed
+  at this copy), removed when the tray's tick goes off or the entry is
+  switched off in Task Manager or Settings (the task is not theirs to
+  show), and by the uninstaller (`windows/hooks.nsh`). The Run entry
+  stays: it is what those switches act on, and its later start is turned
+  away by the single-instance guard.
 - **Power.** Tray → **Performance** holds the Wallpaper Engine knobs
   that matter for a web page, each remembered in `companion.json`
   (`wallpaperPower`):
@@ -699,9 +714,12 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
     re-attach happens before anyone uncovers it. Until 0.1.11 only a
     screen look 2 s after being uncovered could tell, and the owner, with
     windows maximized for hours, glanced at the desktop for less than
-    that: the black stayed. (The capture runs on a thread of its own and
-    is waited for 3 s at most — it asks the main thread.
-    `MYROOM_COVERED_LOOK_SECS` makes it look that often, a diagnostic.)
+    that: the black stayed. Since 0.1.12 a covered layer is also looked at
+    that way every 10 minutes, and when its GPU process goes while
+    covered — a frame can go without a standby to show for it. (The
+    capture runs on a thread of its own and is waited for 3 s at most — it
+    asks the main thread. `MYROOM_COVERED_LOOK_SECS` makes it look that
+    often and log every look, a diagnostic.)
     (Until 0.1.9 the re-attach
     itself could crash the app — see "One rule for WebView2's callbacks"
     below.)

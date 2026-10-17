@@ -924,6 +924,9 @@ Fixed; `npm run check:lock` before every tag.
 - [x] (0.1.10) Later on a task whose date has arrived clears the date
 - [x] (0.1.11) Black after sleep behind maximized windows: a covered layer
   is looked at through its own window after a wake (tasks/lessons.md)
+- [x] (0.1.12) Started almost 5 min after sign-in (Explorer's startup
+  queue): a Task Scheduler log-on task starts it within seconds. Covered
+  layers also looked at every 10 min and after a GPU-process loss
 - Verified live on two throwaway companions (scratch data): calendar
   countdown and card, Today dates, My order by keyboard and by pointer
   drag, the in-page delete dialog (Escape keeps, Delete deletes), merge

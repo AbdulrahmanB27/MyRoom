@@ -369,6 +369,123 @@ fn is_development_build() -> bool {
     std::env::current_exe().is_ok_and(|exe| exe.components().any(|part| part.as_os_str() == "target"))
 }
 
+// ---- starting at sign-in ----------------------------------------------------
+// The Run entry alone started MyRoom almost five minutes after sign-in
+// (2026-10-17): Explorer holds its startup list back for a couple of minutes
+// after boot, then starts each entry in turn and waits up to 30 s for it to
+// settle — the machine's audio, vendor and update helpers all came first. A
+// Task Scheduler task with a log-on trigger for this user starts within
+// seconds of signing in, outside that queue; a standard user may make one
+// for themselves (no administrator). The Run entry stays: it is what Task
+// Manager's and Settings' startup switches act on (and the single-instance
+// guard turns its later start away quietly), and switched off there, the
+// task goes too. The uninstaller removes it (`windows/hooks.nsh`).
+
+/// The task's name in Task Scheduler's root folder.
+const LOGIN_TASK: &str = "MyRoom";
+
+/// The task for this executable, as Task Scheduler's XML: at this user's
+/// sign-in, interactive, normal priority, on battery too, never stopped
+/// for running long, one copy at a time.
+fn login_task_xml(exe: &str, user: &str) -> String {
+    let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let (exe, user) = (escape(exe), escape(user));
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Author>MyRoom</Author>
+    <Description>Starts MyRoom as soon as you sign in. Made by MyRoom; switch it off with Start with Windows in MyRoom's tray menu.</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <UserId>{user}</UserId>
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>{user}</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>false</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>5</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{exe}</Command>
+      <Arguments>{QUIET_START}</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"#
+    )
+}
+
+/// `schtasks` with these arguments, no console flashing up: whether it succeeded, and what it said.
+fn schtasks(args: &[&str]) -> (bool, String) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    match std::process::Command::new("schtasks").args(args).creation_flags(CREATE_NO_WINDOW).output() {
+        Ok(output) => {
+            let said = String::from_utf8_lossy(if output.status.success() { &output.stdout } else { &output.stderr }).trim().to_string();
+            (output.status.success(), said)
+        }
+        Err(error) => (false, error.to_string()),
+    }
+}
+
+/// Make (or re-point) the sign-in task at this executable. Written afresh
+/// at every start while Start with Windows is on, like the Run entry.
+fn ensure_login_task() {
+    let (Ok(exe), Ok(user)) = (std::env::current_exe(), std::env::var("USERNAME")) else { return };
+    let user = match std::env::var("USERDOMAIN") {
+        Ok(domain) if !domain.is_empty() => format!("{domain}\\{user}"),
+        _ => user,
+    };
+    let xml = login_task_xml(&exe.display().to_string(), &user);
+    let file = std::env::temp_dir().join(format!("myroom-login-task-{}.xml", std::process::id()));
+    // UTF-16 with its byte-order mark, as the XML says.
+    let bytes: Vec<u8> = [0xFEFFu16].into_iter().chain(xml.encode_utf16()).flat_map(u16::to_le_bytes).collect();
+    if let Err(error) = std::fs::write(&file, bytes) {
+        wallpaper::log(&format!("sign-in task: could not write its definition ({error})"));
+        return;
+    }
+    let path = file.display().to_string();
+    let (made, said) = schtasks(&["/Create", "/TN", LOGIN_TASK, "/XML", &path, "/F"]);
+    let _ = std::fs::remove_file(&file);
+    if !made {
+        wallpaper::log(&format!("sign-in task: not made ({said}); the Run entry still starts MyRoom, later"));
+    }
+}
+
+/// Remove the sign-in task, if there is one.
+fn remove_login_task() {
+    let (exists, _) = schtasks(&["/Query", "/TN", LOGIN_TASK]);
+    if exists {
+        let (removed, said) = schtasks(&["/Delete", "/TN", LOGIN_TASK, "/F"]);
+        wallpaper::log(&if removed { "sign-in task removed".to_string() } else { format!("sign-in task: not removed ({said})") });
+    }
+}
+
 fn main() {
     // The app has no console and a panic on the main thread ends it without
     // a crash report: twice MyRoom was simply gone, with nothing to say why.
@@ -447,12 +564,18 @@ fn main() {
                     if wish && login_entry.switched_off() {
                         // Switched off in Task Manager or Settings: left as it is, and not
                         // taken for the wish — switched on there again, it is looked after.
+                        // The sign-in task is not theirs to see: it goes with it.
                         wallpaper::log("Start with Windows is switched off in Task Manager or Settings: left off");
+                        remove_login_task();
                     } else if wish {
                         if login_entry.run.is_none() {
                             wallpaper::log("no login entry, and Start with Windows is on: writing it");
                         }
                         enable_login_entry(app);
+                        // Off the main thread: schtasks takes a moment, the tray need not wait.
+                        std::thread::spawn(ensure_login_task);
+                    } else {
+                        std::thread::spawn(remove_login_task);
                     }
                     if store.setting(AUTOSTART_SETTING).is_none() {
                         store.set_setting(AUTOSTART_SETTING, serde_json::Value::Bool(wish));
@@ -567,8 +690,10 @@ fn main() {
                         if on {
                             let _ = manager.enable();
                             quote_login_entry(&app.package_info().name); // as `enable_login_entry`
+                            std::thread::spawn(ensure_login_task);
                         } else {
                             let _ = manager.disable();
+                            std::thread::spawn(remove_login_task);
                         }
                         if let Some(store) = app.try_state::<Arc<server::Store>>() {
                             store.set_setting(AUTOSTART_SETTING, serde_json::Value::Bool(on));
@@ -788,5 +913,17 @@ mod tests {
         let none = LoginEntry { run: None, approved: None };
         assert_eq!(none.describe(), "run=none approved=none");
         assert!(!none.switched_off());
+    }
+
+    #[test]
+    fn the_sign_in_task_starts_this_copy_quietly_for_this_user_and_never_stops_it() {
+        let xml = login_task_xml(r"C:\Users\A&B\AppData\Local\MyRoom\myroom-desktop.exe", r"LAPTOP\abody");
+        assert!(xml.contains(r"<Command>C:\Users\A&amp;B\AppData\Local\MyRoom\myroom-desktop.exe</Command>"), "{xml}");
+        assert!(xml.contains("<Arguments>--autostart</Arguments>"));
+        assert!(xml.contains(r"<UserId>LAPTOP\abody</UserId>"));
+        assert!(xml.contains("<LogonType>InteractiveToken</LogonType>"));
+        assert!(xml.contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"));
+        assert!(xml.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"));
+        assert!(xml.contains("<Priority>5</Priority>"));
     }
 }

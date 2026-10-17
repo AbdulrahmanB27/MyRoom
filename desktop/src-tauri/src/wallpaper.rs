@@ -370,12 +370,19 @@ const REATTACH_QUIET: Duration = Duration::from_secs(10 * 60);
 /// on), and the capture waited for at most `CAPTURE_TIMEOUT`.
 const COVERED_LOOK_AFTER: Duration = Duration::from_secs(3);
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(3);
+/// And while it stays covered, every so often: a frame can go without a
+/// standby to show for it (a graphics driver resetting, Windows Update).
+const COVERED_LOOK_EVERY: Duration = Duration::from_secs(10 * 60);
 
-/// MYROOM_COVERED_LOOK_SECS also looks at every covered layer through its
-/// window that often — a diagnostic, like MYROOM_DEEP_AFTER_SECS, for
-/// watching `sample_window` at work without a standby.
-fn covered_look_every() -> Option<Duration> {
+/// MYROOM_COVERED_LOOK_SECS looks at every covered layer through its window
+/// that often instead, and logs every such look — a diagnostic, like
+/// MYROOM_DEEP_AFTER_SECS, for watching `sample_window` at work.
+fn covered_look_diagnostic() -> Option<Duration> {
     std::env::var("MYROOM_COVERED_LOOK_SECS").ok().and_then(|v| v.parse().ok()).map(Duration::from_secs)
+}
+
+fn covered_look_every() -> Duration {
+    covered_look_diagnostic().unwrap_or(COVERED_LOOK_EVERY)
 }
 
 /// MYROOM_DEEP_AFTER_SECS overrides the deep-suspend delay — a diagnostic,
@@ -1485,7 +1492,10 @@ fn power_tick(generation: u32, ticks: &mut Ticks) -> Option<Vec<Probe>> {
         // desktop shorter than `CHECK_AFTER_RESUME` never got a look — the
         // black stayed (2026-10-15). Uncovered first, the look after
         // resuming does it instead.
-        if awake || display_back || covered_look_every().is_some_and(|every| layer.covered_looked_at.elapsed() >= every) {
+        // Its GPU process gone while covered is the same worry (the bit stays
+        // for the look after resuming to take); so is a long time unlooked-at.
+        let gpu_gone = FRAME_LOST.load(Ordering::SeqCst) & (1u64 << (index % 64)) != 0;
+        if awake || display_back || (pause && gpu_gone) || layer.covered_looked_at.elapsed() >= covered_look_every() {
             layer.covered_look_owed = true;
         }
         if !pause {
@@ -1503,10 +1513,16 @@ fn power_tick(generation: u32, ticks: &mut Ticks) -> Option<Vec<Probe>> {
                         index,
                         hwnd: layer.hwnd,
                         rect: layer.rect,
-                        why: if layer.slept { Check::Awake } else { Check::Routine },
+                        why: if layer.slept {
+                            Check::Awake
+                        } else if gpu_gone {
+                            Check::GpuLost
+                        } else {
+                            Check::Routine
+                        },
                         repair: layer.repair,
                         video,
-                        frame_lost: layer.frame_lost,
+                        frame_lost: layer.frame_lost || gpu_gone,
                         covered: true,
                     });
                 }
@@ -2269,9 +2285,10 @@ fn after_looks(generation: u32, looks: Vec<Look>) -> bool {
             log(&format!("{label}: inside its window: {tree}"));
         }
         // A routine look that finds what the last one did, and does
-        // nothing about it, is not news (a look through a covered window,
-        // rare, always is).
-        let news = probe.why != Check::Routine || probe.covered || step.is_some() || (finding != Finding::Unknown && finding != layer.seen);
+        // nothing about it, is not news (under MYROOM_COVERED_LOOK_SECS, a
+        // look through a covered window always is).
+        let watched = probe.covered && covered_look_diagnostic().is_some();
+        let news = probe.why != Check::Routine || watched || step.is_some() || (finding != Finding::Unknown && finding != layer.seen);
         if news {
             let place = if probe.covered { "in its window while covered" } else { "on screen" };
             log(&format!("{label}: {place} {}: {}", probe.why.describe(), describe_look(verdict, finding)));
