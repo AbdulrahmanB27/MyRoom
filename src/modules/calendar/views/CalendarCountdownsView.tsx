@@ -57,17 +57,21 @@ export function CalendarCountdownsView() {
   }
 
   const featured = overview.countdowns.find((countdown) => countdown.event.id === overview.featuredId)
-  const why = featured && overview.pinnedId === featured.event.id ? ' (pinned)' : ' — the nearest'
+  // The row's tag says which one is on the card; its tip says why.
+  const why =
+    featured && overview.pinnedId === featured.event.id
+      ? 'Pinned to the Calendar card'
+      : 'On the Calendar card as the nearest — pin another to show it instead'
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-ink-soft">
-          {featured
-            ? `On the Calendar card: ${featured.event.title}${why}`
-            : 'Every countdown here has passed — the Calendar card waits for the next one.'}
-        </p>
-        <Button size="sm" variant="ghost" onClick={newCountdown}>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {!featured && (
+          <p className="mr-auto text-xs text-ink-faint">
+            Every countdown here has passed — the Calendar card waits for the next one.
+          </p>
+        )}
+        <Button size="sm" variant="ghost" onClick={newCountdown} className="-mr-3">
           <Plus className="size-4" /> New countdown
         </Button>
       </div>
@@ -99,9 +103,9 @@ export function CalendarCountdownsView() {
                   <span className="flex items-center gap-2">
                     <span className="truncate text-sm font-medium text-ink">{event.title}</span>
                     {event.id === overview.featuredId && (
-                      <Tag accent="var(--color-calendar)" className="shrink-0">
-                        On the card
-                      </Tag>
+                      <span data-tip={why} className="shrink-0">
+                        <Tag accent="var(--color-calendar)">On the card</Tag>
+                      </span>
                     )}
                   </span>
                   <span className="block truncate text-xs text-ink-faint">

@@ -30,6 +30,18 @@ the idea was deferred through V1.
   yesterday" and "Fill from ideal" land on empty cells only, so a
   normal day is one fill plus a few corrections. Explicit paint always
   wins over any auto-fill.
+- **Painting works for every hand** (`components/HourPaintColumn.tsx`).
+  A mouse paints from the press, and a drag fills every hour it crosses
+  however fast it moves (pointer events skip rows). A finger scrolls the
+  page as usual: a tap paints one hour, a press held still for a moment
+  (200 ms, under 8 px of drift) starts a stroke and the page holds still
+  for it. The keyboard gets one Tab stop per column: ↑/↓ (Home/End)
+  move, Shift extends a range, Enter or Space paints it with the current
+  brush, Escape lets go. A whole stroke is one write.
+- **The grid is quiet.** Empty hours are plain wells (a day still to
+  come draws nothing), a run of one category is one block rounded at its
+  ends — named in its first hour on the Day and Ideal columns — and the
+  current hour is a small tick in the module's colour by its label.
 - **Categories are few, colored buckets** (user-managed, archive keeps
   history). Sleep is a built-in category (`system: 'sleep'`) that can
   be recolored but never removed.
@@ -47,11 +59,11 @@ the idea was deferred through V1.
 
 | View | Path | What it does |
 | --- | --- | --- |
-| Day | `''` + `day/:date` | Paint column, brush palette, fill helpers, sleep panel. Past days fully editable. |
-| Week | `week` | 7×24 read-only grid; click a day to open it. Weeks start Monday. |
-| Ideal | `ideal` | Paint the weekday and weekend templates side by side. |
-| Balance | `balance` | Actual vs ideal bars per category, coverage, avg sleep. |
-| Categories | `categories` | Rename, recolor, archive/restore, add. |
+| Day | `''` + `day/:date` | Paint column, brush palette, then one panel with the fill helpers and sleep. On a phone the palette comes first and sticks to the top while the hours scroll under it. Past days fully editable. |
+| Week | `week` | 7×24 read-only grid; click a day to open it. Weeks start Monday. All seven days fit a phone (narrow cells, a letter and a date per day). |
+| Ideal | `ideal` | Paint the weekday and weekend templates side by side, full width. |
+| Balance | `balance` | The last 7 days: actual vs ideal bars per category, coverage, avg sleep. With no ideal painted yet, just the hours and a line pointing to Ideal. |
+| Categories | `categories` | Add, rename, recolor (the shared swatches; Sleep's own colour shows as chosen), archive with an undo, restore. |
 
 ## Data
 

@@ -24,10 +24,11 @@ export function ScheduleBalanceView() {
   const hasIdeal = rows.some((row) => row.idealHours > 0)
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
+      {/* Titled by its span — the tab already says Balance. */}
       <SectionHeader
-        title="Balance"
-        description={`Last 7 days · ${balance.coveragePct}% of hours logged${
+        title="Last 7 days"
+        description={`${balance.coveragePct}% of hours logged${
           balance.avgSleepMinutes !== undefined ? ` · ${formatHours(balance.avgSleepMinutes)} avg sleep` : ''
         }`}
       />
@@ -40,7 +41,7 @@ export function ScheduleBalanceView() {
           description="Paint a few days and sketch your ideal — the gap between them lands here."
         />
       ) : (
-        <Panel className="space-y-4 p-4">
+        <Panel className="space-y-4">
           {!hasIdeal && (
             <p className="text-sm text-ink-soft">
               No ideal day yet —{' '}
@@ -58,13 +59,17 @@ export function ScheduleBalanceView() {
             return (
               <div key={category.id} className="space-y-1">
                 <div className="flex items-baseline justify-between gap-3 text-sm">
-                  <span className="flex min-w-0 items-center gap-1.5 font-medium">
+                  <span className="flex min-w-0 items-center gap-1.5 font-medium text-ink">
                     <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: category.color }} />
                     <span className="truncate">{category.name}</span>
                     {category.archived && <span className="text-xs font-normal text-ink-faint">(archived)</span>}
                   </span>
                   <span className="shrink-0 text-xs text-ink-soft tabular-nums">
-                    {hasIdeal ? `${actualHours}h of ${idealHours}h ideal` : `${actualHours}h`}
+                    {!hasIdeal
+                      ? `${actualHours}h`
+                      : idealHours > 0
+                        ? `${actualHours}h of ${idealHours}h ideal`
+                        : `${actualHours}h · not in your ideal`}
                     {idealHours > 0 && delta !== 0 && (
                       <span className={delta > 0 ? 'text-ink-faint' : undefined}>
                         {' '}

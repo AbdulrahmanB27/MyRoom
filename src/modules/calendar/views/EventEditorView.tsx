@@ -82,7 +82,7 @@ export function EventEditorView() {
       : ''
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <DetailToolbar
         backTo={backLink(base, back)}
         backLabel="Calendar"

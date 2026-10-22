@@ -50,7 +50,7 @@ export function ScheduleDayView() {
   const title = date === today ? 'Today' : formatDayLabel(date)
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <SectionHeader
         title={title}
         description={`${dayType === 'weekend' ? 'Weekend' : 'Weekday'} · ${loggedHours}h logged`}
@@ -73,7 +73,7 @@ export function ScheduleDayView() {
 
       {/* Wide: the column on the left, the brush and helpers beside it. A phone
           puts the brush first, stuck to the top while the hours scroll under it. */}
-      <div className="grid gap-4 md:grid-cols-[minmax(0,300px)_minmax(0,1fr)] md:grid-rows-[auto_auto_1fr] md:gap-5">
+      <div className="grid gap-4 md:grid-cols-[minmax(0,300px)_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-6">
         <BrushPanel
           categories={categories.filter((category) => !category.archived)}
           brush={brush}
@@ -85,13 +85,13 @@ export function ScheduleDayView() {
                 Drag over the hours. Empty cells are fine — an honest gap beats a guessed fill.
               </span>
               <span className="hidden pointer-coarse:inline">
-                Tap an hour, or hold a moment and drag. Empty cells are fine.
+                Tap an hour, or hold a moment and drag.
               </span>
             </>
           }
         />
 
-        <Panel className="self-start p-4 md:col-start-1 md:row-span-3 md:row-start-1">
+        <Panel className="self-start md:col-start-1 md:row-span-2 md:row-start-1">
           <HourPaintColumn
             slots={day.slots}
             categories={categories}
@@ -107,47 +107,47 @@ export function ScheduleDayView() {
           />
         </Panel>
 
-        <Panel className="space-y-3 p-4 md:col-start-2">
-          <span className="block text-xs font-medium text-ink-soft">Fill the gaps</span>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              data-tip="Paint this day's empty hours the way the day before went"
-              onClick={async () => {
-                await service.copyPreviousDay(date)
+        {/* The day's helpers share one panel: two short sections, a line between. */}
+        <Panel className="divide-y divide-line self-start px-0 py-0 md:col-start-2">
+          <section aria-label="Fill the gaps" className="space-y-3 p-5">
+            <span className="block text-xs font-medium text-ink-soft">Fill the gaps</span>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                data-tip="Paint this day's empty hours the way the day before went"
+                onClick={async () => {
+                  await service.copyPreviousDay(date)
+                  refresh()
+                }}
+              >
+                <CopyPlus className="size-4" /> Copy {date === today ? 'yesterday' : 'previous day'}
+              </Button>
+              <Button
+                size="sm"
+                data-tip="Paint this day's empty hours from your ideal day (the Ideal tab)"
+                onClick={async () => {
+                  await service.applyIdeal(date)
+                  refresh()
+                }}
+              >
+                <Sparkles className="size-4" /> Fill from ideal
+              </Button>
+            </div>
+            <p className="text-xs text-ink-faint">Both fill empty hours only — your paint always wins.</p>
+          </section>
+          <section aria-label="Sleep" className="space-y-3 p-5">
+            <span className="block text-xs font-medium text-ink-soft">Sleep</span>
+            <SleepPanel
+              sleepStart={day.sleepStart}
+              sleepEnd={day.sleepEnd}
+              sleepQuality={day.sleepQuality}
+              onSave={async (sleep) => {
+                await service.setSleep(date, sleep)
                 refresh()
               }}
-            >
-              <CopyPlus className="size-4" /> Copy {date === today ? 'yesterday' : 'previous day'}
-            </Button>
-            <Button
-              size="sm"
-              data-tip="Paint this day's empty hours from your ideal day (the Ideal tab)"
-              onClick={async () => {
-                await service.applyIdeal(date)
-                refresh()
-              }}
-            >
-              <Sparkles className="size-4" /> Fill from ideal
-            </Button>
-          </div>
-          <p className="text-xs text-ink-faint">Both land only on empty cells — your paint always wins.</p>
-        </Panel>
-
-        <Panel className="space-y-3 self-start p-4 md:col-start-2">
-          <span className="block text-xs font-medium text-ink-soft">Sleep</span>
-          <SleepPanel
-            sleepStart={day.sleepStart}
-            sleepEnd={day.sleepEnd}
-            sleepQuality={day.sleepQuality}
-            onSave={async (sleep) => {
-              await service.setSleep(date, sleep)
-              refresh()
-            }}
-          />
-          <p className="text-xs text-ink-faint">
-            Last night, on this date's clock: the morning head and the bedtime tail paint themselves.
-          </p>
+            />
+            <p className="text-xs text-ink-faint">Last night's sleep paints its own hours, morning and bedtime.</p>
+          </section>
         </Panel>
       </div>
     </div>

@@ -80,7 +80,7 @@ export function CalendarLayout() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="relative">
         <form
           className="flex items-center gap-2"
@@ -123,7 +123,7 @@ export function CalendarLayout() {
           </IconButton>
         </form>
         {problem ? (
-          <p role="status" className="mt-1.5 text-xs text-ink-soft">
+          <p id="calendar-capture-hint" role="status" className="mt-1.5 text-xs text-ink-soft">
             {problem}
           </p>
         ) : (

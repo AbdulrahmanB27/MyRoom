@@ -58,7 +58,7 @@ export function BrushPanel({ hint, className, ...palette }: Parameters<typeof Ca
   className?: string
 }) {
   return (
-    <Panel className={cn('space-y-2 max-md:sticky max-md:top-0 max-md:z-10 max-md:p-3 md:space-y-3 md:p-4', className)}>
+    <Panel className={cn('space-y-2 max-md:sticky max-md:top-0 max-md:z-10 max-md:p-3 md:space-y-3', className)}>
       <span className="block text-xs font-medium text-ink-soft">Paint with</span>
       <CategoryPalette {...palette} />
       {hint && <p className="text-xs text-ink-faint">{hint}</p>}

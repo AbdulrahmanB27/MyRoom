@@ -38,7 +38,7 @@ export function ScheduleWeekView() {
   const loggedHours = days.reduce((sum, day) => sum + day.slots.filter((slot) => slot !== null).length, 0)
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <SectionHeader
         title={`Week of ${formatShortDate(start)}`}
         description={`${loggedHours}h logged across the week`}

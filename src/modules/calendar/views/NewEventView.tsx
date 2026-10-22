@@ -69,7 +69,7 @@ export function NewEventView() {
 
   const heading = form.countdown ? 'New countdown' : 'New event'
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <DetailToolbar
         backTo={backLink(base, back)}
         backLabel="Calendar"

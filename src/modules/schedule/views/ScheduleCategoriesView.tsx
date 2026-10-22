@@ -2,7 +2,8 @@ import { Archive, ArchiveRestore, Check, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useDraftState } from '@/core/drafts/useDraft'
-import { Button, ColorSwatches, IconButton, Input, LoadingState, Panel, SectionHeader } from '@/design/components'
+import { Button, ColorSwatches, IconButton, Input, LoadingState, Panel } from '@/design/components'
+import { cn } from '@/design/cn'
 import { showToast } from '@/design/toasts'
 import { useScheduleService } from '../hooks/useSchedule'
 import { SCHEDULE_COLORS, SCHEDULE_COLOR_NAMES, type ScheduleCategory } from '../schema'
@@ -15,6 +16,9 @@ function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onCh
   // A rename typed and not saved yet is kept, and comes back in the field.
   const [name, setName, clearName] = useDraftState(`schedule.category.${category.id}`, category.name)
   const isSleep = category.system === 'sleep'
+  // The palette opens from the row's colour, so the list stays a calm column of names.
+  const [picking, setPicking] = useState(false)
+  const swatchesId = `schedule-colours-${category.id}`
 
   async function saveName() {
     if (!name.trim() || name.trim() === category.name) {
@@ -27,9 +31,34 @@ function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onCh
   }
 
   return (
-    // A phone puts the swatches on a line of their own, under the name and its action.
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
-      <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: category.color }} />
+    // Open, the swatches take a line of their own under the name; they close when focus leaves the row.
+    <div
+      className="flex flex-wrap items-center gap-x-2 gap-y-2 py-2"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setPicking(false)
+      }}
+    >
+      {category.archived ? (
+        <span className="flex size-8 shrink-0 items-center justify-center">
+          <span className="size-3.5 rounded-full" style={{ backgroundColor: category.color }} />
+        </span>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={picking}
+          aria-controls={swatchesId}
+          aria-label={`Colour of ${category.name}: ${colorName(category.color)}`}
+          data-tip={picking ? undefined : 'Change colour'}
+          data-tip-align="start"
+          onClick={() => setPicking((open) => !open)}
+          className={cn(
+            'flex size-8 shrink-0 items-center justify-center rounded-control transition-colors duration-150 hover:bg-surface-2 pointer-coarse:size-10',
+            picking && 'bg-surface-2',
+          )}
+        >
+          <span className="size-3.5 rounded-full" style={{ backgroundColor: category.color }} />
+        </button>
+      )}
       <Input
         value={name}
         onChange={(event) => setName(event.target.value)}
@@ -46,24 +75,15 @@ function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onCh
         className="min-w-0 flex-1 sm:w-40 sm:flex-none"
         disabled={category.archived}
       />
-      {!category.archived && (
-        <ColorSwatches
-          colors={palette}
-          value={category.color}
-          label={`Colour of ${category.name}`}
-          nameOf={colorName}
-          onChange={async (color) => {
-            await service.updateCategory(category.id, { color })
-            onChanged()
-          }}
-          className="max-sm:order-last max-sm:w-full"
-        />
-      )}
       <span className="hidden flex-1 sm:block" />
       {isSleep ? (
-        <span className="text-xs text-ink-faint">Built in — sleep times paint this</span>
+        // A phone gives the note a line of its own, under the name.
+        <span className="text-xs text-ink-faint max-sm:order-last max-sm:w-full max-sm:pl-12">
+          Built in — sleep times paint this
+        </span>
       ) : category.archived ? (
         <IconButton
+          size="sm"
           label={`Restore ${category.name}`}
           tipAlign="end"
           onClick={async () => {
@@ -75,6 +95,7 @@ function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onCh
         </IconButton>
       ) : (
         <IconButton
+          size="sm"
           label={`Archive ${category.name}`}
           tipAlign="end"
           onClick={async () => {
@@ -94,6 +115,20 @@ function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onCh
         >
           <Archive className="size-4" />
         </IconButton>
+      )}
+      {picking && (
+        <div id={swatchesId} className="w-full pb-1 pl-10 pointer-coarse:pl-12">
+          <ColorSwatches
+            colors={palette}
+            value={category.color}
+            label={`Colour of ${category.name}`}
+            nameOf={colorName}
+            onChange={async (color) => {
+              await service.updateCategory(category.id, { color })
+              onChanged()
+            }}
+          />
+        </div>
       )}
     </div>
   )
@@ -127,11 +162,8 @@ export function ScheduleCategoriesView() {
   }
 
   return (
-    <div className="space-y-5">
-      <SectionHeader
-        title="Categories"
-        description="A few honest buckets beat many precise ones. Archived ones keep their history."
-      />
+    <div className="space-y-6">
+      {/* The tab names the page: it opens on the way to add one. */}
       <form
         className="flex items-center gap-2"
         onSubmit={(event) => {
@@ -142,7 +174,7 @@ export function ScheduleCategoriesView() {
         <Input
           value={newName}
           onChange={(event) => setNewName(event.target.value)}
-          placeholder="New category (Gym, Uni, Reading…)"
+          placeholder="New category — Gym, Uni, Reading…"
           aria-label="New category name"
           autoComplete="off"
           className="min-w-0 flex-1 sm:max-w-xs"
@@ -152,18 +184,22 @@ export function ScheduleCategoriesView() {
           {flash ? 'Added' : 'Add'}
         </Button>
       </form>
-      <Panel className="divide-y divide-line/60 px-4 py-1.5">
+      <Panel className="divide-y divide-line px-4 py-1">
         {active.map((category) => (
           <CategoryRow key={category.id} category={category} onChanged={refresh} />
         ))}
       </Panel>
       {archived.length > 0 && (
-        <Panel className="divide-y divide-line/60 px-4 py-1.5">
-          <h3 className="py-2 text-xs font-medium text-ink-soft">Archived</h3>
-          {archived.map((category) => (
-            <CategoryRow key={category.id} category={category} onChanged={refresh} />
-          ))}
-        </Panel>
+        <section aria-labelledby="schedule-archived" className="space-y-2">
+          <h2 id="schedule-archived" className="text-sm font-semibold text-ink">
+            Archived <span className="font-normal text-ink-faint">· their hours keep their colour</span>
+          </h2>
+          <Panel className="divide-y divide-line px-4 py-1">
+            {archived.map((category) => (
+              <CategoryRow key={category.id} category={category} onChanged={refresh} />
+            ))}
+          </Panel>
+        </section>
       )}
     </div>
   )

@@ -95,32 +95,31 @@ export function CalendarMonthView() {
 
         {selected ? (
           <Panel className="space-y-3 @3xl:sticky @3xl:top-0 @3xl:max-h-[calc(100dvh-4rem)] @3xl:overflow-y-auto @3xl:p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold">
-                {/* Today, tomorrow and yesterday say so first. */}
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="min-w-0 pt-1 text-sm font-semibold text-ink">
+                {/* Today, tomorrow and yesterday say so first, the date on a line of its own. */}
                 {Math.abs(daysBetween(today, selected)) <= 1 ? (
                   <>
                     {dayHeading(selected, today)}
-                    <span className="ml-2 font-normal text-ink-soft">{longDate(selected, today)}</span>
+                    <span className="block text-xs font-normal text-ink-faint">{longDate(selected, today)}</span>
                   </>
                 ) : (
                   longDate(selected, today)
                 )}
               </h2>
-              <Button
+              <IconButton
                 size="sm"
-                variant="ghost"
-                data-tip="A new event on this day, with every option"
-                data-tip-align="end"
+                label="Add on this day, with every option"
+                tipAlign="end"
                 onClick={() => navigate(`${base}/new`, { state: { back: pathname, date: selected } })}
               >
-                <CalendarPlus className="size-4" /> Add on this day
-              </Button>
+                <CalendarPlus className="size-4" />
+              </IconButton>
             </div>
             {occurrences === undefined ? (
               <LoadingState />
             ) : dayEvents.length === 0 ? (
-              <p className="py-2 text-sm text-ink-soft">Nothing on this day — type it in above, or add one with every option.</p>
+              <p className="text-sm text-ink-soft">Nothing on this day — type it in above, or add one with every option.</p>
             ) : (
               <div className="-mx-2">
                 {dayEvents.map((occurrence) => (
