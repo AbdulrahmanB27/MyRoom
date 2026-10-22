@@ -1,5 +1,5 @@
 import { ArrowUpDown, Check, Clock3, HelpCircle, ImagePlus, Monitor, RotateCcw, SunMoon, Trash2, X } from 'lucide-react'
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { dayPhase, type DayPhase } from '@/core/theme/daylight'
 import { useWeOverrides } from '@/core/we/weOverrides'
 import { Button, Select, UnsavedNotice } from '@/design/components'
@@ -18,12 +18,18 @@ import {
 import { ClearEditorSurface } from './clear/ClearEditorSurface'
 import { getPreset, phaseScrims, resolveWallpaper, wallpaperPresets } from './presets'
 import { DASHBOARD_TARGET, type ClearScreens, type RoomBackground, type RoomConfig } from './roomConfig'
-import { RoomStageEditor } from './RoomStageEditor'
+import { RoomStageEditor, type EditorBox } from './RoomStageEditor'
 import { RoomStyleFields } from './RoomStyleFields'
 import { useShownModules } from './useShownModules'
 import { FULL_SCENE_KINDS, type WeatherKind } from './WeatherLayer'
 
 const PHASES: DayPhase[] = ['day', 'dusk', 'night']
+
+// The toolbar's quiet controls: cream ink, a smoke well on hover. A toggle
+// that is on, or the hour being previewed, is a neutral pressed chip —
+// orange is Save's alone.
+const quiet = 'text-room-ink hover:bg-white/10 hover:text-room-ink'
+const pressed = 'bg-white/20 ring-1 ring-white/30'
 
 const WEATHER_LABELS: Record<WeatherKind, string> = {
   rain: 'Rain',
@@ -217,6 +223,19 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
   // The floating bar can cover hotspots near an edge — the corner arrows
   // or a short vertical drag on the bar snap it to the other edge.
   const [barAtBottom, setBarAtBottom] = useState(false)
+  // Where it sits, so the hotspots' chip rows keep out from under it.
+  const barRef = useRef<HTMLDivElement>(null)
+  const [barBox, setBarBox] = useState<EditorBox | null>(null)
+  useLayoutEffect(() => {
+    const bar = barRef.current
+    if (!bar) return
+    const measure = () =>
+      setBarBox({ left: bar.offsetLeft, top: bar.offsetTop, width: bar.offsetWidth, height: bar.offsetHeight })
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    return () => observer.disconnect()
+  }, [barAtBottom])
 
   function handleBarDown(event: ReactPointerEvent) {
     // Drags that start inside a dropdown list or an input are scrolling
@@ -252,14 +271,17 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
       {clear ? (
         <ClearEditorSurface draft={draft} setDraft={setDraft} cards={cards} changeCards={changeCards} />
       ) : (
-        <RoomStageEditor draft={draft} setDraft={setDraft} wallpaper={wallpaper} scrim={scrim} />
+        <RoomStageEditor draft={draft} setDraft={setDraft} wallpaper={wallpaper} scrim={scrim} toolbar={barBox} />
       )}
 
-      {/* Toolbar */}
+      {/* Toolbar: as wide as its controls, centred, wrapping only at the
+          window's width — the look first, the actions together at the end. */}
       <div
+        ref={barRef}
         onPointerDown={handleBarDown}
         className={cn(
-          'absolute left-1/2 z-10 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-panel border border-white/15 bg-black/60 px-3 py-2 backdrop-blur-sm',
+          'absolute inset-x-0 z-10 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2',
+          'rounded-panel border border-white/15 bg-black/60 px-3 py-2 backdrop-blur-sm',
           barAtBottom ? 'bottom-3' : 'top-3',
         )}
       >
@@ -292,7 +314,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
             <Button
               size="sm"
               variant="ghost"
-              className="text-room-ink hover:bg-white/10 hover:text-room-ink"
+              className={quiet}
               onClick={() => {
                 uploadTarget.current = 'base'
                 fileInput.current?.click()
@@ -305,10 +327,8 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
               variant="ghost"
               data-tip="Wallpaper follows the time of day"
               data-tip-side={barAtBottom ? 'top' : undefined}
-              className={cn(
-                'text-room-ink hover:bg-white/10 hover:text-room-ink',
-                draft.followDaylight && 'bg-white/15',
-              )}
+              aria-pressed={!!draft.followDaylight}
+              className={cn(quiet, draft.followDaylight && pressed)}
               onClick={() => setDraft((prev) => ({ ...prev, followDaylight: !prev.followDaylight }))}
             >
               <SunMoon className="size-4" /> Time of day
@@ -320,10 +340,8 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
           variant="ghost"
           data-tip={clear ? 'The time on the way to the dashboard' : 'Live clock on the monitor hotspot'}
           data-tip-side={barAtBottom ? 'top' : undefined}
-          className={cn(
-            'text-room-ink hover:bg-white/10 hover:text-room-ink',
-            (draft.showClock ?? true) && 'bg-white/15',
-          )}
+          aria-pressed={draft.showClock ?? true}
+          className={cn(quiet, (draft.showClock ?? true) && pressed)}
           onClick={() => setDraft((prev) => ({ ...prev, showClock: !(prev.showClock ?? true) }))}
         >
           <Clock3 className="size-4" /> Clock
@@ -335,7 +353,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
             data-tip="Put every tile back where its hotspot is"
             data-tip-side={barAtBottom ? 'top' : undefined}
             disabled={Object.keys(clearSettings.tiles).length === 0}
-            className="text-room-ink hover:bg-white/10 hover:text-room-ink"
+            className={quiet}
             onClick={() => setDraft((prev) => ({ ...prev, clearTiles: {} }))}
           >
             <RotateCcw className="size-4" /> Reset tiles
@@ -352,7 +370,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
             }
             data-tip-side={barAtBottom ? 'top' : undefined}
             disabled={cards.order.length === 0 && Object.keys(cards.points).length === 0}
-            className="text-room-ink hover:bg-white/10 hover:text-room-ink"
+            className={quiet}
             onClick={() => changeCards((current) => ({ ...current, order: [], points: {} }))}
           >
             <RotateCcw className="size-4" /> Reset cards
@@ -397,7 +415,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
                       weatherLat: event.target.value === '' ? undefined : Number(event.target.value),
                     }))
                   }
-                  className="w-20 rounded-control border border-white/15 bg-black/35 px-2 py-1.5 text-xs text-room-ink placeholder:text-room-ink/40 focus:border-white/40 focus:outline-none"
+                  className="w-20 rounded-control border border-white/15 bg-black/35 px-2 py-1.5 text-xs text-room-ink placeholder:text-room-ink-soft focus:border-white/40 focus:outline-none"
                 />
                 <input
                   type="number"
@@ -411,22 +429,23 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
                       weatherLon: event.target.value === '' ? undefined : Number(event.target.value),
                     }))
                   }
-                  className="w-20 rounded-control border border-white/15 bg-black/35 px-2 py-1.5 text-xs text-room-ink placeholder:text-room-ink/40 focus:border-white/40 focus:outline-none"
+                  className="w-20 rounded-control border border-white/15 bg-black/35 px-2 py-1.5 text-xs text-room-ink placeholder:text-room-ink-soft focus:border-white/40 focus:outline-none"
                 />
               </span>
             )}
             {draft.followDaylight && (
-              <div className="flex items-center gap-1">
+              <div role="group" aria-label="Preview the hour" className="flex items-center gap-1">
                 {PHASES.map((phaseOption) => (
                   <button
                     key={phaseOption}
                     type="button"
+                    aria-pressed={previewPhase === phaseOption}
                     onClick={() => setPreviewPhase(phaseOption)}
                     className={cn(
-                      'rounded-full px-2.5 py-1 text-xs capitalize transition-colors duration-150',
+                      'rounded-full px-2.5 py-1 text-xs capitalize transition-colors duration-150 pointer-coarse:py-2.5',
                       previewPhase === phaseOption
-                        ? 'bg-room-glow text-room-bg'
-                        : 'text-room-ink/70 hover:bg-white/10 hover:text-room-ink',
+                        ? cn('text-room-ink', pressed)
+                        : 'text-room-ink-soft hover:bg-white/10 hover:text-room-ink',
                     )}
                   >
                     {phaseOption}
@@ -441,7 +460,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
                   variant="ghost"
                   data-tip={`Upload art for the ${previewPhase} hours; without it the base image gets an ambient tint`}
                   data-tip-side={barAtBottom ? 'top' : undefined}
-                  className="text-room-ink hover:bg-white/10 hover:text-room-ink"
+                  className={quiet}
                   onClick={() => {
                     uploadTarget.current = previewPhase
                     fileInput.current?.click()
@@ -458,7 +477,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
                     onClick={() =>
                       setDraft((prev) => ({ ...prev, customByPhase: { ...prev.customByPhase, [previewPhase]: undefined } }))
                     }
-                    className="flex size-7 items-center justify-center rounded-md text-room-ink/70 hover:bg-white/10 hover:text-room-ink"
+                    className="flex size-7 items-center justify-center rounded-md text-room-ink-soft hover:bg-white/10 hover:text-room-ink pointer-coarse:size-10"
                   >
                     <Trash2 className="size-3.5" />
                   </button>
@@ -469,7 +488,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
               <Button
                 size="sm"
                 variant="ghost"
-                className="text-room-ink hover:bg-white/10 hover:text-room-ink"
+                className={quiet}
                 data-tip="Restore this preset's default hotspots"
                 data-tip-side={barAtBottom ? 'top' : undefined}
                 onClick={() =>
@@ -481,68 +500,73 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
             )}
           </>
         )}
-        <Button
-          size="sm"
-          variant="ghost"
-          data-tip={comboText('escape')}
-          data-tip-side={barAtBottom ? 'top' : undefined}
-          aria-keyshortcuts={comboAria('escape')}
-          className="text-room-ink hover:bg-white/10 hover:text-room-ink"
-          onClick={onCancel}
-        >
-          <X className="size-4" /> Cancel
-        </Button>
-        <Button
-          size="sm"
-          variant="primary"
-          data-tip={comboText('mod+s')}
-          data-tip-side={barAtBottom ? 'top' : undefined}
-          aria-keyshortcuts={comboAria('mod+s')}
-          className="bg-room-glow text-room-bg hover:opacity-90"
-          onClick={() => onSave(toSave)}
-        >
-          <Check className="size-4" /> Save room
-        </Button>
-        <span className="group relative flex">
-          <span
-            tabIndex={0}
-            aria-label="Editor tips"
-            className="flex size-7 cursor-help items-center justify-center rounded-md text-room-ink/50 hover:bg-white/10 hover:text-room-ink focus:outline-none"
-          >
-            <HelpCircle className="size-3.5" />
+        {/* The actions, together at the end of the bar. */}
+        <div className="ml-auto flex items-center gap-2">
+          <span className="group relative flex">
+            <span
+              tabIndex={0}
+              aria-label="Editor tips"
+              className="flex size-7 cursor-help items-center justify-center rounded-md text-room-ink-soft hover:bg-white/10 hover:text-room-ink focus:outline-none pointer-coarse:size-10"
+            >
+              <HelpCircle className="size-4" />
+            </span>
+            <span
+              className={cn(
+                'pointer-events-none absolute right-0 z-20 hidden w-64 rounded-md border border-white/15 bg-black/85 px-2.5 py-2 text-xs leading-relaxed text-room-ink backdrop-blur-sm group-focus-within:block group-hover:block',
+                barAtBottom ? 'bottom-full mb-2' : 'top-full mt-2',
+              )}
+            >
+              {!clear
+                ? 'Drag on the wallpaper to add a hotspot; click one to choose what it opens. A focused hotspot moves with the arrow keys (Shift for bigger steps) and resizes with Alt. Paste (Ctrl+V) an image or video to make it the wallpaper.'
+                : clearSettings.layout === 'dock'
+                  ? 'The dock lines up along the edge you pick.'
+                  : clearSettings.layout === 'tiles'
+                    ? 'Drag a tile to move it — arrow keys nudge a focused tile (Shift for bigger steps).'
+                    : cards.side === 'free'
+                      ? 'Drag a card anywhere — arrow keys nudge a focused card (Shift for bigger steps).'
+                      : 'Drag a card to put the cards in your order — arrow keys move a focused card.'}{' '}
+              Drag this bar up or down (or click the arrows) to move it to the other edge.
+            </span>
           </span>
-          <span
-            className={cn(
-              'pointer-events-none absolute right-0 z-20 hidden w-64 rounded-md border border-white/15 bg-black/85 px-2.5 py-2 text-xs leading-relaxed text-room-ink/90 backdrop-blur-sm group-hover:block group-focus-within:block',
-              barAtBottom ? 'bottom-full mb-2' : 'top-full mt-2',
-            )}
+          <button
+            type="button"
+            aria-label="Move this bar to the other edge"
+            data-tip="Move this bar to the other edge"
+            data-tip-side={barAtBottom ? 'top' : undefined}
+            data-tip-align="end"
+            onClick={() => setBarAtBottom((value) => !value)}
+            className="flex size-7 items-center justify-center rounded-md text-room-ink-soft hover:bg-white/10 hover:text-room-ink pointer-coarse:size-10"
           >
-            {!clear
-              ? 'Drag on the wallpaper to add a hotspot. Paste (Ctrl+V) an image or video to make it the wallpaper.'
-              : clearSettings.layout === 'dock'
-                ? 'The dock lines up along the edge you pick.'
-                : clearSettings.layout === 'tiles'
-                  ? 'Drag a tile to move it — arrow keys nudge a focused tile (Shift for bigger steps).'
-                  : cards.side === 'free'
-                    ? 'Drag a card anywhere — arrow keys nudge a focused card (Shift for bigger steps).'
-                    : 'Drag a card to put the cards in your order — arrow keys move a focused card.'}{' '}
-            Drag this bar up or down (or click the arrows) to move it to the other edge.
-          </span>
-        </span>
-        <button
-          type="button"
-          aria-label="Move this bar to the other edge"
-          data-tip="Move this bar to the other edge"
-          data-tip-side={barAtBottom ? 'top' : undefined}
-          onClick={() => setBarAtBottom((value) => !value)}
-          className="flex size-7 items-center justify-center rounded-md text-room-ink/50 hover:bg-white/10 hover:text-room-ink"
-        >
-          <ArrowUpDown className="size-3.5" />
-        </button>
+            <ArrowUpDown className="size-4" />
+          </button>
+          <Button
+            size="sm"
+            variant="ghost"
+            data-tip={comboText('escape')}
+            data-tip-side={barAtBottom ? 'top' : undefined}
+            aria-keyshortcuts={comboAria('escape')}
+            className={quiet}
+            onClick={onCancel}
+          >
+            <X className="size-4" /> Cancel
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            data-tip={comboText('mod+s')}
+            data-tip-side={barAtBottom ? 'top' : undefined}
+            data-tip-align="end"
+            aria-keyshortcuts={comboAria('mod+s')}
+            className="bg-room-glow text-room-bg hover:opacity-90"
+            onClick={() => onSave(toSave)}
+          >
+            <Check className="size-4" /> Save room
+          </Button>
+        </div>
         {/* Only where the desktop app said which monitor this is; anywhere else there is one layout. */}
         {cardsLayout && monitorKey && (
           <div className="flex basis-full flex-wrap items-center gap-2 border-t border-white/10 pt-2">
-            <span className="flex items-center gap-1.5 text-xs text-room-ink/70">
+            <span className="flex items-center gap-1.5 text-xs text-room-ink-soft">
               <Monitor className="size-3.5" /> This screen — {monitorName ?? 'this monitor'}
             </span>
             <Select
@@ -571,7 +595,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
                       }
                       className={cn(
                         'flex items-center gap-1 rounded-full px-2.5 py-1 text-xs transition-colors duration-150',
-                        shown ? 'bg-white/15 text-room-ink' : 'text-room-ink/50 hover:bg-white/10 hover:text-room-ink',
+                        shown ? cn('text-room-ink', pressed) : 'text-room-ink-soft hover:bg-white/10 hover:text-room-ink',
                       )}
                     >
                       {shown && <Check aria-hidden className="size-3" />}

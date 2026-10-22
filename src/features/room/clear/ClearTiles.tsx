@@ -11,7 +11,8 @@ import { comboAria, comboText } from '@/design/keyboard'
 import { ClockFace } from '../RoomClock'
 import { DASHBOARD_TARGET, type ClearPoint } from '../roomConfig'
 import { clampPercent, nudge } from './clearLayout'
-import { GLOW_REASON, GlowDot } from './GlowDot'
+import { GLOW_REASON } from '../useRoomGlows'
+import { GlowDot } from './GlowDot'
 import type { ModuleManifest } from '@/core/types'
 
 /** Half a tile, so its centre can't go closer to an edge than that. */

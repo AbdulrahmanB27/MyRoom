@@ -25,7 +25,7 @@ import { saveRoomConfig, updateRoomConfig, useRoomConfig, useRoomConfigLoad } fr
 import { getRoomTarget, type RoomTarget } from '@/features/room/targets'
 import { useAutoWeather } from '@/features/room/useAutoWeather'
 import { useRoomCards } from '@/features/room/useRoomCards'
-import { useRoomGlows } from '@/features/room/useRoomGlows'
+import { GLOW_REASON, useRoomGlows } from '@/features/room/useRoomGlows'
 import { useRoomStage } from '@/features/room/useRoomStage'
 import { useShownModules } from '@/features/room/useShownModules'
 import { FULL_SCENE_KINDS, WeatherLayer } from '@/features/room/WeatherLayer'
@@ -72,7 +72,7 @@ function HotspotCard({ card, target }: { card: RoomCardContent; target: RoomTarg
         </span>
         {card.attribution && (
           <span
-            className="mt-[2%] block truncate text-[#4a3a24]/60"
+            className="mt-[2%] block truncate text-[#6e5c42]"
             style={{ fontSize: `clamp(8px, 3.5cqw, 13px)` }}
           >
             {card.attribution}
@@ -92,8 +92,8 @@ function HotspotCard({ card, target }: { card: RoomCardContent; target: RoomTarg
  */
 const HINT_STROKE = 'rgb(243 231 211 / 0.4)'
 
-/** The name under a hotspot, shown on hover and focus. */
-function HotspotLabel({ name, within }: { name: string; within?: boolean }) {
+/** The name under a hotspot, shown on hover and focus — and why it glows, when it does. */
+function HotspotLabel({ name, lit, within }: { name: string; lit: boolean; within?: boolean }) {
   return (
     <span
       className={cn(
@@ -104,6 +104,7 @@ function HotspotLabel({ name, within }: { name: string; within?: boolean }) {
       )}
     >
       {name}
+      {lit && <span className="text-room-ink-soft"> · {GLOW_REASON}</span>}
     </span>
   )
 }
@@ -136,7 +137,7 @@ function QuadHotspotButton({ hotspot, showHint, glow, onOpen }: {
       <button
         type="button"
         onClick={(event) => onOpen(overlayOriginFrom(event.currentTarget))}
-        aria-label={`Open ${target.name}`}
+        aria-label={`Open ${target.name}${glow ? ` — ${GLOW_REASON}` : ''}`}
         className="pointer-events-auto absolute inset-0 outline-none"
         style={{ clipPath: quadClipPath(hotspot) }}
       />
@@ -178,7 +179,7 @@ function QuadHotspotButton({ hotspot, showHint, glow, onOpen }: {
           style={{ filter: `drop-shadow(0 0 9px color-mix(in srgb, ${accent} 55%, transparent))` }}
         />
       </svg>
-      <HotspotLabel name={target.name} within />
+      <HotspotLabel name={target.name} lit={!!glow} within />
     </span>
   )
 }
@@ -202,7 +203,7 @@ function HotspotButton({ hotspot, showHint, glow, card, onOpen }: {
     <button
       type="button"
       onClick={(event) => onOpen(overlayOriginFrom(event.currentTarget))}
-      aria-label={`Open ${target.name}`}
+      aria-label={`Open ${target.name}${glow ? ` — ${GLOW_REASON}` : ''}`}
       className="group absolute rounded-xl outline-none focus-visible:opacity-100"
       style={{
         left: `${hotspot.x}%`,
@@ -232,7 +233,7 @@ function HotspotButton({ hotspot, showHint, glow, card, onOpen }: {
           boxShadow: `0 0 22px 2px color-mix(in srgb, ${accent} 45%, transparent), inset 0 0 18px color-mix(in srgb, ${accent} 18%, transparent)`,
         }}
       />
-      <HotspotLabel name={target.name} />
+      <HotspotLabel name={target.name} lit={!!glow} />
     </button>
   )
 }

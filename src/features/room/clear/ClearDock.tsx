@@ -5,7 +5,8 @@ import { comboAria, comboText } from '@/design/keyboard'
 import { ClockFace } from '../RoomClock'
 import { RoomControls } from '../RoomControls'
 import { DASHBOARD_TARGET, type DockEdge } from '../roomConfig'
-import { GLOW_REASON, GlowDot } from './GlowDot'
+import { GLOW_REASON } from '../useRoomGlows'
+import { GlowDot } from './GlowDot'
 import type { ModuleManifest } from '@/core/types'
 
 const PLACE: Record<DockEdge, string> = {

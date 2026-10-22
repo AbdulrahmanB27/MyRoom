@@ -92,6 +92,8 @@ function useClearOfEachOther(
   free: boolean,
   order: string[],
   carried: string | null,
+  /** The cards' stored places, as a key: a drag or a nudge moves them. */
+  places: string,
 ): Record<string, number> {
   const [pushes, setPushes] = useState<Record<string, number>>({})
   const first = carried ? [carried, ...order.filter((id) => id !== carried)] : order
@@ -138,12 +140,11 @@ function useClearOfEachOther(
     setPushes((current) => (sameNumbers(current, next) ? current : next))
   }, [navRef, sequence, carried])
 
-  // After every render (a card dragged, reordered, a widget re-read), and
-  // whenever the area or a card changes size (content arriving, a window resized).
+  // Whenever a card is placed, carried or reordered, and whenever the area
+  // or a card changes size (content arriving, a window resized).
   useLayoutEffect(() => {
     if (free) measure()
-    else setPushes((current) => (Object.keys(current).length > 0 ? {} : current))
-  })
+  }, [free, measure, places])
   useEffect(() => {
     const nav = navRef.current
     if (!free || !nav) return
@@ -211,7 +212,7 @@ export function ClearCards({ layout, modules, glows, showClock, onOpen, edit }: 
     null,
   )
   const [carried, setCarried] = useState<string | null>(null)
-  const pushes = useClearOfEachOther(navRef, free, reorder.order, carried)
+  const pushes = useClearOfEachOther(navRef, free, reorder.order, carried, JSON.stringify(layout.points))
 
   /** Free: the point of every card not placed yet, from where it sits in the stack. */
   function stackedPoints(): Record<string, ClearPoint> {
