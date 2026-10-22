@@ -3,7 +3,7 @@ import { IconButton } from '@/design/components'
 import { confirmAction } from '@/design/dialogs'
 import { showToast } from '@/design/toasts'
 import { IdeaList } from '../components/IdeaList'
-import { useIdeasList } from '../hooks/useIdeas'
+import { ideasChanged, useIdeasList } from '../hooks/useIdeas'
 import { toastTitle } from '../utils/toastTitle'
 
 export function IdeasArchivedView() {
@@ -30,7 +30,7 @@ export function IdeasArchivedView() {
                   label: 'Undo',
                   run: async () => {
                     await service.archiveIdea(idea.id)
-                    refresh()
+                    ideasChanged()
                   },
                 },
               })

@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { Button, IconButton } from '@/design/components'
 import { showToast } from '@/design/toasts'
 import { IdeaList } from '../components/IdeaList'
-import { useIdeasList } from '../hooks/useIdeas'
+import { ideasChanged, useIdeasList } from '../hooks/useIdeas'
 import { toastTitle } from '../utils/toastTitle'
 import { useIdeasOutletContext } from './IdeasLayout'
 
@@ -40,7 +40,7 @@ export function IdeasInboxView() {
                   label: 'Undo',
                   run: async () => {
                     await service.setStatus(idea.id, 'inbox')
-                    refresh()
+                    ideasChanged()
                   },
                 },
               })
@@ -62,7 +62,7 @@ export function IdeasInboxView() {
                   label: 'Undo',
                   run: async () => {
                     await service.restoreIdea(idea.id)
-                    refresh()
+                    ideasChanged()
                   },
                 },
               })

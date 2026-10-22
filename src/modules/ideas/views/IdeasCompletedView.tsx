@@ -2,7 +2,7 @@ import { RotateCcw } from 'lucide-react'
 import { IconButton } from '@/design/components'
 import { showToast } from '@/design/toasts'
 import { IdeaList } from '../components/IdeaList'
-import { useIdeasList } from '../hooks/useIdeas'
+import { ideasChanged, useIdeasList } from '../hooks/useIdeas'
 import { toastTitle } from '../utils/toastTitle'
 
 export function IdeasCompletedView() {
@@ -29,7 +29,7 @@ export function IdeasCompletedView() {
                 run: async () => {
                   // Back to done on the day it was done, not today.
                   await service.setStatus(idea.id, 'completed', idea.completedAt)
-                  refresh()
+                  ideasChanged()
                 },
               },
             })

@@ -1,6 +1,6 @@
 import { showToast } from '@/design/toasts'
 import { IdeaList } from '../components/IdeaList'
-import { useIdeasList } from '../hooks/useIdeas'
+import { ideasChanged, useIdeasList } from '../hooks/useIdeas'
 import { toastTitle } from '../utils/toastTitle'
 
 /** The starred ideas. The route and the setting keep the old 'favorites' id, so links and settings still work. */
@@ -22,7 +22,7 @@ export function IdeasFavoritesView() {
             label: 'Undo',
             run: async () => {
               await service.togglePinned(idea.id)
-              refresh()
+              ideasChanged()
             },
           },
         })
