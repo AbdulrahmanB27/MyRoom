@@ -28,8 +28,8 @@ function growToFit(field: HTMLTextAreaElement | null) {
 }
 
 /**
- * A detail page's title, as a heading that can be edited: the serif display
- * face, no box until hovered or focused, growing line by line with its text
+ * A detail page's title, as a heading that can be edited: large and
+ * semibold, no box until hovered or focused, growing line by line with its text
  * so a long captured thought shows whole. A title is one line of thought —
  * Enter and pasted line breaks never put a newline in it.
  */
@@ -74,7 +74,7 @@ export function TitleField({
       className={cn(
         // Bleeds 8px past the column each side, so the text lines up with the page while the box has room.
         '-mx-2 block w-[calc(100%+1rem)] resize-none overflow-hidden rounded-control border border-transparent bg-transparent',
-        'px-2 py-1 font-display leading-snug font-normal text-balance text-ink field-sizing-content',
+        'px-2 py-1 font-display leading-snug font-semibold tracking-tight text-balance text-ink field-sizing-content',
         'placeholder:text-ink-faint transition-[border-color,box-shadow] duration-150 hover:border-line',
         fieldFocus,
         sizes[size],

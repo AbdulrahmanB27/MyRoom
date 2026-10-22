@@ -1,6 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router-dom'
+// The app's one typeface, bundled: it must work offline, as an extension and from file://.
+import '@fontsource-variable/plus-jakarta-sans'
 import '@/styles/index.css'
 import { detectCompanion, getLockedCompanion, watchForCompanion } from '@/core/storage/companionDetect'
 import { requestPersistentStorage } from '@/core/storage/persistence'
