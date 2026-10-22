@@ -78,7 +78,9 @@ No camera travel is required for basic navigation.
 Global controls like search and settings remain clearly accessible.
 
 ### Clear mode
-The room can step aside for the desktop's own wallpaper: Settings →
+A room no one has set up yet starts clear, on the dock (`firstRoomConfig`
+in src/features/room/presets.ts; a room saved before keeps whatever it
+had). The room can step aside for the desktop's own wallpaper: Settings →
 Room → Background → **Clear** (or the room editor's first dropdown; a
 Wallpaper Engine property for that wallpaper alone). No artwork,
 hotspots, day phases or weather — the user's picture (Windows
