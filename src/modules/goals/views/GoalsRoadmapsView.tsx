@@ -1,24 +1,20 @@
 import { Map as MapIcon } from 'lucide-react'
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
-import { EmptyState, Panel, ProgressBar } from '@/design/components'
+import { EmptyState, LoadingState, Panel, ProgressBar } from '@/design/components'
 import { StepList } from '../components/StepList'
-import { useGoalsService } from '../hooks/useGoals'
+import { goalsChanged, useGoalsRevision, useGoalsService } from '../hooks/useGoals'
 
 /** Every active roadmap at a glance; check steps off in place. */
 export function GoalsRoadmapsView() {
   const service = useGoalsService()
   const base = useModuleBasePath('goals')
-  const [version, setVersion] = useState(0)
-  const refresh = () => setVersion((v) => v + 1)
+  const revision = useGoalsRevision()
   // Re-read in place: ticking a step must not collapse every roadmap back to Loading.
-  const details = useAsyncValue(() => service.goalDetails('active'), [service, version], { keepPrevious: true })
+  const details = useAsyncValue(() => service.goalDetails('active'), [service, revision], { keepPrevious: true })
 
-  if (details === undefined) {
-    return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
-  }
+  if (details === undefined) return <LoadingState />
   if (details.length === 0) {
     return (
       <EmptyState
@@ -36,7 +32,7 @@ export function GoalsRoadmapsView() {
           <div className="flex items-baseline justify-between gap-3">
             <Link
               to={`${base}/goal/${goal.id}`}
-              className="truncate text-sm font-semibold underline-offset-4 hover:underline"
+              className="line-clamp-2 min-w-0 text-sm font-semibold underline-offset-4 [overflow-wrap:anywhere] hover:underline"
             >
               {goal.title}
             </Link>
@@ -44,8 +40,20 @@ export function GoalsRoadmapsView() {
               <span className="text-xs whitespace-nowrap text-ink-soft tabular-nums">{percent}%</span>
             )}
           </div>
-          {stepCount > 0 && <ProgressBar value={percent} max={100} accent="var(--color-goals)" label="Goal progress" />}
-          <StepList goalId={goal.id} steps={steps} onChanged={refresh} />
+          {stepCount > 0 ? (
+            <>
+              <ProgressBar value={percent} max={100} accent="var(--color-goals)" label="Goal progress" />
+              <StepList goalId={goal.id} steps={steps} onChanged={goalsChanged} />
+            </>
+          ) : (
+            // No roadmap to tick through yet: the way in is the goal itself, where steps are added.
+            <Link
+              to={`${base}/goal/${goal.id}`}
+              className="inline-block text-sm font-medium text-ink-soft underline-offset-4 hover:text-ink hover:underline"
+            >
+              Add the first step →
+            </Link>
+          )}
         </Panel>
       ))}
     </div>

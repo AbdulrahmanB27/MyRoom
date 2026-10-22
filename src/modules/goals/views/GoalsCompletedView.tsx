@@ -1,19 +1,30 @@
 import { RotateCcw, Trophy } from 'lucide-react'
-import { useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
-import { EmptyState } from '@/design/components'
+import { EmptyState, IconButton, LoadingState } from '@/design/components'
+import { showToast } from '@/design/toasts'
 import { GoalCard } from '../components/GoalCard'
-import { useGoalsService } from '../hooks/useGoals'
+import { goalsChanged, quoteTitle, useGoalsRevision, useGoalsService } from '../hooks/useGoals'
+import type { GoalSummary } from '../services/goals.service'
 
 export function GoalsCompletedView() {
   const service = useGoalsService()
-  const [version, setVersion] = useState(0)
-  const refresh = () => setVersion((v) => v + 1)
-  const summaries = useAsyncValue(() => service.goalSummaries('completed'), [service, version])
+  const revision = useGoalsRevision()
+  const summaries = useAsyncValue(() => service.goalSummaries('completed'), [service, revision], { keepPrevious: true })
 
-  if (summaries === undefined) {
-    return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
+  // Back to Active; Undo puts it back here with the day it was really reached.
+  async function reactivate({ goal }: GoalSummary) {
+    await service.setGoalStatus(goal.id, 'active')
+    goalsChanged()
+    showToast({
+      message: `${quoteTitle(goal.title)} is active again`,
+      action: {
+        label: 'Undo',
+        run: () => void service.setGoalStatus(goal.id, 'completed', goal.completedAt).then(goalsChanged),
+      },
+    })
   }
+
+  if (summaries === undefined) return <LoadingState />
   if (summaries.length === 0) {
     return (
       <EmptyState
@@ -31,18 +42,9 @@ export function GoalsCompletedView() {
           key={summary.goal.id}
           summary={summary}
           actions={
-            <button
-              type="button"
-              data-tip="Make it active again" data-tip-align="end"
-              aria-label="Reactivate goal"
-              onClick={async () => {
-                await service.setGoalStatus(summary.goal.id, 'active')
-                refresh()
-              }}
-              className="flex size-8 items-center justify-center rounded-control text-ink-soft/60 transition-colors duration-150 hover:bg-surface-2 hover:text-ink"
-            >
+            <IconButton size="sm" label="Make it active again" tipAlign="end" onClick={() => void reactivate(summary)}>
               <RotateCcw className="size-4" />
-            </button>
+            </IconButton>
           }
         />
       ))}

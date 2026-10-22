@@ -1,20 +1,39 @@
 import { Archive, ArchiveRestore, Trash2 } from 'lucide-react'
-import { useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
-import { EmptyState } from '@/design/components'
-import { GoalCard } from '../components/GoalCard'
-import { useGoalsService } from '../hooks/useGoals'
+import { EmptyState, IconButton, LoadingState } from '@/design/components'
 import { confirmAction } from '@/design/dialogs'
+import { showToast } from '@/design/toasts'
+import { GoalCard } from '../components/GoalCard'
+import { goalsChanged, quoteTitle, useGoalsRevision, useGoalsService } from '../hooks/useGoals'
+import type { GoalSummary } from '../services/goals.service'
 
 export function GoalsArchivedView() {
   const service = useGoalsService()
-  const [version, setVersion] = useState(0)
-  const refresh = () => setVersion((v) => v + 1)
-  const summaries = useAsyncValue(() => service.goalSummaries('archived'), [service, version])
+  const revision = useGoalsRevision()
+  const summaries = useAsyncValue(() => service.goalSummaries('archived'), [service, revision], { keepPrevious: true })
 
-  if (summaries === undefined) {
-    return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
+  async function restore({ goal }: GoalSummary) {
+    await service.restoreGoal(goal.id)
+    goalsChanged()
+    showToast({
+      message: `Restored ${quoteTitle(goal.title)}`,
+      action: { label: 'Undo', run: () => void service.archiveGoal(goal.id).then(goalsChanged) },
+    })
   }
+
+  async function remove({ goal }: GoalSummary) {
+    const yes = await confirmAction({
+      title: `Delete "${goal.title}" for good?`,
+      message: "Its steps go with it. This can't be undone.",
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    })
+    if (!yes) return
+    await service.deleteGoal(goal.id)
+    goalsChanged()
+  }
+
+  if (summaries === undefined) return <LoadingState />
   if (summaries.length === 0) {
     return (
       <EmptyState
@@ -33,37 +52,18 @@ export function GoalsArchivedView() {
           summary={summary}
           actions={
             <>
-              <button
-                type="button"
-                data-tip="Restore to Active" data-tip-align="end"
-                aria-label="Restore goal"
-                onClick={async () => {
-                  await service.restoreGoal(summary.goal.id)
-                  refresh()
-                }}
-                className="flex size-8 items-center justify-center rounded-control text-ink-soft/60 transition-colors duration-150 hover:bg-surface-2 hover:text-ink"
-              >
+              <IconButton size="sm" label="Restore — back onto the lists" tipAlign="end" onClick={() => void restore(summary)}>
                 <ArchiveRestore className="size-4" />
-              </button>
-              <button
-                type="button"
-                data-tip="Delete permanently — can't be undone" data-tip-align="end"
-                aria-label="Delete goal permanently"
-                onClick={async () => {
-                  const yes = await confirmAction({
-                    title: `Delete "${summary.goal.title}" for good?`,
-                    message: "Its steps go with it. This can't be undone.",
-                    confirmLabel: 'Delete',
-                  })
-                  if (yes) {
-                    await service.deleteGoal(summary.goal.id)
-                    refresh()
-                  }
-                }}
-                className="flex size-8 items-center justify-center rounded-control text-ink-soft/60 transition-colors duration-150 hover:bg-surface-2 hover:text-[color:var(--color-quotes)]"
+              </IconButton>
+              <IconButton
+                size="sm"
+                tone="danger"
+                label="Delete for good — can't be undone"
+                tipAlign="end"
+                onClick={() => void remove(summary)}
               >
                 <Trash2 className="size-4" />
-              </button>
+              </IconButton>
             </>
           }
         />

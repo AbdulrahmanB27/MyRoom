@@ -16,7 +16,7 @@ export const goalsSettings: ModuleSettingsDefinition = {
       label: 'Opens on',
       kind: 'select',
       options: [
-        { value: 'active', label: 'Active Goals' },
+        { value: 'active', label: 'Active' },
         { value: 'roadmaps', label: 'Roadmaps' },
       ],
     },

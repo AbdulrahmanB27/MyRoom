@@ -13,7 +13,7 @@ export function GoalsWidget() {
       {overview?.featured && (
         <span className="mt-2 block space-y-1.5">
           <span className="block truncate text-xs font-medium">{overview.featured.title}</span>
-          <span className="block truncate text-xs text-ink-soft/80">{overview.featured.display}</span>
+          <span className="block truncate text-xs text-ink-soft">{overview.featured.display}</span>
           {overview.featured.stepCount > 0 && (
             <span className="flex items-center gap-2">
               <ProgressBar
