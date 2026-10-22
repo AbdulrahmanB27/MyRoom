@@ -40,10 +40,29 @@ export interface DayLog extends BaseEntity {
 
 export const HABIT_COLORS = ['#41845a', '#3d6cb4', '#a8770e', '#7a58b8', '#bb5c52', '#4f8f8b'] as const
 
-/** The one CSS color each day color renders as, everywhere it appears. */
+/** What each palette colour is called, for its swatch's label and tip. */
+export const HABIT_COLOR_NAMES: Record<string, string> = {
+  '#41845a': 'Green',
+  '#3d6cb4': 'Blue',
+  '#a8770e': 'Amber',
+  '#7a58b8': 'Purple',
+  '#bb5c52': 'Red',
+  '#4f8f8b': 'Teal',
+}
+
+/**
+ * The one CSS color each day color renders as, everywhere it appears: how a
+ * day went is a status, so success and danger — never a module's accent.
+ */
 export const DAY_COLOR_ACCENT: Record<DayColor, string> = {
-  green: 'var(--color-habits)',
-  red: 'var(--color-quotes)',
+  green: 'var(--color-success)',
+  red: 'var(--color-danger)',
+}
+
+/** A day color as words, capitalised as a label ('Green day'). */
+export const DAY_COLOR_LABEL: Record<DayColor, string> = {
+  green: 'Green day',
+  red: 'Red day',
 }
 
 export const HABITS_COLLECTION = 'habits.habits'

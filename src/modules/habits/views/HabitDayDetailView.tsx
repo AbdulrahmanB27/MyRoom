@@ -1,12 +1,10 @@
-import { ArrowLeft } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
-import { formatDayLabel } from '@/core/utils/dates'
-import { SectionHeader } from '@/design/components'
+import { DetailToolbar } from '@/design/components'
 import { useEscapeLayer } from '@/design/keyboard'
 import { DayEditor } from '../components/DayEditor'
 
-/** Review or edit any past day: outcomes, color, note. */
+/** Review or edit any past day: outcomes, color, note. The day itself heads it (DayEditor). */
 export function HabitDayDetailView() {
   const { date = '' } = useParams()
   const navigate = useNavigate()
@@ -28,16 +26,8 @@ export function HabitDayDetailView() {
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center gap-3">
-        <Link
-          to={`${base}/calendar`}
-          className="flex items-center gap-1.5 text-sm text-ink-soft transition-colors duration-150 hover:text-ink"
-        >
-          <ArrowLeft className="size-4" /> Calendar
-        </Link>
-      </div>
-      <SectionHeader title={formatDayLabel(date)} description="Review or edit this day." />
+    <div className="space-y-4">
+      <DetailToolbar backTo={`${base}/calendar`} backLabel="Calendar" />
       <DayEditor date={date} onLeave={backToCalendar} />
     </div>
   )

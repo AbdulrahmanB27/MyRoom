@@ -5,7 +5,18 @@ import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { celebrate } from '@/core/settings/celebrations'
 import { useDraftedForm } from '@/core/drafts/useDraft'
-import { Button, DraftNotice, EmptyState, Panel, ReorderGrip, SectionHeader, Textarea } from '@/design/components'
+import { formatDayLabel } from '@/core/utils/dates'
+import {
+  Button,
+  DraftNotice,
+  EmptyState,
+  LoadingState,
+  Panel,
+  ProgressBar,
+  ReorderGrip,
+  SectionHeader,
+  Textarea,
+} from '@/design/components'
 import { useUnsavedEscape } from '@/design/keyboard'
 import { useDragReorder } from '@/design/useDragReorder'
 import { useHabitsService } from '../hooks/useHabitsService'
@@ -15,7 +26,9 @@ import { HabitToggleRow } from './HabitToggleRow'
 /**
  * Everything about one day in one place: habit check-offs, day color,
  * note. Today and past days share this — editing history is a
- * first-class flow. (Sleep lives in the Schedule module.)
+ * first-class flow. (Sleep lives in the Schedule module.) One header heads
+ * it all: the day, how many of its habits are done, and a bar of it, as
+ * Tasks' Today has.
  *
  * Ctrl+S saves the note; an unsaved one is kept as a draft. With
  * `onLeave` (a past day's page) Escape leaves too.
@@ -65,18 +78,49 @@ export function DayEditor({ date, onLeave }: { date: string; onLeave?: () => voi
     },
   })
 
+  const counted = overview && overview.totalCount > 0
+  // The one header: the day, how many of its habits are done and a bar of it (Tasks' Today has the same).
+  const header = (
+    <div className="space-y-3">
+      <SectionHeader
+        title={formatDayLabel(date)}
+        description={counted ? `${overview.doneCount} of ${overview.totalCount} done` : undefined}
+      />
+      {counted && (
+        <div className="flex items-center gap-3">
+          <ProgressBar
+            value={overview.doneCount}
+            max={overview.totalCount}
+            accent="var(--color-habits)"
+            label="Habits done"
+            className="flex-1"
+          />
+          <span className="text-xs font-medium text-ink-soft tabular-nums">
+            {Math.round((overview.doneCount / overview.totalCount) * 100)}%
+          </span>
+        </div>
+      )}
+    </div>
+  )
+
   if (!overview) {
-    return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
+    return (
+      <div className="space-y-6">
+        {header}
+        <LoadingState />
+      </div>
+    )
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
+      {header}
       {overview.totalCount === 0 ? (
         <EmptyState
           icon={CalendarCheck}
           accent="var(--color-habits)"
           title="No habits yet"
-          description="Track only what matters. Keep daily input light."
+          description="Pick a few things worth doing every day, then check them off here."
           action={
             <Link to={`${base}/habits`} className="text-sm font-medium underline underline-offset-4">
               Add your first habit
@@ -85,38 +129,32 @@ export function DayEditor({ date, onLeave }: { date: string; onLeave?: () => voi
         />
       ) : (
         <div className="space-y-2">
-          <SectionHeader
-            title="Habits"
-            description={`${overview.doneCount} of ${overview.totalCount} done`}
-          />
-          <div className="space-y-2">
-            {order.map((id) => {
-              const row = rowById.get(id)
-              if (!row) return null
-              const { habit, done } = row
-              return (
-                <HabitToggleRow
-                  key={id}
-                  habit={habit}
-                  done={done}
-                  item={itemProps(id)}
-                  // Quiet until the row is pointed at or focused: checking off is what this list is for.
-                  grip={
-                    <ReorderGrip
-                      name={habit.name}
-                      className="ml-2 h-8 w-5 opacity-40 group-focus-within:opacity-100 group-hover:opacity-100"
-                      {...handleProps(id)}
-                    />
-                  }
-                  onToggle={async (origin) => {
-                    const nowDone = await service.toggleHabit(habit.id, date)
-                    if (nowDone) celebrate(origin)
-                    refresh()
-                  }}
-                />
-              )
-            })}
-          </div>
+          {order.map((id) => {
+            const row = rowById.get(id)
+            if (!row) return null
+            const { habit, done } = row
+            return (
+              <HabitToggleRow
+                key={id}
+                habit={habit}
+                done={done}
+                item={itemProps(id)}
+                // Quiet until the row is pointed at or focused: checking off is what this list is for.
+                grip={
+                  <ReorderGrip
+                    name={habit.name}
+                    className="ml-2 h-8 w-5 pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100"
+                    {...handleProps(id)}
+                  />
+                }
+                onToggle={async (origin) => {
+                  const nowDone = await service.toggleHabit(habit.id, date)
+                  if (nowDone) celebrate(origin)
+                  refresh()
+                }}
+              />
+            )
+          })}
         </div>
       )}
 
@@ -124,6 +162,7 @@ export function DayEditor({ date, onLeave }: { date: string; onLeave?: () => voi
         <div>
           <span className="mb-1.5 block text-xs font-medium text-ink-soft">How was the day?</span>
           <DayColorPicker
+            label="How was the day?"
             value={overview.dayLog?.dayColor}
             onChange={async (color) => {
               await service.setDayColor(date, color)
@@ -137,11 +176,12 @@ export function DayEditor({ date, onLeave }: { date: string; onLeave?: () => voi
             value={note}
             onChange={(event) => setDraft({ note: event.target.value })}
             placeholder="One honest line about the day"
+            aria-label="Note"
             rows={3}
           />
           <div className="mt-2 flex flex-wrap items-center gap-3">
-            <Button size="sm" variant="primary" disabled={!noteDirty} onClick={saveNote}>
-              {noteSaved ? <Check className="size-4" /> : null}
+            <Button size="sm" variant="primary" disabled={!noteSaved && !noteDirty} done={noteSaved} onClick={saveNote}>
+              {noteSaved && <Check className="size-4" />}
               {noteSaved ? 'Saved' : 'Save note'}
             </Button>
             <DraftNotice show={noteDirty} restored={restored} onDiscard={discard} />

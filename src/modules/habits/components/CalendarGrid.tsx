@@ -1,19 +1,31 @@
 import { Check, StickyNote } from 'lucide-react'
-import { parseDateKey, todayKey } from '@/core/utils/dates'
+import { formatDayLabel, parseDateKey, todayKey } from '@/core/utils/dates'
 import { cn } from '@/design/cn'
+import { DAY_COLOR_ACCENT, DAY_COLOR_LABEL } from '../schema'
 import type { CalendarDay } from '../services/habits.service'
 
 const WEEKDAYS_MONDAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const WEEKDAYS_SUNDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
-const dayColorBg: Record<string, string> = {
-  green: 'color-mix(in srgb, var(--color-habits) 18%, transparent)',
-  red: 'color-mix(in srgb, var(--color-quotes) 18%, transparent)',
+/** What a day's button says to a screen reader: the day, then what the cell shows. */
+function dayLabel(cell: CalendarDay, isToday: boolean, focused: boolean): string {
+  const parts = [formatDayLabel(cell.date)]
+  if (isToday) parts.push('today')
+  if (cell.dayColor) parts.push(DAY_COLOR_LABEL[cell.dayColor].toLowerCase())
+  if (focused) {
+    if (cell.focusedDone) parts.push('done')
+  } else if (cell.totalCount > 0) {
+    parts.push(`${cell.doneCount} of ${cell.totalCount} done`)
+  }
+  if (cell.hasNote) parts.push('has a note')
+  return parts.join(', ')
 }
 
 /**
- * A month at a glance: day color as background, completion as a small
- * bar, note markers. Clarity over density (docs/build-plans/PHASE_3_HABITS_BUILD_PLAN.md).
+ * A month at a glance, drawn like the Calendar module's month: the day's
+ * number at the top left (today in a filled circle), the day colour as a
+ * tint, completion as a small bar along the bottom, a note marker at the
+ * top right. Clarity over density (docs/build-plans/PHASE_3_HABITS_BUILD_PLAN.md).
  */
 export function CalendarGrid({ cells, focused, onSelectDay, weekStartsOn = 'monday' }: {
   cells: CalendarDay[]
@@ -30,43 +42,58 @@ export function CalendarGrid({ cells, focused, onSelectDay, weekStartsOn = 'mond
   const firstWeekday = weekStartsOn === 'sunday' ? day : (day + 6) % 7
 
   return (
-    <div>
-      <div className="grid grid-cols-7 gap-1.5">
-        {weekdays.map((day) => (
-          <span key={day} className="pb-1 text-center text-[11px] font-medium text-ink-soft/80">
-            {day}
+    <div className="@container">
+      <div className="grid grid-cols-7 gap-1">
+        {weekdays.map((weekday) => (
+          <span key={weekday} className="pb-1 text-center text-2xs font-medium text-ink-faint">
+            {weekday}
           </span>
         ))}
         {Array.from({ length: firstWeekday }, (_, i) => (
           <span key={`blank-${i}`} />
         ))}
         {cells.map((cell) => {
-          const dayNumber = Number(cell.date.slice(-2))
           const isToday = cell.date === today
           const isFuture = cell.date > today
+          const tint = cell.dayColor ? DAY_COLOR_ACCENT[cell.dayColor] : undefined
           return (
             <button
               key={cell.date}
               type="button"
               disabled={isFuture}
               onClick={() => onSelectDay(cell.date)}
-              aria-label={`Open ${cell.date}`}
+              aria-label={dayLabel(cell, isToday, focused)}
+              aria-current={isToday ? 'date' : undefined}
               className={cn(
-                'relative flex aspect-square flex-col items-center justify-center rounded-control border text-sm transition-colors duration-150',
-                isToday ? 'border-line-strong font-semibold' : 'border-line',
-                isFuture ? 'opacity-35' : 'hover:border-line-strong',
+                'relative flex min-h-14 min-w-0 flex-col items-stretch rounded-control border p-1 text-left transition-colors duration-150 @md:min-h-[5.25rem]',
+                // Days still to come can't be logged yet: drawn quieter, and not a button you can press.
+                isFuture
+                  ? 'cursor-default border-line text-ink-faint'
+                  : 'cursor-pointer border-line bg-surface hover:border-line-strong',
               )}
-              style={{ background: cell.dayColor ? dayColorBg[cell.dayColor] : 'var(--color-surface)' }}
+              style={tint ? { backgroundColor: `color-mix(in srgb, ${tint} 16%, var(--color-surface))` } : undefined}
             >
-              <span>{dayNumber}</span>
+              <span
+                className={cn(
+                  'flex size-6 shrink-0 items-center justify-center self-start rounded-full text-xs tabular-nums',
+                  isToday && 'bg-[color:var(--color-habits)] font-semibold text-surface',
+                )}
+              >
+                {Number(cell.date.slice(-2))}
+              </span>
+              {cell.hasNote && <StickyNote aria-hidden className="absolute top-1.5 right-1.5 size-3 text-ink-faint" />}
               {focused ? (
                 cell.focusedDone && (
-                  <Check className="absolute right-1 bottom-1 size-3.5" style={{ color: 'var(--color-habits)' }} />
+                  <Check
+                    aria-hidden
+                    className="mt-auto size-4 self-end"
+                    style={{ color: 'var(--color-habits)' }}
+                  />
                 )
               ) : (
                 cell.totalCount > 0 &&
                 cell.doneCount > 0 && (
-                  <span className="absolute right-1.5 bottom-1 left-1.5 h-1 overflow-hidden rounded-full bg-line/60">
+                  <span aria-hidden className="mx-0.5 mt-auto mb-0.5 block h-1 overflow-hidden rounded-full bg-line">
                     <span
                       className="block h-full rounded-full"
                       style={{
@@ -76,9 +103,6 @@ export function CalendarGrid({ cells, focused, onSelectDay, weekStartsOn = 'mond
                     />
                   </span>
                 )
-              )}
-              {cell.hasNote && (
-                <StickyNote className="absolute top-1 right-1 size-3 text-ink-soft/70" />
               )}
             </button>
           )
