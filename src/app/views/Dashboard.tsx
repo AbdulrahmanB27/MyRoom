@@ -1,12 +1,11 @@
-import { Plus } from 'lucide-react'
 import { useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { WidgetRefreshProvider } from '@/core/hooks/useWidgetValue'
 import { registry } from '@/core/registry/registry'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
-import { Button, SectionHeader, WidgetShell } from '@/design/components'
+import { SectionHeader, WidgetShell } from '@/design/components'
 import { cn } from '@/design/cn'
-import { comboAria, comboText } from '@/design/keyboard'
+import { comboText } from '@/design/keyboard'
 import { useQuickAdd } from '@/features/quickadd/quickAddStore'
 import { GlobalSearch } from '@/features/search/GlobalSearchResults'
 import { useSearchFocusRequest } from '@/features/search/searchFocus'
@@ -19,12 +18,15 @@ function greeting(now: Date): string {
   return 'Good evening'
 }
 
-/** Simple-mode home: every module at a glance, search across all of them. */
+/**
+ * Simple-mode home: a greeting, search across every module, and each one
+ * at a glance. Quick add lives in the shell (the sidebar, a phone's
+ * floating button), so the page keeps no button of its own.
+ */
 export function Dashboard() {
   const navigate = useNavigate()
   const hidden = useModuleVisibility((state) => state.hiddenModules)
   const widgets = registry.getWidgets().filter(({ module }) => !hidden.includes(module.id))
-  const showQuickAdd = useQuickAdd((state) => state.show)
   // Each quick add refreshes the widgets in place so counts reflect it.
   const added = useQuickAdd((state) => state.added)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -37,12 +39,6 @@ export function Dashboard() {
         level="page"
         title={greeting(now)}
         description={now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
-        actions={
-          // A phone has the floating Quick add button instead.
-          <Button onClick={() => showQuickAdd()} aria-keyshortcuts={comboAria('n')} className="max-md:hidden">
-            <Plus className="size-4" /> Quick add
-          </Button>
-        }
       />
       <GlobalSearch
         pathPrefix="/simple"

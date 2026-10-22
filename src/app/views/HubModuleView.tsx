@@ -3,7 +3,9 @@ import { cn } from '@/design/cn'
 import type { ModuleManifest } from '@/core/types'
 
 /**
- * Mounts a module inside the hub's simple shell, under its page title.
+ * Mounts a module inside the hub's simple shell, under its page title —
+ * the name alone: the sidebar already says where you are, and a tagline
+ * would only push the work down.
  * A module's lists show its sections (navItems) as Tabs; a detail or
  * editor page — an idea, a new event — has none, and its own toolbar
  * (back to the list, its actions) is the header there, so the title
@@ -17,7 +19,6 @@ export function HubModuleView({ module }: { module: ModuleManifest }) {
       <SectionHeader
         level="page"
         title={module.name}
-        description={module.description}
         icon={module.icon}
         accent={module.accentColor}
         className="module-title"

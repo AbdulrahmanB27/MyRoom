@@ -20,8 +20,8 @@ export function StandaloneShell({ module }: { module: ModuleManifest }) {
   return (
     <div className="flex h-full flex-col">
       <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3 sm:px-5">
-          {/* The module's name in the display face, as the hub titles its page. The
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3 sm:px-5 md:px-8">
+          {/* The module's name, as the hub titles its page, on the page column's edge. The
               tagline is for a wide header; on a phone it would wrap to three lines. */}
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 font-display text-lg leading-tight font-semibold tracking-tight">
