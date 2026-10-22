@@ -6,7 +6,7 @@ export interface SectionHeaderProps {
   description?: ReactNode
   actions?: ReactNode
   /**
-   * 'page' is the one title of a page — an <h1> in the serif display face
+   * 'page' is the one title of a page — an <h1>, large and semibold
    * (a module's page in the hub, Home, Settings). 'section' (default) heads
    * a part of a page: an <h2>, sans, a step down.
    */
@@ -38,7 +38,7 @@ export function SectionHeader({
       <div className="min-w-0">
         {title &&
           (page ? (
-            <h1 className="flex items-center gap-2.5 font-display text-[1.75rem] leading-tight font-normal text-ink">
+            <h1 className="flex items-center gap-2.5 font-display text-2xl leading-tight font-semibold tracking-tight text-ink">
               {Icon && <Icon className="size-6 shrink-0" style={accent ? { color: accent } : undefined} />}
               <span className="min-w-0">{title}</span>
             </h1>
