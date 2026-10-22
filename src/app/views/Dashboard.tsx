@@ -32,6 +32,8 @@ export function Dashboard() {
   const searchRef = useRef<HTMLInputElement>(null)
   useSearchFocusRequest(searchRef)
   const now = new Date()
+  // A key to press means nothing on a touch screen.
+  const touch = window.matchMedia('(pointer: coarse)').matches
 
   return (
     <div className="space-y-6">
@@ -43,7 +45,7 @@ export function Dashboard() {
       <GlobalSearch
         pathPrefix="/simple"
         inputRef={searchRef}
-        placeholder={`Search everything · ${comboText('mod+k')}`}
+        placeholder={touch ? 'Search everything' : `Search everything · ${comboText('mod+k')}`}
       />
       <WidgetRefreshProvider value={added}>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

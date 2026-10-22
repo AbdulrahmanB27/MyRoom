@@ -13,9 +13,14 @@ import { showToast } from '@/design/toasts'
 import type { ModuleManifest } from '@/core/types'
 import { QUICK_ADD_DRAFT, useQuickAdd } from './quickAddStore'
 
-// Alt+1…9 picks a module while typing. On a Mac, Option with a digit types a
-// symbol ('¡'), and the keyboard layer matches what was typed — so not there.
-const ALT_DIGITS = !isMac
+/**
+ * Alt+1…9 picks a module while typing. On a Mac, Option with a digit types a
+ * symbol ('¡'), and the keyboard layer matches what was typed — so not there;
+ * nor on a touch screen, where the digits in the chips would only be clutter.
+ */
+function offersAltDigits(): boolean {
+  return !isMac && !window.matchMedia('(pointer: coarse)').matches
+}
 
 /** The chosen module's chip: its accent mixed into the paper, ringed in it — legible in both themes. */
 function selectedChip(accent: string): CSSProperties {
@@ -64,6 +69,7 @@ function QuickAddForm({ onClose, onAdded }: { onClose: () => void; onAdded: () =
   // Typed and not added yet: kept if the dialog closes.
   const [text, setText, clearText] = useDraftState(QUICK_ADD_DRAFT, '')
   const [flash, setFlash] = useState(false)
+  const [altDigits] = useState(offersAltDigits)
   const chipRefs = useRef<Array<HTMLButtonElement | null>>([])
   const target = targets.find((module) => module.id === targetId) ?? targets[0]
   const targetIndex = target ? targets.indexOf(target) : -1
@@ -74,7 +80,7 @@ function QuickAddForm({ onClose, onAdded }: { onClose: () => void; onAdded: () =
   }
 
   useShortcuts(
-    ALT_DIGITS
+    altDigits
       ? targets.slice(0, 9).map((module, index) => ({
           combo: `alt+${index + 1}`,
           label: `Add to ${module.name}`,
@@ -122,7 +128,12 @@ function QuickAddForm({ onClose, onAdded }: { onClose: () => void; onAdded: () =
 
   return (
     <div className="space-y-4">
-      <div role="radiogroup" aria-label="Add to" className="flex flex-wrap gap-1.5" onKeyDown={onChipKeyDown}>
+      <div
+        role="radiogroup"
+        aria-label="Add to"
+        className="flex flex-wrap gap-1.5 pointer-coarse:gap-2"
+        onKeyDown={onChipKeyDown}
+      >
         {targets.map((module, index) => {
           const selected = module.id === target?.id
           return (
@@ -135,19 +146,20 @@ function QuickAddForm({ onClose, onAdded }: { onClose: () => void; onAdded: () =
               role="radio"
               aria-checked={selected}
               tabIndex={selected ? 0 : -1}
-              aria-keyshortcuts={ALT_DIGITS && index < 9 ? comboAria(`alt+${index + 1}`) : undefined}
+              aria-keyshortcuts={altDigits && index < 9 ? comboAria(`alt+${index + 1}`) : undefined}
               onClick={() => choose(module)}
               className={cn(
                 'flex items-center gap-1.5 rounded-full border py-1.5 pr-1.5 pl-3 text-xs font-medium transition-colors duration-150',
+                'pointer-coarse:min-h-11',
                 // Drawn in the module's own accent, so a glance says where the line goes.
                 selected ? 'text-ink' : 'border-line text-ink-soft hover:border-line-strong hover:text-ink',
-                !(ALT_DIGITS && index < 9) && 'pr-3',
+                !(altDigits && index < 9) && 'pr-3',
               )}
               style={selected ? selectedChip(module.accentColor) : undefined}
             >
               <module.icon className="size-3.5" style={{ color: module.accentColor }} />
               {module.name}
-              {ALT_DIGITS && index < 9 && (
+              {altDigits && index < 9 && (
                 <span aria-hidden="true" className="contents">
                   <Kbd>{index + 1}</Kbd>
                 </span>
@@ -177,7 +189,7 @@ function QuickAddForm({ onClose, onAdded }: { onClose: () => void; onAdded: () =
       </form>
       <p className="text-xs text-ink-faint">
         One line is enough — add the details later in the module.
-        {ALT_DIGITS && targets.length > 1 && (
+        {altDigits && targets.length > 1 && (
           <>
             {' '}
             Hold <Kbd>Alt</Kbd> and press a number to pick where it goes.

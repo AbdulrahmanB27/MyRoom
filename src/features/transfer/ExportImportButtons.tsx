@@ -56,7 +56,7 @@ export function ExportImportButtons({ module }: { module: ModuleManifest }) {
         onClick={handleExport}
         aria-label={`Export ${module.name}`}
         data-tip="Export to a file"
-        className="max-sm:px-2"
+        className="max-sm:px-2 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
       >
         <Download className="size-4" /> <span className="hidden sm:inline">Export</span>
       </Button>
@@ -67,7 +67,7 @@ export function ExportImportButtons({ module }: { module: ModuleManifest }) {
         onClick={() => fileInput.current?.click()}
         aria-label={`Import into ${module.name}`}
         data-tip="Import from a file"
-        className="max-sm:px-2"
+        className="max-sm:px-2 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
       >
         <Upload className="size-4" /> <span className="hidden sm:inline">Import</span>
       </Button>

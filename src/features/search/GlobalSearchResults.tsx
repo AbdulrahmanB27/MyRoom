@@ -103,6 +103,7 @@ function ResultsPanel({ query, results, listbox, onOpen }: {
                 onMouseMove={listbox && !active ? () => listbox.onHover(index) : undefined}
                 className={cn(
                   'flex w-full items-center gap-2.5 rounded-control px-3 py-2 text-left transition-colors duration-150',
+                  'pointer-coarse:min-h-11',
                   active ? 'bg-surface-2' : 'hover:bg-surface-2',
                 )}
               >

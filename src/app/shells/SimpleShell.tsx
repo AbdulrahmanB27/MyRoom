@@ -13,8 +13,11 @@ import { QuickAddHost } from '@/features/quickadd/QuickAddHost'
 import { useQuickAdd } from '@/features/quickadd/quickAddStore'
 import { searchFocusState } from '@/features/search/searchFocus'
 
-const navItemClass =
-  'group flex shrink-0 items-center gap-2.5 rounded-control px-3 py-2 text-sm transition-colors duration-150'
+// A finger's height on a touch screen; the look stays the same.
+const navItemClass = cn(
+  'group flex shrink-0 items-center gap-2.5 rounded-control px-3 py-2 text-sm transition-colors duration-150',
+  'pointer-coarse:min-h-11',
+)
 const idleClass = 'text-ink-soft hover:bg-surface-2/60 hover:text-ink'
 
 function navLinkClass({ isActive }: { isActive: boolean }) {

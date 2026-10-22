@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Panel, SectionHeader } from '@/design/components'
 import { cn } from '@/design/cn'
 
@@ -37,41 +37,64 @@ export interface SettingsIndexEntry {
   label: string
 }
 
+/** The element that scrolls `element` up and down: the shell's main column, else the page. */
+function scrollerOf(element: HTMLElement | null): HTMLElement {
+  for (let parent = element?.parentElement; parent; parent = parent.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) return parent
+  }
+  return document.scrollingElement as HTMLElement
+}
+
 /**
  * The Settings page's table of contents, beside the cards on a wide
  * column: a click scrolls to a card and takes the keyboard there, and the
- * card at the top of the view is marked as you scroll. The app routes by
- * hash, so these are buttons, never `#id` links.
+ * card you are reading is marked as you scroll. The app routes by hash, so
+ * these are buttons, never `#id` links.
  */
 export function SettingsIndex({ sections }: { sections: SettingsIndexEntry[] }) {
   const [current, setCurrent] = useState(sections[0]?.id)
+  // A card picked here stays marked until the reader scrolls on their own: the last cards can't
+  // reach the top of the view, so where the scroll stops says nothing about which was asked for.
+  const picked = useRef<string | undefined>(undefined)
   const ids = sections.map((section) => section.id).join(' ')
 
   useEffect(() => {
-    const visible = new Set<string>()
     const order = ids.split(' ')
-    // A card counts while any of it is in the upper part of the view.
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) visible.add(entry.target.id)
-          else visible.delete(entry.target.id)
-        }
-        const first = order.find((id) => visible.has(id))
-        if (first) setCurrent(first)
-      },
-      { rootMargin: '0px 0px -55% 0px' },
-    )
-    for (const id of order) {
-      const element = document.getElementById(id)
-      if (element) observer.observe(element)
+    const scroller = scrollerOf(document.getElementById(order[0]))
+    const page = scroller === document.scrollingElement
+    const events: EventTarget = page ? window : scroller
+
+    function update() {
+      if (picked.current) return
+      const cards = order.map((id) => document.getElementById(id)).filter((card): card is HTMLElement => card !== null)
+      const view = page ? { top: 0, height: window.innerHeight } : scroller.getBoundingClientRect()
+      // The last card whose top has passed the upper third of the view — and at the very end, the last card.
+      let next = cards[0]?.id
+      for (const card of cards) if (card.getBoundingClientRect().top <= view.top + view.height / 3) next = card.id
+      const { scrollTop, scrollHeight, clientHeight } = scroller
+      const atEnd = scrollHeight > clientHeight && scrollTop + clientHeight >= scrollHeight - 2
+      if (atEnd) next = cards[cards.length - 1]?.id
+      if (next) setCurrent(next)
     }
-    return () => observer.disconnect()
+    function release() {
+      picked.current = undefined
+    }
+
+    update()
+    events.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    for (const type of ['wheel', 'touchstart', 'keydown']) window.addEventListener(type, release, { passive: true })
+    return () => {
+      events.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+      for (const type of ['wheel', 'touchstart', 'keydown']) window.removeEventListener(type, release)
+    }
   }, [ids])
 
   function go(id: string) {
     const element = document.getElementById(id)
     if (!element) return
+    picked.current = id
     const instant = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     element.scrollIntoView({ block: 'start', behavior: instant ? 'auto' : 'smooth' })
     element.focus({ preventScroll: true })

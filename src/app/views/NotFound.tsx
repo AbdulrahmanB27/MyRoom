@@ -17,7 +17,7 @@ export function NotFound({ inSimple = false }: { inSimple?: boolean }) {
         action={
           <Link
             to={inSimple ? '/simple' : '/'}
-            className="rounded-control px-2 py-1 text-sm font-medium underline underline-offset-4"
+            className="rounded-control px-2 py-1 text-sm font-medium underline underline-offset-4 pointer-coarse:py-2.5"
           >
             {inSimple ? 'Back to Home' : 'Back to the room'}
           </Link>
