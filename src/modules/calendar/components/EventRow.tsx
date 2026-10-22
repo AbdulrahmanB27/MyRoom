@@ -1,14 +1,17 @@
 import { Hourglass, Repeat } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { cn } from '@/design/cn'
 import type { Occurrence } from '../utils/occurrences'
 import { whenLabel } from '../utils/format'
 
 /**
  * One event in a list — a day's events, the agenda, the archive. The title
- * opens the editor, which comes back here (`back`) when done.
+ * opens the editor, which comes back here (`back`) when done. On its own
+ * it is a card like every module's list rows; `plain` inside a panel (the
+ * month's open day), where a card would be a box in a box.
  */
-export function EventRow({ occurrence, today, base, back, detail, actions }: {
+export function EventRow({ occurrence, today, base, back, detail, actions, plain = false }: {
   occurrence: Occurrence
   today: string
   /** The module's base path. */
@@ -17,24 +20,30 @@ export function EventRow({ occurrence, today, base, back, detail, actions }: {
   back: string
   /** Replaces the when-line (the archive shows the date instead). */
   detail?: string
-  /** Buttons at the right end. */
+  /** Buttons at the right end (IconButton size="sm"). */
   actions?: ReactNode
+  plain?: boolean
 }) {
   const { event } = occurrence
   return (
-    <div className="flex items-center gap-1 rounded-control transition-colors duration-150 hover:bg-surface-2/60">
+    <div
+      className={cn(
+        'flex items-center gap-1 transition-colors duration-150',
+        plain
+          ? 'rounded-control hover:bg-surface-2/60'
+          : 'rounded-panel border border-line bg-surface hover:border-line-strong',
+      )}
+    >
       <Link
         to={`${base}/event/${event.id}`}
         state={{ back }}
-        className="flex min-w-0 flex-1 items-stretch gap-3 px-2 py-2"
+        className={cn('flex min-w-0 flex-1 items-stretch gap-3', plain ? 'px-2 py-2' : 'py-3 pl-4', !plain && !actions && 'pr-4')}
       >
         <span aria-hidden className="w-1 shrink-0 rounded-full" style={{ backgroundColor: event.color }} />
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
-            <span className="truncate text-sm font-medium">{event.title}</span>
-            {event.repeat !== 'none' && (
-              <Repeat aria-label="Repeats" className="size-3 shrink-0 text-ink-soft" />
-            )}
+            <span className="truncate text-sm font-medium text-ink">{event.title}</span>
+            {event.repeat !== 'none' && <Repeat aria-label="Repeats" className="size-3 shrink-0 text-ink-faint" />}
             {event.countdown && (
               <Hourglass
                 aria-label="Counted down to"
@@ -43,10 +52,10 @@ export function EventRow({ occurrence, today, base, back, detail, actions }: {
               />
             )}
           </span>
-          <span className="block truncate text-xs text-ink-soft">{detail ?? whenLabel(occurrence, today)}</span>
+          <span className="block truncate text-xs text-ink-faint">{detail ?? whenLabel(occurrence, today)}</span>
         </span>
       </Link>
-      {actions && <span className="flex shrink-0 items-center gap-0.5 pr-1">{actions}</span>}
+      {actions && <span className="flex shrink-0 items-center gap-0.5 pr-2">{actions}</span>}
     </div>
   )
 }

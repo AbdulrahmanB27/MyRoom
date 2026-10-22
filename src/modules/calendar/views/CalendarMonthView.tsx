@@ -130,6 +130,7 @@ export function CalendarMonthView() {
                     today={today}
                     base={base}
                     back={pathname}
+                    plain
                   />
                 ))}
               </div>

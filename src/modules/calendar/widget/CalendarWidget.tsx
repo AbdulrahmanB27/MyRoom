@@ -58,7 +58,7 @@ export function CalendarWidget() {
         </>
       ) : (
         <span className="block text-xs text-ink-soft">
-          No countdown yet — tick “Count down to this” on an event to keep it here.
+          No countdown yet — turn on “Count down to this” on an event to keep it here.
         </span>
       )}
       {upcoming.length > 0 ? (
@@ -76,7 +76,7 @@ export function CalendarWidget() {
           ))}
         </span>
       ) : (
-        !featured && <span className="mt-2 block text-xs text-ink-soft/80">Nothing in the next two weeks.</span>
+        !featured && <span className="mt-2 block text-xs text-ink-faint">Nothing in the next two weeks.</span>
       )}
     </span>
   )

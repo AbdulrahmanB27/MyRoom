@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, ArrowLeft, Check, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { clearDraft } from '@/core/drafts/draftStore'
@@ -7,11 +7,11 @@ import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { todayKey } from '@/core/utils/dates'
 import { formatDate } from '@/core/utils/formatDate'
-import { Button, DraftNotice, Panel } from '@/design/components'
+import { Button, DetailToolbar, DraftNotice, LoadingState, Panel } from '@/design/components'
 import { useUnsavedEscape } from '@/design/keyboard'
 import { confirmDelete } from '../utils/confirmDelete'
 import { EventFields } from '../components/EventFields'
-import { backState, useBackTo, useCalendarService } from '../hooks/useCalendar'
+import { backLink, backState, useBackTo, useCalendarService } from '../hooks/useCalendar'
 import { eventProblem } from '../services/calendar.service'
 import { countdownFor, countdownLabel } from '../utils/countdown'
 import { eventFormOf, eventInputOf } from '../utils/eventForm'
@@ -20,7 +20,8 @@ import { formatEventDate } from '../utils/format'
 /**
  * One event, editable. Unsaved edits stay a draft if you leave; it goes
  * back to the view that opened it (the month at that day, Upcoming,
- * Countdowns). Deleting for good is offered once it is archived.
+ * Countdowns). Deleting for good is offered once it is archived. The form
+ * ends in its own Save, beside when it was added and changed.
  */
 export function EventEditorView() {
   const { eventId = '' } = useParams()
@@ -55,12 +56,12 @@ export function EventEditorView() {
     setTimeout(() => setSaved(false), 1500)
   }
 
-  // Esc goes back like the link does — an unsaved edit stays as a draft; Ctrl+S saves.
-  useUnsavedEscape({ dirty, kept: true, onLeave: () => navigate(back, { state: backState(base, back) }), onSave: () => void save() })
+  const leave = () => navigate(back, { state: backState(base, back) })
 
-  if (event === undefined || (event && !draft)) {
-    return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
-  }
+  // Esc goes back like the link does — an unsaved edit stays as a draft; Ctrl+S saves.
+  useUnsavedEscape({ dirty, kept: true, onLeave: leave, onSave: () => void save() })
+
+  if (event === undefined || (event && !draft)) return <LoadingState />
   if (event === null || !draft) {
     return (
       <div className="space-y-4 py-10 text-center text-sm text-ink-soft">
@@ -82,34 +83,31 @@ export function EventEditorView() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
-        <Link
-          to={back}
-          state={backState(base, back)}
-          className="flex items-center gap-1.5 text-sm text-ink-soft transition-colors duration-150 hover:text-ink"
-        >
-          <ArrowLeft className="size-4" /> Calendar
-        </Link>
-        <div className="relative flex items-center gap-2">
-          {event.archived ? (
+      <DetailToolbar
+        backTo={backLink(base, back)}
+        backLabel="Calendar"
+        actions={
+          event.archived ? (
             <>
               <Button
                 size="sm"
                 variant="ghost"
+                aria-label="Delete for good"
                 data-tip="Delete for good — can't be undone"
                 onClick={async () => {
                   if (!(await confirmDelete(event.title))) return
                   await service.deleteEvent(event.id)
                   // No record left to come back to: its kept edits go with it.
                   clearDraft(`calendar.event.${event.id}`)
-                  navigate(back, { state: backState(base, back) })
+                  leave()
                 }}
               >
-                <Trash2 className="size-4" /> Delete
+                <Trash2 className="size-4" /> <span className="hidden sm:inline">Delete</span>
               </Button>
               <Button
                 size="sm"
                 variant="ghost"
+                aria-label="Restore"
                 data-tip="Back onto the calendar"
                 data-tip-align="end"
                 onClick={async () => {
@@ -117,13 +115,14 @@ export function EventEditorView() {
                   refresh()
                 }}
               >
-                <ArchiveRestore className="size-4" /> Restore
+                <ArchiveRestore className="size-4" /> <span className="hidden sm:inline">Restore</span>
               </Button>
             </>
           ) : (
             <Button
               size="sm"
               variant="ghost"
+              aria-label="Archive"
               data-tip="Off the calendar, never deleted — Archived has it if you want it back"
               data-tip-align="end"
               onClick={async () => {
@@ -131,31 +130,32 @@ export function EventEditorView() {
                 refresh()
               }}
             >
-              <Archive className="size-4" /> Archive
+              <Archive className="size-4" /> <span className="hidden sm:inline">Archive</span>
             </Button>
-          )}
-          <Button size="sm" variant="primary" disabled={!savable} onClick={save}>
-            {saved ? <Check className="size-4" /> : null}
-            {saved ? 'Saved' : 'Save'}
-          </Button>
-          <DraftNotice
-            show={dirty}
-            restored={restored}
-            onDiscard={discard}
-            className="absolute top-full right-0 z-10 mt-1.5"
-          />
-        </div>
-      </div>
+          )
+        }
+        notice={<DraftNotice show={dirty} restored={restored} onDiscard={discard} />}
+      />
 
       <Panel className="space-y-4">
-        <EventFields form={draft} onChange={setDraft} problem={dirty ? problem : undefined} />
-        <p className="text-xs text-ink-soft/70">
-          {nextLine}
-          Added {formatDate(event.createdAt)} · Updated {formatDate(event.updatedAt)}
-          {event.archivedAt && ` · Archived ${formatDate(event.archivedAt)}`}
-        </p>
+        <EventFields form={draft} onChange={setDraft} problem={dirty ? problem : undefined} onEnter={() => void save()} />
+        <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-3 pt-1">
+          <p className="mr-auto min-w-0 text-xs text-ink-faint">
+            {nextLine}
+            Added {formatDate(event.createdAt)} · Updated {formatDate(event.updatedAt)}
+            {event.archivedAt && ` · Archived ${formatDate(event.archivedAt)}`}
+          </p>
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={leave}>
+              Cancel
+            </Button>
+            <Button variant="primary" disabled={!saved && !savable} done={saved} onClick={() => void save()}>
+              {saved && <Check className="size-4" />}
+              {saved ? 'Saved' : 'Save'}
+            </Button>
+          </div>
+        </div>
       </Panel>
-
     </div>
   )
 }
