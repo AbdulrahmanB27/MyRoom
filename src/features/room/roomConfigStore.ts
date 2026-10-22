@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
-import { defaultRoomConfig, withCurrentPreset } from './presets'
+import { defaultRoomConfig, firstRoomConfig, withCurrentPreset } from './presets'
 import { createRoomConfigService, type RoomConfig } from './roomConfig'
 import type { StorageInterface } from '@/core/types'
 
@@ -24,7 +24,7 @@ export const useRoomConfig = create<RoomConfigState>(() => ({ config: null }))
 // land after it and roll the change back.
 let writes = 0
 
-const service = (storage: StorageInterface) => createRoomConfigService(storage, defaultRoomConfig)
+const service = (storage: StorageInterface) => createRoomConfigService(storage, defaultRoomConfig, firstRoomConfig)
 
 // A room saved on a preset that has since been retired reads as today's.
 const read = async (storage: StorageInterface) => withCurrentPreset(await service(storage).load())

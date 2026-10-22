@@ -96,7 +96,7 @@ function ModalDialog({ title, onClose, children }: Omit<ModalProps, 'open'>) {
         onKeyDown={keepTabInside}
       >
         <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="font-display text-xl leading-tight font-normal">{title}</h2>
+          <h2 className="font-display text-lg leading-tight font-semibold tracking-tight">{title}</h2>
           <IconButton label="Close" onClick={onClose}>
             <X className="size-4" />
           </IconButton>
