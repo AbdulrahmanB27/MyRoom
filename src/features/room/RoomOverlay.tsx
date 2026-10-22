@@ -1,4 +1,4 @@
-import { Maximize2, Minimize2, Plus, Settings as SettingsIcon, X } from 'lucide-react'
+import { LayoutGrid, Maximize2, Minimize2, Plus, Settings as SettingsIcon, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { WidgetRefreshProvider } from '@/core/hooks/useWidgetValue'
@@ -191,7 +191,7 @@ export function RoomDashboardOverlay({ glass }: RoomOverlayProps) {
     <OverlayFrame
       targetId={DASHBOARD_TARGET}
       title="Dashboard"
-      icon={<span className="text-lg leading-none">✦</span>}
+      icon={<LayoutGrid className="size-5" />}
       accent="var(--color-ideas)"
       glass={glass}
     >
