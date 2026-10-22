@@ -154,12 +154,16 @@ export function newHotspotId(): string {
   return randomUUID()
 }
 
-export function createRoomConfigService(storage: StorageInterface, defaults: RoomConfig) {
+/**
+ * `fresh` is the room before anything has been saved (a new install);
+ * once any field is stored, the stored fields go over `defaults`.
+ */
+export function createRoomConfigService(storage: StorageInterface, defaults: RoomConfig, fresh: RoomConfig = defaults) {
   const settings = createSettingsService(storage)
   return {
     async load(): Promise<RoomConfig> {
-      const stored = await settings.getScoped(ROOM_SCOPE, defaults as unknown as Record<string, unknown>)
-      return stored as unknown as RoomConfig
+      const stored = await settings.getScoped(ROOM_SCOPE, {})
+      return (Object.keys(stored).length > 0 ? { ...defaults, ...stored } : { ...fresh }) as RoomConfig
     },
     async save(config: RoomConfig): Promise<void> {
       await settings.updateScoped(ROOM_SCOPE, config as unknown as Record<string, unknown>)
@@ -170,7 +174,11 @@ export function createRoomConfigService(storage: StorageInterface, defaults: Roo
      * write the empty value instead (e.g. `clearTiles: {}`).
      */
     async update(patch: Partial<RoomConfig>): Promise<void> {
-      await settings.updateScoped(ROOM_SCOPE, patch as Record<string, unknown>)
+      // The first write to a fresh room stores the room it was showing, or
+      // the next read would put this one field over `defaults` instead.
+      const stored = await settings.getScoped(ROOM_SCOPE, {})
+      const values = Object.keys(stored).length > 0 ? patch : { ...fresh, ...patch }
+      await settings.updateScoped(ROOM_SCOPE, values as Record<string, unknown>)
     },
   }
 }
