@@ -11,6 +11,8 @@ import {
   occurrencesInRange,
   occurrencesOf,
   shiftMonth,
+  weekLines,
+  type MonthLine,
 } from './utils/occurrences'
 import { parseQuickEvent } from './utils/quickAdd'
 
@@ -140,6 +142,52 @@ describe('month grid', () => {
     const byDay = occurrencesByDay(occurrencesInRange([trip, lunch], from, to), from, to)
     expect([...byDay.keys()]).toEqual(['2026-09-28', '2026-09-29'])
     expect(byDay.get('2026-09-28')?.map((o) => o.event.title)).toEqual(['Trip', 'Lunch'])
+  })
+
+  describe('lines of a week row', () => {
+    // Mon Oct 12 – Sun Oct 18, 2026.
+    const week = monthGridDays('2026-10', 'monday').slice(14, 21)
+    // A band as 'Title×days', the line under it as 'Title~', a chip as its title, a gap as '·'.
+    const name = (line: MonthLine) =>
+      line === null
+        ? '·'
+        : line.occurrence.event.title + (line.kind === 'band' ? `×${line.days}` : line.kind === 'under' ? '~' : '')
+    const draw = (events: CalendarEvent[]) => {
+      const byDay = occurrencesByDay(occurrencesInRange(events, week[0], week[6]), week[0], week[6])
+      return weekLines(week, byDay).map((lines) => lines.map(name))
+    }
+
+    it('keeps a multi-day event on one line all week, drawn once', () => {
+      const a = event({ date: '2026-10-12', endDate: '2026-10-13', title: 'A' })
+      const c = event({ date: '2026-10-13', endDate: '2026-10-15', title: 'C' })
+      const b = event({ date: '2026-10-14', endDate: '2026-10-16', title: 'B' })
+      // C can't share A's line on Tuesday, so it takes the second line — and keeps it Wednesday and Thursday.
+      expect(draw([a, b, c])).toEqual([['A×2'], ['A~', 'C×3'], ['B×3', 'C~'], ['B~', 'C~'], ['B~'], [], []])
+    })
+
+    it('fills the gaps a band leaves with one-day events, all day before timed', () => {
+      const trip = event({ date: '2026-10-13', endDate: '2026-10-14', title: 'Trip' })
+      const gym = event({ date: '2026-10-14', allDay: false, startTime: '07:00', title: 'Gym' })
+      const birthday = event({ date: '2026-10-14', title: 'Birthday' })
+      const long = event({ date: '2026-10-12', endDate: '2026-10-14', title: 'Long' })
+      expect(draw([trip, gym, birthday, long]).slice(0, 3)).toEqual([
+        ['Long×3'],
+        ['Long~', 'Trip×2'],
+        ['Long~', 'Trip~', 'Birthday', 'Gym'],
+      ])
+      // A gap left above a band is filled before a new line is opened.
+      const late = event({ date: '2026-10-15', endDate: '2026-10-16', title: 'Late' })
+      const early = event({ date: '2026-10-12', endDate: '2026-10-15', title: 'Early' })
+      const lunch = event({ date: '2026-10-16', allDay: false, startTime: '12:00', title: 'Lunch' })
+      expect(draw([late, early, lunch]).slice(3, 5)).toEqual([['Early~', 'Late×2'], ['Lunch', 'Late~']])
+    })
+
+    it('says when a band runs on past the row', () => {
+      const trip = event({ date: '2026-10-08', endDate: '2026-10-20', title: 'Trip' })
+      const byDay = occurrencesByDay(occurrencesInRange([trip], week[0], week[6]), week[0], week[6])
+      const [line] = weekLines(week, byDay)[0]
+      expect(line).toMatchObject({ kind: 'band', days: 7, continuesBefore: true, continuesAfter: true })
+    })
   })
 })
 
