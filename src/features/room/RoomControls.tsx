@@ -57,6 +57,8 @@ export function RoomControls({
       inert={inert}
       className={cn(
         'flex gap-1.5',
+        // Smoke chips over the artwork; their tips are smoke too.
+        tone === 'room' && 'room-smoke',
         float && 'absolute top-3 right-3 z-10 opacity-75 transition-opacity duration-300 focus-within:opacity-100 hover:opacity-100',
         !float && vertical && 'flex-col',
       )}

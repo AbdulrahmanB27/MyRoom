@@ -701,3 +701,19 @@
   outline: none;
   box-shadow: var(--shadow-glass);
 }
+
+/* The room's own chrome — the controls over the artwork, the editor's bar
+   and its hotspot chips — is smoked glass, cream ink on a dark veil; a tip
+   from it is the same smoke, as a tip on glass is glass. The paper tip
+   (ink on canvas) turned into a cream pill by night, a white box over a
+   pale picture, which the room's chrome never is. Opaque enough to read
+   over anything the picture holds, and edged so it never melts into it. */
+.room-smoke [data-tip]::after,
+.room-smoke[data-tip]::after {
+  background: rgb(22 17 12 / 0.9);
+  color: var(--color-room-ink);
+  border: 1px solid rgb(255 255 255 / 0.16);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+}

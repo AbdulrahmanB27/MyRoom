@@ -436,7 +436,7 @@ export function RoomStageEditor({
           {chipped.map((hotspot) => (
             <div
               key={`${hotspot.id}-controls`}
-              className="absolute z-10 flex items-center gap-1"
+              className="room-smoke absolute z-10 flex items-center gap-1"
               style={chipRowStyle(hotspot, stage, toolbar)}
               onPointerDown={(event) => {
                 event.stopPropagation()

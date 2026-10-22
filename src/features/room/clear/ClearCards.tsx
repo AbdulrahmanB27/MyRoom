@@ -393,11 +393,8 @@ export function ClearCards({ layout, modules, glows, showClock, onOpen, edit }: 
                   <div inert className="pointer-events-none">
                     {shown.body}
                   </div>
-                  <span
-                    data-tip={free ? 'Drag anywhere' : 'Drag to reorder'}
-                    data-tip-align={layout.stack === 'right' ? 'end' : undefined}
-                    className="absolute top-2.5 right-2.5 flex size-6 items-center justify-center text-glass-ink-soft"
-                  >
+                  {/* The handle's mark: the dashed edge and the grab cursor say the rest. */}
+                  <span className="absolute top-2.5 right-2.5 flex size-6 items-center justify-center text-glass-ink-soft">
                     <Grip aria-hidden className="size-4" />
                   </span>
                 </>

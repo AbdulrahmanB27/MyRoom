@@ -280,7 +280,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
         ref={barRef}
         onPointerDown={handleBarDown}
         className={cn(
-          'absolute inset-x-0 z-10 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2',
+          'room-smoke absolute inset-x-0 z-10 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2',
           'rounded-panel border border-white/15 bg-black/60 px-3 py-2 backdrop-blur-sm',
           barAtBottom ? 'bottom-3' : 'top-3',
         )}
