@@ -1,7 +1,10 @@
-import { ArrowUpRight } from 'lucide-react'
+import { Archive } from 'lucide-react'
 import { useEffect } from 'react'
+import { Button, IconButton } from '@/design/components'
+import { showToast } from '@/design/toasts'
 import { IdeaList } from '../components/IdeaList'
 import { useIdeasList } from '../hooks/useIdeas'
+import { toastTitle } from '../utils/toastTitle'
 import { useIdeasOutletContext } from './IdeasLayout'
 
 /** Fresh captures land here. Triage: organize, activate, or archive. */
@@ -20,18 +23,54 @@ export function IdeasInboxView() {
       emptyTitle="Capture your first idea"
       emptyDescription="Type a thought above and press Enter. Organize it later — capture always comes first."
       cardActions={(idea) => (
-        <button
-          type="button"
-          data-tip="Mark active — you're working on it" data-tip-align="end"
-          aria-label="Mark idea active"
-          onClick={async () => {
-            await service.setStatus(idea.id, 'active')
-            refresh()
-          }}
-          className="flex size-8 items-center justify-center rounded-control text-ink-soft/60 transition-colors duration-150 hover:bg-surface-2 hover:text-ink"
-        >
-          <ArrowUpRight className="size-4" />
-        </button>
+        // Both take the idea off the inbox, so each says so with a way back.
+        <>
+          <Button
+            size="sm"
+            variant="ghost"
+            data-tip="Mark it active — you're working on it"
+            data-tip-align="end"
+            className="pointer-coarse:min-h-10"
+            onClick={async () => {
+              await service.setStatus(idea.id, 'active')
+              refresh()
+              showToast({
+                message: `Activated ${toastTitle(idea.title)}`,
+                action: {
+                  label: 'Undo',
+                  run: async () => {
+                    await service.setStatus(idea.id, 'inbox')
+                    refresh()
+                  },
+                },
+              })
+            }}
+          >
+            Activate
+          </Button>
+          <IconButton
+            size="sm"
+            label="Archive idea"
+            data-tip="Archive — off the inbox, never deleted"
+            tipAlign="end"
+            onClick={async () => {
+              await service.archiveIdea(idea.id)
+              refresh()
+              showToast({
+                message: `Archived ${toastTitle(idea.title)}`,
+                action: {
+                  label: 'Undo',
+                  run: async () => {
+                    await service.restoreIdea(idea.id)
+                    refresh()
+                  },
+                },
+              })
+            }}
+          >
+            <Archive className="size-4" />
+          </IconButton>
+        </>
       )}
     />
   )

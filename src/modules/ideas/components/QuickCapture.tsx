@@ -49,7 +49,8 @@ export function QuickCapture({ onCaptured }: { onCaptured: () => void }) {
         aria-keyshortcuts={comboAria('n')}
         autoComplete="off"
       />
-      <Button type="submit" variant="primary" disabled={!text.trim()} className="shrink-0">
+      {/* Done is no disabled button: the field has just been cleared, but this is a success. */}
+      <Button type="submit" variant="primary" disabled={!flash && !text.trim()} done={flash} className="shrink-0">
         {flash ? <Check className="size-4" /> : <Plus className="size-4" />}
         {flash ? 'Captured' : 'Capture'}
       </Button>

@@ -1,6 +1,9 @@
 import { RotateCcw } from 'lucide-react'
+import { IconButton } from '@/design/components'
+import { showToast } from '@/design/toasts'
 import { IdeaList } from '../components/IdeaList'
 import { useIdeasList } from '../hooks/useIdeas'
+import { toastTitle } from '../utils/toastTitle'
 
 export function IdeasCompletedView() {
   const { ideas, refresh, service } = useIdeasList({ view: 'completed', sort: 'updated' })
@@ -11,18 +14,29 @@ export function IdeasCompletedView() {
       emptyTitle="Nothing completed yet"
       emptyDescription="Ideas you finish or fully explore will appear here."
       cardActions={(idea) => (
-        <button
-          type="button"
-          data-tip="Reopen as active" data-tip-align="end"
-          aria-label="Reopen idea"
+        <IconButton
+          size="sm"
+          label="Reopen idea"
+          data-tip="Reopen as active"
+          tipAlign="end"
           onClick={async () => {
             await service.setStatus(idea.id, 'active')
             refresh()
+            showToast({
+              message: `Reopened ${toastTitle(idea.title)}`,
+              action: {
+                label: 'Undo',
+                run: async () => {
+                  // Back to done on the day it was done, not today.
+                  await service.setStatus(idea.id, 'completed', idea.completedAt)
+                  refresh()
+                },
+              },
+            })
           }}
-          className="flex size-8 items-center justify-center rounded-control text-ink-soft/60 transition-colors duration-150 hover:bg-surface-2 hover:text-ink"
         >
           <RotateCcw className="size-4" />
-        </button>
+        </IconButton>
       )}
     />
   )

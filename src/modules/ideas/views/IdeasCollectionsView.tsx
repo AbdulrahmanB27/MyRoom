@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { useDraftState } from '@/core/drafts/useDraft'
-import { Button, Card, EmptyState, Input } from '@/design/components'
+import { Button, Card, EmptyState, Input, LoadingState } from '@/design/components'
 import { IdeaList } from '../components/IdeaList'
 import { useIdeasList, useIdeasService } from '../hooks/useIdeas'
 
@@ -14,8 +14,9 @@ function CollectionsIndex() {
   const [name, setName, clearName] = useDraftState('ideas.new-collection', '')
   const [version, setVersion] = useState(0)
 
-  const collections = useAsyncValue(() => service.listCollections(), [service, version])
-  const counts = useAsyncValue(() => service.collectionCounts(), [service, version]) ?? {}
+  // A new collection joins the grid; the grid never blinks out while it does.
+  const collections = useAsyncValue(() => service.listCollections(), [service, version], { keepPrevious: true })
+  const counts = useAsyncValue(() => service.collectionCounts(), [service, version], { keepPrevious: true }) ?? {}
 
   async function create() {
     if (!name.trim()) return
@@ -46,7 +47,9 @@ function CollectionsIndex() {
           <Plus className="size-4" /> Create
         </Button>
       </form>
-      {collections !== undefined && collections.length === 0 ? (
+      {collections === undefined ? (
+        <LoadingState />
+      ) : collections.length === 0 ? (
         <EmptyState
           icon={FolderOpen}
           accent="var(--color-ideas)"
@@ -55,7 +58,7 @@ function CollectionsIndex() {
         />
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {(collections ?? []).map((collection) => (
+          {collections.map((collection) => (
             <Link key={collection.id} to={`${base}/collections/${collection.id}`}>
               <Card interactive className="flex items-center gap-3 p-4">
                 <FolderOpen className="size-5 shrink-0" style={{ color: 'var(--color-ideas)' }} />
@@ -101,5 +104,6 @@ function CollectionDetail({ collectionId }: { collectionId: string }) {
 
 export function IdeasCollectionsView() {
   const { collectionId } = useParams()
-  return collectionId ? <CollectionDetail collectionId={collectionId} /> : <CollectionsIndex />
+  // Keyed, so another collection never shows the last one's ideas while its own load.
+  return collectionId ? <CollectionDetail key={collectionId} collectionId={collectionId} /> : <CollectionsIndex />
 }
