@@ -258,14 +258,18 @@ Milestones should be:
 > **As built (2026-10-22):** steps are plain list rows, not boxes — a
 > soft well under the pointer, nesting shown by an indented guide line.
 > A title wraps in full (never clipped) and the controls centre on its
-> first line; on a narrow screen the row's actions (break down, rename,
-> delete) drop under the title. Where a pointer can hover, the actions
-> appear only when the row is pointed at or focused, so a long roadmap
-> reads as a list; on a touch screen they show at full strength, and the
-> checkbox, chevron and actions all have 40px touch targets. A step's
-> percentage keeps the row's right edge. Deleting a step confirms in the
-> danger colour. The roadmap's one-line how-to shows only while it has no
-> steps.
+> first line. Where a pointer can hover, the row's actions (break down,
+> rename, delete) appear as icons only when the row is pointed at or
+> focused, so a long roadmap reads as a list; in a narrow window they drop
+> under the title. On a touch screen, where nothing hovers, each row
+> carries one full-strength "⋯" instead, which opens the three actions in
+> words under its title (three icons on every row had put a line of
+> chrome under each step on a phone); an open sub-step field there has
+> its own close button. The checkbox, chevron and actions all have 40px
+> touch targets, and on a phone the Add buttons are a plain "+" so the
+> field keeps the width. A step's percentage keeps the row's right edge.
+> Deleting a step confirms in the danger colour. The roadmap's one-line
+> how-to shows only while it has no steps.
 
 V1 should not require milestone dependencies or scheduling logic.
 

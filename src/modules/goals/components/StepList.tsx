@@ -1,4 +1,4 @@
-import { Check, ChevronRight, ListPlus, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Check, ChevronRight, Ellipsis, ListPlus, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { hasDraft } from '@/core/drafts/draftStore'
 import { useDraftState } from '@/core/drafts/useDraft'
@@ -15,6 +15,14 @@ import { confirmAction } from '@/design/dialogs'
  * centre on it, however many lines the title wraps to below.
  */
 const lineBox = 'size-8 pointer-coarse:size-10'
+
+/**
+ * Where nothing can hover (a phone), a step's three actions would drop onto
+ * a line of their own under every step. There a row shows one "⋯" instead,
+ * which opens the actions in words under its title.
+ */
+const hoverOnly = '[@media(hover:none)]:hidden'
+const touchOnly = 'hidden [@media(hover:none)]:contents'
 
 /** Escape inside a step's own field closes that field, not the view around it. */
 function closeOnEscape(event: KeyboardEvent, close: () => void) {
@@ -55,9 +63,18 @@ function AddStepField({ draftKey, placeholder, label, onAdd, onClose, autoFocus 
         autoFocus={autoFocus}
         className="min-w-0 flex-1"
       />
-      <Button type="submit" size="sm" disabled={!title.trim()} className="shrink-0">
-        <Plus className="size-4" /> Add
+      {/* The word goes on a phone: the field (often indented) keeps the width for the step being typed. */}
+      <Button type="submit" size="sm" disabled={!title.trim()} aria-label="Add" className="shrink-0 max-sm:p-2.5">
+        <Plus className="size-4" /> <span className="max-sm:hidden">Add</span>
       </Button>
+      {/* A pointer closes it from the step's own toggle or with Escape; a finger needs a way out here. */}
+      {onClose && (
+        <span className={touchOnly}>
+          <IconButton size="sm" label="Close" onClick={onClose}>
+            <X className="size-4" />
+          </IconButton>
+        </span>
+      )}
     </form>
   )
 }
@@ -119,6 +136,8 @@ function StepRow({ goalId, node, editable, chevrons, item, grip, onChanged }: {
   const [focusAdding, setFocusAdding] = useState(false)
   const [renaming, setRenaming] = useState(() => editable && hasDraft(renameDraft))
   const [focusRenaming, setFocusRenaming] = useState(false)
+  // On a touch screen: the actions opened under the title by the row's "⋯".
+  const [menu, setMenu] = useState(false)
   const [name, setName, clearName] = useDraftState(renameDraft, step.title)
   // Escape ends the rename, and a blur that might follow must not save what it threw away.
   const cancelled = useRef(false)
@@ -127,7 +146,14 @@ function StepRow({ goalId, node, editable, chevrons, item, grip, onChanged }: {
   const showPercent = parent && !node.done
   const showActions = editable && !renaming
 
+  function toggleAdding() {
+    setAdding(!adding)
+    setFocusAdding(!adding)
+    setOpen(true)
+  }
+
   function startRename() {
+    setMenu(false)
     cancelled.current = false
     setName(step.title)
     setRenaming(true)
@@ -152,6 +178,7 @@ function StepRow({ goalId, node, editable, chevrons, item, grip, onChanged }: {
   }
 
   async function remove() {
+    setMenu(false)
     const inside = countSteps(children)
     const yes = await confirmAction({
       title: `Delete "${step.title}"?`,
@@ -195,7 +222,7 @@ function StepRow({ goalId, node, editable, chevrons, item, grip, onChanged }: {
           }}
         />
         {/* Title and actions share a wrapping line: on a narrow screen the actions drop under the title rather than squeeze it.
-            A percentage alone (Roadmaps) is narrow enough to stay beside the title's first line. */}
+            A percentage alone (Roadmaps), or the touch screen's "⋯", is narrow enough to stay beside the title's first line. */}
         <div className={cn('flex min-w-0 flex-1 items-start justify-end gap-x-2', showActions && 'flex-wrap')}>
           {renaming ? (
             <Input
@@ -212,13 +239,14 @@ function StepRow({ goalId, node, editable, chevrons, item, grip, onChanged }: {
               aria-label="Step title"
               autoFocus={focusRenaming}
               // The field is 38px: drawn over the first line's 32 (40 on touch) without moving the rows below.
-              className="-my-[3px] min-w-0 flex-[1_1_11rem] pointer-coarse:my-px"
+              className="-my-[3px] min-w-0 flex-[1_1_11rem] pointer-coarse:my-px [@media(hover:none)]:basis-0"
             />
           ) : (
             // Wraps whole, never clipped: a step is often a sentence, and a phone must read all of it.
             <span
               className={cn(
                 'min-w-0 flex-[1_1_11rem] py-1.5 text-sm [overflow-wrap:anywhere] pointer-coarse:py-2.5',
+                '[@media(hover:none)]:basis-0',
                 node.done && 'text-ink-soft line-through',
               )}
             >
@@ -235,6 +263,7 @@ function StepRow({ goalId, node, editable, chevrons, item, grip, onChanged }: {
                     'flex items-center gap-0.5 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100',
                     'motion-reduce:transition-none',
                     !adding && '[@media(hover:hover)]:opacity-0',
+                    hoverOnly,
                   )}
                 >
                   <IconButton
@@ -244,11 +273,7 @@ function StepRow({ goalId, node, editable, chevrons, item, grip, onChanged }: {
                     aria-label={`Add a sub-step to ${step.title}`}
                     aria-expanded={adding}
                     tipAlign="end"
-                    onClick={() => {
-                      setAdding(!adding)
-                      setFocusAdding(!adding)
-                      setOpen(true)
-                    }}
+                    onClick={toggleAdding}
                   >
                     <ListPlus className="size-4" />
                   </IconButton>
@@ -267,12 +292,52 @@ function StepRow({ goalId, node, editable, chevrons, item, grip, onChanged }: {
                   </IconButton>
                 </span>
               )}
+              {showActions && (
+                <span className={touchOnly}>
+                  <IconButton
+                    size="sm"
+                    active={menu}
+                    label={menu ? 'Hide its actions' : 'Break down, rename or delete'}
+                    aria-label={`Actions for ${step.title}`}
+                    aria-expanded={menu}
+                    onClick={() => setMenu(!menu)}
+                  >
+                    <Ellipsis className="size-4" />
+                  </IconButton>
+                </span>
+              )}
               {/* Last, so it keeps the right edge whether the actions show or not. */}
               {showPercent && (
                 <span className="px-1 text-xs text-ink-faint tabular-nums" aria-label={`${percent}% done`}>
                   {percent}%
                 </span>
               )}
+            </span>
+          )}
+          {showActions && menu && (
+            // Under the title, in words: a finger reads a label faster than it guesses an icon. Nudged left by the
+            // buttons' own padding, so their icons line up with the title (a margin would be undone by justify-end).
+            <span className="relative -left-3 flex basis-full flex-col items-start pb-1">
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-expanded={adding}
+                className="pointer-coarse:py-2.5"
+                onClick={() => {
+                  setMenu(false)
+                  toggleAdding()
+                }}
+              >
+                <ListPlus className="size-4" /> {adding ? 'Close sub-step field' : 'Break down'}
+              </Button>
+              <Button size="sm" variant="ghost" className="pointer-coarse:py-2.5" onClick={startRename}>
+                <Pencil className="size-4" /> Rename
+              </Button>
+              <Button size="sm" variant="ghost" className="pointer-coarse:py-2.5" onClick={() => void remove()}>
+                <span className="flex items-center gap-2 text-danger">
+                  <Trash2 className="size-4" /> Delete
+                </span>
+              </Button>
             </span>
           )}
         </div>
