@@ -136,12 +136,17 @@ danger and success above).
 
 ## Typography
 
-One sans-serif (`--font-sans`) for the working UI: labels, body, fields,
-buttons. A serif display face (`--font-display`, Iowan Old Style or
-Palatino) is the study's voice, kept for the things that name a page:
+One typeface everywhere, and no serif anywhere (the owner's call,
+2026-10-22): **Plus Jakarta Sans** (variable, bundled through
+`@fontsource-variable/plus-jakarta-sans` and imported in `main.tsx` — the
+app must work offline, as an extension and from `file://`, so never a font
+CDN), falling back to the system sans while it loads. `--font-display` is
+the same face; titles get their presence from size and a semibold weight
+with tight tracking, not from a second family. The clocks keep
+`--font-clock` (Segoe UI Variable Display, also a sans).
 
-- **Page titles** — `SectionHeader level="page"`: an `<h1>` at 1.75rem,
-  normal weight, tight leading, with the module's icon before it in its
+- **Page titles** — `SectionHeader level="page"`: an `<h1>`, `text-2xl`
+  semibold, tight tracking, with the module's icon before it in its
   accent on a module page. One per page (a module's page in the hub,
   Home, Settings).
 - **Section titles** — `SectionHeader` (default `level="section"`): an

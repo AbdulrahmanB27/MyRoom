@@ -104,6 +104,14 @@ export const defaultRoomConfig: RoomConfig = {
   // (on for presets, off for customs) until the user chooses.
 }
 
+/**
+ * A room no one has set up yet: clear, the glass dock over the desktop's
+ * own picture (the owner's call for a fresh install, 2026-10-22). A room
+ * that has been saved at all keeps `defaultRoomConfig` under its own
+ * fields — unset `background` there still means the illustrated room.
+ */
+export const firstRoomConfig: RoomConfig = { ...defaultRoomConfig, background: 'clear', clearLayout: 'dock' }
+
 export interface ResolvedWallpaper {
   src: string
   aspect: number

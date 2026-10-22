@@ -24,7 +24,7 @@ export function StandaloneShell({ module }: { module: ModuleManifest }) {
           {/* The module's name in the display face, as the hub titles its page. The
               tagline is for a wide header; on a phone it would wrap to three lines. */}
           <div className="min-w-0">
-            <h1 className="flex items-center gap-2 font-display text-xl leading-tight font-normal">
+            <h1 className="flex items-center gap-2 font-display text-lg leading-tight font-semibold tracking-tight">
               <module.icon className="size-5 shrink-0" style={{ color: module.accentColor }} />
               <span className="min-w-0 truncate">{module.name}</span>
             </h1>
