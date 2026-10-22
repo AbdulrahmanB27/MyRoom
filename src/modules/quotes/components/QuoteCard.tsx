@@ -2,15 +2,16 @@ import { Heart, Pin } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
-import { Card, Tag } from '@/design/components'
-import { cn } from '@/design/cn'
+import { Card, IconButton, Tag } from '@/design/components'
 import { useQuotesService } from '../hooks/useQuotes'
 import type { Quote } from '../schema'
 
-export function QuoteCard({ quote, onChanged, actions }: {
+export function QuoteCard({ quote, onChanged, actions, onFavoriteToggled }: {
   quote: Quote
   onChanged: () => void
   actions?: ReactNode
+  /** After the heart toggles, with the quote as it now is (Favorites offers an undo when one leaves). */
+  onFavoriteToggled?: (quote: Quote) => void
 }) {
   const navigate = useNavigate()
   const base = useModuleBasePath('quotes')
@@ -28,56 +29,64 @@ export function QuoteCard({ quote, onChanged, actions }: {
       className="cursor-pointer p-4"
     >
       <div className="flex items-start justify-between gap-3">
-        <blockquote className="min-w-0">
-          <p className="font-display text-base leading-snug">
-            <span aria-hidden style={{ color: 'var(--color-quotes)' }}>
-              “
-            </span>
-            <span className="line-clamp-3">{quote.text}</span>
-          </p>
+        {/* The opening mark hangs in the gutter, so it never sits on a line of its own. */}
+        <blockquote className="relative min-w-0 pl-4">
+          <span
+            aria-hidden
+            className="absolute top-0 left-0 font-display text-xl leading-none"
+            style={{ color: 'var(--color-quotes)' }}
+          >
+            “
+          </span>
+          <p className="line-clamp-3 font-display text-base leading-snug [overflow-wrap:anywhere]">{quote.text}</p>
           {(quote.author || quote.source) && (
             <footer className="mt-1.5 text-xs text-ink-soft">
               — {quote.author || 'Unknown'}
-              {quote.source && <span className="text-ink-soft/70"> · {quote.source}</span>}
+              {quote.source && <span className="text-ink-faint"> · {quote.source}</span>}
             </footer>
           )}
         </blockquote>
-        <div className="flex shrink-0 items-center gap-1" onClick={(event) => event.stopPropagation()}>
+        {/* The negative margin centres the buttons on the first line without making the card taller. */}
+        <div
+          className="-my-1.5 -mr-1.5 flex shrink-0 items-center gap-0.5 pointer-coarse:-my-2.5"
+          onClick={(event) => event.stopPropagation()}
+        >
           {actions}
-          <button
-            type="button"
-            aria-label={quote.pinned ? 'Unpin from board' : 'Pin to board'}
-            data-tip={quote.pinned ? 'Unpin from the board' : 'Pin to the board — it stays up until you unpin it'} data-tip-align="end"
+          <IconButton
+            size="sm"
+            label="Pin to board"
+            aria-pressed={quote.pinned}
+            active={quote.pinned}
+            accent="var(--color-quotes)"
+            data-tip={quote.pinned ? 'Unpin from the board' : 'Pin to the board — it stays up until you unpin it'}
+            tipAlign="end"
             onClick={async () => {
               await service.togglePinned(quote.id)
               onChanged()
             }}
-            className={cn(
-              'flex size-8 items-center justify-center rounded-control transition-colors duration-150 hover:bg-surface-2',
-              quote.pinned ? 'text-[color:var(--color-quotes)]' : 'text-ink-soft/60',
-            )}
           >
             <Pin className="size-4" fill={quote.pinned ? 'currentColor' : 'none'} />
-          </button>
-          <button
-            type="button"
-            aria-label={quote.favorite ? 'Unfavorite quote' : 'Favorite quote'}
-            data-tip={quote.favorite ? 'Remove from favorites' : 'Add to favorites'} data-tip-align="end"
+          </IconButton>
+          <IconButton
+            size="sm"
+            label="Favorite"
+            aria-pressed={quote.favorite}
+            active={quote.favorite}
+            accent="var(--color-quotes)"
+            data-tip={quote.favorite ? 'Remove from favorites' : 'Add to favorites'}
+            tipAlign="end"
             onClick={async () => {
-              await service.toggleFavorite(quote.id)
+              const updated = await service.toggleFavorite(quote.id)
               onChanged()
+              onFavoriteToggled?.(updated)
             }}
-            className={cn(
-              'flex size-8 items-center justify-center rounded-control transition-colors duration-150 hover:bg-surface-2',
-              quote.favorite ? 'text-[color:var(--color-quotes)]' : 'text-ink-soft/60',
-            )}
           >
             <Heart className="size-4" fill={quote.favorite ? 'currentColor' : 'none'} />
-          </button>
+          </IconButton>
         </div>
       </div>
       {(quote.theme || quote.occasion || quote.tags.length > 0) && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 pl-4">
           {quote.theme && <Tag accent="var(--color-quotes)">{quote.theme}</Tag>}
           {quote.occasion && <Tag>{quote.occasion}</Tag>}
           {quote.tags.slice(0, 3).map((tag) => (

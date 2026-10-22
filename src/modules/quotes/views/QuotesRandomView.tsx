@@ -1,6 +1,6 @@
 import { Heart, Pin, Quote as QuoteIcon, Shuffle } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { Button, EmptyState, Panel } from '@/design/components'
+import { Button, EmptyState, LoadingState, Panel } from '@/design/components'
 import { cn } from '@/design/cn'
 import { useQuotesService } from '../hooks/useQuotes'
 import type { Quote } from '../schema'
@@ -22,9 +22,7 @@ export function QuotesRandomView() {
     void draw()
   }, [draw])
 
-  if (quote === undefined) {
-    return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
-  }
+  if (quote === undefined) return <LoadingState />
   if (quote === null) {
     return (
       <EmptyState
@@ -46,48 +44,57 @@ export function QuotesRandomView() {
           : 'text-2xl'
   return (
     <div className="mx-auto max-w-2xl space-y-4">
-      <Panel className="space-y-5 px-8 py-12 text-center">
-        <span aria-hidden className="font-display block text-5xl leading-none" style={{ color: 'var(--color-quotes)' }}>
-          “
-        </span>
+      <Panel className="px-6 py-12 text-center sm:px-8">
         <blockquote>
-          <p className={cn('font-display leading-snug text-balance', fit)}>{quote.text}</p>
+          <p className={cn('font-display leading-snug text-balance [overflow-wrap:anywhere]', fit)}>
+            {/* The mark is part of the first line (a plain inline: no line can break after an
+                opening quote), hung into the margin by its own width so the words stay centred. */}
+            <span aria-hidden className="-ml-[0.42em]" style={{ color: 'var(--color-quotes)' }}>
+              “
+            </span>
+            {quote.text}
+          </p>
           <footer className="mt-4 text-sm text-ink-soft">
             — {quote.author || 'Unknown'}
-            {quote.source && <span className="text-ink-soft/70"> · {quote.source}</span>}
+            {quote.source && <span className="text-ink-faint"> · {quote.source}</span>}
           </footer>
         </blockquote>
       </Panel>
-      <div className="flex items-center justify-center gap-2">
+      <div className="flex flex-wrap items-center justify-center gap-2">
         <Button variant="primary" onClick={() => draw(quote.id)} data-tip="Draw another quote at random">
           <Shuffle className="size-4" /> Another
         </Button>
         <Button
           variant="ghost"
+          aria-pressed={quote.favorite}
           onClick={async () => {
             const updated = await service.toggleFavorite(quote.id)
             setQuote(updated)
           }}
         >
           <Heart
-            className={cn('size-4', quote.favorite && 'text-[color:var(--color-quotes)]')}
+            className="size-4"
             fill={quote.favorite ? 'currentColor' : 'none'}
+            style={quote.favorite ? { color: 'var(--color-quotes)' } : undefined}
           />
           {quote.favorite ? 'Favorited' : 'Favorite'}
         </Button>
         <Button
           variant="ghost"
+          aria-pressed={quote.pinned}
           data-tip="A pinned quote holds the board until you unpin it"
+          data-tip-align="end"
           onClick={async () => {
             const updated = await service.togglePinned(quote.id)
             setQuote(updated)
           }}
         >
           <Pin
-            className={cn('size-4', quote.pinned && 'text-[color:var(--color-quotes)]')}
+            className="size-4"
             fill={quote.pinned ? 'currentColor' : 'none'}
+            style={quote.pinned ? { color: 'var(--color-quotes)' } : undefined}
           />
-          {quote.pinned ? 'Pinned to board' : 'Pin to board'}
+          {quote.pinned ? 'Pinned' : 'Pin'}
         </Button>
       </div>
     </div>

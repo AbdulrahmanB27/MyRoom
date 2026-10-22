@@ -1,11 +1,10 @@
 import { Palette } from 'lucide-react'
-import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
-import { Card, EmptyState } from '@/design/components'
+import { Card, EmptyState, LoadingState } from '@/design/components'
 import { QuoteList } from '../components/QuoteList'
-import { useQuotesService } from '../hooks/useQuotes'
+import { useQuotesRevision, useQuotesService } from '../hooks/useQuotes'
 
 const UNTHEMED = '__unthemed__'
 
@@ -14,9 +13,7 @@ function ThemesIndex() {
   const base = useModuleBasePath('quotes')
   const groups = useAsyncValue(() => service.themeGroups(), [service])
 
-  if (groups === undefined) {
-    return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
-  }
+  if (groups === undefined) return <LoadingState />
   if (groups.length === 0) {
     return (
       <EmptyState
@@ -49,15 +46,15 @@ function ThemesIndex() {
 function ThemeDetail({ theme }: { theme: string }) {
   const service = useQuotesService()
   const base = useModuleBasePath('quotes')
-  const [version, setVersion] = useState(0)
-  const refresh = () => setVersion((v) => v + 1)
+  const { revision, refresh } = useQuotesRevision()
   const unthemed = theme === UNTHEMED
   const quotes = useAsyncValue(
     async () => {
       const all = await service.listQuotes({ view: 'library', theme: unthemed ? undefined : theme })
       return unthemed ? all.filter((quote) => !quote.theme) : all
     },
-    [service, theme, version],
+    [service, theme, revision],
+    { keepPrevious: true },
   )
 
   return (
@@ -80,5 +77,6 @@ function ThemeDetail({ theme }: { theme: string }) {
 
 export function QuotesThemesView() {
   const { theme } = useParams()
-  return theme ? <ThemeDetail theme={decodeURIComponent(theme)} /> : <ThemesIndex />
+  // Keyed, so another theme never shows the last one's quotes while its own load.
+  return theme ? <ThemeDetail key={theme} theme={decodeURIComponent(theme)} /> : <ThemesIndex />
 }
