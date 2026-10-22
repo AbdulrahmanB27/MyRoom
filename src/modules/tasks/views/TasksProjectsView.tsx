@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { useDraftState } from '@/core/drafts/useDraft'
-import { Button, Card, DetailToolbar, EmptyState, Input, LoadingState, SectionHeader, Tag } from '@/design/components'
+import { Button, DetailToolbar, EmptyState, Input, LoadingState, SectionHeader, Tag } from '@/design/components'
 import { TaskList } from '../components/TaskList'
 import { showToast } from '@/design/toasts'
 import { touchTasks, useCapturedAt, useTasksList, useTasksRevision, useTasksService } from '../hooks/useTasks'
@@ -58,19 +58,22 @@ function ProjectsIndex() {
           description="Projects group related tasks without turning this into project management."
         />
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {(summaries ?? []).map(({ project, openCount, doneCount }) => (
-            <Link key={project.id} to={`${base}/projects/${project.id}`}>
-              <Card interactive className="flex items-center gap-3 p-4">
-                <FolderKanban className="size-5 shrink-0" style={{ color: 'var(--color-tasks)' }} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold">{project.title}</span>
-                  <span className="block text-xs text-ink-soft">
-                    {openCount} open · {doneCount} done
-                  </span>
+            <Link
+              key={project.id}
+              to={`${base}/projects/${project.id}`}
+              // The list row every module shares: flat, the edge darkening under the pointer.
+              className="flex items-center gap-3 rounded-panel border border-line bg-surface px-4 py-3 transition-colors duration-150 hover:border-line-strong"
+            >
+              <FolderKanban className="size-4 shrink-0" style={{ color: 'var(--color-tasks)' }} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{project.title}</span>
+                <span className="block text-xs text-ink-faint">
+                  {openCount} open · {doneCount} done
                 </span>
-                {project.status === 'completed' && <Tag accent="var(--color-success)">Completed</Tag>}
-              </Card>
+              </span>
+              {project.status === 'completed' && <Tag accent="var(--color-success)">Completed</Tag>}
             </Link>
           ))}
         </div>

@@ -64,7 +64,7 @@ export function HabitsTrendsView() {
         <TrendStat
           label="Perfect streak"
           value={`${trends.perfectStreak}`}
-          hint={trends.perfectStreak === 1 ? 'day, all habits done' : 'days, all habits done'}
+          hint={trends.perfectStreak === 1 ? 'day, all done' : 'days, all done'}
         />
         <TrendStat label="Green days" value={`${trends.greenDays30}`} hint="last 30 days" />
         <TrendStat label="Red days" value={`${trends.redDays30}`} hint="last 30 days" />

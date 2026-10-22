@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { celebrate } from '@/core/settings/celebrations'
 import { addDays, formatShortDate, todayKey } from '@/core/utils/dates'
-import { Card, Tag, type ReorderItemProps } from '@/design/components'
+import { Tag, type ReorderItemProps } from '@/design/components'
 import { cn } from '@/design/cn'
 import { showToast } from '@/design/toasts'
 import { touchTasks, useTasksService } from '../hooks/useTasks'
@@ -70,16 +70,20 @@ export function TaskCard({ task, onChanged, projectTitle, showLater = false, act
   }
 
   return (
-    <Card
+    // The list row every module shares: flat on the page (shadows are for widgets and dialogs), its edge
+    // darkening under the pointer — colour only, nothing that moves the list.
+    <div
       {...item}
-      interactive
       role="button"
       tabIndex={0}
       onClick={() => navigate(`${base}/task/${task.id}`)}
       onKeyDown={(event) => {
         if (event.key === 'Enter' && event.target === event.currentTarget) navigate(`${base}/task/${task.id}`)
       }}
-      className="group flex cursor-pointer items-start gap-3 px-4 py-3"
+      className={cn(
+        'group flex cursor-pointer items-start gap-3 rounded-panel border border-line bg-surface px-4 py-3',
+        'transition-colors duration-150 hover:border-line-strong',
+      )}
     >
       {grip}
       <button
@@ -108,7 +112,7 @@ export function TaskCard({ task, onChanged, projectTitle, showLater = false, act
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
         <h3
           className={cn(
-            'line-clamp-2 min-w-0 text-sm font-semibold break-words',
+            'line-clamp-2 min-w-0 text-sm font-medium break-words',
             done && 'text-ink-soft line-through decoration-1',
           )}
         >
@@ -131,7 +135,7 @@ export function TaskCard({ task, onChanged, projectTitle, showLater = false, act
             {task.tags.length > 2 && <Tag>+{task.tags.length - 2}</Tag>}
           </div>
         )}
-        {task.description.trim() && <p className="line-clamp-1 w-full text-sm text-ink-soft">{task.description}</p>}
+        {task.description.trim() && <p className="line-clamp-1 w-full text-xs text-ink-soft">{task.description}</p>}
       </div>
       {actions && (
         <div
@@ -144,6 +148,6 @@ export function TaskCard({ task, onChanged, projectTitle, showLater = false, act
           {actions}
         </div>
       )}
-    </Card>
+    </div>
   )
 }

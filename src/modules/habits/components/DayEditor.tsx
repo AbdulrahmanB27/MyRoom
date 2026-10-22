@@ -143,7 +143,8 @@ export function DayEditor({ date, onLeave }: { date: string; onLeave?: () => voi
                 grip={
                   <ReorderGrip
                     name={habit.name}
-                    className="ml-2 h-8 w-5 pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100"
+                    data-tip-align="end"
+                    className="mr-3 h-8 w-5 pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100"
                     {...handleProps(id)}
                   />
                 }

@@ -14,7 +14,10 @@ export function HabitToggleRow({ habit, done, onToggle, item, grip }: {
   done: boolean
   /** Receives the check circle so a celebration can burst from it. */
   onToggle: (origin: Element | null) => void
-  /** Dragging the checklist into order: the row's part (useDragReorder's itemProps) and its grip. */
+  /**
+   * Dragging the checklist into order: the row's part (useDragReorder's itemProps) and its grip, at the
+   * right — the check keeps the left edge, where a task's is.
+   */
   item?: ReorderItemProps
   grip?: ReactNode
 }) {
@@ -25,13 +28,12 @@ export function HabitToggleRow({ habit, done, onToggle, item, grip }: {
       // The list row every module shares: flat on the page, its edge darkening under the pointer.
       className="group flex items-center rounded-panel border border-line bg-surface transition-colors duration-150 hover:border-line-strong"
     >
-      {grip}
       <button
         type="button"
         role="checkbox"
         aria-checked={done}
         onClick={() => onToggle(check.current)}
-        className={cn('flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3 pr-4 text-left', grip ? 'pl-1.5' : 'pl-4')}
+        className={cn('flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3 pl-4 text-left', grip ? 'pr-2' : 'pr-4')}
       >
         <span
           ref={check}
@@ -49,6 +51,7 @@ export function HabitToggleRow({ habit, done, onToggle, item, grip }: {
         </span>
         {habit.category && <span className="shrink-0 text-xs text-ink-faint">{habit.category}</span>}
       </button>
+      {grip}
     </div>
   )
 }
