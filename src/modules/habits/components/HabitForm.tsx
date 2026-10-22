@@ -27,9 +27,11 @@ export function HabitForm({ onCreate }: {
     })
   }
 
+  // One row from sm up. On a phone: the name and its button (the icon there; Enter adds too), then the
+  // category, then the colours — each on a row of its own, never squeezed beside another.
   return (
     <form
-      className="flex flex-wrap items-center gap-2"
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex sm:flex-wrap"
       onSubmit={(event) => {
         event.preventDefault()
         void submit()
@@ -49,7 +51,7 @@ export function HabitForm({ onCreate }: {
         onChange={(event) => setCategory(event.target.value)}
         placeholder="Category (optional)"
         aria-label="Habit category"
-        className="min-w-0 flex-1 sm:w-40 sm:flex-none"
+        className="w-full max-sm:order-2 max-sm:col-span-2 sm:w-40"
       />
       <ColorSwatches
         colors={[...HABIT_COLORS]}
@@ -57,10 +59,16 @@ export function HabitForm({ onCreate }: {
         onChange={setColor}
         label="Colour"
         nameOf={(candidate) => HABIT_COLOR_NAMES[candidate] ?? candidate}
-        className="px-1"
+        className="px-1 max-sm:order-3 max-sm:col-span-2"
       />
-      <Button type="submit" variant="primary" disabled={!name.trim()}>
-        <Plus className="size-4" /> Add habit
+      <Button
+        type="submit"
+        variant="primary"
+        disabled={!name.trim()}
+        className="max-sm:order-1 max-sm:px-2.5"
+      >
+        <Plus className="size-4" />
+        <span className="sr-only sm:not-sr-only">Add habit</span>
       </Button>
     </form>
   )

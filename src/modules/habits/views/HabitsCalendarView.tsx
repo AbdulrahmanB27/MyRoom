@@ -44,7 +44,7 @@ export function HabitsCalendarView() {
           <IconButton label="Previous month" onClick={() => shiftMonth(-1)}>
             <ChevronLeft className="size-4" />
           </IconButton>
-          <span className="min-w-40 text-center text-sm font-semibold">{label}</span>
+          <span className="min-w-32 text-center text-sm font-semibold sm:min-w-40">{label}</span>
           <IconButton label="Next month" onClick={() => shiftMonth(1)}>
             <ChevronRight className="size-4" />
           </IconButton>

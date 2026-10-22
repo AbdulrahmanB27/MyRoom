@@ -84,7 +84,7 @@ function HabitRow({ habit, onChanged, item, grip }: {
               className="min-w-36 flex-1 sm:w-40 sm:flex-none"
             />
           </span>
-          <span className="flex shrink-0 items-center gap-1">
+          <span className="-my-1 flex shrink-0 items-center gap-1">
             <IconButton size="sm" label="Save changes" onClick={save}>
               <Check className="size-4" />
             </IconButton>
@@ -101,7 +101,7 @@ function HabitRow({ habit, onChanged, item, grip }: {
             </span>
             {meta && <span className="text-xs text-ink-faint">{meta}</span>}
           </span>
-          <span className="flex shrink-0 items-center gap-1">
+          <span className="-my-1 flex shrink-0 items-center gap-1">
             {habit.archived ? (
               <IconButton
                 size="sm"

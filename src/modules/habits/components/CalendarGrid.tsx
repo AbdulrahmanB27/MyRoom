@@ -81,7 +81,13 @@ export function CalendarGrid({ cells, focused, onSelectDay, weekStartsOn = 'mond
               >
                 {Number(cell.date.slice(-2))}
               </span>
-              {cell.hasNote && <StickyNote aria-hidden className="absolute top-1.5 right-1.5 size-3 text-ink-faint" />}
+              {/* The note mark: an icon where the cell has room, a dot on a phone, where today's circle fills the corner. */}
+              {cell.hasNote && (
+                <>
+                  <StickyNote aria-hidden className="absolute top-1.5 right-1.5 hidden size-3 text-ink-faint @md:block" />
+                  <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-ink-faint @md:hidden" />
+                </>
+              )}
               {focused ? (
                 cell.focusedDone && (
                   <Check

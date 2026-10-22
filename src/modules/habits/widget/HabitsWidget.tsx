@@ -23,14 +23,16 @@ export function HabitsWidget() {
       <span className="text-2xl font-semibold tabular-nums">
         {overview ? `${overview.doneCount}/${overview.totalCount}` : '–'}
       </span>
-      <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-soft">
+      <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-ink-soft">
         done today
         {overview?.dayColor && (
-          <span className="flex items-center gap-1">
+          <>
             <span aria-hidden>·</span>
-            <span className="size-2 rounded-full" style={{ backgroundColor: DAY_COLOR_ACCENT[overview.dayColor] }} />
-            {DAY_COLOR_LABEL[overview.dayColor]}
-          </span>
+            <span className="flex items-center gap-1">
+              <span className="size-2 rounded-full" style={{ backgroundColor: DAY_COLOR_ACCENT[overview.dayColor] }} />
+              {DAY_COLOR_LABEL[overview.dayColor]}
+            </span>
+          </>
         )}
       </span>
       {shown.length > 0 && (

@@ -25,8 +25,9 @@ export function DayColorPicker({ value, onChange, label }: {
           aria-pressed={value === option.value}
           onClick={() => onChange(option.value)}
           className={cn(
-            'flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors duration-150',
-            'pointer-coarse:py-2.5',
+            'relative flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors duration-150',
+            // 38px on touch, and a hit area of 46 around it (::before — the tip owns ::after).
+            "pointer-coarse:py-2.5 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-1 pointer-coarse:before:content-['']",
             value === option.value
               ? 'border-line-strong bg-surface-2 text-ink'
               : 'border-line text-ink-soft hover:border-line-strong hover:text-ink',

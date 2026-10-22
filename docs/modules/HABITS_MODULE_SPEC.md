@@ -299,7 +299,8 @@ V1 requirements:
 > under a back link, with the Calendar tab lit. Each habit is the shared
 > list row with its check at the left, like a task's: a ring in the
 > habit's colour, filled when done; a done habit's name goes quiet
-> rather than struck out. Green and red days are drawn in the success
+> rather than struck out. The checklist's drag grip sits at the right
+> edge, so the checks line up with Tasks'. Green and red days are drawn in the success
 > and danger colours everywhere (how a day went is a status, not a
 > module's identity).
 
@@ -357,13 +358,20 @@ Key actions:
 
 > **As built (2026-10-11):** habits are dragged into the person's own
 > order — by the grip on each row of the Habits list, and on the day
-> checklist (Today and any past day), where the grip stays quiet until
-> the row is pointed at. It is one order (`Habit.orderIndex`) that every
+> checklist (Today and any past day), where the grip (at the row's right
+> end) stays quiet until the row is pointed at. It is one order (`Habit.orderIndex`) that every
 > list follows: the checklist, the Habits list, the calendar's month
 > grid and Trends. Habits never dragged follow, oldest first, so a new
 > one lands last. The checklist leaves paused habits out, and they keep
 > their places; archived habits keep theirs too, so one restored comes
 > back where it was.
+>
+> **As built (2026-10-22):** the add form is one row from `sm` up (name,
+> category, the shared colour swatches, Add habit); on a phone the name
+> and its button (the icon there) share the first row, the category and
+> the colours each take one below. Each habit is the shared list row —
+> grip, colour dot, name with its category beside it, then Edit, Pause
+> and Archive at the right; archiving offers an Undo.
 
 V1 requirements:
 - habit setup should be simple
