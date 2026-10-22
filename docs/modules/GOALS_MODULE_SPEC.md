@@ -256,8 +256,9 @@ Milestones should be:
 > time. Roadmaps (check-off only) shows no grips.
 >
 > **As built (2026-10-22):** steps are plain list rows, not boxes — a
-> soft well under the pointer, nesting shown by an indented guide line.
-> A title wraps in full (never clipped) and the controls centre on its
+> soft well under the pointer, nesting shown by a guide line from under
+> the step's chevron, its sub-steps' checkboxes lined up under the step's
+> own (on a phone they had sat left of it). A title wraps in full (never clipped) and the controls centre on its
 > first line. Where a pointer can hover, the row's actions (break down,
 > rename, delete) appear as icons only when the row is pointed at or
 > focused, so a long roadmap reads as a list; in a narrow window they drop

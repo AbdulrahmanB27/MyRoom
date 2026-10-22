@@ -364,9 +364,17 @@ function StepRow({ goalId, node, editable, chevrons, item, grip, onChanged }: {
   )
 }
 
-/** Sub-steps hang off a guide line, indented under their step — less deeply on a phone, where width is the title's. */
+/**
+ * Sub-steps hang off a guide line from under their step's chevron, indented
+ * by exactly the chevron column (lineBox and its gap: 36px, 44 on a touch
+ * screen), so their checkboxes line up under their step's — never left of it.
+ */
 function Nested({ children }: { children: ReactNode }) {
-  return <div className="ml-4 space-y-0.5 border-l border-line pl-1.5 sm:ml-6 sm:pl-2">{children}</div>
+  return (
+    <div className="ml-5.5 space-y-0.5 border-l border-line pl-3.25 pointer-coarse:ml-6.5 pointer-coarse:pl-4.25">
+      {children}
+    </div>
+  )
 }
 
 /** One list of sibling steps; in the editor, dragged into order among themselves (a step never changes level). */
