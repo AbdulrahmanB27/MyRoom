@@ -54,10 +54,13 @@ export function IdeaCard({ idea, onChanged, showStatus = false, actions, onStarT
     >
       <div
         className={cn(
-          'grid grid-cols-[minmax(0,1fr)_auto] gap-x-3',
-          // On a phone the title takes the whole width, and the date (or the chips) shares the row under it with
-          // the actions. From sm the actions sit beside the title and the chips run under both.
-          "[grid-template-areas:'main_main'_'meta_actions'] sm:[grid-template-areas:'main_actions'_'meta_meta']",
+          'grid grid-cols-1 gap-x-3 sm:grid-cols-[minmax(0,1fr)_auto]',
+          // On a phone the title takes the whole width, the chips get a line of their own, and the date shares
+          // the last line with the actions. From sm the actions sit beside the title and the chips (with the
+          // date at their end) run under both.
+          chips
+            ? "[grid-template-areas:'main'_'meta'_'actions'] sm:[grid-template-areas:'main_actions'_'meta_meta']"
+            : "[grid-template-areas:'main'_'actions'] sm:[grid-template-areas:'main_actions']",
         )}
       >
         <div className="min-w-0 [grid-area:main]">
@@ -65,9 +68,9 @@ export function IdeaCard({ idea, onChanged, showStatus = false, actions, onStarT
           <h3 className="line-clamp-2 text-sm font-medium text-ink [overflow-wrap:anywhere]">{idea.title}</h3>
           {excerpt && <p className="mt-0.5 line-clamp-2 text-sm text-ink-soft">{excerpt}</p>}
         </div>
-        <div className="mt-2 flex items-center justify-end self-center [grid-area:actions] sm:mt-0 sm:self-start">
-          {/* With nothing else to show, the date rides beside the title instead of taking a row. */}
-          {!chips && <span className="mr-2 hidden text-xs leading-5 text-ink-faint tabular-nums sm:block">{date}</span>}
+        <div className="mt-2 flex items-center justify-between gap-2 [grid-area:actions] sm:mt-0 sm:justify-end sm:self-start">
+          {/* With no chips to sit beside, the date rides beside the title instead of taking a row. */}
+          <span className={cn('text-xs leading-5 text-ink-faint tabular-nums', chips && 'sm:hidden')}>{date}</span>
           {/* The negative margin centres the buttons on the line beside them without making the row taller. */}
           <div
             className="-my-1.5 -mr-1.5 flex items-center gap-0.5 pointer-coarse:-my-2.5"
@@ -91,20 +94,17 @@ export function IdeaCard({ idea, onChanged, showStatus = false, actions, onStarT
             )}
           </div>
         </div>
-        <div
-          className={cn(
-            'mt-2 flex min-w-0 flex-wrap items-center gap-1.5 self-center [grid-area:meta]',
-            !chips && 'sm:hidden',
-          )}
-        >
-          {showStatus && <IdeaStatusBadge idea={idea} />}
-          {idea.category && <Tag accent="var(--color-ideas)">{idea.category}</Tag>}
-          {idea.tags.slice(0, 3).map((tag) => (
-            <Tag key={tag}>{tag}</Tag>
-          ))}
-          {idea.tags.length > 3 && <Tag>+{idea.tags.length - 3}</Tag>}
-          <span className="text-xs text-ink-faint tabular-nums sm:ml-auto">{date}</span>
-        </div>
+        {chips && (
+          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 [grid-area:meta]">
+            {showStatus && <IdeaStatusBadge idea={idea} />}
+            {idea.category && <Tag accent="var(--color-ideas)">{idea.category}</Tag>}
+            {idea.tags.slice(0, 3).map((tag) => (
+              <Tag key={tag}>{tag}</Tag>
+            ))}
+            {idea.tags.length > 3 && <Tag>+{idea.tags.length - 3}</Tag>}
+            <span className="ml-auto hidden text-xs text-ink-faint tabular-nums sm:inline">{date}</span>
+          </div>
+        )}
       </div>
     </div>
   )

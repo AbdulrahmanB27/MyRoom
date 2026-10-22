@@ -215,7 +215,8 @@ export function QuoteDetailView() {
           aria-label="Quote text"
           placeholder="The words"
         />
-        <div className="flex items-center justify-center gap-1 text-sm text-ink-soft">
+        {/* No gap: the field's own padding is the space after the dash. */}
+        <div className="flex items-center justify-center text-sm text-ink-soft">
           <span aria-hidden>—</span>
           {/* Sized by what it holds, so the dash stays beside the name, centred under the words. */}
           <input

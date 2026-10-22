@@ -50,7 +50,15 @@ export function QuotesLibraryView() {
     keep,
   )
 
-  const filtering = Boolean(search || theme || occasion || tag)
+  const narrowed = Boolean(theme || occasion || tag)
+  const filtering = Boolean(search) || narrowed
+  // A search that finds nothing says what is in the way, and offers to clear just that.
+  const [blocker, cleared] =
+    search && narrowed
+      ? ['that search with these filters', 'search and filters']
+      : search
+        ? ['that search', 'search']
+        : ['these filters', 'filters']
   // An empty library is just its empty state — nothing to search or sort yet. Once there
   // is something, the search row stays put (a search that finds nothing keeps its field).
   const [hasLibrary, setHasLibrary] = useState(false)
@@ -137,13 +145,13 @@ export function QuotesLibraryView() {
         emptyTitle={filtering ? 'No quotes match' : 'Your library is empty'}
         emptyDescription={
           filtering
-            ? 'Nothing matches that search and these filters.'
+            ? `Nothing matches ${blocker}.`
             : 'Save the words worth keeping close — they collect here.'
         }
         emptyAction={
           filtering && (
             <Button size="sm" onClick={clearAll}>
-              Clear search and filters
+              Clear {cleared}
             </Button>
           )
         }

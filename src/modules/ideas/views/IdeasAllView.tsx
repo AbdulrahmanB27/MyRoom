@@ -25,7 +25,15 @@ export function IdeasAllView() {
     sort: filters.sort,
   })
 
-  const filtering = Boolean(search || filters.category || filters.tag)
+  const narrowed = Boolean(filters.category || filters.tag)
+  const filtering = Boolean(search) || narrowed
+  // A search that finds nothing says what is in the way, and offers to clear just that.
+  const [blocker, cleared] =
+    search && narrowed
+      ? ['that search with these filters', 'search and filters']
+      : search
+        ? ['that search', 'search']
+        : ['these filters', 'filters']
   // An empty library is just its empty state — nothing to search or sort yet. Once there
   // is something, the search row stays put (a search that finds nothing keeps its field).
   const [hasLibrary, setHasLibrary] = useState(false)
@@ -62,13 +70,13 @@ export function IdeasAllView() {
         emptyTitle={filtering ? 'No ideas match' : 'Your idea library is empty'}
         emptyDescription={
           filtering
-            ? 'Nothing matches that search and these filters.'
+            ? `Nothing matches ${blocker}.`
             : 'Ideas you capture will show up here as your library grows.'
         }
         emptyAction={
           filtering && (
             <Button size="sm" onClick={clearAll}>
-              Clear search and filters
+              Clear {cleared}
             </Button>
           )
         }

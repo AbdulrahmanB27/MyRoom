@@ -278,6 +278,7 @@ export function IdeaDetailView() {
               </datalist>
             </div>
             <div>
+              {/* The shared Select is a custom listbox with no id to point a label at: it names itself. */}
               <span className={labelClass}>Collection</span>
               <Select
                 value={draft.collectionId}
