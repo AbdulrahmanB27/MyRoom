@@ -3,10 +3,11 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
-import { addDays, formatShortDate, parseDateKey, todayKey } from '@/core/utils/dates'
-import { Button, Panel, SectionHeader } from '@/design/components'
+import { addDays, formatDayLabel, formatShortDate, parseDateKey, todayKey } from '@/core/utils/dates'
+import { Button, IconButton, LoadingState, Panel, SectionHeader } from '@/design/components'
 import { cn } from '@/design/cn'
 import { useScheduleService } from '../hooks/useSchedule'
+import { HourPaintColumn } from '../components/HourPaintColumn'
 import { HOURS_PER_DAY } from '../schema'
 import { formatHour } from '../utils/time'
 
@@ -20,7 +21,8 @@ const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 /**
  * The week at a glance: 7 × 24 painted cells. Read-only on purpose —
- * click a day to open it in the Day view for editing.
+ * click a day to open it in the Day view for editing. All seven days fit
+ * a phone: the cells narrow and the headers drop to a letter and a date.
  */
 export function ScheduleWeekView() {
   const service = useScheduleService()
@@ -28,52 +30,47 @@ export function ScheduleWeekView() {
   const base = useModuleBasePath('schedule')
   const today = todayKey()
   const [start, setStart] = useState(() => weekStart(today))
-  const days = useAsyncValue(() => service.getWeek(start), [service, start])
+  const days = useAsyncValue(() => service.getWeek(start), [service, start], { keepPrevious: true })
   const categories = useAsyncValue(() => service.listCategories(true), [service])
 
-  if (!days || !categories) {
-    return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
-  }
+  if (!days || !categories) return <LoadingState />
 
-  const colorById = new Map(categories.map((category) => [category.id, category.color]))
-  const nameById = new Map(categories.map((category) => [category.id, category.name]))
   const loggedHours = days.reduce((sum, day) => sum + day.slots.filter((slot) => slot !== null).length, 0)
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SectionHeader
-          title={`Week of ${formatShortDate(start)}`}
-          description={`${loggedHours}h logged across the week`}
-        />
-        <div className="flex items-center gap-1">
-          <Button size="sm" variant="ghost" onClick={() => setStart(addDays(start, -7))} aria-label="Previous week" data-tip="Previous week">
-            <ChevronLeft className="size-4" />
-          </Button>
-          {start !== weekStart(today) && (
-            <Button size="sm" variant="ghost" onClick={() => setStart(weekStart(today))}>
-              This week
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => setStart(addDays(start, 7))}
-            disabled={start >= weekStart(today)}
-            aria-label="Next week"
-            data-tip="Next week"
-          >
-            <ChevronRight className="size-4" />
-          </Button>
-        </div>
-      </div>
+      <SectionHeader
+        title={`Week of ${formatShortDate(start)}`}
+        description={`${loggedHours}h logged across the week`}
+        actions={
+          <div className="flex items-center gap-1">
+            <IconButton label="Previous week" onClick={() => setStart(addDays(start, -7))}>
+              <ChevronLeft className="size-4" />
+            </IconButton>
+            {start !== weekStart(today) && (
+              <Button size="sm" variant="ghost" onClick={() => setStart(weekStart(today))}>
+                This week
+              </Button>
+            )}
+            <IconButton
+              label="Next week"
+              tipAlign="end"
+              onClick={() => setStart(addDays(start, 7))}
+              disabled={start >= weekStart(today)}
+            >
+              <ChevronRight className="size-4" />
+            </IconButton>
+          </div>
+        }
+      />
 
-      <Panel className="overflow-x-auto p-4">
-        <div className="flex min-w-[560px] gap-1.5">
-          <div aria-hidden className="mr-1 shrink-0 pt-7 text-right">
+      <Panel className="max-sm:p-3">
+        <div className="flex gap-1 sm:gap-1.5">
+          {/* Under the day headers (h-10 and mb-1): the hour labels, every three hours. */}
+          <div aria-hidden className="shrink-0 pt-11">
             {Array.from({ length: HOURS_PER_DAY }, (_, hour) => (
               <div key={hour} className="flex h-4 items-center justify-end md:h-5">
-                <span className="text-[10px] leading-none text-ink-soft/70 tabular-nums">
+                <span className="text-2xs leading-none text-ink-faint tabular-nums">
                   {hour % 3 === 0 ? formatHour(hour) : ''}
                 </span>
               </div>
@@ -82,36 +79,28 @@ export function ScheduleWeekView() {
           {days.map((day, index) => {
             const isToday = day.date === today
             const isFuture = day.date > today
+            const logged = day.slots.filter((slot) => slot !== null).length
             return (
               <div key={day.date} className="min-w-0 flex-1">
                 <button
                   type="button"
                   onClick={() => navigate(isToday ? base : `${base}/day/${day.date}`)}
                   disabled={isFuture}
+                  aria-label={`${formatDayLabel(day.date)}${isFuture ? '' : ` — ${logged}h logged`}`}
                   className={cn(
-                    'mb-1 block w-full rounded-control py-1 text-center text-xs font-medium transition-colors',
-                    isToday ? 'bg-surface-2 text-ink' : 'text-ink-soft',
-                    isFuture ? 'opacity-45' : 'hover:bg-surface-2 hover:text-ink',
+                    'mb-1 flex h-10 w-full flex-col items-center justify-center rounded-control text-xs leading-4 font-medium transition-colors',
+                    isToday ? 'bg-surface-2 text-ink' : isFuture ? 'text-ink-faint' : 'text-ink-soft',
+                    !isFuture && 'hover:bg-surface-2 hover:text-ink',
                   )}
                 >
-                  {DAY_LABELS[index]}
-                  <span className="block text-[10px] font-normal text-ink-soft/70">{formatShortDate(day.date)}</span>
+                  <span className="sm:hidden">{DAY_LABELS[index][0]}</span>
+                  <span className="max-sm:hidden">{DAY_LABELS[index]}</span>
+                  <span className="text-2xs font-normal text-ink-faint tabular-nums">
+                    <span className="sm:hidden">{Number(day.date.slice(8))}</span>
+                    <span className="max-sm:hidden">{formatShortDate(day.date)}</span>
+                  </span>
                 </button>
-                {day.slots.map((slot, hour) => {
-                  const color = slot === null ? null : (colorById.get(slot) ?? null)
-                  return (
-                    <div
-                      key={hour}
-                      className="h-4 p-px md:h-5"
-                      title={slot ? `${DAY_LABELS[index]} ${formatHour(hour)} — ${nameById.get(slot) ?? ''}` : undefined}
-                    >
-                      <div
-                        className={cn('h-full w-full rounded-[4px]', color === null && !isFuture && 'border border-dashed border-line/70')}
-                        style={color === null ? undefined : { backgroundColor: color, opacity: 0.9 }}
-                      />
-                    </div>
-                  )
-                })}
+                <HourPaintColumn slots={day.slots} categories={categories} brush={null} size="week" future={isFuture} />
               </div>
             )
           })}

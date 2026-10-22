@@ -24,7 +24,7 @@ export function ScheduleWidget() {
         ))}
       </span>
       {overview?.sleepMinutes !== undefined && overview.sleepMinutes > 0 && (
-        <span className="mt-2 flex items-center gap-1 text-xs text-ink-soft/80">
+        <span className="mt-2 flex items-center gap-1 text-xs text-ink-faint">
           <MoonStar className="size-3" /> {formatHours(overview.sleepMinutes)} sleep
         </span>
       )}
