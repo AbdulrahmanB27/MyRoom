@@ -435,8 +435,35 @@ describe('widget overview', () => {
     await tasks.archiveTask(shelved.id)
 
     const overview = await tasks.getWidgetOverview()
-    expect(overview).toEqual({ today: 4, overdue: 1, later: 2, doneToday: 1 })
+    expect(overview).toMatchObject({ today: 4, overdue: 1, later: 2, doneToday: 1 })
     expect(overview.today).toBe((await tasks.listTasks({ view: 'today' })).length)
+  })
+
+  it("names what's next: the first three on Today, in the Today tab's order", async () => {
+    const { tasks } = withStorage()
+    const today = todayKey()
+    await tasks.captureTask({ title: 'first' })
+    await tasks.captureTask({ title: 'second' })
+    await tasks.captureTask({ title: 'late', dueDate: addDays(today, -1) })
+    await tasks.captureTask({ title: 'urgent', priority: 1 })
+    await tasks.captureTask({ title: 'waiting', when: 'later' })
+
+    // Its own order: overdue first, then priority, then newest.
+    const natural = (await tasks.getWidgetOverview()).next
+    expect(natural).toEqual(
+      (await tasks.listTasks({ view: 'today' })).slice(0, 3).map((task) => ({
+        id: task.id,
+        title: task.title,
+        overdue: task.title === 'late',
+      })),
+    )
+    expect(natural.map((task) => task.title).slice(0, 2)).toEqual(['late', 'urgent'])
+    expect(natural[0].overdue).toBe(true)
+
+    // My order: never dragged, so as they were added.
+    const manual = await tasks.getWidgetOverview({ order: 'manual' })
+    expect(manual.next[0].title).toBe('first')
+    expect(manual.next).toHaveLength(3)
   })
 
   it("measures today's progress: finished today against that plus what is still on Today", async () => {

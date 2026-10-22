@@ -5,7 +5,7 @@ import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useDraftState } from '@/core/drafts/useDraft'
 import { Button, Input, Select } from '@/design/components'
 import { comboAria, useShortcut } from '@/design/keyboard'
-import { useTasksService } from '../hooks/useTasks'
+import { useTasksRevision, useTasksService } from '../hooks/useTasks'
 import { PRIORITY_LABELS, type TaskPriority } from '../schema'
 import type { TaskWhen } from '../services/tasks.service'
 
@@ -22,9 +22,11 @@ export function QuickAddTask({ when, onCaptured }: { when: TaskWhen; onCaptured:
   const timer = useRef<ReturnType<typeof setTimeout>>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   useShortcut('n', () => inputRef.current?.focus(), { label: 'New task', scope: 'view' })
-  // Re-read on every route change, so a project created on the Projects tab is offered at once.
+  // Re-read on every route change, so a project created on the Projects tab is offered at once (and one
+  // brought back by an Undo).
   const { pathname } = useLocation()
-  const projects = useAsyncValue(() => service.listProjects(), [service, pathname]) ?? []
+  const touched = useTasksRevision()
+  const projects = useAsyncValue(() => service.listProjects(), [service, pathname, touched]) ?? []
 
   async function capture() {
     if (!title.trim()) return
@@ -41,9 +43,10 @@ export function QuickAddTask({ when, onCaptured }: { when: TaskWhen; onCaptured:
     onCaptured()
   }
 
+  // One row at every width: on a phone the button is its icon (Enter adds too) and a long project name is cut short.
   return (
     <form
-      className="flex flex-wrap items-center gap-2"
+      className="flex items-center gap-2"
       onSubmit={(event) => {
         event.preventDefault()
         void capture()
@@ -57,12 +60,13 @@ export function QuickAddTask({ when, onCaptured }: { when: TaskWhen; onCaptured:
         aria-label="Add a task"
         aria-keyshortcuts={comboAria('n')}
         autoComplete="off"
-        className="min-w-48 flex-1"
+        className="min-w-0 flex-1"
       />
       <Select
         value={priority}
         onChange={(event) => setPriority(Number(event.target.value) as TaskPriority)}
         aria-label="Priority"
+        className="shrink-0"
       >
         {([1, 2, 3, 4, 5] as TaskPriority[]).map((value) => (
           <option key={value} value={value}>
@@ -71,7 +75,12 @@ export function QuickAddTask({ when, onCaptured }: { when: TaskWhen; onCaptured:
         ))}
       </Select>
       {projects.length > 0 && (
-        <Select value={projectId} onChange={(event) => setProjectId(event.target.value)} aria-label="Project">
+        <Select
+          value={projectId}
+          onChange={(event) => setProjectId(event.target.value)}
+          aria-label="Project"
+          className="max-w-28 min-w-0 sm:max-w-48"
+        >
           <option value="">No project</option>
           {projects.map((project) => (
             <option key={project.id} value={project.id}>
@@ -80,10 +89,20 @@ export function QuickAddTask({ when, onCaptured }: { when: TaskWhen; onCaptured:
           ))}
         </Select>
       )}
-      <Button type="submit" variant="primary" disabled={!title.trim()} className="shrink-0" aria-live="polite">
+      {/* The same width whichever it says, so the field beside it never jumps. */}
+      <Button
+        type="submit"
+        variant="primary"
+        disabled={!addedTo && !title.trim()}
+        done={Boolean(addedTo)}
+        className="shrink-0 max-sm:px-2.5 sm:min-w-[7.5rem]"
+      >
         {addedTo ? <Check className="size-4" /> : <Plus className="size-4" />}
-        {addedTo ? `Added to ${listNames[addedTo]}` : 'Add task'}
+        <span className="sr-only sm:not-sr-only">{addedTo ? 'Added' : 'Add task'}</span>
       </Button>
+      <span role="status" className="sr-only">
+        {addedTo && `Added to ${listNames[addedTo]}`}
+      </span>
     </form>
   )
 }

@@ -1,5 +1,5 @@
-import { Archive, ArchiveRestore, ArrowLeft, Check } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Archive, ArchiveRestore, Check } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
@@ -8,8 +8,20 @@ import { celebrate } from '@/core/settings/celebrations'
 import { todayKey } from '@/core/utils/dates'
 import { formatDate } from '@/core/utils/formatDate'
 import { useDraftedForm } from '@/core/drafts/useDraft'
-import { Button, DraftNotice, Input, Panel, Select, TagInput, Textarea } from '@/design/components'
-import { cn } from '@/design/cn'
+import {
+  Button,
+  DetailToolbar,
+  DraftNotice,
+  Input,
+  LoadingState,
+  Panel,
+  SegmentedControl,
+  Select,
+  TagInput,
+  Textarea,
+  TitleField,
+  type SegmentedOption,
+} from '@/design/components'
 import { useUnsavedEscape } from '@/design/keyboard'
 import { useTasksService } from '../hooks/useTasks'
 import { PRIORITY_LABELS, type TaskPriority } from '../schema'
@@ -17,7 +29,7 @@ import { whenOf } from '../services/tasks.service'
 
 type Place = ReturnType<typeof whenOf>
 
-const placeOptions: { value: Place; label: string }[] = [
+const placeOptions: SegmentedOption<Place>[] = [
   { value: 'today', label: 'Today' },
   { value: 'later', label: 'Later' },
   { value: 'done', label: 'Done' },
@@ -66,6 +78,8 @@ export function TaskDetailView() {
   )
   const { draft, setDraft, dirty, restored, discard, save: saveDraft } = useDraftedForm('tasks.task', task?.id, stored)
   const [saved, setSaved] = useState(false)
+  const descriptionRef = useRef<HTMLTextAreaElement>(null)
+  const statusRef = useRef<HTMLDivElement>(null)
   // A task needs its title: until it has one, the edit waits as a draft.
   const savable = dirty && Boolean(draft?.title.trim())
 
@@ -95,9 +109,7 @@ export function TaskDetailView() {
   useUnsavedEscape({ dirty, kept: true, onLeave: () => navigate(base), onSave: () => void save() })
 
   // Loading — and for the moment between the record arriving and its form filling in.
-  if (task === undefined || (task && !draft)) {
-    return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
-  }
+  if (task === undefined || (task && !draft)) return <LoadingState />
   if (task === null || !draft) {
     return (
       <div className="space-y-4 py-10 text-center text-sm text-ink-soft">
@@ -112,7 +124,7 @@ export function TaskDetailView() {
   const place = whenOf(task, todayKey())
   const shownId = task.id
 
-  async function moveTo(target: Place, control: HTMLElement) {
+  async function moveTo(target: Place) {
     if (target === place) return
     // Unsaved edits go first: a date typed just now counts for the move, and the re-read keeps it.
     // A blank title can't be saved — the move still happens, the edit waits for its title.
@@ -121,25 +133,23 @@ export function TaskDetailView() {
     else if (target === 'later') await service.moveToLater(shownId)
     else {
       await service.setStatus(shownId, 'completed')
-      celebrate(control)
+      // From the Done segment (the status control's last).
+      celebrate(statusRef.current?.querySelector('[role=radio]:last-child'))
     }
     refresh()
   }
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
-        <Link
-          to={base}
-          className="flex items-center gap-1.5 text-sm text-ink-soft transition-colors duration-150 hover:text-ink"
-        >
-          <ArrowLeft className="size-4" /> Tasks
-        </Link>
-        <div className="relative flex items-center gap-2">
-          {task.archived ? (
+      <DetailToolbar
+        backTo={base}
+        backLabel="Tasks"
+        actions={
+          task.archived ? (
             <Button
               size="sm"
               variant="ghost"
+              aria-label="Restore"
               data-tip="Back onto the lists"
               data-tip-align="end"
               onClick={async () => {
@@ -147,12 +157,13 @@ export function TaskDetailView() {
                 refresh()
               }}
             >
-              <ArchiveRestore className="size-4" /> Restore
+              <ArchiveRestore className="size-4" /> <span className="hidden sm:inline">Restore</span>
             </Button>
           ) : (
             <Button
               size="sm"
               variant="ghost"
+              aria-label="Archive"
               data-tip="Off the lists, never deleted — Archived has it if you want it back"
               data-tip-align="end"
               onClick={async () => {
@@ -160,56 +171,45 @@ export function TaskDetailView() {
                 refresh()
               }}
             >
-              <Archive className="size-4" /> Archive
+              <Archive className="size-4" /> <span className="hidden sm:inline">Archive</span>
             </Button>
-          )}
-          <Button size="sm" variant="primary" disabled={!savable} onClick={save}>
-            {saved ? <Check className="size-4" /> : null}
+          )
+        }
+        notice={<DraftNotice show={dirty} restored={restored} onDiscard={discard} />}
+        primary={
+          <Button size="sm" variant="primary" disabled={!saved && !savable} done={saved} onClick={save}>
+            {saved && <Check className="size-4" />}
             {saved ? 'Saved' : 'Save'}
           </Button>
-          <DraftNotice
-            show={dirty}
-            restored={restored}
-            onDiscard={discard}
-            className="absolute top-full right-0 z-10 mt-1.5"
-          />
-        </div>
-      </div>
+        }
+      />
 
       <Panel className="space-y-4">
-        <Input
+        <TitleField
           value={draft.title}
           onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+          onEnter={() => descriptionRef.current?.focus()}
+          placeholder="What needs doing?"
           aria-label="Task title"
-          className="text-base font-semibold"
         />
         <Textarea
+          ref={descriptionRef}
           value={draft.description}
           onChange={(event) => setDraft({ ...draft, description: event.target.value })}
           placeholder="Description — context, links, next physical action"
           aria-label="Description"
           rows={4}
         />
-        <div>
+        <div ref={statusRef}>
           <span className="mb-1 block text-xs font-medium text-ink-soft">Status</span>
-          <div className="flex gap-1 rounded-control border border-line bg-surface-2/50 p-1">
-            {placeOptions.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                aria-pressed={place === option.value}
-                onClick={(event) => void moveTo(option.value, event.currentTarget)}
-                className={cn(
-                  'flex-1 rounded-[7px] px-3 py-1.5 text-sm transition-colors duration-150',
-                  place === option.value
-                    ? 'bg-surface font-medium text-ink shadow-soft'
-                    : 'text-ink-soft hover:text-ink',
-                )}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            options={placeOptions}
+            value={place}
+            onChange={(target) => void moveTo(target)}
+            accent="var(--color-tasks)"
+            aria-label="Status"
+            fill
+          />
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <label className="block text-sm">
@@ -235,7 +235,7 @@ export function TaskDetailView() {
               onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })}
               aria-label="Date"
             />
-            <span className="mt-1 block text-xs text-ink-soft/70">
+            <span className="mt-1 block text-xs text-ink-faint">
               A Later task comes back to Today on this day. Past dates show as overdue.
             </span>
           </label>
@@ -264,7 +264,7 @@ export function TaskDetailView() {
             draftKey={`tasks.task.${task.id}.tag`}
           />
         </div>
-        <p className="text-xs text-ink-soft/70">
+        <p className="text-xs text-ink-faint">
           Captured {formatDate(task.createdAt)} · Updated {formatDate(task.updatedAt)}
           {task.completedAt && ` · Completed ${formatDate(task.completedAt)}`}
         </p>
