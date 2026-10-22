@@ -54,7 +54,8 @@ export function TasksWidget() {
                 aria-hidden
                 className={cn(
                   'size-2 shrink-0 rounded-full',
-                  task.overdue ? 'bg-danger' : 'border border-line-strong',
+                  // The ring from the ink, which glass re-points: it reads on any desktop picture.
+                  task.overdue ? 'bg-danger' : 'border border-[color:color-mix(in_oklab,var(--color-ink-soft)_55%,transparent)]',
                 )}
               />
               <span className="min-w-0 truncate">

@@ -7,6 +7,9 @@ import { DAY_COLOR_ACCENT, DAY_COLOR_LABEL } from '../schema'
 /** Pills shown before the rest fold into "+N". */
 const PILLS = 8
 
+/** An undone pill's outline, drawn from the ink — which glass re-points — so it reads on any desktop picture. */
+const OPEN_EDGE = 'color-mix(in oklab, var(--color-ink-soft) 40%, transparent)'
+
 /**
  * Today at a glance: the count, the day's colour, and each habit as a pill —
  * tinted in its colour with a check when done, outlined when not — so what's
@@ -48,7 +51,7 @@ export function HabitsWidget() {
                       borderColor: `color-mix(in srgb, ${habit.color} 50%, transparent)`,
                       color: 'var(--color-ink)',
                     }
-                  : { borderColor: 'var(--color-line-strong)', color: 'var(--color-ink-soft)' }
+                  : { borderColor: OPEN_EDGE, color: 'var(--color-ink-soft)' }
               }
             >
               {habit.done ? (
