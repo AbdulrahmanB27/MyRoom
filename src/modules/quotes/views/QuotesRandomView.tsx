@@ -46,7 +46,12 @@ export function QuotesRandomView() {
     <div className="mx-auto max-w-2xl space-y-4">
       <Panel className="px-6 py-12 text-center sm:px-8">
         <blockquote>
-          <p className={cn('font-display leading-snug text-balance [overflow-wrap:anywhere]', fit)}>
+          <p
+            className={cn(
+              'font-display leading-snug font-semibold tracking-tight text-balance [overflow-wrap:anywhere]',
+              fit,
+            )}
+          >
             {/* The mark is part of the first line (a plain inline: no line can break after an
                 opening quote), hung into the margin by its own width so the words stay centred. */}
             <span aria-hidden className="-ml-[0.42em]" style={{ color: 'var(--color-quotes)' }}>

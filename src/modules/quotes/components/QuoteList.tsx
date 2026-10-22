@@ -35,7 +35,7 @@ export function QuoteList({
     )
   }
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       {quotes.map((quote) => (
         <QuoteCard
           key={quote.id}

@@ -66,7 +66,7 @@ export function QuotesLayout() {
   useUnsavedEscape({ dirty: text.trim() !== '', kept: true, onSave: () => void save(), saveLabel: 'Save quote' })
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* On a phone the words take the full width, the author and the button share a row under them. */}
       <form
         className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex"

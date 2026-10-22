@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { formatDate } from '@/core/utils/formatDate'
-import { Card, IconButton, Tag } from '@/design/components'
+import { IconButton, Tag } from '@/design/components'
 import { useIdeasService } from '../hooks/useIdeas'
 import { IdeaStatusBadge } from './IdeaStatusBadge'
 import type { Idea } from '../schema'
@@ -36,21 +36,25 @@ export function IdeaCard({ idea, onChanged, showStatus = false, actions, onStarT
     onStarToggled?.(updated)
   }
 
+  const open = () => navigate(`${base}/idea/${idea.id}`)
+
   return (
-    <Card
-      interactive
+    // A list row, not a raised card: flat paper with a hairline that firms up on hover.
+    <div
       role="button"
       tabIndex={0}
-      onClick={() => navigate(`${base}/idea/${idea.id}`)}
+      onClick={open}
       onKeyDown={(event) => {
-        if (event.key === 'Enter' && event.target === event.currentTarget) navigate(`${base}/idea/${idea.id}`)
+        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
+        event.preventDefault()
+        open()
       }}
-      className="cursor-pointer px-4 py-3"
+      className="cursor-pointer rounded-panel border border-line bg-surface px-4 py-3 transition-colors duration-150 hover:border-line-strong"
     >
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           {/* A capture is often a whole sentence: two lines of it, never a clipped one. */}
-          <h3 className="line-clamp-2 text-sm font-semibold [overflow-wrap:anywhere]">{idea.title}</h3>
+          <h3 className="line-clamp-2 text-sm font-medium text-ink [overflow-wrap:anywhere]">{idea.title}</h3>
           {excerpt && <p className="mt-0.5 line-clamp-2 text-sm text-ink-soft">{excerpt}</p>}
           {/* On a phone the title needs the width; the date goes under it. */}
           {!chips && <p className="mt-0.5 text-xs text-ink-faint tabular-nums sm:hidden">{date}</p>}
@@ -87,6 +91,6 @@ export function IdeaCard({ idea, onChanged, showStatus = false, actions, onStarT
           <span className="ml-auto text-xs text-ink-faint tabular-nums">{date}</span>
         </div>
       )}
-    </Card>
+    </div>
   )
 }

@@ -2,7 +2,7 @@ import { Heart, Pin } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
-import { Card, IconButton, Tag } from '@/design/components'
+import { IconButton, Tag } from '@/design/components'
 import { useQuotesService } from '../hooks/useQuotes'
 import type { Quote } from '../schema'
 
@@ -17,30 +17,34 @@ export function QuoteCard({ quote, onChanged, actions, onFavoriteToggled }: {
   const base = useModuleBasePath('quotes')
   const service = useQuotesService()
 
+  const open = () => navigate(`${base}/quote/${quote.id}`)
+
   return (
-    <Card
-      interactive
+    // A list row, not a raised card: flat paper with a hairline that firms up on hover.
+    <div
       role="button"
       tabIndex={0}
-      onClick={() => navigate(`${base}/quote/${quote.id}`)}
+      onClick={open}
       onKeyDown={(event) => {
-        if (event.key === 'Enter' && event.target === event.currentTarget) navigate(`${base}/quote/${quote.id}`)
+        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
+        event.preventDefault()
+        open()
       }}
-      className="cursor-pointer p-4"
+      className="cursor-pointer rounded-panel border border-line bg-surface px-4 py-3 transition-colors duration-150 hover:border-line-strong"
     >
       <div className="flex items-start justify-between gap-3">
         {/* The opening mark hangs in the gutter, so it never sits on a line of its own. */}
         <blockquote className="relative min-w-0 pl-4">
           <span
             aria-hidden
-            className="absolute top-0 left-0 font-display text-xl leading-none"
+            className="absolute top-0 left-0 text-lg leading-none font-semibold"
             style={{ color: 'var(--color-quotes)' }}
           >
             “
           </span>
-          <p className="line-clamp-3 font-display text-base leading-snug [overflow-wrap:anywhere]">{quote.text}</p>
+          <p className="line-clamp-3 text-sm leading-snug font-medium text-ink [overflow-wrap:anywhere]">{quote.text}</p>
           {(quote.author || quote.source) && (
-            <footer className="mt-1.5 text-xs text-ink-soft">
+            <footer className="mt-1 text-xs text-ink-soft">
               — {quote.author || 'Unknown'}
               {quote.source && <span className="text-ink-faint"> · {quote.source}</span>}
             </footer>
@@ -86,7 +90,7 @@ export function QuoteCard({ quote, onChanged, actions, onFavoriteToggled }: {
         </div>
       </div>
       {(quote.theme || quote.occasion || quote.tags.length > 0) && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 pl-4">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-4">
           {quote.theme && <Tag accent="var(--color-quotes)">{quote.theme}</Tag>}
           {quote.occasion && <Tag>{quote.occasion}</Tag>}
           {quote.tags.slice(0, 3).map((tag) => (
@@ -95,6 +99,6 @@ export function QuoteCard({ quote, onChanged, actions, onFavoriteToggled }: {
           {quote.tags.length > 3 && <Tag>+{quote.tags.length - 3}</Tag>}
         </div>
       )}
-    </Card>
+    </div>
   )
 }

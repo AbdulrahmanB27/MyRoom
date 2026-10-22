@@ -39,7 +39,7 @@ export function IdeaList({
     )
   }
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       {ideas.map((idea) => (
         <IdeaCard
           key={idea.id}
