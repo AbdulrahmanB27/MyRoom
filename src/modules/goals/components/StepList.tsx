@@ -194,8 +194,9 @@ function StepRow({ goalId, node, editable, chevrons, item, grip, onChanged }: {
             onChanged()
           }}
         />
-        {/* Title and actions share a wrapping line: on a narrow screen the actions drop under the title rather than squeeze it. */}
-        <div className="flex min-w-0 flex-1 flex-wrap items-start justify-end gap-x-2">
+        {/* Title and actions share a wrapping line: on a narrow screen the actions drop under the title rather than squeeze it.
+            A percentage alone (Roadmaps) is narrow enough to stay beside the title's first line. */}
+        <div className={cn('flex min-w-0 flex-1 items-start justify-end gap-x-2', showActions && 'flex-wrap')}>
           {renaming ? (
             <Input
               value={name}
@@ -226,13 +227,16 @@ function StepRow({ goalId, node, editable, chevrons, item, grip, onChanged }: {
           )}
           {(showPercent || showActions) && (
             <span className="flex h-8 shrink-0 items-center gap-0.5 pointer-coarse:h-10">
-              {showPercent && (
-                <span className="px-1 text-xs text-ink-soft tabular-nums" aria-label={`${percent}% done`}>
-                  {percent}%
-                </span>
-              )}
               {showActions && (
-                <>
+                // Out of sight until the row is pointed at or focused — only where there is a pointer to point (the
+                // checkbox and title stay, so a long roadmap reads as a list). On a touch screen they show at full strength.
+                <span
+                  className={cn(
+                    'flex items-center gap-0.5 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100',
+                    'motion-reduce:transition-none',
+                    !adding && '[@media(hover:hover)]:opacity-0',
+                  )}
+                >
                   <IconButton
                     size="sm"
                     active={adding}
@@ -248,23 +252,26 @@ function StepRow({ goalId, node, editable, chevrons, item, grip, onChanged }: {
                   >
                     <ListPlus className="size-4" />
                   </IconButton>
-                  {/* Quiet until the row is pointed at or focused — only where there is a pointer to point. On a touch screen they stay at full strength. */}
-                  <span className="flex items-center gap-0.5 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-40">
-                    <IconButton size="sm" label="Rename" aria-label={`Rename ${step.title}`} tipAlign="end" onClick={startRename}>
-                      <Pencil className="size-4" />
-                    </IconButton>
-                    <IconButton
-                      size="sm"
-                      tone="danger"
-                      label={parent ? 'Delete it and its sub-steps' : 'Delete'}
-                      aria-label={`Delete ${step.title}`}
-                      tipAlign="end"
-                      onClick={() => void remove()}
-                    >
-                      <Trash2 className="size-4" />
-                    </IconButton>
-                  </span>
-                </>
+                  <IconButton size="sm" label="Rename" aria-label={`Rename ${step.title}`} tipAlign="end" onClick={startRename}>
+                    <Pencil className="size-4" />
+                  </IconButton>
+                  <IconButton
+                    size="sm"
+                    tone="danger"
+                    label={parent ? 'Delete it and its sub-steps' : 'Delete'}
+                    aria-label={`Delete ${step.title}`}
+                    tipAlign="end"
+                    onClick={() => void remove()}
+                  >
+                    <Trash2 className="size-4" />
+                  </IconButton>
+                </span>
+              )}
+              {/* Last, so it keeps the right edge whether the actions show or not. */}
+              {showPercent && (
+                <span className="px-1 text-xs text-ink-faint tabular-nums" aria-label={`${percent}% done`}>
+                  {percent}%
+                </span>
               )}
             </span>
           )}

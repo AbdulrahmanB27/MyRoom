@@ -259,10 +259,13 @@ Milestones should be:
 > soft well under the pointer, nesting shown by an indented guide line.
 > A title wraps in full (never clipped) and the controls centre on its
 > first line; on a narrow screen the row's actions (break down, rename,
-> delete) drop under the title. Rename and delete rest faded only where a
-> pointer can hover; on a touch screen they show at full strength, and the
-> checkbox, chevron and actions all have 40px touch targets. Deleting a
-> step confirms in the danger colour.
+> delete) drop under the title. Where a pointer can hover, the actions
+> appear only when the row is pointed at or focused, so a long roadmap
+> reads as a list; on a touch screen they show at full strength, and the
+> checkbox, chevron and actions all have 40px touch targets. A step's
+> percentage keeps the row's right edge. Deleting a step confirms in the
+> danger colour. The roadmap's one-line how-to shows only while it has no
+> steps.
 
 V1 should not require milestone dependencies or scheduling logic.
 
@@ -273,10 +276,12 @@ Purpose:
 Primary home view showing all active goals.
 
 > **As built (2026-10-22):** the tab is just "Active", like the other
-> one-word tabs. A card shows its title on up to two lines, the vision on
-> two, the progress bar, and a bottom row (next step, target date) only
-> when there is one; a goal with no steps says "No steps yet — open it to
-> plan the first one". The round check on a card completes the goal: it
+> one-word tabs. A goal is a flat list row like every module's (a hairline
+> border that darkens under the pointer; no shadow until it is dragged):
+> its title on up to two lines, the vision on two, the progress bar, and
+> one quiet line (next step, "by <target date>") only when there is
+> something to say; a goal with no steps says "No steps yet — open it to
+> plan the first one". The round check on a row completes the goal: it
 > leaves the list with a "Completed “…” · Undo" toast.
 
 > **As built (2026-10-11):** the cards are dragged into the person's own
