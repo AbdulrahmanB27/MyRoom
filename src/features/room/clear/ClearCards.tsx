@@ -1,6 +1,8 @@
-import { GripVertical, LayoutGrid } from 'lucide-react'
+import { GripVertical, LayoutGrid, Move } from 'lucide-react'
 import {
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -8,6 +10,7 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
 } from 'react'
 import { useLocation } from 'react-router-dom'
 import { WidgetRefreshProvider } from '@/core/hooks/useWidgetValue'
@@ -21,7 +24,7 @@ import { useQuickAdd } from '@/features/quickadd/quickAddStore'
 import { ClockFace } from '../RoomClock'
 import { DASHBOARD_TARGET, type ClearPoint } from '../roomConfig'
 import { useMinuteNow } from '../useMinuteNow'
-import { cardOrder, freePoint, nudge, tileTargets, type CardLayout } from './clearLayout'
+import { cardOrder, freePoint, nudge, tileTargets, type CardLayout, type Rect } from './clearLayout'
 import type { ModuleManifest } from '@/core/types'
 
 // Bursts (typing in another window, several quick adds) settle into one refresh.
@@ -56,15 +59,110 @@ function useRefreshKey(): string {
 /**
  * A placed free card: `point` of the way along the spare width and height
  * (see ClearPoint) — the left edge at x% of the area, pulled back by x% of
- * the card itself. Inline, so it beats the drag lift's `position: relative`.
+ * the card itself — and `push` pixels lower, clear of a card it would
+ * cover (useClearOfEachOther). Inline, so it beats the drag lift's
+ * `position: relative`.
  */
-function freeStyle(point: ClearPoint): CSSProperties {
+function freeStyle(point: ClearPoint, push: number): CSSProperties {
   return {
     position: 'absolute',
     left: `${point.x}%`,
-    top: `${point.y}%`,
+    top: push ? `calc(${point.y}% + ${push}px)` : `${point.y}%`,
     transform: `translate(-${point.x}%, -${point.y}%)`,
   }
+}
+
+/** The gap a card pushed clear of another keeps below it. */
+const PUSH_GAP = 12
+
+/**
+ * Free cards never cover each other. A card's place is a wish — where it
+ * was dragged — and cards grow with their widget's content (a calendar
+ * gaining events) or meet a screen smaller than the one they were laid out
+ * on, so wishes can collide. Walking the cards in their order, one that
+ * would overlap a card before it starts just below that card instead (kept
+ * on screen); the card being carried in the editor goes first, so the
+ * others make room for it rather than it jumping from under the pointer.
+ * Display only: the stored places stay as they were dragged. Each card
+ * says the push it shows on `data-push`, so a measurement taken any time
+ * knows where the card would sit without it.
+ */
+function useClearOfEachOther(
+  navRef: RefObject<HTMLElement | null>,
+  free: boolean,
+  order: string[],
+  carried: string | null,
+): Record<string, number> {
+  const [pushes, setPushes] = useState<Record<string, number>>({})
+  const first = carried ? [carried, ...order.filter((id) => id !== carried)] : order
+  const sequence = first.join('|')
+
+  const measure = useCallback(() => {
+    const nav = navRef.current
+    if (!nav) return
+    const area = nav.getBoundingClientRect()
+    const cards = new Map<string, HTMLElement>()
+    for (const element of nav.querySelectorAll<HTMLElement>('[data-card]')) {
+      if (element.dataset.card) cards.set(element.dataset.card, element)
+    }
+    const laid: Rect[] = []
+    const next: Record<string, number> = {}
+    for (const id of sequence.split('|')) {
+      const element = cards.get(id)
+      if (!element) continue
+      const rect = element.getBoundingClientRect()
+      const wish: Rect = {
+        left: rect.left,
+        top: rect.top - Number(element.dataset.push ?? 0),
+        width: rect.width,
+        height: rect.height,
+      }
+      let top = wish.top
+      if (id !== carried) {
+        // A push can land on another card laid before: keep going until clear.
+        for (let moved = true; moved; ) {
+          moved = false
+          for (const other of laid) {
+            if (overlaps({ ...wish, top }, other)) {
+              top = other.top + other.height + PUSH_GAP
+              moved = true
+            }
+          }
+        }
+        top = Math.max(wish.top, Math.min(top, area.top + area.height - wish.height))
+      }
+      const push = Math.round(top - wish.top)
+      if (push > 0) next[id] = push
+      laid.push({ ...wish, top })
+    }
+    setPushes((current) => (sameNumbers(current, next) ? current : next))
+  }, [navRef, sequence, carried])
+
+  // After every render (a card dragged, reordered, a widget re-read), and
+  // whenever the area or a card changes size (content arriving, a window resized).
+  useLayoutEffect(() => {
+    if (free) measure()
+    else setPushes((current) => (Object.keys(current).length > 0 ? {} : current))
+  })
+  useEffect(() => {
+    const nav = navRef.current
+    if (!free || !nav) return
+    const observer = new ResizeObserver(() => measure())
+    observer.observe(nav)
+    for (const element of nav.querySelectorAll('[data-card]')) observer.observe(element)
+    return () => observer.disconnect()
+  }, [free, navRef, measure, sequence])
+
+  return free ? pushes : {}
+}
+
+function overlaps(a: Rect, b: Rect): boolean {
+  return a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height
+}
+
+function sameNumbers(a: Record<string, number>, b: Record<string, number>): boolean {
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key])
 }
 
 const ARROWS: Record<string, [number, number]> = {
@@ -113,6 +211,7 @@ export function ClearCards({ layout, modules, glows, showClock, onOpen, edit }: 
     null,
   )
   const [carried, setCarried] = useState<string | null>(null)
+  const pushes = useClearOfEachOther(navRef, free, reorder.order, carried)
 
   /** Free: the point of every card not placed yet, from where it sits in the stack. */
   function stackedPoints(): Record<string, ClearPoint> {
@@ -204,7 +303,7 @@ export function ClearCards({ layout, modules, glows, showClock, onOpen, edit }: 
             type="button"
             aria-label="Open the dashboard"
             aria-keyshortcuts={comboAria('0')}
-            data-tip={`Dashboard · ${comboText('0')}`}
+            data-tip={`Dashboard — key ${comboText('0')}`}
             onClick={(event) => onOpen?.(DASHBOARD_TARGET, event.currentTarget)}
             className={cn(
               // Glass draws the keyboard focus ring itself, two-tone so it reads on any photo.
@@ -265,21 +364,27 @@ export function ClearCards({ layout, modules, glows, showClock, onOpen, edit }: 
           const shown = card(id)
           if (!shown) return null
           const point = free ? layout.points[id] : undefined
+          const push = pushes[id] ?? 0
           const item = reorder.itemProps(id)
           const handle = handleProps(id, shown.name)
+          const Grip = free ? Move : GripVertical
           return (
             <div
               key={id}
               ref={item.ref}
               data-card={id}
+              data-push={push || undefined}
               data-dragging={item['data-dragging'] ?? (carried === id ? '' : undefined)}
               {...handle}
               className={cn(
                 'relative w-[272px] shrink-0 rounded-panel',
-                edit && 'cursor-grab focus-visible:outline-2 focus-visible:outline-offset-2',
-                edit && 'focus-visible:shadow-[0_0_0_6px_var(--color-glass-hover)] focus-visible:outline-glass-ink',
+                // In the editor every card shows it can be taken hold of: a dashed edge, a handle.
+                edit && 'cursor-grab outline-2 outline-offset-4 outline-glass-edge outline-dashed',
+                edit && 'focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-glass-ink',
+                edit && 'focus-visible:shadow-[0_0_0_6px_var(--color-glass-hover)]',
               )}
-              style={{ ...handle.style, ...(point && freeStyle(point)) }}
+              // A stacked card pushed clear moves by `top` alone (it is `relative`): the stack keeps its flow.
+              style={{ ...handle.style, ...(point ? freeStyle(point, push) : push ? { top: push } : undefined) }}
             >
               {edit ? (
                 <>
@@ -287,15 +392,13 @@ export function ClearCards({ layout, modules, glows, showClock, onOpen, edit }: 
                   <div inert className="pointer-events-none">
                     {shown.body}
                   </div>
-                  {!free && (
-                    <span
-                      data-tip="Drag to reorder"
-                      data-tip-align={layout.stack === 'right' ? 'end' : undefined}
-                      className="absolute top-2.5 right-2.5 flex size-6 items-center justify-center text-glass-ink-soft"
-                    >
-                      <GripVertical aria-hidden className="size-4" />
-                    </span>
-                  )}
+                  <span
+                    data-tip={free ? 'Drag anywhere' : 'Drag to reorder'}
+                    data-tip-align={layout.stack === 'right' ? 'end' : undefined}
+                    className="absolute top-2.5 right-2.5 flex size-6 items-center justify-center text-glass-ink-soft"
+                  >
+                    <Grip aria-hidden className="size-4" />
+                  </span>
                 </>
               ) : (
                 shown.body

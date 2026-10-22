@@ -6,13 +6,14 @@ import { registry } from '@/core/registry/registry'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { useThemeStore } from '@/core/theme/themeStore'
 import { useWeOverrides } from '@/core/we/weOverrides'
+import { cn } from '@/design/cn'
 import { Button, ErrorBoundary, IconButton, SearchInput, WidgetShell } from '@/design/components'
 import { comboAria, comboText, useEscapeLayer } from '@/design/keyboard'
 import { useQuickAdd } from '@/features/quickadd/quickAddStore'
 import { GlobalSearchResults } from '@/features/search/GlobalSearchResults'
 import { useSearchFocusRequest } from '@/features/search/searchFocus'
 import { SettingsView } from '@/features/settings/SettingsView'
-import { getOverlayTheme } from './overlayThemes'
+import { getOverlayTheme, hasMaterial } from './overlayThemes'
 import { DASHBOARD_TARGET } from './roomConfig'
 import type { ModuleManifest } from '@/core/types'
 import type { ReactNode } from 'react'
@@ -28,17 +29,34 @@ export function overlayOriginFrom(element: Element): OverlayOrigin {
   return { cx: rect.left + rect.width / 2, cy: rect.top + rect.height / 2 }
 }
 
-function OverlayFrame({ targetId, title, icon, accent, children }: {
+/**
+ * The panel's width: 600px, growing with a big screen past about 1760px
+ * (a third of it), never wider than the window. Mirrored by the panel's
+ * width class below — the grow-from-hotspot origin is worked out from it.
+ */
+function panelWidth(): number {
+  return Math.min(Math.max(600, window.innerWidth * 0.34), window.innerWidth * 0.94)
+}
+
+/** The overlays' common props: `glass` in clear mode, where no room object has a material to open onto. */
+export interface RoomOverlayProps {
+  glass?: boolean
+}
+
+function OverlayFrame({ targetId, title, icon, accent, glass = false, children }: {
   targetId: string
   title: string
   icon: ReactNode
+  /** The module's colour, for its icon on a plain or glass header (a material's header draws it in its own ink). */
   accent: string
+  glass?: boolean
   children: ReactNode
 }) {
   const navigate = useNavigate()
   const location = useLocation()
   const applied = useThemeStore((state) => state.applied)
-  const theme = getOverlayTheme(targetId, applied)
+  const theme = getOverlayTheme(targetId, applied, glass)
+  const material = hasMaterial(theme)
   const close = () => navigate('/room')
   // Full screen for deep sessions in a module; panel for a quick glance.
   const [expanded, setExpanded] = useState(false)
@@ -57,7 +75,7 @@ function OverlayFrame({ targetId, title, icon, accent, children }: {
   // origin for deep links. Computed once per mount.
   const transformOrigin = useMemo(() => {
     const origin = (location.state as { origin?: OverlayOrigin } | null)?.origin
-    const width = Math.min(600, window.innerWidth * 0.94)
+    const width = panelWidth()
     const left = window.innerWidth - width
     const x = origin ? origin.cx - left : width
     const y = origin ? origin.cy : window.innerHeight / 2
@@ -71,22 +89,32 @@ function OverlayFrame({ targetId, title, icon, accent, children }: {
       <aside
         ref={panelRef}
         tabIndex={-1}
-        className={
-          expanded
-            ? 'room-overlay-panel absolute inset-0 flex flex-col border-line bg-canvas text-ink shadow-lift outline-none'
-            : 'room-overlay-panel absolute top-0 right-0 bottom-0 flex w-[min(600px,94vw)] flex-col rounded-l-2xl border-l border-line bg-canvas text-ink shadow-lift outline-none'
-        }
-        style={{ transformOrigin, ...theme.panel }}
+        data-paper={theme.paper ? '' : undefined}
+        className={cn(
+          'room-overlay-panel absolute flex flex-col text-ink outline-none',
+          expanded ? 'inset-0' : 'top-0 right-0 bottom-0 w-[min(max(600px,34vw),94vw)] rounded-l-2xl',
+          // Clear mode: the same glass as the dock, tiles and cards, not a room material over the picture.
+          glass ? 'room-overlay-glass glass' : cn('bg-canvas shadow-lift', expanded ? 'border-line' : 'border-l border-line'),
+        )}
+        style={{ transformOrigin, ...theme.panel, ...theme.paper }}
         role="dialog"
         aria-label={title}
       >
         <header
-          className={`flex items-center justify-between gap-3 border-b border-line bg-surface px-5 py-3 text-ink ${expanded ? '' : 'rounded-tl-2xl'}`}
-          style={{ borderTopColor: accent, borderTopWidth: 3, ...theme.header }}
+          className={cn(
+            'flex items-center justify-between gap-3 border-b border-line px-5 py-3 text-ink',
+            // On glass the bar is the panel's own glass, ruled off by its line.
+            !glass && 'bg-surface',
+            !expanded && 'rounded-tl-2xl',
+          )}
+          style={theme.header}
         >
-          <div className="flex items-center gap-2.5">
-            <span style={{ color: accent }}>{icon}</span>
-            <h2 className="text-base font-semibold">{title}</h2>
+          <div className="flex min-w-0 items-center gap-2.5">
+            {/* On a material's coloured bar the module's own accent would vanish: its ink instead. */}
+            <span className={cn('shrink-0', material && 'text-ink-soft')} style={material ? undefined : { color: accent }}>
+              {icon}
+            </span>
+            <h2 className="truncate text-base font-semibold">{title}</h2>
           </div>
           <div className="flex items-center gap-1">
             <IconButton
@@ -95,12 +123,12 @@ function OverlayFrame({ targetId, title, icon, accent, children }: {
             >
               {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
             </IconButton>
-            <IconButton label="Close" onClick={close}>
+            <IconButton label="Close" tipAlign="end" onClick={close}>
               <X className="size-4" />
             </IconButton>
           </div>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto" style={theme.body}>
+        <div className="room-overlay-body min-h-0 flex-1 overflow-y-auto" style={theme.body}>
           {/* Full screen reads like simple mode: a centered column, not
               a 600px layout stretched across the monitor. */}
           <div className={expanded ? 'mx-auto max-w-4xl p-5 md:p-8' : 'p-5'}>
@@ -113,13 +141,14 @@ function OverlayFrame({ targetId, title, icon, accent, children }: {
 }
 
 /** Settings opened over the wallpaper, in the default (untinted) theme. */
-export function RoomSettingsOverlay() {
+export function RoomSettingsOverlay({ glass }: RoomOverlayProps) {
   return (
     <OverlayFrame
       targetId="settings"
       title="Settings"
       icon={<SettingsIcon className="size-5" />}
       accent="var(--color-ink-soft)"
+      glass={glass}
     >
       <SettingsView embedded />
     </OverlayFrame>
@@ -127,13 +156,14 @@ export function RoomSettingsOverlay() {
 }
 
 /** A module opened in place, floating over the wallpaper. */
-export function RoomModuleOverlay({ module }: { module: ModuleManifest }) {
+export function RoomModuleOverlay({ module, glass }: RoomOverlayProps & { module: ModuleManifest }) {
   return (
     <OverlayFrame
       targetId={module.id}
       title={module.name}
       icon={<module.icon className="size-5" />}
       accent={module.accentColor}
+      glass={glass}
     >
       <module.View />
     </OverlayFrame>
@@ -144,7 +174,7 @@ export function RoomModuleOverlay({ module }: { module: ModuleManifest }) {
  * The widget dashboard as an overlay; widgets open their module overlay.
  * Same powers as the simple-mode home: global search and quick add.
  */
-export function RoomDashboardOverlay() {
+export function RoomDashboardOverlay({ glass }: RoomOverlayProps) {
   const navigate = useNavigate()
   const weHidden = useWeOverrides((state) => state.hiddenModules)
   const appHidden = useModuleVisibility((state) => state.hiddenModules)
@@ -163,6 +193,7 @@ export function RoomDashboardOverlay() {
       title="Dashboard"
       icon={<span className="text-lg leading-none">✦</span>}
       accent="var(--color-ideas)"
+      glass={glass}
     >
       <div className="space-y-4">
         <div className="flex items-center gap-2">

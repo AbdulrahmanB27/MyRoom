@@ -624,3 +624,57 @@
     outline-offset: 2px;
   }
 }
+
+/* ===================================================================
+   The room: its overlays and its chrome (src/features/room,
+   src/app/shells/RoomShell.tsx).
+   =================================================================== */
+
+@theme {
+  /* The room chrome's quieter text (the editor's toolbar and chips): the
+     cream ink a step down, never the cream faded with alpha. 5.3:1 on the
+     toolbar's smoke over a white picture. */
+  --color-room-ink-soft: #d8cbb5;
+}
+
+/* Paper pinned on a dark board — the cork (Goals) and plaster (Quotes)
+   overlays (overlayThemes.ts `paper`). The panel's ink is light, for the
+   tabs, titles and buttons on the board itself; a card, a field or a
+   listbox drawn on the surface colour takes the paper's dark ink back,
+   and so does all that sits on it. The paper's own focus ring is drawn
+   on the board around it, so only what is inside it rings in the paper's.
+   In the base layer: a card's own text colour (text-ink-soft) still wins. */
+@layer base {
+  .room-overlay-panel[data-paper] .room-overlay-body :is(.bg-surface, .bg-surface\/60) {
+    --color-ink: var(--paper-ink);
+    --color-ink-soft: var(--paper-ink-soft);
+    --color-ink-faint: var(--paper-ink-soft);
+    --color-surface-2: var(--paper-well);
+    --color-line: var(--paper-line);
+    --color-line-strong: var(--paper-line-strong);
+    --color-canvas: var(--paper-canvas);
+    color: var(--color-ink);
+  }
+  .room-overlay-panel[data-paper] .room-overlay-body :is(.bg-surface, .bg-surface\/60) * {
+    --color-focus: var(--paper-focus);
+  }
+}
+
+/* Clear mode opens every overlay on glass (RoomOverlay), the material of
+   the dock, tiles and cards. The glass utility re-points the inks; the
+   module's paper (cards, fields, lists) stays the theme's own solid
+   surface — a listbox must never show the text behind it — except on
+   neutral glass, whose ink is white whatever the theme: there the paper
+   turns charcoal, and so does the text on an ink fill (a primary button,
+   a tooltip). */
+:root[data-glass='neutral'] .room-overlay-glass {
+  --color-surface: #2a2a2d;
+  --color-canvas: #1c1c1e;
+  --color-line-strong: rgb(255 255 255 / 0.32);
+}
+/* The panel takes focus when it opens (so Tab starts inside it): no ring
+   round the whole of it, as there is none round a material's. */
+.room-overlay-glass.glass:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-glass);
+}

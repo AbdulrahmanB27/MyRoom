@@ -84,6 +84,31 @@ function HotspotCard({ card, target }: { card: RoomCardContent; target: RoomTarg
 }
 
 /**
+ * A hint at rest is one quiet warm line round the object, the same for
+ * every hotspot, so seven of them don't read as coloured debug boxes over
+ * the picture; the module's colour and its glow come only when one is
+ * pointed at or focused — or while the module lights it for today
+ * (roomGlow), which keeps its accent softly pulsing.
+ */
+const HINT_STROKE = 'rgb(243 231 211 / 0.4)'
+
+/** The name under a hotspot, shown on hover and focus. */
+function HotspotLabel({ name, within }: { name: string; within?: boolean }) {
+  return (
+    <span
+      className={cn(
+        'pointer-events-none absolute -bottom-8 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-2.5 py-1',
+        'text-2xs font-medium tracking-wide whitespace-nowrap text-room-ink',
+        'opacity-0 transition-opacity duration-150 group-hover:opacity-100',
+        within ? 'group-focus-within:opacity-100' : 'group-focus-visible:opacity-100',
+      )}
+    >
+      {name}
+    </span>
+  )
+}
+
+/**
  * A freeform hotspot: the click area is the quad itself (clip-path on
  * the button clips hit-testing too), and the hover glow is an SVG
  * polygon that hugs the angled surface — no rectangle in sight.
@@ -97,6 +122,7 @@ function QuadHotspotButton({ hotspot, showHint, glow, onOpen }: {
   const target = getRoomTarget(hotspot.target)
   if (!target) return null
   const accent = glow ?? target.accent
+  const points = quadSvgPoints(hotspot)
   return (
     <span
       className="group pointer-events-none absolute"
@@ -114,22 +140,35 @@ function QuadHotspotButton({ hotspot, showHint, glow, onOpen }: {
         className="pointer-events-auto absolute inset-0 outline-none"
         style={{ clipPath: quadClipPath(hotspot) }}
       />
+      {showHint && !glow && (
+        <svg
+          aria-hidden
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          className="absolute inset-0 h-full w-full overflow-visible transition-opacity duration-300 group-focus-within:opacity-0 group-hover:opacity-0"
+        >
+          <polygon
+            points={points}
+            fill="none"
+            stroke={HINT_STROKE}
+            strokeWidth={1.5}
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      )}
       <svg
         aria-hidden
         viewBox="0 0 100 100"
         preserveAspectRatio="none"
         className={cn(
           'absolute inset-0 h-full w-full overflow-visible transition-opacity duration-300',
-          'group-hover:opacity-100 group-focus-within:opacity-100',
-          glow
-            ? 'room-glow-pulse opacity-50 group-hover:animate-none group-focus-within:animate-none'
-            : showHint
-              ? 'opacity-35'
-              : 'opacity-0',
+          'group-focus-within:opacity-100 group-hover:opacity-100',
+          glow ? 'room-glow-pulse opacity-50 group-focus-within:animate-none group-hover:animate-none' : 'opacity-0',
         )}
       >
         <polygon
-          points={quadSvgPoints(hotspot)}
+          points={points}
           fill={accent}
           fillOpacity={0.08}
           stroke={accent}
@@ -139,15 +178,7 @@ function QuadHotspotButton({ hotspot, showHint, glow, onOpen }: {
           style={{ filter: `drop-shadow(0 0 9px color-mix(in srgb, ${accent} 55%, transparent))` }}
         />
       </svg>
-      <span
-        className={cn(
-          'absolute -bottom-8 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-2.5 py-1',
-          'text-[11px] font-medium tracking-wide whitespace-nowrap text-room-ink',
-          'opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100',
-        )}
-      >
-        {target.name}
-      </span>
+      <HotspotLabel name={target.name} within />
     </span>
   )
 }
@@ -182,31 +213,26 @@ function HotspotButton({ hotspot, showHint, glow, card, onOpen }: {
       }}
     >
       {card && <HotspotCard card={card} target={target} />}
+      {showHint && !glow && (
+        <span
+          aria-hidden
+          className="absolute inset-0 rounded-xl border-[1.5px] transition-opacity duration-300 group-hover:opacity-0 group-focus-visible:opacity-0"
+          style={{ borderColor: HINT_STROKE }}
+        />
+      )}
       <span
         aria-hidden
         className={cn(
           'absolute inset-0 rounded-xl border-2 transition-opacity duration-300',
           'group-hover:opacity-100 group-focus-visible:opacity-100',
-          glow
-            ? 'room-glow-pulse opacity-50 group-hover:animate-none group-focus-visible:animate-none'
-            : showHint
-              ? 'opacity-35'
-              : 'opacity-0',
+          glow ? 'room-glow-pulse opacity-50 group-hover:animate-none group-focus-visible:animate-none' : 'opacity-0',
         )}
         style={{
           borderColor: accent,
           boxShadow: `0 0 22px 2px color-mix(in srgb, ${accent} 45%, transparent), inset 0 0 18px color-mix(in srgb, ${accent} 18%, transparent)`,
         }}
       />
-      <span
-        className={cn(
-          'absolute -bottom-8 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-2.5 py-1',
-          'text-[11px] font-medium tracking-wide whitespace-nowrap text-room-ink',
-          'pointer-events-none opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100',
-        )}
-      >
-        {target.name}
-      </span>
+      <HotspotLabel name={target.name} />
     </button>
   )
 }
@@ -356,10 +382,14 @@ export function RoomShell() {
     <>
       <Routes>
         <Route index element={null} />
-        <Route path="dashboard" element={<RoomDashboardOverlay />} />
-        <Route path="settings" element={<RoomSettingsOverlay />} />
+        <Route path="dashboard" element={<RoomDashboardOverlay glass={clear} />} />
+        <Route path="settings" element={<RoomSettingsOverlay glass={clear} />} />
         {modules.map((module) => (
-          <Route key={module.id} path={`${module.basePath}/*`} element={<RoomModuleOverlay module={module} />} />
+          <Route
+            key={module.id}
+            path={`${module.basePath}/*`}
+            element={<RoomModuleOverlay module={module} glass={clear} />}
+          />
         ))}
         <Route path="*" element={null} />
       </Routes>
