@@ -43,9 +43,10 @@ export function QuotesRandomView() {
           ? 'text-xl'
           : 'text-2xl'
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
+    <div className="space-y-4">
+      {/* The panel keeps the page's column; the words keep a reading measure inside it. */}
       <Panel className="px-6 py-12 text-center sm:px-8">
-        <blockquote>
+        <blockquote className="mx-auto max-w-2xl">
           <p
             className={cn(
               'font-display leading-snug font-semibold tracking-tight text-balance [overflow-wrap:anywhere]',

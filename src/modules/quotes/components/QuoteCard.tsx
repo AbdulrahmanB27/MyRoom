@@ -34,10 +34,10 @@ export function QuoteCard({ quote, onChanged, actions, onFavoriteToggled }: {
     >
       <div className="flex items-start justify-between gap-3">
         {/* The opening mark hangs in the gutter, so it never sits on a line of its own. */}
-        <blockquote className="relative min-w-0 pl-4">
+        <blockquote className="relative min-w-0 pl-5">
           <span
             aria-hidden
-            className="absolute top-0 left-0 text-lg leading-none font-semibold"
+            className="absolute -top-1 left-0 text-3xl leading-none font-bold"
             style={{ color: 'var(--color-quotes)' }}
           >
             “
@@ -56,41 +56,46 @@ export function QuoteCard({ quote, onChanged, actions, onFavoriteToggled }: {
           onClick={(event) => event.stopPropagation()}
         >
           {actions}
-          <IconButton
-            size="sm"
-            label="Pin to board"
-            aria-pressed={quote.pinned}
-            active={quote.pinned}
-            accent="var(--color-quotes)"
-            data-tip={quote.pinned ? 'Unpin from the board' : 'Pin to the board — it stays up until you unpin it'}
-            tipAlign="end"
-            onClick={async () => {
-              await service.togglePinned(quote.id)
-              onChanged()
-            }}
-          >
-            <Pin className="size-4" fill={quote.pinned ? 'currentColor' : 'none'} />
-          </IconButton>
-          <IconButton
-            size="sm"
-            label="Favorite"
-            aria-pressed={quote.favorite}
-            active={quote.favorite}
-            accent="var(--color-quotes)"
-            data-tip={quote.favorite ? 'Remove from favorites' : 'Add to favorites'}
-            tipAlign="end"
-            onClick={async () => {
-              const updated = await service.toggleFavorite(quote.id)
-              onChanged()
-              onFavoriteToggled?.(updated)
-            }}
-          >
-            <Heart className="size-4" fill={quote.favorite ? 'currentColor' : 'none'} />
-          </IconButton>
+          {/* Pinning and favoriting are for the library — an archived quote only gets restored or deleted. */}
+          {!quote.archived && (
+            <>
+              <IconButton
+                size="sm"
+                label="Pin to board"
+                aria-pressed={quote.pinned}
+                active={quote.pinned}
+                accent="var(--color-quotes)"
+                data-tip={quote.pinned ? 'Unpin from the board' : 'Pin to the board — it stays up until you unpin it'}
+                tipAlign="end"
+                onClick={async () => {
+                  await service.togglePinned(quote.id)
+                  onChanged()
+                }}
+              >
+                <Pin className="size-4" fill={quote.pinned ? 'currentColor' : 'none'} />
+              </IconButton>
+              <IconButton
+                size="sm"
+                label="Favorite"
+                aria-pressed={quote.favorite}
+                active={quote.favorite}
+                accent="var(--color-quotes)"
+                data-tip={quote.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                tipAlign="end"
+                onClick={async () => {
+                  const updated = await service.toggleFavorite(quote.id)
+                  onChanged()
+                  onFavoriteToggled?.(updated)
+                }}
+              >
+                <Heart className="size-4" fill={quote.favorite ? 'currentColor' : 'none'} />
+              </IconButton>
+            </>
+          )}
         </div>
       </div>
       {(quote.theme || quote.occasion || quote.tags.length > 0) && (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-4">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-5">
           {quote.theme && <Tag accent="var(--color-quotes)">{quote.theme}</Tag>}
           {quote.occasion && <Tag>{quote.occasion}</Tag>}
           {quote.tags.slice(0, 3).map((tag) => (

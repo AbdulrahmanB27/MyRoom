@@ -30,23 +30,6 @@ function CollectionsIndex() {
 
   return (
     <div className="space-y-4">
-      <form
-        className="flex items-center gap-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          void create()
-        }}
-      >
-        <Input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="New collection name"
-          aria-label="New collection name"
-        />
-        <Button type="submit" disabled={!name.trim()} className="shrink-0">
-          <Plus className="size-4" /> Create
-        </Button>
-      </form>
       {collections === undefined ? (
         <LoadingState />
       ) : collections.length === 0 ? (
@@ -73,6 +56,24 @@ function CollectionsIndex() {
           ))}
         </div>
       )}
+      {/* The collections lead; making another is the quiet row under them. */}
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void create()
+        }}
+      >
+        <Input
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="New collection"
+          aria-label="New collection name"
+        />
+        <Button type="submit" disabled={!name.trim()} className="shrink-0">
+          <Plus className="size-4" /> Create
+        </Button>
+      </form>
     </div>
   )
 }

@@ -26,23 +26,23 @@ export function QuotesWidget() {
       {overview?.surfaced ? (
         <>
           {/* The opening mark hangs in the gutter, so it never sits on a line of its own. */}
-          <span className="relative block pl-3.5 font-display leading-snug">
+          <span className="relative block pl-4 font-display leading-snug">
             <span
               aria-hidden
-              className="absolute top-0 left-0 text-base leading-none"
+              className="absolute -top-0.5 left-0 text-2xl leading-none font-bold"
               style={{ color: 'var(--color-quotes)' }}
             >
               “
             </span>
             <span className={fitText(overview.surfaced.text)}>{overview.surfaced.text}</span>
           </span>
-          <span className="mt-1.5 flex items-center gap-1.5 pl-3.5 text-xs text-ink-soft">
+          <span className="mt-1.5 flex items-center gap-1.5 pl-4 text-xs text-ink-soft">
             {overview.surfaced.pinned && (
               <Pin aria-label="Pinned to the board" className="size-3 shrink-0" style={{ color: 'var(--color-quotes)' }} />
             )}
             <span className="truncate">— {overview.surfaced.author || 'Unknown'}</span>
           </span>
-          <span className="mt-1 block pl-3.5 text-xs text-ink-faint tabular-nums">
+          <span className="mt-1 block pl-4 text-xs text-ink-faint tabular-nums">
             {overview.totalCount} collected
           </span>
         </>

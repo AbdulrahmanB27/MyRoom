@@ -44,7 +44,7 @@ export function QuickCapture({ onCaptured }: { onCaptured: () => void }) {
         ref={inputRef}
         value={text}
         onChange={(event) => setText(event.target.value)}
-        placeholder="Capture an idea — organize it later"
+        placeholder="Capture an idea"
         aria-label="Capture an idea"
         aria-keyshortcuts={comboAria('n')}
         autoComplete="off"

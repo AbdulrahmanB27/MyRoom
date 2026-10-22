@@ -45,7 +45,7 @@ export function IdeasAllView() {
             <SearchInput
               ref={searchRef}
               aria-keyshortcuts={comboAria('/')}
-              placeholder="Search ideas, notes and tags"
+              placeholder="Search ideas"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               className="min-w-0 flex-1"

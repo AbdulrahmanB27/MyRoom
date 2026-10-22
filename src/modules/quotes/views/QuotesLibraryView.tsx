@@ -73,7 +73,7 @@ export function QuotesLibraryView() {
             <SearchInput
               ref={searchRef}
               aria-keyshortcuts={comboAria('/')}
-              placeholder="Search words, authors, themes"
+              placeholder="Search quotes"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               className="min-w-0 flex-1"
