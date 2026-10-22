@@ -44,7 +44,7 @@ export function GoalsActiveView() {
     )
   }
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       {order.map((id) => {
         const summary = byId.get(id)
         if (!summary) return null

@@ -182,7 +182,7 @@ function StepRow({ goalId, node, editable, chevrons, item, grip, onChanged }: {
               lineBox,
             )}
           >
-            <ChevronRight className={cn('size-4 transition-transform duration-150', open && 'rotate-90')} />
+            <ChevronRight className={cn('size-4 transition-transform duration-150 motion-reduce:transition-none', open && 'rotate-90')} />
           </button>
         ) : (
           chevrons && <span aria-hidden className={cn('shrink-0', lineBox)} />

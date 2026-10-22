@@ -36,7 +36,7 @@ export function GoalsCompletedView() {
     )
   }
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       {summaries.map((summary) => (
         <GoalCard
           key={summary.goal.id}

@@ -37,7 +37,7 @@ export function GoalsRoadmapsView() {
               {goal.title}
             </Link>
             {stepCount > 0 && (
-              <span className="text-xs whitespace-nowrap text-ink-soft tabular-nums">{percent}%</span>
+              <span className="text-xs whitespace-nowrap text-ink-faint tabular-nums">{percent}%</span>
             )}
           </div>
           {stepCount > 0 ? (

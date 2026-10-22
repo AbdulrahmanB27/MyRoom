@@ -196,7 +196,7 @@ export function GoalDetailView() {
   )
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <DetailToolbar
         backTo={base}
         backLabel="Goals"
@@ -279,9 +279,10 @@ export function GoalDetailView() {
 
       {/* The roadmap */}
       <Panel className="space-y-3">
+        {/* How a roadmap works, said once — while it is empty; after that the steps speak for themselves. */}
         <SectionHeader
           title="Roadmap"
-          description="Ordered steps — break any of them down into sub-steps, as far as it takes. Check them off as you go."
+          description={steps.length === 0 ? 'Break the goal into steps, and any step into smaller ones.' : undefined}
         />
         <StepList goalId={goal.id} steps={steps} editable onChanged={goalsChanged} />
       </Panel>

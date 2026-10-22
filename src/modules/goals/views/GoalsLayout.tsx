@@ -46,7 +46,7 @@ export function GoalsLayout() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <form
         className="flex items-center gap-2"
         onSubmit={(event) => {
