@@ -1,9 +1,10 @@
 # MyRoom
 
-A personal daily planner that lives in a warm illustrated room on your
-desktop. Your ideas, habits, tasks, goals, quotes, schedule and calendar
-sit behind the objects in it — click the monitor, the notebook, the
-calendar. No account, no cloud: everything stays on your own PC.
+A personal daily planner that lives on your desktop: on glass over your
+own wallpaper, or in a warm illustrated room whose objects open your
+ideas, habits, tasks, goals, quotes, schedule and calendar — click the
+monitor, the notebook, the calendar. No account, no cloud: everything
+stays on your own PC.
 
 The calendar keeps the days that matter — trips, birthdays (they repeat
 every year), deadlines — and counts down to them: tick *Count down to
@@ -27,9 +28,10 @@ to GitHub.
 1. Run **MyRoom-setup.exe**. Windows may say *"Windows protected your
    PC"* — the installer isn't code-signed. Choose **More info → Run
    anyway**.
-2. That's it. The room becomes your wallpaper, a MyRoom icon appears in
-   the tray (bottom-right, by the clock), and it starts with Windows from
-   now on.
+2. That's it. A glass dock of your modules appears over your own desktop
+   picture, a MyRoom icon appears in the tray (bottom-right, by the
+   clock), and it starts with Windows from now on. For the illustrated
+   room instead, see below.
 
 The tray icon's menu has the rest: open MyRoom in a window, choose which
 monitors get the wallpaper, turn the wallpaper off, performance options.
@@ -58,11 +60,14 @@ monitors get the wallpaper, turn the wallpaper off, performance options.
    → untick those monitors (or untick **Run as wallpaper** for all of
    them). Two wallpapers on one monitor get in each other's way.
 
-## Your own wallpaper instead
+## Your own wallpaper, or the illustrated room
 
-Prefer your usual desktop picture — Windows Spotlight, a slideshow, a
-photo? **Settings → Room → Background → Clear** puts it behind your
-modules instead of the illustrated room, as small glass tiles (drag them
+A new room starts *clear*: your usual desktop picture — Windows
+Spotlight, a slideshow, a photo — stays, with your modules on a glass
+dock along the left edge. **Settings → Room → Background → Illustrated
+room** swaps in the Study Loft instead: a drawn study at day, dusk and
+night whose objects open your modules. In clear mode the modules can
+also sit on small glass tiles (drag them
 where you like with the pencil), a tidy dock along one edge, or live
 widget cards — down the left or right side in the order you drag them
 into, or *Free*, anywhere you put them. The dock can auto-hide like the
