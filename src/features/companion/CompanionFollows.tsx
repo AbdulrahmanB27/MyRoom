@@ -18,7 +18,7 @@ export function CompanionFollows() {
       <Panel className="w-full max-w-sm space-y-4">
         <div className="flex items-center gap-2">
           <Link2 className="size-5 shrink-0 text-ink-soft" />
-          <h1 className="font-display text-lg font-semibold">This room moved</h1>
+          <h1 className="font-display text-lg font-semibold tracking-tight">This room moved</h1>
         </div>
         <p className="text-sm text-ink-soft">
           <code className="rounded bg-surface-2 px-1.5 py-0.5 text-xs tabular-nums">{window.location.host}</code> now
@@ -27,7 +27,7 @@ export function CompanionFollows() {
         </p>
         {follows.url ? (
           <Button variant="primary" onClick={() => window.location.assign(follows.url!)}>
-            <ExternalLink className="size-3.5" /> Open the room on {where}
+            <ExternalLink className="size-4" /> Open the room on {where}
           </Button>
         ) : (
           <p className="text-sm text-ink-soft">Its address is under Settings → Sync on that PC.</p>

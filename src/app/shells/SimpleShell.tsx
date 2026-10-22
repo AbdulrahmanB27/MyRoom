@@ -109,7 +109,7 @@ export function SimpleShell() {
       >
         {/* On a phone every pixel of the rail is for getting somewhere. */}
         <div className="mb-4 hidden px-3 md:block">
-          <span className="font-display text-lg tracking-wide">MyRoom</span>
+          <span className="font-display text-lg font-semibold tracking-tight">MyRoom</span>
         </div>
         {/* Find and capture, from any page — on a phone, Quick add floats and search is on Home. */}
         <div className="mb-3 hidden flex-col gap-1 md:flex">

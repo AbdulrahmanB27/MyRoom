@@ -12,7 +12,6 @@ import {
   Search,
   ShieldCheck,
   Smartphone,
-  Wifi,
   WifiOff,
   X,
 } from 'lucide-react'
@@ -34,11 +33,11 @@ import {
   type SharingUpdate,
 } from '@/core/storage/companionSharing'
 import { copyText } from '@/core/utils/clipboard'
-import { Button, Input, Panel } from '@/design/components'
+import { Button, Input, SegmentedControl, SettingRow, Switch } from '@/design/components'
 import { confirmAction } from '@/design/dialogs'
+import { SettingsSection } from './SettingsSection'
 
-const ROW = 'rounded-control bg-surface-2/50 px-3 py-2.5'
-const ALERT = 'text-xs text-[color:var(--color-quotes)]'
+const ALERT = 'text-xs text-danger'
 const CODE = 'rounded bg-surface-2 px-1.5 py-0.5 tabular-nums'
 const NO_COMPANION = "Couldn't reach MyRoom on this PC."
 
@@ -125,16 +124,19 @@ function ThisPcLine({ sharing }: { sharing: SharingState }) {
   const addresses = ownAddresses(sharing)
   if (!sharing.name && addresses.length === 0) return null
   return (
-    <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ink-soft">
-      <Monitor className="size-3.5 shrink-0" /> This PC:
-      {sharing.name && <span className="font-medium text-ink">{sharing.name}</span>}
-      {addresses.map(({ address, network }, index) => (
-        <span key={address} className="whitespace-nowrap">
-          {(index > 0 || sharing.name) && '· '}
-          <code className={CODE}>{address}</code>
-          {network && ` (${network})`}
-        </span>
-      ))}
+    <p className="flex items-start gap-1.5 py-2.5 text-xs text-ink-soft">
+      <Monitor className="mt-0.5 size-3.5 shrink-0" />
+      <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+        This PC:
+        {sharing.name && <span className="font-medium text-ink">{sharing.name}</span>}
+        {addresses.map(({ address, network }, index) => (
+          <span key={address} className="whitespace-nowrap">
+            {(index > 0 || sharing.name) && '· '}
+            <code className={CODE}>{address}</code>
+            {network && ` (${network})`}
+          </span>
+        ))}
+      </span>
     </p>
   )
 }
@@ -200,34 +202,27 @@ function ShareSection({ state, onChange }: { state: SharingState; onChange: (sta
 
   const phoneUrl = state.urls[0]
   return (
-    <div className={ROW}>
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
-        <div>
-          <span className="flex items-center gap-1.5 text-sm">
-            <Wifi className="size-3.5" /> Share this room
-          </span>
-          <span className="block text-xs text-ink-soft">
-            Lets your other PCs and your phone open the room that's on this PC.
-          </span>
-        </div>
-        <input
-          type="checkbox"
+    <div>
+      <SettingRow
+        as="label"
+        label="Share this room"
+        description="Lets your other PCs and your phone open the room that's on this PC."
+      >
+        <Switch
           checked={state.lan}
-          onChange={(event) => {
-            onChange({ ...state, lan: event.target.checked })
-            void post({ lan: event.target.checked })
+          onChange={(lan) => {
+            onChange({ ...state, lan })
+            void post({ lan })
           }}
-          aria-label="Share this room"
-          className="size-4 accent-[var(--color-ink)]"
         />
-      </div>
+      </SettingRow>
       {state.restart && (
-        <p role="status" className={`mt-2 ${ALERT}`}>
+        <p role="status" className={`pb-2.5 ${ALERT}`}>
           This MyRoom applies it on its next start: choose Quit on its tray icon, then open MyRoom again.
         </p>
       )}
       {state.lan && (
-        <div className="mt-2.5 space-y-2 border-t border-line pt-2.5">
+        <div className="space-y-2 pb-3">
           {state.password !== undefined && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="flex items-center gap-1.5 text-xs text-ink-soft">
@@ -252,7 +247,7 @@ function ShareSection({ state, onChange }: { state: SharingState; onChange: (sta
                 className="max-w-44 font-mono tabular-nums"
               />
               <Button size="sm" onClick={() => void copy()}>
-                {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {copied ? 'Copied' : 'Copy'}
+                {copied ? <Check className="size-4" /> : <Copy className="size-4" />} {copied ? 'Copied' : 'Copy'}
               </Button>
               <Button
                 size="sm"
@@ -264,7 +259,7 @@ function ShareSection({ state, onChange }: { state: SharingState; onChange: (sta
                 }}
                 data-tip="Make a new code — other devices sign in again"
               >
-                <RefreshCw className="size-3.5" /> New
+                <RefreshCw className="size-4" /> New
               </Button>
               {error && (
                 <span role="alert" className={`basis-full ${ALERT}`}>
@@ -277,13 +272,15 @@ function ShareSection({ state, onChange }: { state: SharingState; onChange: (sta
             This code opens this PC's room. On your other PC, choose <em>Join another PC's room</em> and pick{' '}
             {state.name ?? 'this PC'} — typing the same code into that PC's own Share box does not link them.
           </p>
-          <p className="text-xs text-ink-soft/80">
+          <p className="text-xs text-ink-faint">
             8–64 plain characters. A new code signs your other devices out until they enter it.
           </p>
           {phoneUrl && (
-            <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-soft">
-              <Smartphone className="size-3.5 shrink-0" /> On your phone, open <code className={CODE}>{phoneUrl}</code>{' '}
-              and enter the code.
+            <p className="flex items-start gap-1.5 text-xs text-ink-soft">
+              <Smartphone className="mt-0.5 size-3.5 shrink-0" />
+              <span className="min-w-0">
+                On your phone, open <code className={CODE}>{phoneUrl}</code> and enter the code.
+              </span>
             </p>
           )}
           {state.firewall && (
@@ -292,13 +289,13 @@ function ShareSection({ state, onChange }: { state: SharingState; onChange: (sta
                 Can't be found from your other devices? Windows Firewall is the usual reason.
               </span>
               <Button size="sm" disabled={firewall === 'busy'} onClick={() => void allowFirewall()}>
-                <ShieldCheck className="size-3.5" />
+                <ShieldCheck className="size-4" />
                 {firewall === 'busy' ? 'Waiting for Windows…' : 'Allow MyRoom through Windows Firewall'}
               </Button>
               {firewall === 'allowed' && (
                 <span className="flex items-center gap-1.5 text-xs text-ink-soft">
-                  <CircleCheck className="size-3.5" style={{ color: 'var(--color-habits)' }} /> Allowed — try joining
-                  again from the other PC.
+                  <CircleCheck className="size-3.5 shrink-0 text-success" /> Allowed — try joining again from the other
+                  PC.
                 </span>
               )}
               {typeof firewall === 'object' && (
@@ -416,25 +413,20 @@ function JoinSection({
 
   const found = Array.isArray(search) ? search : undefined
   return (
-    <div className={ROW}>
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
-        <div>
-          <span className="flex items-center gap-1.5 text-sm">
-            <Link2 className="size-3.5" /> Join another PC's room
-          </span>
-          <span className="block text-xs text-ink-soft">
-            Show the room that's on your other PC here too — one room on both PCs.
-          </span>
-        </div>
+    <div>
+      <SettingRow
+        label="Join another PC's room"
+        description="Show the room that's on your other PC here too — one room on both PCs."
+      >
         <Button size="sm" aria-expanded={open} disabled={busy} onClick={toggle}>
-          {open ? <X className="size-3.5" /> : <Search className="size-3.5" />} {open ? 'Close' : 'Find PCs'}
+          {open ? <X className="size-4" /> : <Search className="size-4" />} {open ? 'Close' : 'Find PCs'}
         </Button>
-      </div>
+      </SettingRow>
 
       {open && target && (
-        <form onSubmit={(event) => void join(event)} className="mt-2.5 space-y-2 border-t border-line pt-2.5">
+        <form onSubmit={(event) => void join(event)} className="space-y-2.5 pb-3">
           <p className="flex flex-wrap items-center gap-x-1.5 text-sm">
-            <Monitor className="size-3.5" /> Join {target.name}
+            <Monitor className="size-4 shrink-0 text-ink-soft" /> Join {target.name}
             {!target.name.includes(hostOf(target.url)) && (
               <span className="text-xs text-ink-soft tabular-nums">· {hostOf(target.url)}</span>
             )}
@@ -457,41 +449,28 @@ function JoinSection({
               {busy ? 'Joining…' : 'Join'}
             </Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={back}>
-              <ArrowLeft className="size-3.5" /> Back
+              <ArrowLeft className="size-4" /> Back
             </Button>
           </div>
-          <p className="text-xs text-ink-soft/80">Shown on {target.name} under Settings → Sync → Share this room.</p>
+          <p className="text-xs text-ink-faint">Shown on {target.name} under Settings → Sync → Share this room.</p>
+          {/* One of two, both in view: the shared segmented choice, what it means spelled out beneath. */}
           <fieldset className="space-y-1.5" disabled={busy}>
-            <legend className="mb-1 text-xs font-medium text-ink-soft">This PC's own room</legend>
-            <label className="flex items-start gap-2 text-sm">
-              <input
-                type="radio"
-                name="own-room"
-                checked={!merge}
-                onChange={() => setMerge(false)}
-                className="mt-1 size-3.5 accent-[var(--color-ink)]"
-              />
-              <span>
-                Set it aside
-                <span className="block text-xs text-ink-soft">Kept untouched — Go back to this PC's own room brings it back.</span>
-              </span>
-            </label>
-            <label className="flex items-start gap-2 text-sm">
-              <input
-                type="radio"
-                name="own-room"
-                checked={merge}
-                onChange={() => setMerge(true)}
-                className="mt-1 size-3.5 accent-[var(--color-ink)]"
-              />
-              <span>
-                Add it to {target.name}'s room
-                <span className="block text-xs text-ink-soft">
-                  Its ideas, tasks, habits, goals and the rest join that room; {target.name}'s settings and room layout
-                  stay as they are. This PC keeps its own copy too.
-                </span>
-              </span>
-            </label>
+            <legend className="mb-1.5 text-xs font-medium text-ink-soft">This PC's own room</legend>
+            <SegmentedControl
+              aria-label="This PC's own room"
+              value={merge ? 'add' : 'aside'}
+              onChange={(choice) => setMerge(choice === 'add')}
+              options={[
+                { value: 'aside', label: 'Set it aside' },
+                { value: 'add', label: `Add it to ${target.name}'s` },
+              ]}
+              className="max-w-full"
+            />
+            <p className="text-xs text-ink-soft">
+              {merge
+                ? `Its ideas, tasks, habits, goals and the rest join ${target.name}'s room; ${target.name}'s settings and room layout stay as they are. This PC keeps its own copy too.`
+                : "Kept untouched — Go back to this PC's own room brings it back."}
+            </p>
           </fieldset>
           {error && (
             <p role="alert" className={ALERT}>
@@ -502,24 +481,21 @@ function JoinSection({
       )}
 
       {open && !target && (
-        <div className="mt-2.5 space-y-2.5 border-t border-line pt-2.5">
+        <div className="space-y-2.5 pb-3">
           {search === 'searching' && (
             <p className="flex items-center gap-1.5 text-xs text-ink-soft">
               <RefreshCw className="size-3.5 motion-safe:animate-spin" /> Looking for PCs sharing a room…
             </p>
           )}
           {found && found.length > 0 && (
-            <ul className="space-y-1">
+            <ul className="divide-y divide-line border-y border-line">
               {found.map((room) => {
                 const ip = hostOf(room.url)
                 const name = room.name || ip
                 return (
-                  <li
-                    key={room.url}
-                    className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-control bg-surface px-2.5 py-1.5"
-                  >
-                    <span className="flex flex-wrap items-center gap-x-1.5 text-sm">
-                      <Monitor className="size-3.5 shrink-0" /> {name}
+                  <li key={room.url} className="flex items-center justify-between gap-4 py-2">
+                    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-sm">
+                      <Monitor className="size-4 shrink-0 text-ink-soft" /> {name}
                       {name !== ip && <span className="text-xs text-ink-soft tabular-nums">· {ip}</span>}
                       {room.network === 'Tailscale' && <span className="text-xs text-ink-soft">· via Tailscale</span>}
                       {room.following && <span className="text-xs text-ink-soft">(shows another PC's room)</span>}
@@ -562,7 +538,7 @@ function JoinSection({
           )}
           {found && (
             <Button size="sm" variant="ghost" onClick={look}>
-              <RefreshCw className="size-3.5" /> Search again
+              <RefreshCw className="size-4" /> Search again
             </Button>
           )}
           <form
@@ -600,7 +576,7 @@ function JoinSection({
               </Button>
             </div>
             {ownAddress && (
-              <p className="text-xs text-ink-soft/80">
+              <p className="text-xs text-ink-faint">
                 This PC is <code className={CODE}>{ownAddress}</code> — enter the other one.
               </p>
             )}
@@ -686,19 +662,20 @@ function FollowingSection({
   }
 
   return (
-    <div className={`${ROW} space-y-1.5`}>
+    <div className="space-y-2 py-2.5">
       <span className="flex flex-wrap items-center gap-1.5 text-sm">
-        <Link2 className="size-3.5" /> Showing {who}'s room
+        <Link2 className="size-4 shrink-0 text-ink-soft" /> Showing {who}'s room
         <code className={`${CODE} text-xs`}>{url}</code>
       </span>
       {reachable === true && (
         <p className="flex items-center gap-1.5 text-xs text-ink-soft">
-          <CircleCheck className="size-3.5" style={{ color: 'var(--color-habits)' }} /> Connected
+          <CircleCheck className="size-3.5 shrink-0 text-success" /> Connected
         </p>
       )}
       {reachable === false && (
         <p className={`flex items-start gap-1.5 ${ALERT}`}>
-          <WifiOff className="mt-px size-3.5 shrink-0" /> {followProblem(problem, who)}
+          <WifiOff className="mt-px size-3.5 shrink-0" />
+          <span className="min-w-0">{followProblem(problem, who)}</span>
         </p>
       )}
       {reachable === false && copy && (
@@ -739,7 +716,7 @@ function FollowingSection({
       </p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={busy} onClick={() => void goHome()}>
-          <House className="size-3.5" /> Go back to this PC's own room
+          <House className="size-4" /> Go back to this PC's own room
         </Button>
         {mergedBefore !== true && merged === undefined && (
           <Button
@@ -749,7 +726,7 @@ function FollowingSection({
             onClick={() => void bringOwnRoom()}
             data-tip={`Copy what's in this PC's own room into ${who}'s`}
           >
-            <Merge className="size-3.5" /> Add this PC's own room to it
+            <Merge className="size-4" /> Add this PC's own room to it
           </Button>
         )}
       </div>
@@ -758,7 +735,7 @@ function FollowingSection({
       )}
       {merged !== undefined && (
         <p role="status" className="flex items-center gap-1.5 text-xs text-ink-soft">
-          <CircleCheck className="size-3.5" style={{ color: 'var(--color-habits)' }} />
+          <CircleCheck className="size-3.5 shrink-0 text-success" />
           {merged === 0
             ? `${who}'s room already had everything from this PC.`
             : `Added ${merged} ${merged === 1 ? 'item' : 'items'} from this PC to ${who}'s room.`}
@@ -779,7 +756,11 @@ function FollowingSection({
  * room instead. Everything goes through the companion, which alone may
  * change these; `onFollowingChange` tells the page which room it shows.
  */
-export function SyncCard({ onFollowingChange }: { onFollowingChange: (following: boolean) => void }) {
+export function SyncCard({ id, onFollowingChange }: {
+  /** The anchor Settings' section index scrolls to. */
+  id: string
+  onFollowingChange: (following: boolean) => void
+}) {
   // undefined = loading; null = this companion couldn't say.
   const [sharing, setSharing] = useState<SharingState | null>()
   const [follow, setFollow] = useState<FollowState>()
@@ -810,8 +791,7 @@ export function SyncCard({ onFollowingChange }: { onFollowingChange: (following:
   if (!sharing) return null
   const own = ownAddresses(sharing)
   return (
-    <Panel className="space-y-3">
-      <h3 className="text-sm font-semibold">Sync</h3>
+    <SettingsSection id={id} title="Sync">
       <ThisPcLine sharing={sharing} />
       {follow?.url ? (
         <FollowingSection {...follow} url={follow.url} />
@@ -828,6 +808,6 @@ export function SyncCard({ onFollowingChange }: { onFollowingChange: (following:
           </>
         )
       )}
-    </Panel>
+    </SettingsSection>
   )
 }
