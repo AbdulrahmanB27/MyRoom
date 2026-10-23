@@ -49,7 +49,7 @@ const ACTIVE_BAR: Record<DockEdge, string> = {
 
 const itemClass = cn(
   'relative flex flex-col items-center justify-center gap-1 rounded-[0.9rem]',
-  'transition-colors duration-150 hover:bg-glass-hover focus-visible:outline-2 focus-visible:outline-offset-1',
+  'transition-colors duration-150 hover:bg-glass-wash focus-visible:outline-2 focus-visible:outline-offset-1',
 )
 
 /**

@@ -658,6 +658,10 @@
      cream ink a step down, never the cream faded with alpha. 5.3:1 on the
      toolbar's smoke over a white picture. */
   --color-room-ink-soft: #d8cbb5;
+  /* A pressed or hovered place inside glass (a dock button): the glass's
+     own ink washed over it — darker on light glass, lighter on dark and
+     neutral — never a whiter frost, which turned into a white box. */
+  --color-glass-wash: color-mix(in oklab, var(--color-glass-ink) 13%, transparent);
 }
 
 /* Paper pinned on a dark board — the cork (Goals) and plaster (Quotes)
@@ -680,6 +684,32 @@
   }
   .room-overlay-panel[data-paper] .room-overlay-body :is(.bg-surface, .bg-surface\/60) * {
     --color-focus: var(--paper-focus);
+  }
+  /* By lamplight the board darkens but its paper stays light paper: the
+     night accents, pale for dark pages, would wash out on it (a tag, an
+     overdue date), so on paper they are drawn toward the paper's ink —
+     mixed on the panel, where the theme's accents are still its own. */
+  :root[data-theme='dark'] .room-overlay-panel[data-paper] {
+    --paper-ideas: color-mix(in oklab, var(--color-ideas) 40%, var(--paper-ink));
+    --paper-habits: color-mix(in oklab, var(--color-habits) 40%, var(--paper-ink));
+    --paper-tasks: color-mix(in oklab, var(--color-tasks) 40%, var(--paper-ink));
+    --paper-goals: color-mix(in oklab, var(--color-goals) 40%, var(--paper-ink));
+    --paper-quotes: color-mix(in oklab, var(--color-quotes) 40%, var(--paper-ink));
+    --paper-schedule: color-mix(in oklab, var(--color-schedule) 40%, var(--paper-ink));
+    --paper-calendar: color-mix(in oklab, var(--color-calendar) 40%, var(--paper-ink));
+    --paper-danger: color-mix(in oklab, var(--color-danger) 40%, var(--paper-ink));
+    --paper-success: color-mix(in oklab, var(--color-success) 40%, var(--paper-ink));
+  }
+  :root[data-theme='dark'] .room-overlay-panel[data-paper] .room-overlay-body :is(.bg-surface, .bg-surface\/60) {
+    --color-ideas: var(--paper-ideas);
+    --color-habits: var(--paper-habits);
+    --color-tasks: var(--paper-tasks);
+    --color-goals: var(--paper-goals);
+    --color-quotes: var(--paper-quotes);
+    --color-schedule: var(--paper-schedule);
+    --color-calendar: var(--paper-calendar);
+    --color-danger: var(--paper-danger);
+    --color-success: var(--paper-success);
   }
 }
 
@@ -716,4 +746,14 @@
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+}
+
+/* Light glass: a tip is the glass's ink, not its frost. The frost a step
+   more opaque is a white box, and over a pale picture a white box has no
+   edge left; a dark pill reads over every picture, light or dark, as the
+   tips on dark and neutral glass already do. */
+:root:not([data-theme='dark']):not([data-glass='neutral']) :is(.glass [data-tip], .glass[data-tip])::after {
+  background: rgb(43 35 25 / 0.9);
+  color: #fbf6ec;
+  border-color: rgb(255 255 255 / 0.22);
 }

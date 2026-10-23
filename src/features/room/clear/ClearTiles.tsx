@@ -26,11 +26,23 @@ function placeStyle(point: ClearPoint, half: { w: number; h: number }): CSSPrope
   }
 }
 
+/** Half the widest tip (18rem) and a margin: a tile centred closer to a side than this keeps its tip on screen. */
+const TIP_REACH_PX = 160
+
+/** A tile's tip, centred under it unless that would run off a side of the screen. */
+function tipAlign(xPercent: number): 'start' | 'end' | undefined {
+  const reach = (TIP_REACH_PX / Math.max(window.innerWidth, 1)) * 100
+  return xPercent > 100 - reach ? 'end' : xPercent < reach ? 'start' : undefined
+}
+
 // Glass draws the keyboard focus ring itself, two-tone so it reads on any photo.
 const tileClass = cn(
   'glass relative flex h-[84px] flex-col items-center justify-center gap-1.5 rounded-panel',
   'transition duration-150 hover:-translate-y-px hover:bg-glass-hover hover:shadow-lift',
 )
+
+// A hovered or focused tile comes forward, so its tip opens over its neighbours, not under them.
+const tileSpot = 'absolute hover:z-10 focus-within:z-10'
 
 export interface ClearTilesProps {
   /** The shown modules, in digit order. */
@@ -110,8 +122,9 @@ export function ClearTiles({ modules, positions, glows, showClock, onOpen, edit 
           'aria-label': `${target === DASHBOARD_TARGET ? 'Open the dashboard' : `Open ${label}`}${today}`,
           'aria-keyshortcuts': digit ? comboAria(digit) : undefined,
           'data-tip': `${name}${today}${digit ? ` — key ${comboText(digit)}` : ''}`,
-          // Near the bottom the tip opens upward, onto the screen.
+          // Near the bottom the tip opens upward, near a side it grows inward: onto the screen.
           'data-tip-side': point.y > 75 ? 'top' : undefined,
+          'data-tip-align': tipAlign(point.x),
           onClick: (event: MouseEvent<HTMLButtonElement>) => onOpen?.(target, event.currentTarget),
         }
   }
@@ -125,7 +138,7 @@ export function ClearTiles({ modules, positions, glows, showClock, onOpen, edit 
       data-desktop={edit ? undefined : ''}
       className={cn('absolute inset-0', edit && 'touch-none select-none')}
     >
-      <span className="absolute" style={placeStyle(positions[DASHBOARD_TARGET] ?? { x: 50, y: 50 }, clockHalf)}>
+      <span className={tileSpot} style={placeStyle(positions[DASHBOARD_TARGET] ?? { x: 50, y: 50 }, clockHalf)}>
         <button
           type="button"
           {...tileProps(DASHBOARD_TARGET, 'Dashboard', '0')}
@@ -147,7 +160,7 @@ export function ClearTiles({ modules, positions, glows, showClock, onOpen, edit 
         return (
           <span
             key={module.id}
-            className="absolute"
+            className={tileSpot}
             style={placeStyle(positions[module.id] ?? { x: 50, y: 50 }, HALF.module)}
           >
             <button

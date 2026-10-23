@@ -379,6 +379,8 @@ export function ClearCards({ layout, modules, glows, showClock, onOpen, edit }: 
               {...handle}
               className={cn(
                 'relative w-[272px] shrink-0 rounded-panel',
+                // A card's tip opens over the card below it, not under it.
+                'hover:z-10 focus-within:z-10',
                 // In the editor every card shows it can be taken hold of: a dashed edge, a handle.
                 edit && 'cursor-grab outline-2 outline-offset-4 outline-glass-edge outline-dashed',
                 edit && 'focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-glass-ink',

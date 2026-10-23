@@ -258,8 +258,8 @@ const themes: Record<string, OverlayThemePair> = {
       header: header('#33230f', '#e8d8b8', '#b9a67f', '#261a0b'),
       paper: paper({
         ink: '#33250f',
-        inkSoft: '#615030',
-        well: '#c6b28a',
+        inkSoft: '#524020',
+        well: '#ccb990',
         line: '#bfa97f',
         lineStrong: '#a38c60',
         surface: '#d9c8a6',
@@ -314,8 +314,8 @@ const themes: Record<string, OverlayThemePair> = {
       header: header('#33201a', '#eddccb', '#c3a795', '#26160f'),
       paper: paper({
         ink: '#38251e',
-        inkSoft: '#6b4f43',
-        well: '#d2bfa0',
+        inkSoft: '#5c4237',
+        well: '#d8c6a8',
         line: '#cbb698',
         lineStrong: '#b09a7c',
         surface: '#e3d3ba',

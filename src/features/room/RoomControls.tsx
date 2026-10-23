@@ -46,7 +46,7 @@ export function RoomControls({
     // Warm cream icons on a smoked chip, a little blur so busy artwork doesn't show through them.
     tone === 'room' && 'border border-white/20 bg-black/50 text-room-ink backdrop-blur-sm hover:bg-black/65',
     tone === 'glass' && float && 'glass hover:bg-glass-hover',
-    tone === 'glass' && !float && 'hover:bg-glass-hover',
+    tone === 'glass' && !float && 'hover:bg-glass-wash',
   )
   // The cluster's last buttons sit at the right edge: their tips grow leftward.
   const endAlign = float ? 'end' : undefined
