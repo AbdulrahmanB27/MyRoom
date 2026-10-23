@@ -167,7 +167,7 @@ export function IdeaDetailView() {
               variant="ghost"
               aria-label="Star idea"
               aria-pressed={idea.pinned}
-              data-tip={idea.pinned ? 'Unstar' : 'Star — keeps it at the top of the lists'}
+              data-tip={idea.pinned ? 'Unstar' : 'Star — collects it under Starred'}
               onClick={toggleStar}
             >
               <Star

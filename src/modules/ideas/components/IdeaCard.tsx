@@ -85,7 +85,7 @@ export function IdeaCard({ idea, onChanged, showStatus = false, actions, onStarT
                 aria-pressed={idea.pinned}
                 active={idea.pinned}
                 accent="var(--color-ideas)"
-                data-tip={idea.pinned ? 'Unstar' : 'Star — keeps it at the top'}
+                data-tip={idea.pinned ? 'Unstar' : 'Star — collects it under Starred'}
                 tipAlign="end"
                 onClick={toggleStar}
               >
