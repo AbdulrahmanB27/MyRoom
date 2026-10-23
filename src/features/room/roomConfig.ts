@@ -175,10 +175,14 @@ export function createRoomConfigService(storage: StorageInterface, defaults: Roo
      */
     async update(patch: Partial<RoomConfig>): Promise<void> {
       // The first write to a fresh room stores the room it was showing, or
-      // the next read would put this one field over `defaults` instead.
-      const stored = await settings.getScoped(ROOM_SCOPE, {})
-      const values = Object.keys(stored).length > 0 ? patch : { ...fresh, ...patch }
-      await settings.updateScoped(ROOM_SCOPE, values as Record<string, unknown>)
+      // the next read would put this one field over `defaults` instead. The
+      // read and the write share a turn: two quick first changes would both
+      // see a fresh room, and the second would put `fresh` over the first.
+      await settings.changeScoped(
+        ROOM_SCOPE,
+        {},
+        (stored) => (Object.keys(stored).length > 0 ? patch : { ...fresh, ...patch }) as Record<string, unknown>,
+      )
     },
   }
 }

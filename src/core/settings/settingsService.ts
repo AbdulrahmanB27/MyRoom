@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { announceSettingsChange, useRemoteChanges } from '../storage/changeFeed'
+import { inTurn } from '../storage/writeQueue'
 import { DEFAULT_APP_SETTINGS, type AppSettings, type SettingsRecord, type StorageInterface } from '../types'
 
 export const SETTINGS_COLLECTION = 'core.settings'
@@ -64,16 +65,36 @@ export function createSettingsService(storage: StorageInterface) {
     announceSettingsChange()
   }
 
+  /**
+   * Read a scope, decide what to write from it and write that, in one turn
+   * (core/storage/writeQueue): a second change made in this window before
+   * the first has landed decides from it, not from the same earlier read.
+   */
+  async function change(
+    scope: string,
+    defaults: Record<string, unknown>,
+    decide: (current: Record<string, unknown>) => Record<string, unknown>,
+  ): Promise<void> {
+    await inTurn(storage, `${SETTINGS_COLLECTION}:${scope}`, async () => {
+      await write(scope, decide(await read(scope, defaults)))
+    })
+  }
+
   return {
     /** Generic scoped access for shell-level config (e.g. scope 'room'). */
     getScoped: read,
     updateScoped: write,
+    changeScoped: change,
 
     async getAppSettings(): Promise<AppSettings> {
       return (await read('app', { ...DEFAULT_APP_SETTINGS })) as unknown as AppSettings
     },
     async updateAppSettings(values: Partial<AppSettings>): Promise<void> {
       await write('app', values)
+    },
+    /** App settings' read-decide-write in one turn (see `change`). */
+    async changeAppSettings(decide: (current: AppSettings) => Partial<AppSettings>): Promise<void> {
+      await change('app', { ...DEFAULT_APP_SETTINGS }, (current) => decide(current as unknown as AppSettings))
     },
     async getModuleSettings(moduleId: string, defaults: Record<string, unknown>): Promise<Record<string, unknown>> {
       return read(`module:${moduleId}`, defaults)

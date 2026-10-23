@@ -4,7 +4,7 @@ import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useCelebrations } from '@/core/settings/celebrations'
 import { NO_MARGINS, useWallpaperMargins } from '@/core/settings/wallpaperMargins'
-import { effectiveHiddenModules, useModuleVisibility } from '@/core/settings/moduleVisibility'
+import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { createSettingsService } from '@/core/settings/settingsService'
 import { forgetCompanionKey, getCompanionAuth } from '@/core/storage/companionDetect'
 import { formatBytes, getStorageStatus } from '@/core/storage/persistence'
@@ -154,21 +154,27 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
   }
 
   async function toggleModule(moduleId: string, hide: boolean) {
-    const currentHidden = appSettings?.hiddenModules ?? []
-    const currentShown = appSettings?.shownModules ?? []
-    // Both lists move together: hiding always lands in hiddenModules,
-    // showing always records an opt-in — so default-off modules stay
-    // shown once the user has chosen them.
-    const hiddenModules = hide
-      ? [...new Set([...currentHidden, moduleId])]
-      : currentHidden.filter((id) => id !== moduleId)
-    const shownModules = hide
-      ? currentShown.filter((id) => id !== moduleId)
-      : [...new Set([...currentShown, moduleId])]
-    useModuleVisibility.getState().setHiddenModules(
-      effectiveHiddenModules({ hiddenModules, shownModules }, registry.getAll()),
-    )
-    await updateApp({ hiddenModules, shownModules })
+    // The hub follows at once: a switch moves just this module in or out of the hidden list.
+    const { hiddenModules: hiddenNow, setHiddenModules } = useModuleVisibility.getState()
+    setHiddenModules(hide ? [...new Set([...hiddenNow, moduleId])] : hiddenNow.filter((id) => id !== moduleId))
+    // The lists are read and written in one turn, so a second switch flipped
+    // before the first has landed builds on it instead of writing it away.
+    await createSettingsService(storage).changeAppSettings((current) => {
+      const currentHidden = current.hiddenModules ?? []
+      const currentShown = current.shownModules ?? []
+      // Both lists move together: hiding always lands in hiddenModules,
+      // showing always records an opt-in — so default-off modules stay
+      // shown once the user has chosen them.
+      return {
+        hiddenModules: hide
+          ? [...new Set([...currentHidden, moduleId])]
+          : currentHidden.filter((id) => id !== moduleId),
+        shownModules: hide
+          ? currentShown.filter((id) => id !== moduleId)
+          : [...new Set([...currentShown, moduleId])],
+      }
+    })
+    setVersion((v) => v + 1)
   }
 
   async function exportEverything() {

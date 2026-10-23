@@ -31,6 +31,14 @@ describe('room config', () => {
     expect(room.clearLayout).toBe('dock')
     expect(room.showHints).toBe(false)
   })
+
+  it('keeps both of two first changes made at once', async () => {
+    const room = service()
+    await Promise.all([room.update({ background: 'room' }), room.update({ showHints: false })])
+    const loaded = await room.load()
+    expect(loaded.background).toBe('room')
+    expect(loaded.showHints).toBe(false)
+  })
 })
 
 // Flags as an older dataset carries them: it booted before the room could start clear.
