@@ -499,6 +499,14 @@ Requirements:
 - in clear mode there is no fiction to stay outside of: the controls
   turn to glass, float top-right (tiles, cards) or end the dock, and
   there are no invisible regions to reveal, so no hints toggle
+- paper pinned on a dark board — the cork (Goals) and plaster (Quotes)
+  overlays, `data-paper` (`paper` in `overlayThemes.ts`): the panel's
+  ink is light, for what sits on the board itself; a `bg-surface` card,
+  field or listbox inside takes the paper's dark ink back, with its
+  well, lines and canvas, and so does everything on it. Put a module's
+  content on such a card, never straight on the board. By lamplight the
+  accents on the paper are mixed toward its ink, so a tag on it still
+  reads at 4.5:1 (the `data-paper` rules in `src/styles/index.css`)
 
 ## Simple Mode Rules
 

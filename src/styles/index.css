@@ -49,7 +49,9 @@
   --color-habits: #41845a;
   --color-tasks: #3d6cb4;
   --color-goals: #7a58b8;
-  --color-quotes: #bb5c52;
+  /* Quotes' text (a theme tag, the hearts) keeps 4.5:1 on surface, canvas,
+     the tag's surface-2 and the plaster paper's well (4.6:1 there). */
+  --color-quotes: #a64940;
   --color-schedule: #40767f;
   --color-calendar: #a3476f;
 
@@ -115,7 +117,9 @@
   --color-habits: #63b283;
   --color-tasks: #7aa3dd;
   --color-goals: #a98fdd;
-  --color-quotes: #d98a80;
+  /* A step deeper than it needs on dark pages, so the lamplit plaster's
+     tag (this mixed toward the paper's ink) still reads at 4.5:1. */
+  --color-quotes: #d4857c;
   --color-schedule: #6fadb8;
   --color-calendar: #d888ab;
 
