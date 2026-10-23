@@ -154,29 +154,41 @@ the companion; anything else shows a quiet gradient.
 ## Simple Mode Structure
 
 ### Desktop
-Recommended:
 
-- left sidebar for module navigation
-- main content area for active module
-- optional right panel for filters or details
+- a left sidebar: the wordmark; **Search** (`Ctrl K` — goes Home and
+  focuses its search) and **Quick add** (`N`), styled like the links;
+  Home and the modules (each one's number key shows on hover); Room and
+  Settings at its foot
+- one page column for Home, a module or Settings
+- a module's lists sit under its name (no tagline — the sidebar already
+  says where you are), its sections as tabs; a detail or editor page (an
+  idea, a new event) has no page title — its own toolbar (back to the
+  list, its actions) is the header there
+- a wrong address stays in the shell, with *Back to Home*
 
 ### Mobile
-Recommended:
 
-- bottom navigation or compact top tabs
-- full-width content area
-- slide-up panels for detail flows
+- a top rail that scrolls sideways: no wordmark, the current page
+  scrolled into view on every route, a fade at the right edge while there
+  is more; no room (it is desktop-only)
+- full-width content
+- a round **Quick add** button floating bottom right; search is on Home
+
+### Home
+
+A greeting for the time of day with the date beneath it, search across
+every module, then each module's widget.
 
 ## Standalone Module Structure
 
-A standalone module should include:
+A standalone module has:
 
-- module title
-- module navigation
-- search if relevant
-- quick add if relevant
-- settings
-- export/import if supported
+- its name and icon as the title (its tagline from `sm` up)
+- Export / Import (icon-only on a phone, their names kept as label and
+  tip) and the module's settings
+- the module's own navigation, search and capture
+- the family name *MyRoom* quietly at the end of the page, scrolling away
+  with it — never a permanent bar
 
 ## Module-Level Navigation Patterns
 
@@ -224,10 +236,13 @@ A standalone module should include:
 ## Global Search Model
 
 ### In Hub Mode
-Search may later include:
-
-- current module search
-- cross-module search
+Home (simple) and the dashboard overlay (room) search every shown module
+at once, results flat with module badges. The last results stay up while
+the next load, so the list never blinks, and nothing found offers the
+text to Quick add. On Home the field and its results are one combobox:
+↑/↓ highlight a result (the first is highlighted as you type), Enter
+opens it, Escape clears the query. Each module keeps its own search for
+its own lists.
 
 ### In Standalone Mode
 Search remains module-scoped.
@@ -237,13 +252,12 @@ Search remains module-scoped.
 Support two levels:
 
 ### Global Quick Add
-Only in hub mode.
-
-Examples:
-
-- new idea
-- new task
-- new quote
+Only in hub mode: one line into any module that declares the capability.
+It opens on the module of the page it opens over (N on Tasks adds a
+task), elsewhere on the one picked last; the chosen module's chip is drawn
+in its accent. `Alt+1`–`9` picks a module while typing (not on a Mac,
+where Option with a digit types a symbol). After adding, a toast says
+*Added to Tasks · Open*.
 
 ### Module Quick Add
 Inside each module and optionally on room objects.

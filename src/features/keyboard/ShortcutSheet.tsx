@@ -7,7 +7,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <li className="flex items-center justify-between gap-4 py-1.5 text-sm">
       <span className="min-w-0">{label}</span>
-      <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-soft/70">{children}</span>
+      <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-faint">{children}</span>
     </li>
   )
 }
@@ -30,7 +30,7 @@ function ShortcutSheet({ wallpaperNote }: { wallpaperNote: boolean }) {
       {groups.map((group) => (
         <section key={group.title}>
           <h3 className="mb-0.5 text-xs font-medium tracking-wide text-ink-soft uppercase">{group.title}</h3>
-          <ul className="divide-y divide-line/60">
+          <ul className="divide-y divide-line">
             {group.shortcuts.map((shortcut) => (
               <Row key={shortcut.id} label={shortcut.label}>
                 {shortcut.keys.map((combo, index) => (
@@ -45,7 +45,7 @@ function ShortcutSheet({ wallpaperNote }: { wallpaperNote: boolean }) {
         </section>
       ))}
       {wallpaperNote && (
-        <p className="text-xs text-ink-soft/80">
+        <p className="text-xs text-ink-faint">
           On the desktop wallpaper, click the room first — its keys are the room's until you click something else.
         </p>
       )}

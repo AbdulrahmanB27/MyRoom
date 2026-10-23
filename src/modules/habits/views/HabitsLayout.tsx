@@ -15,10 +15,11 @@ export function HabitsLayout() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const segment = pathname.slice(base.length).split('/').filter(Boolean)[0] ?? ''
-  const activeId = tabs.find((tab) => tab.segment === segment)?.id ?? 'today'
+  // A past day's page hangs off the calendar, so the Calendar tab stays lit there.
+  const activeId = segment === 'day' ? 'calendar' : (tabs.find((tab) => tab.segment === segment)?.id ?? 'today')
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <Tabs
         items={tabs}
         activeId={activeId}

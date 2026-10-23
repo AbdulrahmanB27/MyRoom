@@ -1,7 +1,7 @@
 import { ListTodo } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
-import { EmptyState, ReorderGrip } from '@/design/components'
+import { EmptyState, LoadingState, ReorderGrip } from '@/design/components'
 import { useDragReorder } from '@/design/useDragReorder'
 import { useTasksService } from '../hooks/useTasks'
 import { TaskCard } from './TaskCard'
@@ -40,16 +40,14 @@ export function TaskList({
     },
   })
 
-  if (tasks === undefined) {
-    return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
-  }
+  if (tasks === undefined) return <LoadingState />
   if (tasks.length === 0) {
     return (
       <EmptyState icon={ListTodo} accent="var(--color-tasks)" title={emptyTitle} description={emptyDescription} />
     )
   }
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       {order.map((id) => {
         const task = byId.get(id)
         if (!task) return null
@@ -64,7 +62,7 @@ export function TaskList({
             item={reorderable ? itemProps(id) : undefined}
             grip={
               reorderable && (
-                <ReorderGrip name={task.title} className="-mx-1.5 mt-0.5 h-5.5 w-5" {...handleProps(id)} />
+                <ReorderGrip name={task.title} className="-mx-1.5 h-5.5 w-5" {...handleProps(id)} />
               )
             }
           />

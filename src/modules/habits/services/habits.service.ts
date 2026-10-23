@@ -61,6 +61,8 @@ export interface HabitsWidgetOverview {
   doneCount: number
   totalCount: number
   dayColor?: DayColor
+  /** Today's checklist, in its order: each habit and whether it is done. */
+  habits: { id: string; name: string; color: string; done: boolean }[]
 }
 
 function pct(done: number, total: number): number | undefined {
@@ -310,6 +312,7 @@ export function createHabitsService(storage: StorageInterface) {
         doneCount: overview.doneCount,
         totalCount: overview.totalCount,
         dayColor: overview.dayLog?.dayColor,
+        habits: overview.habits.map(({ habit, done }) => ({ id: habit.id, name: habit.name, color: habit.color, done })),
       }
     },
   }

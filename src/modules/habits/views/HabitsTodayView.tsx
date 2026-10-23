@@ -1,14 +1,7 @@
-import { formatDayLabel, todayKey } from '@/core/utils/dates'
-import { SectionHeader } from '@/design/components'
+import { todayKey } from '@/core/utils/dates'
 import { DayEditor } from '../components/DayEditor'
 
-/** The fastest place for daily use: check off, color the day, note. */
+/** The fastest place for daily use: check off, color the day, note. DayEditor heads it with the day. */
 export function HabitsTodayView() {
-  const today = todayKey()
-  return (
-    <div className="space-y-5">
-      <SectionHeader title={formatDayLabel(today)} description="Keep daily input light." />
-      <DayEditor date={today} />
-    </div>
-  )
+  return <DayEditor date={todayKey()} />
 }

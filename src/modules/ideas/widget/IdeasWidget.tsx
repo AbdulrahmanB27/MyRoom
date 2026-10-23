@@ -9,12 +9,12 @@ export function IdeasWidget() {
     <span className="block">
       <span className="text-2xl font-semibold tabular-nums">{overview?.inboxCount ?? '–'}</span>
       <span className="mt-0.5 block text-xs text-ink-soft">
-        {overview === undefined
-          ? 'in inbox'
-          : `in inbox · ${overview.activeCount} active`}
+        in inbox
+        {/* Active is the status, as in the module; an empty count says nothing. */}
+        {overview !== undefined && overview.activeCount > 0 && ` · ${overview.activeCount} active`}
       </span>
       {overview?.latestTitle && (
-        <span className="mt-2 block truncate text-xs text-ink-soft/80">
+        <span className="mt-2 block truncate text-xs text-ink-faint">
           Latest: <span className="text-ink">{overview.latestTitle}</span>
         </span>
       )}

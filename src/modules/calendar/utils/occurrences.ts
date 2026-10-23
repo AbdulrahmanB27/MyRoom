@@ -173,6 +173,74 @@ export function occurrencesByDay(occurrences: Occurrence[], from: string, to: st
   return byDay
 }
 
+/** What one line of a day in the month grid draws. */
+export type MonthLine =
+  /** A one-day occurrence: a chip in its own cell. */
+  | { kind: 'chip'; occurrence: Occurrence }
+  /**
+   * A multi-day occurrence, drawn once per week row as one band from its
+   * first day in the row across `days` days; `continuesBefore` / `After`
+   * when it runs on past the row's ends.
+   */
+  | { kind: 'band'; occurrence: Occurrence; days: number; continuesBefore: boolean; continuesAfter: boolean }
+  /** The line a band drawn from an earlier day of the row runs over. */
+  | { kind: 'under'; occurrence: Occurrence }
+  /** Nothing here this day: kept so the lines under it stay level with their bands. */
+  | null
+
+/**
+ * The lines each day of one week row draws, so an event over several days
+ * keeps one line across the row and reads as one band. Multi-day occurrences
+ * take lines first — earliest first, then longest — each the first line free
+ * on every day it covers; one-day occurrences then fill the gaps they left,
+ * in their day's order (all day first, then by time).
+ */
+export function weekLines(week: string[], byDay: Map<string, Occurrence[]>): MonthLine[][] {
+  const first = week[0]
+  const last = week[week.length - 1]
+  const lines: MonthLine[][] = week.map(() => [])
+
+  const multi = new Map<string, Occurrence>()
+  for (const day of week) {
+    for (const occurrence of byDay.get(day) ?? []) {
+      if (occurrence.endDate > occurrence.date) multi.set(`${occurrence.event.id}:${occurrence.date}`, occurrence)
+    }
+  }
+  const bands = [...multi.values()].sort(
+    (a, b) => a.date.localeCompare(b.date) || b.endDate.localeCompare(a.endDate) || compareOccurrences(a, b),
+  )
+  for (const occurrence of bands) {
+    const from = Math.max(0, week.findIndex((day) => day >= occurrence.date))
+    let to = week.length - 1
+    while (to > from && week[to] > occurrence.endDate) to--
+    let line = 0
+    while (lines.slice(from, to + 1).some((list) => list[line] != null)) line++
+    for (let index = from; index <= to; index++) {
+      while (lines[index].length < line) lines[index].push(null)
+      lines[index][line] =
+        index === from
+          ? {
+              kind: 'band',
+              occurrence,
+              days: to - from + 1,
+              continuesBefore: occurrence.date < first,
+              continuesAfter: occurrence.endDate > last,
+            }
+          : { kind: 'under', occurrence }
+    }
+  }
+
+  week.forEach((day, index) => {
+    for (const occurrence of byDay.get(day) ?? []) {
+      if (occurrence.endDate > occurrence.date) continue
+      const gap = lines[index].indexOf(null)
+      if (gap >= 0) lines[index][gap] = { kind: 'chip', occurrence }
+      else lines[index].push({ kind: 'chip', occurrence })
+    }
+  })
+  return lines
+}
+
 export interface AgendaDay {
   date: string
   occurrences: Occurrence[]

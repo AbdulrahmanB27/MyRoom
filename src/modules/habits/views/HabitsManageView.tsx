@@ -1,8 +1,18 @@
-import { Archive, ArchiveRestore, Check, Pause, Pencil, Play, X } from 'lucide-react'
+import { Archive, ArchiveRestore, CalendarCheck, Check, Pause, Pencil, Play, X } from 'lucide-react'
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useDraftedForm } from '@/core/drafts/useDraft'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
-import { Button, Card, IconButton, Input, ReorderGrip, Tag, type ReorderItemProps } from '@/design/components'
+import {
+  Button,
+  EmptyState,
+  IconButton,
+  Input,
+  LoadingState,
+  ReorderGrip,
+  type ReorderItemProps,
+} from '@/design/components'
+import { showToast } from '@/design/toasts'
+import { cn } from '@/design/cn'
 import { useDragReorder } from '@/design/useDragReorder'
 import { HabitForm } from '../components/HabitForm'
 import { useHabitsService } from '../hooks/useHabitsService'
@@ -48,79 +58,102 @@ function HabitRow({ habit, onChanged, item, grip }: {
     }
   }
 
+  const meta = [habit.category, !habit.active && 'Paused'].filter(Boolean).join(' · ')
+
   return (
-    <Card {...item} className="flex items-center gap-3 p-3">
+    // The list row every module shares: flat, its parts on one line, the actions at the right.
+    <div {...item} className="flex items-center gap-3 rounded-panel border border-line bg-surface px-4 py-3">
       {grip}
-      <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: habit.color }} />
+      <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: habit.color }} />
       {editing ? (
         <>
-          <Input
-            value={name}
-            onChange={(event) => setDraft({ name: event.target.value, category })}
-            onKeyDown={onFieldKey}
-            aria-label="Habit name"
-            className="flex-1"
-          />
-          <Input
-            value={category}
-            onChange={(event) => setDraft({ name, category: event.target.value })}
-            onKeyDown={onFieldKey}
-            placeholder="Category (optional)"
-            aria-label="Habit category"
-            className="w-36"
-          />
-          <IconButton label="Save changes" onClick={save}>
-            <Check className="size-4" />
-          </IconButton>
-          <IconButton label="Cancel" onClick={cancel}>
-            <X className="size-4" />
-          </IconButton>
+          <span className="flex min-w-0 flex-1 flex-wrap gap-2">
+            <Input
+              value={name}
+              onChange={(event) => setDraft({ name: event.target.value, category })}
+              onKeyDown={onFieldKey}
+              aria-label="Habit name"
+              className="min-w-36 flex-1"
+            />
+            <Input
+              value={category}
+              onChange={(event) => setDraft({ name, category: event.target.value })}
+              onKeyDown={onFieldKey}
+              placeholder="Category (optional)"
+              aria-label="Habit category"
+              className="min-w-36 flex-1 sm:w-40 sm:flex-none"
+            />
+          </span>
+          <span className="-my-1 flex shrink-0 items-center gap-1">
+            <IconButton size="sm" label="Save changes" onClick={save}>
+              <Check className="size-4" />
+            </IconButton>
+            <IconButton size="sm" label="Cancel" tipAlign="end" onClick={cancel}>
+              <X className="size-4" />
+            </IconButton>
+          </span>
         </>
       ) : (
         <>
-          <span className="flex-1 text-sm font-medium">
-            {habit.name}
-            {!habit.active && <span className="ml-2 text-xs text-ink-soft/70">(paused)</span>}
+          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className={cn('min-w-0 text-sm font-medium break-words', !habit.active && 'text-ink-soft')}>
+              {habit.name}
+            </span>
+            {meta && <span className="text-xs text-ink-faint">{meta}</span>}
           </span>
-          {habit.category && <Tag>{habit.category}</Tag>}
-          {habit.archived ? (
-            <IconButton
-              label="Restore habit"
-              onClick={async () => {
-                await service.restoreHabit(habit.id)
-                onChanged()
-              }}
-            >
-              <ArchiveRestore className="size-4" />
-            </IconButton>
-          ) : (
-            <>
-              <IconButton label="Edit habit" onClick={() => setEditing(true)}>
-                <Pencil className="size-4" />
-              </IconButton>
+          <span className="-my-1 flex shrink-0 items-center gap-1">
+            {habit.archived ? (
               <IconButton
-                label={habit.active ? 'Pause habit' : 'Resume habit'}
+                size="sm"
+                label="Restore habit"
+                tipAlign="end"
                 onClick={async () => {
-                  await service.updateHabit(habit.id, { active: !habit.active })
+                  await service.restoreHabit(habit.id)
                   onChanged()
                 }}
               >
-                {habit.active ? <Pause className="size-4" /> : <Play className="size-4" />}
+                <ArchiveRestore className="size-4" />
               </IconButton>
-              <IconButton
-                label="Archive habit"
-                onClick={async () => {
-                  await service.archiveHabit(habit.id)
-                  onChanged()
-                }}
-              >
-                <Archive className="size-4" />
-              </IconButton>
-            </>
-          )}
+            ) : (
+              <>
+                <IconButton size="sm" label="Edit habit" onClick={() => setEditing(true)}>
+                  <Pencil className="size-4" />
+                </IconButton>
+                <IconButton
+                  size="sm"
+                  label={habit.active ? 'Pause habit' : 'Resume habit'}
+                  onClick={async () => {
+                    await service.updateHabit(habit.id, { active: !habit.active })
+                    onChanged()
+                  }}
+                >
+                  {habit.active ? <Pause className="size-4" /> : <Play className="size-4" />}
+                </IconButton>
+                <IconButton
+                  size="sm"
+                  label="Archive habit"
+                  tipAlign="end"
+                  onClick={async () => {
+                    await service.archiveHabit(habit.id)
+                    onChanged()
+                    // Off the list at once; the toast is the way back.
+                    showToast({
+                      message: `Archived “${habit.name}”`,
+                      action: {
+                        label: 'Undo',
+                        run: () => void service.restoreHabit(habit.id).then(onChanged),
+                      },
+                    })
+                  }}
+                >
+                  <Archive className="size-4" />
+                </IconButton>
+              </>
+            )}
+          </span>
         </>
       )}
-    </Card>
+    </div>
   )
 }
 
@@ -146,33 +179,39 @@ export function HabitsManageView() {
   })
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <HabitForm
         onCreate={async (input) => {
           await service.createHabit(input)
           refresh()
         }}
       />
-      <div className="space-y-2">
-        {current.length === 0 && all !== undefined && (
-          <p className="py-6 text-center text-sm text-ink-soft">
-            Track only what matters. Add a habit above to start.
-          </p>
-        )}
-        {order.map((id) => {
-          const habit = byId.get(id)
-          if (!habit) return null
-          return (
-            <HabitRow
-              key={id}
-              habit={habit}
-              onChanged={refresh}
-              item={itemProps(id)}
-              grip={<ReorderGrip name={habit.name} className="-mx-1 h-7 w-5" {...handleProps(id)} />}
-            />
-          )
-        })}
-      </div>
+      {all === undefined && <LoadingState />}
+      {all !== undefined && current.length === 0 && (
+        <EmptyState
+          icon={CalendarCheck}
+          accent="var(--color-habits)"
+          title="No habits yet"
+          description="Track only what matters. Add a habit above to start."
+        />
+      )}
+      {current.length > 0 && (
+        <div className="space-y-2">
+          {order.map((id) => {
+            const habit = byId.get(id)
+            if (!habit) return null
+            return (
+              <HabitRow
+                key={id}
+                habit={habit}
+                onChanged={refresh}
+                item={itemProps(id)}
+                grip={<ReorderGrip name={habit.name} className="-ml-1.5 h-7 w-5" {...handleProps(id)} />}
+              />
+            )
+          })}
+        </div>
+      )}
       {archived.length > 0 && (
         <div className="space-y-2">
           <Button size="sm" variant="ghost" onClick={() => setShowArchived((v) => !v)}>

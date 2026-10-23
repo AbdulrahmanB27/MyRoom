@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { addDays, daysBetween, todayKey } from '@/core/utils/dates'
-import { Button, EmptyState } from '@/design/components'
+import { Button, EmptyState, LoadingState } from '@/design/components'
 import { EventRow } from '../components/EventRow'
 import { useCalendarService } from '../hooks/useCalendar'
 import { dayHeading, formatEventDate } from '../utils/format'
@@ -38,9 +38,7 @@ export function CalendarUpcomingView() {
     </Button>
   )
 
-  if (occurrences === undefined) {
-    return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
-  }
+  if (occurrences === undefined) return <LoadingState />
   if (days.length === 0) {
     return (
       <EmptyState
@@ -61,16 +59,16 @@ export function CalendarUpcomingView() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {days.map((day) => {
         const near = daysBetween(today, day.date) <= 1
         return (
-          <section key={day.date} aria-label={dayHeading(day.date, today)}>
-            <h2 className="mb-1 flex items-baseline gap-2 text-sm font-semibold">
+          <section key={day.date} aria-label={dayHeading(day.date, today)} className="space-y-2">
+            <h2 className="flex items-baseline gap-2 text-sm font-semibold">
               {dayHeading(day.date, today)}
-              {near && <span className="text-xs font-normal text-ink-soft">{formatEventDate(day.date, today)}</span>}
+              {near && <span className="text-xs font-normal text-ink-faint">{formatEventDate(day.date, today)}</span>}
             </h2>
-            <div className="-mx-2">
+            <div className="space-y-2">
               {day.occurrences.map((occurrence) => (
                 <EventRow
                   key={`${occurrence.event.id}:${occurrence.date}`}

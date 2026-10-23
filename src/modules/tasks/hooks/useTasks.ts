@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
+import { create } from 'zustand'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { createSettingsService } from '@/core/settings/settingsService'
@@ -23,15 +24,32 @@ export function useCapturedAt(): number {
   return typeof context?.capturedAt === 'number' ? context.capturedAt : 0
 }
 
-/** Tasks for a view plus a refresh() to call after mutations. Re-reads after every quick add. */
+/**
+ * Bumped by a change made from outside any one list — an Undo in a toast,
+ * which can land after the list it came from has gone (another tab) — so
+ * whichever lists are on screen re-read.
+ */
+const useTasksTouched = create<{ revision: number }>()(() => ({ revision: 0 }))
+
+export function touchTasks(): void {
+  useTasksTouched.setState((state) => ({ revision: state.revision + 1 }))
+}
+
+/** Changes with every touchTasks(): a dependency for reads outside useTasksList. */
+export function useTasksRevision(): number {
+  return useTasksTouched((state) => state.revision)
+}
+
+/** Tasks for a view plus a refresh() to call after mutations. Re-reads after every quick add and every touchTasks(). */
 export function useTasksList(options: TaskListOptions) {
   const service = useTasksService()
   const capturedAt = useCapturedAt()
+  const touched = useTasksRevision()
   const [version, setVersion] = useState(0)
   const tasks = useAsyncValue(
     () => service.listTasks(options),
     [
-      service, version, capturedAt,
+      service, version, capturedAt, touched,
       options.view, options.search, options.when, options.priority, options.projectId, options.tag, options.sort,
     ],
     // Re-read in place: a tick, a move or a drop must not blink the list out to Loading.

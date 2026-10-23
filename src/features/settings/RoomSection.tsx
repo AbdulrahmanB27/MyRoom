@@ -3,11 +3,11 @@ import { useEffect } from 'react'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { useWeOverrides } from '@/core/we/weOverrides'
-import { Panel } from '@/design/components'
 import { cardsPatch, readClearSettings, screenCards, withCardsSide } from '@/features/room/clear/clearLayout'
 import { useClearBackdrop, type ClearBackdropState } from '@/features/room/clear/useClearBackdrop'
 import { loadRoomConfig, updateRoomConfig, useRoomConfig } from '@/features/room/roomConfigStore'
 import { RoomStyleFields } from '@/features/room/RoomStyleFields'
+import { SettingsSection } from './SettingsSection'
 
 function statusText(backdrop: ClearBackdropState): string {
   if (backdrop.kind === 'see-through') return 'Your Windows wallpaper shows through.'
@@ -31,7 +31,7 @@ function statusText(backdrop: ClearBackdropState): string {
 function BackdropStatus() {
   const backdrop = useClearBackdrop()
   return (
-    <p className="flex items-start gap-1.5 pt-1 text-xs text-ink-soft">
+    <p className="flex items-start gap-1.5 py-2.5 text-xs text-ink-soft">
       <ImageIcon className="mt-px size-3.5 shrink-0" />
       {statusText(backdrop)}
     </p>
@@ -44,7 +44,7 @@ function BackdropStatus() {
  * room's config (shared by every surface on this PC); applied through
  * the room config store, so the room behind this overlay follows live.
  */
-export function RoomSection() {
+export function RoomSection({ id }: { id: string }) {
   const storage = useStorage()
   const config = useRoomConfig((state) => state.config)
   const weBackground = useWeOverrides((state) => state.background)
@@ -59,8 +59,7 @@ export function RoomSection() {
 
   const settings = readClearSettings(config)
   return (
-    <Panel className="space-y-1">
-      <h3 className="mb-1 text-sm font-semibold">Room</h3>
+    <SettingsSection id={id} title="Room">
       <RoomStyleFields
         tone="light"
         // On a desktop-app wallpaper whose screens each have their own cards, the side is this screen's.
@@ -73,11 +72,11 @@ export function RoomSection() {
       />
       {settings.background === 'clear' && <BackdropStatus />}
       {weBackground && (
-        <p className="pt-1 text-xs text-ink-soft">
+        <p className="py-2.5 text-xs text-ink-soft">
           Wallpaper Engine shows the {weBackground === 'clear' ? 'clear' : 'illustrated'} room here (its Room style
           property); this setting is for everywhere else.
         </p>
       )}
-    </Panel>
+    </SettingsSection>
   )
 }

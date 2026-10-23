@@ -1,17 +1,19 @@
 import { ArchiveRestore, Trash2 } from 'lucide-react'
-import { useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
-import { QuoteList } from '../components/QuoteList'
-import { useQuotesService } from '../hooks/useQuotes'
+import { IconButton } from '@/design/components'
 import { confirmAction } from '@/design/dialogs'
+import { showToast } from '@/design/toasts'
+import { QuoteList } from '../components/QuoteList'
+import { quotesChanged, useQuotesRevision, useQuotesService } from '../hooks/useQuotes'
+import { toastText } from '../utils/toastText'
 
 export function QuotesArchivedView() {
   const service = useQuotesService()
-  const [version, setVersion] = useState(0)
-  const refresh = () => setVersion((v) => v + 1)
+  const { revision, refresh } = useQuotesRevision()
   const quotes = useAsyncValue(
     () => service.listQuotes({ view: 'archived', sort: 'updated' }),
-    [service, version],
+    [service, revision],
+    { keepPrevious: true },
   )
   return (
     <QuoteList
@@ -21,37 +23,49 @@ export function QuotesArchivedView() {
       emptyDescription="Archived quotes stay preserved here, out of the library."
       cardActions={(quote) => (
         <>
-          <button
-            type="button"
-            data-tip="Restore to the library" data-tip-align="end"
-            aria-label="Restore quote"
+          <IconButton
+            size="sm"
+            label="Restore quote"
+            data-tip="Restore to the library"
+            tipAlign="end"
             onClick={async () => {
               await service.restoreQuote(quote.id)
               refresh()
+              showToast({
+                message: `Restored ${toastText(quote.text)}`,
+                action: {
+                  label: 'Undo',
+                  run: async () => {
+                    await service.archiveQuote(quote.id)
+                    quotesChanged()
+                  },
+                },
+              })
             }}
-            className="flex size-8 items-center justify-center rounded-control text-ink-soft/60 transition-colors duration-150 hover:bg-surface-2 hover:text-ink"
           >
             <ArchiveRestore className="size-4" />
-          </button>
-          <button
-            type="button"
-            data-tip="Delete permanently — can't be undone" data-tip-align="end"
-            aria-label="Delete quote permanently"
+          </IconButton>
+          <IconButton
+            size="sm"
+            tone="danger"
+            label="Delete quote permanently"
+            data-tip="Delete permanently — can't be undone"
+            tipAlign="end"
             onClick={async () => {
               const yes = await confirmAction({
                 title: 'Delete this quote for good?',
                 message: "This can't be undone.",
                 confirmLabel: 'Delete',
+                tone: 'danger',
               })
               if (yes) {
                 await service.deleteQuote(quote.id)
                 refresh()
               }
             }}
-            className="flex size-8 items-center justify-center rounded-control text-ink-soft/60 transition-colors duration-150 hover:bg-surface-2 hover:text-[color:var(--color-quotes)]"
           >
             <Trash2 className="size-4" />
-          </button>
+          </IconButton>
         </>
       )}
     />

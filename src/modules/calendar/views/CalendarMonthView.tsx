@@ -5,7 +5,7 @@ import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { useModuleSettings } from '@/core/settings/useModuleSettings'
 import { daysBetween, isDateKey, parseDateKey, todayKey } from '@/core/utils/dates'
-import { Button, IconButton, Panel } from '@/design/components'
+import { Button, IconButton, LoadingState, Panel } from '@/design/components'
 import { EventRow } from '../components/EventRow'
 import { MonthGrid } from '../components/MonthGrid'
 import { useCalendarService } from '../hooks/useCalendar'
@@ -26,7 +26,8 @@ function longDate(date: string, today: string): string {
 
 /**
  * The month on the wall. Home shows this month with today open; `day/:date`
- * opens a day (its events listed under the grid, where one is added);
+ * opens a day (its events listed beside the grid on a wide page, under it
+ * on a narrow one, where one is added);
  * `month/:month` shows a month with no day open. Moving around replaces
  * the address rather than piling up history.
  */
@@ -61,77 +62,83 @@ export function CalendarMonthView() {
   if (prefs === undefined) return null
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1">
-          <IconButton label="Previous month" onClick={() => go(`month/${shiftMonth(month, -1)}`)}>
-            <ChevronLeft className="size-4" />
-          </IconButton>
-          <span className="min-w-40 text-center text-sm font-semibold">{label}</span>
-          <IconButton label="Next month" onClick={() => go(`month/${shiftMonth(month, 1)}`)}>
-            <ChevronRight className="size-4" />
-          </IconButton>
-        </div>
-        <Button size="sm" variant="ghost" disabled={showingToday} onClick={() => go(`day/${today}`)}>
-          Today
-        </Button>
-      </div>
-
-      <MonthGrid
-        month={month}
-        days={days}
-        byDay={byDay}
-        today={today}
-        selected={selected}
-        weekStartsOn={weekStartsOn}
-        onSelect={(day) => go(`day/${day}`)}
-      />
-
-      {selected ? (
-        <Panel className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold">
-              {/* Today, tomorrow and yesterday say so first. */}
-              {Math.abs(daysBetween(today, selected)) <= 1 ? (
-                <>
-                  {dayHeading(selected, today)}
-                  <span className="ml-2 font-normal text-ink-soft">{longDate(selected, today)}</span>
-                </>
-              ) : (
-                longDate(selected, today)
-              )}
-            </h2>
-            <Button
-              size="sm"
-              variant="ghost"
-              data-tip="A new event on this day, with every option"
-              data-tip-align="end"
-              onClick={() => navigate(`${base}/new`, { state: { back: pathname, date: selected } })}
-            >
-              <CalendarPlus className="size-4" /> Add on this day
+    // Wide enough (a desktop page), the open day sits beside the month and stays in view
+    // as the page scrolls; narrower (a phone, a room overlay), it follows under the grid.
+    <div className="@container">
+      <div className="space-y-4 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_16rem] @3xl:items-start @3xl:gap-5 @3xl:space-y-0">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1">
+              <IconButton label="Previous month" onClick={() => go(`month/${shiftMonth(month, -1)}`)}>
+                <ChevronLeft className="size-4" />
+              </IconButton>
+              <span className="min-w-40 text-center text-sm font-semibold">{label}</span>
+              <IconButton label="Next month" onClick={() => go(`month/${shiftMonth(month, 1)}`)}>
+                <ChevronRight className="size-4" />
+              </IconButton>
+            </div>
+            <Button size="sm" variant="ghost" disabled={showingToday} onClick={() => go(`day/${today}`)}>
+              Today
             </Button>
           </div>
-          {occurrences === undefined ? (
-            <p className="py-2 text-sm text-ink-soft/70">Loading…</p>
-          ) : dayEvents.length === 0 ? (
-            <p className="py-2 text-sm text-ink-soft">Nothing on this day — type it in above, or add one with every option.</p>
-          ) : (
-            <div className="-mx-2">
-              {dayEvents.map((occurrence) => (
-                <EventRow
-                  key={`${occurrence.event.id}:${occurrence.date}`}
-                  occurrence={occurrence}
-                  today={today}
-                  base={base}
-                  back={pathname}
-                />
-              ))}
+
+          <MonthGrid
+            month={month}
+            days={days}
+            byDay={byDay}
+            today={today}
+            selected={selected}
+            weekStartsOn={weekStartsOn}
+            onSelect={(day) => go(`day/${day}`)}
+          />
+        </div>
+
+        {selected ? (
+          <Panel className="space-y-3 @3xl:sticky @3xl:top-0 @3xl:max-h-[calc(100dvh-4rem)] @3xl:overflow-y-auto @3xl:p-4">
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="min-w-0 pt-1 text-sm font-semibold text-ink">
+                {/* Today, tomorrow and yesterday say so first, the date on a line of its own. */}
+                {Math.abs(daysBetween(today, selected)) <= 1 ? (
+                  <>
+                    {dayHeading(selected, today)}
+                    <span className="block text-xs font-normal text-ink-faint">{longDate(selected, today)}</span>
+                  </>
+                ) : (
+                  longDate(selected, today)
+                )}
+              </h2>
+              <IconButton
+                size="sm"
+                label="Add on this day, with every option"
+                tipAlign="end"
+                onClick={() => navigate(`${base}/new`, { state: { back: pathname, date: selected } })}
+              >
+                <CalendarPlus className="size-4" />
+              </IconButton>
             </div>
-          )}
-        </Panel>
-      ) : (
-        <p className="text-center text-sm text-ink-soft">Pick a day to see what's on it, or to add something.</p>
-      )}
+            {occurrences === undefined ? (
+              <LoadingState />
+            ) : dayEvents.length === 0 ? (
+              <p className="text-sm text-ink-soft">Nothing on this day — type it in above, or add one with every option.</p>
+            ) : (
+              <div className="-mx-2">
+                {dayEvents.map((occurrence) => (
+                  <EventRow
+                    key={`${occurrence.event.id}:${occurrence.date}`}
+                    occurrence={occurrence}
+                    today={today}
+                    base={base}
+                    back={pathname}
+                    plain
+                  />
+                ))}
+              </div>
+            )}
+          </Panel>
+        ) : (
+          <p className="text-center text-sm text-ink-soft @3xl:pt-12">Pick a day to see what's on it, or to add something.</p>
+        )}
+      </div>
     </div>
   )
 }

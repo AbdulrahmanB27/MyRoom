@@ -46,13 +46,30 @@ export function ExportImportButtons({ module }: { module: ModuleManifest }) {
     }
   }
 
+  // On a phone, icons only — the header has no room for the words; the name and tip say them.
   return (
-    <div className="flex items-center gap-2">
-      <Button size="sm" variant="ghost" disabled={busy} onClick={handleExport}>
-        <Download className="size-4" /> Export
+    <div className="flex items-center gap-1 sm:gap-2">
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={busy}
+        onClick={handleExport}
+        aria-label={`Export ${module.name}`}
+        data-tip="Export to a file"
+        className="max-sm:px-2 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+      >
+        <Download className="size-4" /> <span className="hidden sm:inline">Export</span>
       </Button>
-      <Button size="sm" variant="ghost" disabled={busy} onClick={() => fileInput.current?.click()}>
-        <Upload className="size-4" /> Import
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={busy}
+        onClick={() => fileInput.current?.click()}
+        aria-label={`Import into ${module.name}`}
+        data-tip="Import from a file"
+        className="max-sm:px-2 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+      >
+        <Upload className="size-4" /> <span className="hidden sm:inline">Import</span>
       </Button>
       <input
         ref={fileInput}

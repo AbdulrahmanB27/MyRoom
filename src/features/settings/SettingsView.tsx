@@ -1,5 +1,5 @@
-import { AlertTriangle, Download, Keyboard, KeyRound, ShieldCheck, Upload, Wifi } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { Download, Keyboard, KeyRound, ShieldCheck, Upload } from 'lucide-react'
+import { useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useCelebrations } from '@/core/settings/celebrations'
@@ -9,22 +9,38 @@ import { createSettingsService } from '@/core/settings/settingsService'
 import { forgetCompanionKey, getCompanionAuth } from '@/core/storage/companionDetect'
 import { formatBytes, getStorageStatus } from '@/core/storage/persistence'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
-import { Button, Input, Kbd, Panel, SectionHeader, Select } from '@/design/components'
+import { Button, Input, Kbd, SectionHeader, Select, SettingRow, Switch } from '@/design/components'
+import { cn } from '@/design/cn'
 import { useShortcutSheet } from '@/features/keyboard/shortcutSheetStore'
 import { AppearanceRow } from './AppearanceRow'
 import { ModuleSettingsSection } from './ModuleSettingsSection'
 import { RoomSection } from './RoomSection'
+import { SettingsIndex, SettingsSection, type SettingsIndexEntry } from './SettingsSection'
 import { SyncCard } from './SyncCard'
-import type { AppSettings, ExportBundle, WallpaperMargins } from '@/core/types'
+import type { AppSettings, ExportBundle, ModuleManifest, WallpaperMargins } from '@/core/types'
 import { DEFAULT_APP_SETTINGS } from '@/core/types'
 import { showNotice } from '@/design/dialogs'
 
 const CONFIRM_WORD = 'erase'
 
+/** A line of status with its icon: the icon keeps to the first line however the text wraps. */
+function StatusLine({ icon: Icon, iconClassName, children }: {
+  icon: ComponentType<{ className?: string }>
+  iconClassName?: string
+  children: ReactNode
+}) {
+  return (
+    <p className="flex items-start gap-1.5 text-xs text-ink-soft">
+      <Icon className={cn('mt-px size-3.5 shrink-0', iconClassName)} />
+      <span className="min-w-0">{children}</span>
+    </p>
+  )
+}
+
 /**
- * This device reached a companion over the Wi-Fi with the sync password.
+ * This device reached a companion over the Wi-Fi with the sync code.
  * Sharing itself is managed on that PC; here the only control is to
- * forget the password (and boot into the prompt again).
+ * forget the code (and boot into the prompt again).
  */
 function RemoteCompanionRow() {
   function forget() {
@@ -32,22 +48,11 @@ function RemoteCompanionRow() {
     window.location.reload()
   }
   return (
-    <div className="rounded-control bg-surface-2/50 px-3 py-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
-        <div>
-          <span className="flex items-center gap-1.5 text-sm">
-            <Wifi className="size-3.5" /> Shared room on{' '}
-            <code className="rounded bg-surface-2 px-1.5 py-0.5 text-xs tabular-nums">{window.location.host}</code>
-          </span>
-          <span className="block text-xs text-ink-soft">
-            Sharing and the sync password are managed in Settings on that PC.
-          </span>
-        </div>
-        <Button size="sm" onClick={forget}>
-          <KeyRound className="size-3.5" /> Forget password
-        </Button>
-      </div>
-    </div>
+    <SettingRow label="Sync code" description="Sharing and its code are managed in Settings on that PC.">
+      <Button size="sm" onClick={forget}>
+        <KeyRound className="size-4" /> Forget the code
+      </Button>
+    </SettingRow>
   )
 }
 
@@ -58,26 +63,20 @@ function RemoteCompanionRow() {
  */
 function WallpaperMarginsRow({
   value,
-  disabled,
   onChange,
 }: {
   value: WallpaperMargins
-  disabled: boolean
   onChange: (margins: WallpaperMargins) => void
 }) {
   const sides: Array<keyof WallpaperMargins> = ['top', 'right', 'bottom', 'left']
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2.5">
-      <div>
-        <span className="block text-sm">Wallpaper margins</span>
-        <span className="block text-xs text-ink-soft">
-          Pixels kept clear at each edge when MyRoom is your wallpaper — for docks and info bars that cover the
-          screen. The taskbar is handled on its own.
-        </span>
-      </div>
-      <div className="flex items-center gap-2">
+    <SettingRow
+      label="Wallpaper margins"
+      description="Pixels kept clear at each edge when MyRoom is your wallpaper, for docks and info bars. The taskbar is handled on its own."
+    >
+      <span className="flex items-center gap-2">
         {sides.map((side) => (
-          <label key={side} className="flex flex-col items-center gap-0.5 text-[10px] uppercase tracking-wide text-ink-soft">
+          <label key={side} className="flex flex-col items-center gap-0.5 text-2xs text-ink-faint capitalize">
             {side}
             <Input
               type="number"
@@ -85,7 +84,6 @@ function WallpaperMarginsRow({
               max={600}
               step={1}
               value={value[side]}
-              disabled={disabled}
               onChange={(event) => {
                 const next = Math.max(0, Math.min(600, Math.round(Number(event.target.value) || 0)))
                 onChange({ ...value, [side]: next })
@@ -95,13 +93,25 @@ function WallpaperMarginsRow({
             />
           </label>
         ))}
-      </div>
-    </div>
+      </span>
+    </SettingRow>
+  )
+}
+
+/** A module's name with its icon in its accent: the head of its group under Modules. */
+function ModuleName({ module }: { module: ModuleManifest }) {
+  return (
+    <span className="flex items-center gap-2 font-medium">
+      <module.icon className="size-4 shrink-0" style={{ color: module.accentColor }} />
+      {module.name}
+    </span>
   )
 }
 
 /**
- * The hub settings surface: app-level settings plus every module's.
+ * The hub settings surface: app-level settings, the room, every module's
+ * own (each under its show-in-the-hub switch), sync and your data — with
+ * an index beside the cards where the column is wide enough.
  * `embedded`: drawn inside a frame that already says "Settings" (the room's
  * overlay header), so it skips its own page title.
  */
@@ -114,12 +124,29 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
   // Whether this PC shows another PC's room (SyncCard finds out).
   const [following, setFollowing] = useState(false)
   const margins = useWallpaperMargins((state) => state.margins)
+  const celebrations = useCelebrations((state) => state.enabled)
+  const hiddenModules = useModuleVisibility((state) => state.hiddenModules)
+  // Kept while it re-reads after a change, so the switches never blink to disabled.
   const appSettings = useAsyncValue(
     () => createSettingsService(storage).getAppSettings(),
     [storage, version],
+    { keepPrevious: true },
   )
-  const modules = registry.getAll()
+  const modules = registry
+    .getAll()
+    .filter((module) => module.supportsHub || (module.settings.fields ?? []).length > 0)
   const storageStatus = useAsyncValue(() => getStorageStatus(), [])
+  const companion = storage.kind === 'companion'
+  const remote = companion && getCompanionAuth() === 'remote'
+  const showSync = companion && !remote
+
+  const sections: SettingsIndexEntry[] = [
+    { id: 'settings-app', label: 'App' },
+    { id: 'settings-room', label: 'Room' },
+    { id: 'settings-modules', label: 'Modules' },
+    ...(showSync ? [{ id: 'settings-sync', label: 'Sync' }] : []),
+    { id: 'settings-data', label: 'Your data' },
+  ]
 
   async function updateApp(values: Partial<AppSettings>) {
     await createSettingsService(storage).updateAppSettings(values)
@@ -179,197 +206,184 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
     window.location.reload()
   }
 
+  const lastBackup = appSettings?.lastBackupAt ? new Date(appSettings.lastBackupAt).toLocaleDateString() : 'never'
+
   return (
     <div className="space-y-6">
-      {!embedded && (
-        <SectionHeader level="page" title="Settings" description="App preferences, module preferences, and your data." />
-      )}
+      {!embedded && <SectionHeader level="page" title="Settings" />}
 
-      <Panel className="space-y-1">
-        <h3 className="mb-1 text-sm font-semibold">App</h3>
-        <AppearanceRow />
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-2.5">
-          <div>
-            <span className="block text-sm">Hub opens in</span>
-            <span className="block text-xs text-ink-soft">On desktop; mobile always opens Simple mode.</span>
+      {/* The index needs a wide column — a phone, or the room's narrow overlay, has none. */}
+      <div className="@container">
+        <div className="@3xl:grid @3xl:grid-cols-[8rem_minmax(0,1fr)] @3xl:gap-8">
+          <div className="hidden @3xl:block">
+            <SettingsIndex sections={sections} />
           </div>
-          <Select
-            value={appSettings?.defaultShell ?? DEFAULT_APP_SETTINGS.defaultShell}
-            onChange={(event) => updateApp({ defaultShell: event.target.value as AppSettings['defaultShell'] })}
-            aria-label="Default shell"
-            disabled={appSettings === undefined}
-          >
-            <option value="room">Room</option>
-            <option value="simple">Simple</option>
-          </Select>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-2.5">
-          <div>
-            <span className="block text-sm">Celebrations</span>
-            <span className="block text-xs text-ink-soft">
-              A burst of confetti when you complete a task or check off a habit.
-            </span>
-          </div>
-          <input
-            type="checkbox"
-            checked={appSettings?.celebrations !== false}
-            disabled={appSettings === undefined}
-            onChange={(event) => {
-              useCelebrations.getState().setEnabled(event.target.checked)
-              void updateApp({ celebrations: event.target.checked })
-            }}
-            aria-label="Celebrations"
-            className="size-4 accent-[var(--color-ink)]"
-          />
-        </div>
-        <WallpaperMarginsRow
-          // The store is the live value (it applies instantly and follows other windows);
-          // the fields stay enabled while a save is in flight.
-          value={{ ...NO_MARGINS, ...margins }}
-          disabled={false}
-          onChange={(wallpaperMargins) => {
-            useWallpaperMargins.getState().setMargins(wallpaperMargins)
-            void updateApp({ wallpaperMargins })
-          }}
-        />
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-2.5">
-          <div>
-            <span className="block text-sm">Keyboard shortcuts</span>
-            <span className="block text-xs text-ink-soft">
-              Every key MyRoom answers to right now — or press <Kbd>?</Kbd> anywhere.
-            </span>
-          </div>
-          {/* By mouse too: Wallpaper Engine gives the room no keyboard. */}
-          <Button size="sm" onClick={() => useShortcutSheet.getState().show()}>
-            <Keyboard className="size-3.5" /> Show
-          </Button>
-        </div>
-      </Panel>
 
-      <RoomSection />
+          <div className="space-y-6">
+            <SettingsSection id="settings-app" title="App">
+              <AppearanceRow />
+              <SettingRow label="Hub opens in" description="On desktop; a phone always opens Simple mode.">
+                <Select
+                  value={appSettings?.defaultShell ?? DEFAULT_APP_SETTINGS.defaultShell}
+                  onChange={(event) => updateApp({ defaultShell: event.target.value as AppSettings['defaultShell'] })}
+                  aria-label="Hub opens in"
+                  disabled={appSettings === undefined}
+                >
+                  <option value="room">Room</option>
+                  <option value="simple">Simple</option>
+                </Select>
+              </SettingRow>
+              <SettingRow
+                as="label"
+                label="Celebrations"
+                description="A burst of confetti when you complete a task or check off a habit."
+              >
+                <Switch
+                  checked={celebrations}
+                  disabled={appSettings === undefined}
+                  onChange={(enabled) => {
+                    useCelebrations.getState().setEnabled(enabled)
+                    void updateApp({ celebrations: enabled })
+                  }}
+                />
+              </SettingRow>
+              <WallpaperMarginsRow
+                // The store is the live value (it applies instantly and follows other windows).
+                value={{ ...NO_MARGINS, ...margins }}
+                onChange={(wallpaperMargins) => {
+                  useWallpaperMargins.getState().setMargins(wallpaperMargins)
+                  void updateApp({ wallpaperMargins })
+                }}
+              />
+              <SettingRow
+                label="Keyboard shortcuts"
+                description={
+                  <>
+                    Every key MyRoom answers to right now — or press <Kbd>?</Kbd> anywhere.
+                  </>
+                }
+              >
+                {/* By mouse too: Wallpaper Engine gives the room no keyboard. */}
+                <Button size="sm" onClick={() => useShortcutSheet.getState().show()}>
+                  <Keyboard className="size-4" /> Show
+                </Button>
+              </SettingRow>
+            </SettingsSection>
 
-      <Panel className="space-y-1">
-        <h3 className="mb-1 text-sm font-semibold">Modules</h3>
-        <p className="text-xs text-ink-soft">
-          Hidden modules disappear from the hub — nav, room hotspots, widgets, search, quick add. Their data and
-          standalone pages stay untouched.
-        </p>
-        {modules
-          .filter((module) => module.supportsHub)
-          .map((module) => {
-            const hidden = appSettings
-              ? effectiveHiddenModules(appSettings, [module]).includes(module.id)
-              : false
-            return (
-              <div key={module.id} className="flex items-center justify-between gap-6 py-2">
-                <span className="flex items-center gap-2 text-sm">
-                  <module.icon className="size-4" style={{ color: module.accentColor }} />
-                  {module.name}
+            <RoomSection id="settings-room" />
+
+            <SettingsSection
+              id="settings-modules"
+              title="Modules"
+              description="Switch a module off to take it out of the hub — the nav, the room, Home, search and Quick add. Its data and its own page stay."
+            >
+              {modules.map((module) => (
+                <div key={module.id}>
+                  {module.supportsHub ? (
+                    <SettingRow as="label" label={<ModuleName module={module} />}>
+                      <Switch
+                        label={`Show ${module.name} in the hub`}
+                        checked={!hiddenModules.includes(module.id)}
+                        disabled={appSettings === undefined}
+                        onChange={(show) => void toggleModule(module.id, !show)}
+                      />
+                    </SettingRow>
+                  ) : (
+                    <div className="py-2.5 text-sm">
+                      <ModuleName module={module} />
+                    </div>
+                  )}
+                  {/* Its own settings, under its name. */}
+                  <ModuleSettingsSection manifest={module} className="pb-1 pl-6" />
+                </div>
+              ))}
+            </SettingsSection>
+
+            {showSync && <SyncCard id="settings-sync" onFollowingChange={setFollowing} />}
+
+            <SettingsSection id="settings-data" title="Your data">
+              <div className="space-y-1.5 py-2.5">
+                {companion ? (
+                  <StatusLine icon={ShieldCheck} iconClassName="text-success">
+                    {remote
+                      ? 'Connected over the Wi-Fi — your data lives in files on the PC that shares this room.'
+                      : following
+                        ? "Showing another PC's room — its data lives in files on that PC (see Sync)."
+                        : 'Connected to the companion — your data lives in files on this PC, shared by every MyRoom surface.'}
+                  </StatusLine>
+                ) : (
+                  <>
+                    <p className="text-xs text-ink-soft">Everything lives in this browser (or wallpaper), on this device.</p>
+                    {storageStatus?.supported && (
+                      <StatusLine icon={ShieldCheck} iconClassName={storageStatus.persisted ? 'text-success' : undefined}>
+                        {storageStatus.persisted
+                          ? 'Protected from automatic browser cleanup.'
+                          : 'The browser may reclaim this space if the disk runs low — installing the app or regular backups protect against that.'}
+                        {storageStatus.usageBytes !== undefined && (
+                          <span className="text-ink-faint tabular-nums"> Using {formatBytes(storageStatus.usageBytes)}.</span>
+                        )}
+                      </StatusLine>
+                    )}
+                  </>
+                )}
+              </div>
+              {remote && <RemoteCompanionRow />}
+              <SettingRow
+                label="Backup"
+                description={
+                  <>
+                    Every module, link and setting in one file — to move between the browser and the wallpaper, and
+                    in case browsing data is ever cleared.
+                    <span className="mt-0.5 block text-ink-faint">Last backup: {lastBackup}</span>
+                  </>
+                }
+              >
+                <span className="flex flex-wrap gap-2">
+                  <Button size="sm" disabled={busy} onClick={exportEverything}>
+                    <Download className="size-4" /> Export
+                  </Button>
+                  <Button size="sm" disabled={busy} onClick={() => fileInput.current?.click()}>
+                    <Upload className="size-4" /> Import
+                  </Button>
                 </span>
                 <input
-                  type="checkbox"
-                  checked={!hidden}
-                  disabled={appSettings === undefined}
-                  onChange={(event) => void toggleModule(module.id, !event.target.checked)}
-                  aria-label={`Show ${module.name} in the hub`}
-                  className="size-4 accent-[var(--color-ink)]"
+                  ref={fileInput}
+                  type="file"
+                  accept="application/json"
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    if (file) void importEverything(file)
+                    event.target.value = ''
+                  }}
                 />
-              </div>
-            )
-          })}
-      </Panel>
-
-      {storage.kind === 'companion' && getCompanionAuth() !== 'remote' && <SyncCard onFollowingChange={setFollowing} />}
-
-      <Panel className="space-y-3">
-        <h3 className="text-sm font-semibold">Your data</h3>
-        {storage.kind === 'companion' ? (
-          <>
-            <p className="flex items-center gap-1.5 text-xs text-ink-soft">
-              <ShieldCheck className="size-3.5 shrink-0" style={{ color: 'var(--color-habits)' }} />
-              {getCompanionAuth() === 'remote'
-                ? 'Connected over the Wi-Fi — data lives in files on the PC that shares this room.'
-                : following
-                  ? "Showing another PC's room — its data lives in files on that PC (see Sync)."
-                  : 'Connected to the companion — data lives in files on this PC, shared by every MyRoom surface.'}
-            </p>
-            {getCompanionAuth() === 'remote' && <RemoteCompanionRow />}
-          </>
-        ) : (
-          <p className="text-xs text-ink-soft">
-            Everything lives locally in this browser (or wallpaper). Backups carry all modules, links, and settings in
-            one file — the way to move data between the browser and the wallpaper, and your insurance if browsing data
-            ever gets cleared.
-          </p>
-        )}
-        {storageStatus?.supported && (
-          <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ink-soft">
-            <ShieldCheck
-              className="size-3.5 shrink-0"
-              style={{ color: storageStatus.persisted ? 'var(--color-habits)' : undefined }}
-            />
-            {storageStatus.persisted
-              ? 'Protected from automatic browser cleanup.'
-              : 'The browser may reclaim this space if disk runs low — installing the app or regular backups protect against that.'}
-            {storageStatus.usageBytes !== undefined && (
-              <span className="text-ink-soft/70 tabular-nums">Using {formatBytes(storageStatus.usageBytes)}.</span>
-            )}
-            <span className="text-ink-soft/70">
-              Last backup:{' '}
-              {appSettings?.lastBackupAt ? new Date(appSettings.lastBackupAt).toLocaleDateString() : 'never'}
-            </span>
-          </p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <Button disabled={busy} onClick={exportEverything}>
-            <Download className="size-4" /> Export everything
-          </Button>
-          <Button disabled={busy} onClick={() => fileInput.current?.click()}>
-            <Upload className="size-4" /> Import backup
-          </Button>
-          <input
-            ref={fileInput}
-            type="file"
-            accept="application/json"
-            className="hidden"
-            onChange={(event) => {
-              const file = event.target.files?.[0]
-              if (file) void importEverything(file)
-              event.target.value = ''
-            }}
-          />
-        </div>
-        <div className="mt-2 border-t border-line pt-3">
-          <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-[color:var(--color-quotes)]">
-            <AlertTriangle className="size-3.5" /> Danger zone
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              value={confirmText}
-              onChange={(event) => setConfirmText(event.target.value)}
-              placeholder={`Type "${CONFIRM_WORD}" to enable`}
-              aria-label="Confirm clearing all data"
-              className="max-w-52"
-            />
-            <Button
-              variant="subtle"
-              disabled={confirmText.trim().toLowerCase() !== CONFIRM_WORD || busy}
-              onClick={clearEverything}
-              className="text-[color:var(--color-quotes)]"
-            >
-              Clear all data
-            </Button>
+              </SettingRow>
+              <SettingRow
+                label={<span className="text-danger">Clear all data</span>}
+                description={`Erases every module's data here, for good. Type “${CONFIRM_WORD}” to enable it.`}
+              >
+                <span className="flex items-center gap-2">
+                  <Input
+                    value={confirmText}
+                    onChange={(event) => setConfirmText(event.target.value)}
+                    placeholder={CONFIRM_WORD}
+                    aria-label={`Type ${CONFIRM_WORD} to enable clearing all data`}
+                    className="w-28"
+                  />
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={confirmText.trim().toLowerCase() !== CONFIRM_WORD || busy}
+                    onClick={clearEverything}
+                  >
+                    Clear
+                  </Button>
+                </span>
+              </SettingRow>
+            </SettingsSection>
           </div>
         </div>
-      </Panel>
-
-      {modules
-        .filter((module) => (module.settings.fields ?? []).length > 0)
-        .map((module) => (
-          <Panel key={module.id}>
-            <ModuleSettingsSection manifest={module} />
-          </Panel>
-        ))}
+      </div>
     </div>
   )
 }

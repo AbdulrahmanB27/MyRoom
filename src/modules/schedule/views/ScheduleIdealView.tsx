@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
-import { Panel, SectionHeader } from '@/design/components'
+import { LoadingState, Panel } from '@/design/components'
 import { useScheduleService } from '../hooks/useSchedule'
-import { CategoryPalette } from '../components/CategoryPalette'
+import { BrushPanel } from '../components/CategoryPalette'
 import { HourPaintColumn } from '../components/HourPaintColumn'
 import type { ScheduleDayType } from '../schema'
 
@@ -19,34 +19,32 @@ export function ScheduleIdealView() {
   const service = useScheduleService()
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
-  const categories = useAsyncValue(() => service.listCategories(), [service, version])
-  const templates = useAsyncValue(() => service.getTemplates(), [service, version])
+  const categories = useAsyncValue(() => service.listCategories(true), [service, version], { keepPrevious: true })
+  const templates = useAsyncValue(() => service.getTemplates(), [service, version], { keepPrevious: true })
 
   const [brush, setBrush] = useState<string | null>(null)
   useEffect(() => {
     if (brush === null && categories?.length) {
-      setBrush(categories.find((category) => category.system !== 'sleep')?.id ?? categories[0].id)
+      const active = categories.filter((category) => !category.archived)
+      setBrush(active.find((category) => category.system !== 'sleep')?.id ?? active[0]?.id ?? null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [categories])
 
-  if (!categories || !templates) {
-    return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
-  }
+  if (!categories || !templates) return <LoadingState />
 
   return (
-    <div className="space-y-5">
-      <SectionHeader
-        title="Ideal day"
-        description="How you want the hours to fall. Balance compares reality against this."
+    <div className="space-y-6">
+      {/* The tab names the page; the brush says what it is for. */}
+      <BrushPanel
+        categories={categories.filter((category) => !category.archived)}
+        brush={brush}
+        onBrushChange={setBrush}
+        hint="Paint how you want a weekday and a weekend to go. Balance measures your days against them."
       />
-      <Panel className="space-y-3 p-4">
-        <span className="block text-xs font-medium text-ink-soft">Paint with</span>
-        <CategoryPalette categories={categories} brush={brush} onBrushChange={setBrush} />
-      </Panel>
-      <div className="grid gap-5 sm:grid-cols-2 sm:max-w-2xl">
+      <div className="grid gap-4 sm:grid-cols-2 md:gap-6">
         {TEMPLATES.map(({ dayType, title }) => (
-          <Panel key={dayType} className="p-4">
+          <Panel key={dayType}>
             <h3 className="mb-2 text-sm font-semibold">{title}</h3>
             <HourPaintColumn
               slots={templates[dayType].slots}
@@ -56,8 +54,10 @@ export function ScheduleIdealView() {
                 await service.paintTemplateSlots(dayType, hours, brush)
                 refresh()
               }}
+              label={`${title} ideal`}
               showLabels
-              compact
+              showNames
+              size="ideal"
             />
           </Panel>
         ))}

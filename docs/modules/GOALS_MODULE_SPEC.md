@@ -169,7 +169,7 @@ Required fields:
 - `archived`
 
 Optional (as built, 2026-10-11): `orderIndex` — the goal's place in the
-person's own order (see Active Goals).
+person's own order (see Active).
 
 ### Suggested V1 status values
 - `active`
@@ -200,10 +200,18 @@ Suggested scale:
 - `4`
 - `5`
 
+> **As built (2026-10-22):** the picker says each step in words —
+> 1 · Front of mind, 2 · High, 3 · Normal (a new goal's), 4 · Low,
+> 5 · Someday.
+
 #### `displayMode`
 Controls whether the widget and room object emphasize:
 - the final goal
 - the next milestone
+
+> **As built:** stored as `widgetMode` (`final-goal` | `next-milestone`).
+> The goal page asks "Home card shows": *The next step* or *The goal
+> itself* (the vision, or the title when there is none).
 
 ## Supporting Entity
 
@@ -246,14 +254,40 @@ Milestones should be:
 > up/down buttons are gone. A drop renumbers the siblings 0, 1, 2…,
 > writing only the steps whose place changed, one roadmap change at a
 > time. Roadmaps (check-off only) shows no grips.
+>
+> **As built (2026-10-22):** steps are plain list rows, not boxes — a
+> soft well under the pointer, nesting shown by a guide line from under
+> the step's chevron, its sub-steps' checkboxes lined up under the step's
+> own (on a phone they had sat left of it). A title wraps in full (never clipped) and the controls centre on its
+> first line. Where a pointer can hover, the row's actions (break down,
+> rename, delete) appear as icons only when the row is pointed at or
+> focused, so a long roadmap reads as a list; in a narrow window they drop
+> under the title. On a touch screen, where nothing hovers, each row
+> carries one full-strength "⋯" instead, which opens the three actions in
+> words under its title (three icons on every row had put a line of
+> chrome under each step on a phone); an open sub-step field there has
+> its own close button. The checkbox, chevron and actions all have 40px
+> touch targets, and on a phone the Add buttons are a plain "+" so the
+> field keeps the width. A step's percentage keeps the row's right edge.
+> Deleting a step confirms in the danger colour. The roadmap's one-line
+> how-to shows only while it has no steps.
 
 V1 should not require milestone dependencies or scheduling logic.
 
 ## Core Views
 
-### 1. Active Goals
+### 1. Active
 Purpose:
 Primary home view showing all active goals.
+
+> **As built (2026-10-22):** the tab is just "Active", like the other
+> one-word tabs. A goal is a flat list row like every module's (a hairline
+> border that darkens under the pointer; no shadow until it is dragged):
+> its title on up to two lines, the vision on two, the progress bar, and
+> one quiet line (next step, "by <target date>") only when there is
+> something to say; a goal with no steps says "No steps yet — open it to
+> plan the first one". The round check on a row completes the goal: it
+> leaves the list with a "Completed “…” · Undo" toast.
 
 > **As built (2026-10-11):** the cards are dragged into the person's own
 > order (`Goal.orderIndex`) by the grip at their left; Roadmaps,
@@ -287,6 +321,17 @@ Should include:
 - milestone completion controls
 - archive and complete actions
 
+> **As built (2026-10-22):** one header row like every detail page
+> (back to Goals; Mark completed or Reactivate; Archive or Restore; the
+> draft notice; Save — the secondary actions are icons only on a phone).
+> The poster at the top *is* the editor: the title in the display face,
+> centred and growing with its text; the vision as a borderless centred
+> italic field; progress and the next step; then a compact row of Target
+> date, Priority and "Home card shows". Nothing is shown twice, and edits
+> wait for Save (Ctrl+S, or Enter in the title) as a draft kept if you
+> leave. Then the roadmap and linked items. Archiving goes back to the
+> list with an "Archived “…” · Undo" toast.
+
 ### 3. Roadmaps
 Purpose:
 A module-level view focused on milestones across goals.
@@ -297,6 +342,10 @@ Should support:
 - next milestone emphasis
 - easier roadmap review
 
+> **As built (2026-10-22):** each active goal's roadmap in a panel, its
+> title (up to two lines) linking to the goal; a goal with no steps yet
+> shows "Add the first step →", which opens it.
+
 ### 4. Completed Goals
 Purpose:
 View goals that have been completed.
@@ -306,6 +355,10 @@ Should support:
 - milestone completion summary
 - optional completion date display
 
+> **As built (2026-10-22):** a completed goal's card shows a full bar and
+> "Completed <date>". Reactivating it moves it back to Active with an
+> Undo that restores the original completion date.
+
 ### 5. Archived Goals
 Purpose:
 Hide inactive goals without deleting them.
@@ -313,6 +366,10 @@ Hide inactive goals without deleting them.
 Should support:
 - restore later
 - browse history
+
+> **As built (2026-10-22):** Restore shows an Undo toast; deleting for
+> good asks first, in the danger colour, and takes the goal's steps
+> with it.
 
 ## Main Workflows
 
@@ -440,7 +497,7 @@ Examples:
 
 ## Suggested Internal Navigation
 
-- Active Goals
+- Active
 - Roadmaps
 - Completed
 - Archived

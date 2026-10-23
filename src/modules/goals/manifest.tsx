@@ -27,7 +27,7 @@ export const goalsManifest: ModuleManifest = {
   basePath: 'goals',
   collections: [GOALS_COLLECTION, MILESTONES_COLLECTION],
   navItems: [
-    { id: 'active', label: 'Active Goals', path: '' },
+    { id: 'active', label: 'Active', path: '' },
     { id: 'roadmaps', label: 'Roadmaps', path: 'roadmaps' },
     { id: 'completed', label: 'Completed', path: 'completed' },
     { id: 'archived', label: 'Archived', path: 'archived' },

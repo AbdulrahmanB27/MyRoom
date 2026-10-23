@@ -31,7 +31,7 @@ export function TasksLayout() {
   const activeId = tabFor(segment)
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <QuickAddTask when={activeId === 'later' ? 'later' : 'today'} onCaptured={() => setCapturedAt(Date.now())} />
       <Tabs
         items={tabs}

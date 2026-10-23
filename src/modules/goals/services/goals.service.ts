@@ -139,10 +139,14 @@ export function createGoalsService(storage: StorageInterface) {
       return repository.updateGoal(id, clean)
     },
 
-    async setGoalStatus(id: string, status: Goal['status']): Promise<Goal> {
+    /**
+     * Completing stamps the moment; `completedAt` puts an earlier one back
+     * instead (undoing a reactivate keeps the day it was really reached).
+     */
+    async setGoalStatus(id: string, status: Goal['status'], completedAt?: string): Promise<Goal> {
       return repository.updateGoal(id, {
         status,
-        completedAt: status === 'completed' ? new Date().toISOString() : undefined,
+        completedAt: status === 'completed' ? (completedAt ?? new Date().toISOString()) : undefined,
       })
     },
     archiveGoal: (id: string) => repository.archiveGoal(id, true),

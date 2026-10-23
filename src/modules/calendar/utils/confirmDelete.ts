@@ -7,5 +7,6 @@ export function confirmDelete(title: string): Promise<boolean> {
     message: "It goes from the calendar and the archive. This can't be undone.",
     confirmLabel: 'Delete',
     cancelLabel: 'Keep it',
+    tone: 'danger',
   })
 }

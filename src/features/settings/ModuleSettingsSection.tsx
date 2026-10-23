@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { createSettingsService } from '@/core/settings/settingsService'
 import { useModuleSettings } from '@/core/settings/useModuleSettings'
-import { Select } from '@/design/components'
+import { cn } from '@/design/cn'
+import { Select, SettingRow, Switch } from '@/design/components'
 import type { ModuleManifest, ModuleSettingField } from '@/core/types'
 
 function FieldRow({ field, value, onChange }: {
@@ -10,66 +11,53 @@ function FieldRow({ field, value, onChange }: {
   value: unknown
   onChange: (value: unknown) => void
 }) {
+  if (field.kind === 'toggle') {
+    // The whole row is the switch's label: a click anywhere on it toggles.
+    return (
+      <SettingRow as="label" label={field.label} description={field.description}>
+        <Switch checked={Boolean(value)} onChange={onChange} />
+      </SettingRow>
+    )
+  }
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-2.5">
-      <div className="min-w-0">
-        <span className="block text-sm">{field.label}</span>
-        {field.description && <span className="block text-xs text-ink-soft">{field.description}</span>}
-      </div>
-      {field.kind === 'toggle' ? (
-        <input
-          type="checkbox"
-          checked={Boolean(value)}
-          onChange={(event) => onChange(event.target.checked)}
-          aria-label={field.label}
-          className="size-4 accent-[var(--color-ink)]"
-        />
-      ) : (
-        <Select value={String(value ?? '')} onChange={(event) => onChange(event.target.value)} aria-label={field.label}>
-          {(field.options ?? []).map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
-      )}
-    </div>
+    <SettingRow label={field.label} description={field.description}>
+      <Select value={String(value ?? '')} onChange={(event) => onChange(event.target.value)} aria-label={field.label}>
+        {(field.options ?? []).map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </Select>
+    </SettingRow>
   )
 }
 
 /**
- * One module's settings, rendered entirely from its manifest. Used by
- * the hub settings page and the standalone settings dialog alike.
+ * One module's settings, rendered entirely from its manifest: a row per
+ * field, divided. Used by Settings → Modules (under the module's own
+ * header row) and the standalone settings dialog alike.
  */
-export function ModuleSettingsSection({ manifest, showHeader = true }: {
-  manifest: ModuleManifest
-  showHeader?: boolean
-}) {
+export function ModuleSettingsSection({ manifest, className }: { manifest: ModuleManifest; className?: string }) {
   const storage = useStorage()
-  const [version, setVersion] = useState(0)
-  const values = useModuleSettings(manifest.id, manifest.settings.defaults, version)
+  const stored = useModuleSettings(manifest.id, manifest.settings.defaults)
+  // What was changed here shows at once. Re-reading after each change would blank the
+  // rows while it loads, and take the focus from the control just used.
+  const [changed, setChanged] = useState<Record<string, unknown>>({})
   const fields = manifest.settings.fields ?? []
 
-  if (fields.length === 0 || values === undefined) return null
+  if (fields.length === 0 || stored === undefined) return null
+  const values: Record<string, unknown> = { ...stored, ...changed }
 
   async function update(key: string, value: unknown) {
+    setChanged((current) => ({ ...current, [key]: value }))
     await createSettingsService(storage).updateModuleSettings(manifest.id, { [key]: value })
-    setVersion((v) => v + 1)
   }
 
   return (
-    <section>
-      {showHeader && (
-        <h3 className="mb-1 flex items-center gap-2 text-sm font-semibold">
-          <manifest.icon className="size-4" style={{ color: manifest.accentColor }} />
-          {manifest.name}
-        </h3>
-      )}
-      <div className="divide-y divide-line">
-        {fields.map((field) => (
-          <FieldRow key={field.key} field={field} value={values[field.key]} onChange={(value) => update(field.key, value)} />
-        ))}
-      </div>
-    </section>
+    <div className={cn('divide-y divide-line', className)}>
+      {fields.map((field) => (
+        <FieldRow key={field.key} field={field} value={values[field.key]} onChange={(value) => update(field.key, value)} />
+      ))}
+    </div>
   )
 }

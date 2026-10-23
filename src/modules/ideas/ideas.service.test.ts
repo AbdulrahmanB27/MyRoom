@@ -40,6 +40,9 @@ describe('idea lifecycle', () => {
     const reopened = await ideas.setStatus(idea.id, 'active')
     expect(reopened.status).toBe('active')
     expect(reopened.completedAt).toBeUndefined()
+    // Undoing the reopen gives the idea its own completion date back.
+    const undone = await ideas.setStatus(idea.id, 'completed', done.completedAt)
+    expect(undone.completedAt).toBe(done.completedAt)
   })
 
   it('archive and complete are distinct: archived keeps its status', async () => {
@@ -147,7 +150,8 @@ describe('overview and prompts', () => {
     await ideas.setStatus(second.id, 'active')
     const overview = await ideas.getOverview()
     expect(overview.inboxCount).toBe(1)
-    expect(overview.activeCount).toBe(2)
+    // Active means the status, as everywhere else in the module: the inbox idea isn't one.
+    expect(overview.activeCount).toBe(1)
     expect(overview.latestTitle).toBe('second')
   })
 

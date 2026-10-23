@@ -4,13 +4,20 @@ import { cn } from '@/design/cn'
 import type { ReorderItemProps } from '@/design/components'
 import type { Habit } from '../schema'
 
-/** One habit, one big binary control. The core daily interaction. */
+/**
+ * One habit, one big binary control — the core daily interaction. The check
+ * sits at the left like a task's: a ring in the habit's colour, filled when
+ * done. A done habit reads as done (its name goes quiet), not struck out.
+ */
 export function HabitToggleRow({ habit, done, onToggle, item, grip }: {
   habit: Habit
   done: boolean
   /** Receives the check circle so a celebration can burst from it. */
   onToggle: (origin: Element | null) => void
-  /** Dragging the checklist into order: the row's part (useDragReorder's itemProps) and its grip. */
+  /**
+   * Dragging the checklist into order: the row's part (useDragReorder's itemProps) and its grip, at the
+   * right — the check keeps the left edge, where a task's is.
+   */
   item?: ReorderItemProps
   grip?: ReactNode
 }) {
@@ -18,36 +25,33 @@ export function HabitToggleRow({ habit, done, onToggle, item, grip }: {
   return (
     <div
       {...item}
-      className={cn(
-        'group flex items-center rounded-control border border-line transition-colors duration-150',
-        done ? 'bg-surface-2/70' : 'bg-surface hover:bg-surface-2/40',
-      )}
+      // The list row every module shares: flat on the page, its edge darkening under the pointer.
+      className="group flex items-center rounded-panel border border-line bg-surface transition-colors duration-150 hover:border-line-strong"
     >
-      {grip}
       <button
         type="button"
+        role="checkbox"
+        aria-checked={done}
         onClick={() => onToggle(check.current)}
-        className={cn('flex min-w-0 flex-1 items-center gap-3 py-3 pr-4 text-left', grip ? 'pl-1.5' : 'pl-4')}
+        className={cn('flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3 pl-4 text-left', grip ? 'pr-2' : 'pr-4')}
       >
-        <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: habit.color }} />
-        <span className={cn('flex-1 text-sm font-medium', done && 'text-ink-soft line-through decoration-1')}>
-          {habit.name}
-        </span>
-        {habit.category && <span className="text-xs text-ink-soft/70">{habit.category}</span>}
         <span
           ref={check}
-          className={cn(
-            'flex size-6 shrink-0 items-center justify-center rounded-full border-2 transition-colors duration-150',
-          )}
+          className="flex size-6 shrink-0 items-center justify-center rounded-full border-2 transition-colors duration-150"
           style={
             done
               ? { backgroundColor: habit.color, borderColor: habit.color, color: '#fff' }
-              : { borderColor: 'var(--color-line-strong)' }
+              : { borderColor: habit.color }
           }
         >
           {done && <Check className="size-4" />}
         </span>
+        <span className={cn('min-w-0 flex-1 text-sm font-medium break-words', done && 'text-ink-soft')}>
+          {habit.name}
+        </span>
+        {habit.category && <span className="shrink-0 text-xs text-ink-faint">{habit.category}</span>}
       </button>
+      {grip}
     </div>
   )
 }

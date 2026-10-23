@@ -52,6 +52,19 @@ export const SCHEDULE_COLORS = ['#40767f', '#a8770e', '#41845a', '#3d6cb4', '#7a
 /** The built-in sleep category's fixed accent. */
 export const SLEEP_COLOR = '#5c6199'
 
+/** What a swatch is called (its label and tip in the colour picker). */
+export const SCHEDULE_COLOR_NAMES: Record<string, string> = {
+  '#40767f': 'Teal',
+  '#a8770e': 'Amber',
+  '#41845a': 'Green',
+  '#3d6cb4': 'Blue',
+  '#7a58b8': 'Purple',
+  '#bb5c52': 'Brick',
+  '#4f8f8b': 'Sea green',
+  '#8a6d4f': 'Walnut',
+  [SLEEP_COLOR]: 'Indigo',
+}
+
 type SeededCategory = Pick<ScheduleCategory, 'id' | 'name' | 'color' | 'system'>
 
 /**

@@ -2,36 +2,23 @@ import { Archive, ArchiveRestore, Check, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useDraftState } from '@/core/drafts/useDraft'
-import { Button, IconButton, Input, Panel, SectionHeader } from '@/design/components'
+import { Button, ColorSwatches, IconButton, Input, LoadingState, Panel } from '@/design/components'
 import { cn } from '@/design/cn'
+import { showToast } from '@/design/toasts'
 import { useScheduleService } from '../hooks/useSchedule'
-import { SCHEDULE_COLORS, type ScheduleCategory } from '../schema'
+import { SCHEDULE_COLORS, SCHEDULE_COLOR_NAMES, type ScheduleCategory } from '../schema'
 
-function ColorSwatches({ value, onChange }: { value: string; onChange: (color: string) => void }) {
-  return (
-    <span className="flex items-center gap-1" role="group" aria-label="Category color">
-      {SCHEDULE_COLORS.map((color) => (
-        <button
-          key={color}
-          type="button"
-          aria-label={`Color ${color}`}
-          className={cn(
-            'size-5 rounded-full transition-transform',
-            value === color ? 'ring-2 ring-ink ring-offset-1 ring-offset-surface' : 'hover:scale-110',
-          )}
-          style={{ backgroundColor: color }}
-          onClick={() => onChange(color)}
-        />
-      ))}
-    </span>
-  )
-}
+const palette = [...SCHEDULE_COLORS]
+const colorName = (color: string) => SCHEDULE_COLOR_NAMES[color.toLowerCase()] ?? 'This colour'
 
 function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onChanged: () => void }) {
   const service = useScheduleService()
   // A rename typed and not saved yet is kept, and comes back in the field.
   const [name, setName, clearName] = useDraftState(`schedule.category.${category.id}`, category.name)
   const isSleep = category.system === 'sleep'
+  // The palette opens from the row's colour, so the list stays a calm column of names.
+  const [picking, setPicking] = useState(false)
+  const swatchesId = `schedule-colours-${category.id}`
 
   async function saveName() {
     if (!name.trim() || name.trim() === category.name) {
@@ -44,8 +31,34 @@ function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onCh
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-3 py-2">
-      <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: category.color }} />
+    // Open, the swatches take a line of their own under the name; they close when focus leaves the row.
+    <div
+      className="flex flex-wrap items-center gap-x-2 gap-y-2 py-2"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setPicking(false)
+      }}
+    >
+      {category.archived ? (
+        <span className="flex size-8 shrink-0 items-center justify-center">
+          <span className="size-3.5 rounded-full" style={{ backgroundColor: category.color }} />
+        </span>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={picking}
+          aria-controls={swatchesId}
+          aria-label={`Colour of ${category.name}: ${colorName(category.color)}`}
+          data-tip={picking ? undefined : 'Change colour'}
+          data-tip-align="start"
+          onClick={() => setPicking((open) => !open)}
+          className={cn(
+            'flex size-8 shrink-0 items-center justify-center rounded-control transition-colors duration-150 hover:bg-surface-2 pointer-coarse:size-10',
+            picking && 'bg-surface-2',
+          )}
+        >
+          <span className="size-3.5 rounded-full" style={{ backgroundColor: category.color }} />
+        </button>
+      )}
       <Input
         value={name}
         onChange={(event) => setName(event.target.value)}
@@ -59,24 +72,20 @@ function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onCh
           }
         }}
         aria-label={`Rename ${category.name}`}
-        className="w-40"
+        className="min-w-0 flex-1 sm:w-40 sm:flex-none"
         disabled={category.archived}
       />
-      {!category.archived && (
-        <ColorSwatches
-          value={category.color}
-          onChange={async (color) => {
-            await service.updateCategory(category.id, { color })
-            onChanged()
-          }}
-        />
-      )}
-      <span className="flex-1" />
+      <span className="hidden flex-1 sm:block" />
       {isSleep ? (
-        <span className="text-xs text-ink-soft/70">Built in — sleep times paint this</span>
+        // A phone gives the note a line of its own, under the name.
+        <span className="text-xs text-ink-faint max-sm:order-last max-sm:w-full max-sm:pl-12">
+          Built in — sleep times paint this
+        </span>
       ) : category.archived ? (
         <IconButton
+          size="sm"
           label={`Restore ${category.name}`}
+          tipAlign="end"
           onClick={async () => {
             await service.restoreCategory(category.id)
             onChanged()
@@ -86,14 +95,40 @@ function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onCh
         </IconButton>
       ) : (
         <IconButton
+          size="sm"
           label={`Archive ${category.name}`}
+          tipAlign="end"
           onClick={async () => {
             await service.archiveCategory(category.id)
             onChanged()
+            showToast({
+              message: `Archived “${category.name}”`,
+              action: {
+                label: 'Undo',
+                run: async () => {
+                  await service.restoreCategory(category.id)
+                  onChanged()
+                },
+              },
+            })
           }}
         >
           <Archive className="size-4" />
         </IconButton>
+      )}
+      {picking && (
+        <div id={swatchesId} className="w-full pb-1 pl-10 pointer-coarse:pl-12">
+          <ColorSwatches
+            colors={palette}
+            value={category.color}
+            label={`Colour of ${category.name}`}
+            nameOf={colorName}
+            onChange={async (color) => {
+              await service.updateCategory(category.id, { color })
+              onChanged()
+            }}
+          />
+        </div>
       )}
     </div>
   )
@@ -104,13 +139,12 @@ export function ScheduleCategoriesView() {
   const service = useScheduleService()
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
-  const categories = useAsyncValue(() => service.listCategories(true), [service, version])
+  // Kept while a change reloads: the rows stay put, and so does the focused swatch.
+  const categories = useAsyncValue(() => service.listCategories(true), [service, version], { keepPrevious: true })
   const [newName, setNewName, clearNewName] = useDraftState('schedule.new-category', '')
   const [flash, setFlash] = useState(false)
 
-  if (!categories) {
-    return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
-  }
+  if (!categories) return <LoadingState />
 
   const active = categories.filter((category) => !category.archived)
   const archived = categories.filter((category) => category.archived)
@@ -128,13 +162,10 @@ export function ScheduleCategoriesView() {
   }
 
   return (
-    <div className="space-y-5">
-      <SectionHeader
-        title="Categories"
-        description="A few honest buckets beat many precise ones. Archived ones keep their history."
-      />
+    <div className="space-y-6">
+      {/* The tab names the page: it opens on the way to add one. */}
       <form
-        className="flex flex-wrap items-center gap-2"
+        className="flex items-center gap-2"
         onSubmit={(event) => {
           event.preventDefault()
           void add()
@@ -143,28 +174,32 @@ export function ScheduleCategoriesView() {
         <Input
           value={newName}
           onChange={(event) => setNewName(event.target.value)}
-          placeholder="New category (Gym, Uni, Reading…)"
+          placeholder="New category — Gym, Uni, Reading…"
           aria-label="New category name"
           autoComplete="off"
-          className="min-w-56 flex-1 sm:max-w-xs"
+          className="min-w-0 flex-1 sm:max-w-xs"
         />
-        <Button type="submit" variant="primary" disabled={!newName.trim()}>
+        <Button type="submit" variant="primary" disabled={!flash && !newName.trim()} done={flash}>
           {flash ? <Check className="size-4" /> : <Plus className="size-4" />}
           {flash ? 'Added' : 'Add'}
         </Button>
       </form>
-      <Panel className="divide-y divide-line/60 p-4 pt-2">
+      <Panel className="divide-y divide-line px-4 py-1">
         {active.map((category) => (
           <CategoryRow key={category.id} category={category} onChanged={refresh} />
         ))}
       </Panel>
       {archived.length > 0 && (
-        <Panel className="divide-y divide-line/60 p-4 pt-2 opacity-80">
-          <h3 className="pt-2 text-xs font-medium text-ink-soft">Archived</h3>
-          {archived.map((category) => (
-            <CategoryRow key={category.id} category={category} onChanged={refresh} />
-          ))}
-        </Panel>
+        <section aria-labelledby="schedule-archived" className="space-y-2">
+          <h2 id="schedule-archived" className="text-sm font-semibold text-ink">
+            Archived <span className="font-normal text-ink-faint">· their hours keep their colour</span>
+          </h2>
+          <Panel className="divide-y divide-line px-4 py-1">
+            {archived.map((category) => (
+              <CategoryRow key={category.id} category={category} onChanged={refresh} />
+            ))}
+          </Panel>
+        </section>
       )}
     </div>
   )

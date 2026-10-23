@@ -239,3 +239,23 @@ describe('trends', () => {
   })
 })
 
+describe('the widget', () => {
+  it("lists today's checklist in its order, each habit done or not, with the day's color", async () => {
+    const habits = service()
+    const run = await habits.createHabit({ name: 'Run' })
+    await habits.createHabit({ name: 'Read' })
+    const paused = await habits.createHabit({ name: 'Paused' })
+    await habits.updateHabit(paused.id, { active: false })
+    await habits.toggleHabit(run.id, todayKey())
+    await habits.setDayColor(todayKey(), 'green')
+
+    const overview = await habits.getWidgetOverview()
+    expect(overview).toMatchObject({ doneCount: 1, totalCount: 2, dayColor: 'green' })
+    expect(overview.habits.map(({ name, done }) => [name, done])).toEqual([
+      ['Run', true],
+      ['Read', false],
+    ])
+    expect(overview.habits[0]).toMatchObject({ id: run.id, color: run.color })
+  })
+})
+
