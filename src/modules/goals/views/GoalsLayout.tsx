@@ -1,27 +1,19 @@
 import { Check, Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
+import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { HOME_STATE } from '@/core/settings/DefaultViewRoute'
 import { useDraftState } from '@/core/drafts/useDraft'
 import { Button, Input, Tabs } from '@/design/components'
 import { comboAria, useShortcut } from '@/design/keyboard'
-import { useGoalsService } from '../hooks/useGoals'
+import { goalsChanged, useGoalsService } from '../hooks/useGoals'
 
 const tabs = [
-  { id: 'active', label: 'Active Goals', segment: '' },
+  { id: 'active', label: 'Active', segment: '' },
   { id: 'roadmaps', label: 'Roadmaps', segment: 'roadmaps' },
   { id: 'completed', label: 'Completed', segment: 'completed' },
   { id: 'archived', label: 'Archived', segment: 'archived' },
 ]
-
-export interface GoalsOutletContext {
-  createdAt: number
-}
-
-export function useGoalsOutletContext(): GoalsOutletContext {
-  return useOutletContext<GoalsOutletContext>()
-}
 
 /** Shared frame: quick goal creation + view tabs. */
 export function GoalsLayout() {
@@ -33,7 +25,6 @@ export function GoalsLayout() {
   const [title, setTitle, clearTitle] = useDraftState('goals.new', '')
   const [flash, setFlash] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(null)
-  const [createdAt, setCreatedAt] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   useShortcut('n', () => inputRef.current?.focus(), { label: 'New goal', scope: 'view' })
 
@@ -50,12 +41,12 @@ export function GoalsLayout() {
     setFlash(true)
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => setFlash(false), 1500)
-    setCreatedAt(Date.now())
+    goalsChanged()
     if (activeId !== 'active') navigate(base, { state: HOME_STATE })
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <form
         className="flex items-center gap-2"
         onSubmit={(event) => {
@@ -72,7 +63,7 @@ export function GoalsLayout() {
           aria-keyshortcuts={comboAria('n')}
           autoComplete="off"
         />
-        <Button type="submit" variant="primary" disabled={!title.trim()} className="shrink-0">
+        <Button type="submit" variant="primary" disabled={!flash && !title.trim()} done={flash} className="shrink-0">
           {flash ? <Check className="size-4" /> : <Plus className="size-4" />}
           {flash ? 'Created' : 'New goal'}
         </Button>
@@ -86,7 +77,7 @@ export function GoalsLayout() {
           navigate(tab?.segment ? `${base}/${tab.segment}` : base, { state: { home: !tab?.segment } })
         }}
       />
-      <Outlet context={{ createdAt } satisfies GoalsOutletContext} />
+      <Outlet />
     </div>
   )
 }

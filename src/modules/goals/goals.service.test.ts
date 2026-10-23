@@ -45,6 +45,15 @@ describe('goal management', () => {
     await goals.restoreGoal(goal.id)
     expect(await goals.listGoals('completed')).toHaveLength(1)
   })
+
+  it('undoing a reactivate puts back the day the goal was reached', async () => {
+    const goals = service()
+    const goal = await goals.createGoal({ title: 'Ship MyRoom' })
+    const reached = (await goals.setGoalStatus(goal.id, 'completed', '2026-01-02T10:00:00.000Z')).completedAt
+    expect(reached).toBe('2026-01-02T10:00:00.000Z')
+    expect((await goals.setGoalStatus(goal.id, 'active')).completedAt).toBeUndefined()
+    expect((await goals.setGoalStatus(goal.id, 'completed', reached)).completedAt).toBe(reached)
+  })
 })
 
 describe('milestones and roadmap order', () => {
