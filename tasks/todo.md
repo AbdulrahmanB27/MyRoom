@@ -933,6 +933,20 @@ Fixed; `npm run check:lock` before every tag.
   on join and again while following, cards reorder / Free / saved, the
   clock font, habit order on the checklist. Not verifiable here: a real
   second monitor, a real phone
+- [x] (0.1.13) One room, drawn well: the Study Loft (day, dusk, night on
+  one geometry; scripts/study-loft.mjs generates the SVGs byte for byte)
+  replaces the three presets; a room saved on a retired preset reads as
+  the loft with its own hotspots; all eight modules have a hotspot
+- [x] (0.1.13) A new room starts clear, on the glass dock
+  (firstRoomConfig); rooms that were ever saved keep what they had
+- [x] (0.1.13) UI overhaul from a four-lens audit (scratch findings, 135
+  items): a shared foundation (focus ring, three AA ink tiers, danger and
+  success apart from module accents, an 11px floor, real disabled/done
+  buttons, tabs and tooltips that never widen a phone page, Switch,
+  SettingRow, SegmentedControl, ColorSwatches, DetailToolbar, TitleField,
+  LoadingState, undo toasts), then every module, shell, Settings and the
+  room/clear mode on top of it; one sans face (Plus Jakarta Sans, bundled)
+  and no serif anywhere; tooltips on glass are glass
 
 ## Completed: Boot-time writes converge across surfaces (2026-10-08)
 
