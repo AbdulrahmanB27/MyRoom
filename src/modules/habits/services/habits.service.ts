@@ -3,7 +3,7 @@ import { addDays, todayKey } from '@/core/utils/dates'
 import { byManualOrder, reorderPlan } from '@/core/utils/manualOrder'
 import type { StorageInterface } from '@/core/types'
 import { createHabitsRepository } from '../storage/habits.repository'
-import { HABIT_COLORS, HABITS_COLLECTION, type DayColor, type DayLog, type Habit } from '../schema'
+import { DAY_COLOR_LABEL, HABIT_COLORS, HABITS_COLLECTION, type DayColor, type DayLog, type Habit } from '../schema'
 
 export interface DayOverview {
   date: string
@@ -73,11 +73,26 @@ function pct(done: number, total: number): number | undefined {
 const habitOrder = byManualOrder<Habit>((a, b) => a.createdAt.localeCompare(b.createdAt))
 
 /**
+ * Day logs leave the service with a colour this build knows, or none: an
+ * unknown one (a hand-edited import, a newer build's) would break every view
+ * that labels or tints it, so it reads as unset — as Calendar reads an
+ * unknown repeat rule as none.
+ */
+function knownColor(log: DayLog): DayLog {
+  const known = log.dayColor === undefined || Object.hasOwn(DAY_COLOR_LABEL, log.dayColor)
+  return known ? log : { ...log, dayColor: undefined }
+}
+
+/**
  * Habits business logic: binary-first logging, day overviews, calendar
  * months, trend summaries. Input light, output rich.
  */
 export function createHabitsService(storage: StorageInterface) {
   const repository = createHabitsRepository(storage)
+
+  async function dayLogsInRange(from: string, to: string): Promise<DayLog[]> {
+    return (await repository.listDayLogsInRange(from, to)).map(knownColor)
+  }
 
   /** Every list of habits — Today's checklist, Manage, the calendar, trends — is in this order. */
   async function listHabits(includeArchived = false): Promise<Habit[]> {
@@ -148,7 +163,7 @@ export function createHabitsService(storage: StorageInterface) {
       const [habits, entries, dayLog] = await Promise.all([
         activeHabits(),
         repository.listEntriesByDate(date),
-        repository.getDayLog(date),
+        repository.getDayLog(date).then((log) => log && knownColor(log)),
       ])
       const doneIds = new Set(entries.map((entry) => entry.habitId))
       const rows = habits.map((habit) => ({ habit, done: doneIds.has(habit.id) }))
@@ -164,6 +179,7 @@ export function createHabitsService(storage: StorageInterface) {
     /** Every day that carries a note, newest first — the notes timeline. */
     async listNotedDays(): Promise<DayLog[]> {
       return (await repository.listDayLogs())
+        .map(knownColor)
         .filter((log) => log.note?.trim())
         .sort((a, b) => b.date.localeCompare(a.date))
     },
@@ -182,7 +198,7 @@ export function createHabitsService(storage: StorageInterface) {
       const [habits, entries, logs] = await Promise.all([
         activeHabits(),
         repository.listEntriesInRange(first, last),
-        repository.listDayLogsInRange(first, last),
+        dayLogsInRange(first, last),
       ])
       const logByDate = new Map(logs.map((log) => [log.date, log]))
       const entriesByDate = new Map<string, Set<string>>()
@@ -213,7 +229,7 @@ export function createHabitsService(storage: StorageInterface) {
       const [habits, entries, logs] = await Promise.all([
         activeHabits(),
         repository.listEntriesInRange(key(1), key(daysInMonth)),
-        repository.listDayLogsInRange(key(1), key(daysInMonth)),
+        dayLogsInRange(key(1), key(daysInMonth)),
       ])
       const doneSet = new Set(entries.map((entry) => `${entry.habitId}|${entry.date}`))
       const colorByDate = new Map(logs.map((log) => [log.date, log.dayColor]))
@@ -257,7 +273,7 @@ export function createHabitsService(storage: StorageInterface) {
       const [habits, entries, logs] = await Promise.all([
         activeHabits(),
         repository.listEntriesInRange(start30, today),
-        repository.listDayLogsInRange(start30, today),
+        dayLogsInRange(start30, today),
       ])
       const total = habits.length
       const entriesByDate = new Map<string, Set<string>>()

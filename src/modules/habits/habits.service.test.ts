@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
 import { addDays, todayKey } from '@/core/utils/dates'
 import { createHabitsService } from './services/habits.service'
-import { HABITS_COLLECTION, type Habit } from './schema'
+import { DAY_LOGS_COLLECTION, HABITS_COLLECTION, type DayColor, type DayLog, type Habit } from './schema'
 
 function service() {
   return createHabitsService(createMemoryStorage())
@@ -155,6 +155,21 @@ describe('calendar month data', () => {
     expect(cell.dayColor).toBe('red')
     expect(cell.hasNote).toBe(true)
     expect(cells.length).toBe(new Date(year, month, 0).getDate())
+  })
+
+  it('reads a day colour it does not know (an imported one) as unset', async () => {
+    const storage = createMemoryStorage()
+    const habits = createHabitsService(storage)
+    const today = todayKey()
+    const [year, month] = today.split('-').map(Number)
+    await storage.store<DayLog>(DAY_LOGS_COLLECTION).create({ date: today, dayColor: 'blue' as DayColor, note: 'odd' })
+    const cell = (await habits.getMonthData(year, month - 1)).find((c) => c.date === today)!
+    expect(cell.dayColor).toBeUndefined()
+    expect(cell.hasNote).toBe(true)
+    const day = (await habits.getMonthProgress(year, month - 1)).dayColors[Number(today.slice(8)) - 1]
+    expect(day).toBeUndefined()
+    expect((await habits.getDayOverview(today)).dayLog?.dayColor).toBeUndefined()
+    expect((await habits.listNotedDays())[0].dayColor).toBeUndefined()
   })
 
   it('focused habit view marks that habit only', async () => {
