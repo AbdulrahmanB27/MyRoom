@@ -107,21 +107,27 @@ mouse-only. The shortcut list is still one click away — Settings →
 
 ## Setting up your room
 
-- The room opens with the **Study Loft** preset — one room drawn at
-  three hours (day, dusk, night) — with its hotspots already mapped.
-- Click the **pencil** (top-right, appears on hover) to edit: pick a
-  preset, or **Upload** your own wallpaper image, then drag directly on
-  the image to draw hotspot regions. Drag to move, corner handle to
-  resize, dropdown to choose what each hotspot opens (a module or the
-  widget dashboard). **Save room** persists everything locally.
-- The **eye** toggles the always-on faint outlines; without them,
+- A room no one has set up opens **clear**, on the glass dock (unless
+  the *Room style* property says otherwise). The **Study Loft** preset —
+  one room drawn at three hours (day, dusk, night), its hotspots already
+  mapped — is the editor's first dropdown away: *Illustrated room*.
+- Click the **pencil** (top-right, among the room's controls) to edit:
+  pick a preset, or **Upload** your own wallpaper image, then drag
+  directly on the image to draw hotspot regions. Click one to choose
+  what it opens (a module or the widget dashboard); drag to move, corner
+  handle to resize — or, once it has focus, the arrow keys move it
+  (Shift for bigger steps) and Alt with the arrows resizes it. **Save
+  room** persists everything locally.
+- The **eye** toggles the always-on outlines — one quiet line round each
+  object, its module's colour only while it is pointed at; without them,
   hotspots only reveal themselves on hover.
 - **Clear mode** (the editor's first dropdown, or Settings → Room →
   Background → Clear): no artwork — your desktop picture behind the
-  modules, as glass tiles, a dock or widget cards. Tiles start where the
-  room's hotspots are; drag them in the editor (arrow keys nudge a
-  focused one) and **Save room**. The room's own artwork and hotspots
-  are kept, so switching back restores it exactly.
+  modules, as glass tiles, a dock or widget cards, and every module
+  opens on glass too. Tiles start where the room's hotspots are; drag
+  them in the editor (arrow keys nudge a focused one) and **Save room**.
+  The room's own artwork and hotspots are kept, so switching back
+  restores it exactly.
 
 Note: uploading a custom image stores it inside the wallpaper's local
 database (as a data URL), so it survives restarts without touching your

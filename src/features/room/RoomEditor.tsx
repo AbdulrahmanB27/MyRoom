@@ -1,5 +1,5 @@
 import { ArrowUpDown, Check, Clock3, HelpCircle, ImagePlus, Monitor, RotateCcw, SunMoon, Trash2, X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { dayPhase, type DayPhase } from '@/core/theme/daylight'
 import { useWeOverrides } from '@/core/we/weOverrides'
 import { Button, Select, UnsavedNotice } from '@/design/components'
@@ -103,6 +103,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
   const [previewPhase, setPreviewPhase] = useState<DayPhase>(() => dayPhase())
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadTarget = useRef<'base' | DayPhase>('base')
+  const tipsId = useId()
 
   // The desktop app's wallpaper says which monitor this is: with each
   // screen its own cards, the editor arranges this screen's.
@@ -275,7 +276,9 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
       )}
 
       {/* Toolbar: as wide as its controls, centred, wrapping only at the
-          window's width — the look first, the actions together at the end. */}
+          window's width — the look first, the actions together at the end.
+          Over cards it centres left of where the room's controls float
+          (drawn there in the editor), so the two never overlap. */}
       <div
         ref={barRef}
         onPointerDown={handleBarDown}
@@ -283,6 +286,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
           'room-smoke absolute inset-x-0 z-10 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2',
           'rounded-panel border border-white/15 bg-black/60 px-3 py-2 backdrop-blur-sm',
           barAtBottom ? 'bottom-3' : 'top-3',
+          cardsLayout && !barAtBottom && 'right-48 pointer-coarse:right-56',
         )}
       >
         {/* Illustrated room or clear — and clear mode's layout and side. */}
@@ -415,7 +419,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
                       weatherLat: event.target.value === '' ? undefined : Number(event.target.value),
                     }))
                   }
-                  className="w-20 rounded-control border border-white/15 bg-black/35 px-2 py-1.5 text-xs text-room-ink placeholder:text-room-ink-soft focus:border-white/40 focus:outline-none"
+                  className="w-20 rounded-control border border-white/15 bg-black/35 px-2 py-1.5 text-xs text-room-ink placeholder:text-room-ink-soft focus:border-white/40"
                 />
                 <input
                   type="number"
@@ -429,7 +433,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
                       weatherLon: event.target.value === '' ? undefined : Number(event.target.value),
                     }))
                   }
-                  className="w-20 rounded-control border border-white/15 bg-black/35 px-2 py-1.5 text-xs text-room-ink placeholder:text-room-ink-soft focus:border-white/40 focus:outline-none"
+                  className="w-20 rounded-control border border-white/15 bg-black/35 px-2 py-1.5 text-xs text-room-ink placeholder:text-room-ink-soft focus:border-white/40"
                 />
               </span>
             )}
@@ -506,11 +510,13 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
             <span
               tabIndex={0}
               aria-label="Editor tips"
-              className="flex size-7 cursor-help items-center justify-center rounded-md text-room-ink-soft hover:bg-white/10 hover:text-room-ink focus:outline-none pointer-coarse:size-10"
+              aria-describedby={tipsId}
+              className="flex size-7 cursor-help items-center justify-center rounded-md text-room-ink-soft hover:bg-white/10 hover:text-room-ink pointer-coarse:size-10"
             >
               <HelpCircle className="size-4" />
             </span>
             <span
+              id={tipsId}
               className={cn(
                 'pointer-events-none absolute right-0 z-20 hidden w-64 rounded-md border border-white/15 bg-black/85 px-2.5 py-2 text-xs leading-relaxed text-room-ink backdrop-blur-sm group-focus-within:block group-hover:block',
                 barAtBottom ? 'bottom-full mb-2' : 'top-full mt-2',

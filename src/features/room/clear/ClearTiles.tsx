@@ -105,7 +105,8 @@ export function ClearTiles({ modules, positions, glows, showClock, onOpen, edit 
 
   function tileProps(target: string, label: string, digit: string) {
     const point = positions[target] ?? { x: 50, y: 50 }
-    const name = target === DASHBOARD_TARGET ? 'Dashboard' : `Open ${label}`
+    // The tip names the module and its key, as the dock's does.
+    const name = target === DASHBOARD_TARGET ? 'Dashboard' : label
     // The dot on a lit tile says why in words too.
     const today = glows[target] ? ` — ${GLOW_REASON}` : ''
     return edit

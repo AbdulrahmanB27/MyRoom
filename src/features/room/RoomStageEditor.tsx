@@ -334,8 +334,9 @@ export function RoomStageEditor({
             const hidden = !targets.some((shown) => shown.id === hotspot.target)
             const selected = hotspot.id === selectedId
             // The keyboard's focus ring, and the selection: white, the same for every module.
+            // (No outline-none here: it zeroes the outline style these rings draw with.)
             const ring = cn(
-              'outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white',
+              'focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white',
               selected && 'outline-2 outline-offset-2 outline-white/90',
             )
             if (hotspot.quad) {
