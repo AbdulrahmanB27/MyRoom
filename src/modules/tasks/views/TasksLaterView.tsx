@@ -1,5 +1,4 @@
 import { Sun } from 'lucide-react'
-import { SectionHeader } from '@/design/components'
 import { ListOrderSwitch } from '../components/ListOrderSwitch'
 import { MoveButton } from '../components/MoveButton'
 import { TaskList } from '../components/TaskList'
@@ -22,11 +21,11 @@ function LaterList({ order, onOrder }: { order: ListOrder; onOrder: (order: List
 
   return (
     <div className="space-y-4">
-      <SectionHeader
-        title="Later"
-        description={tasks === undefined || tasks.length === 0 ? undefined : `${tasks.length} waiting`}
-        actions={<ListOrderSwitch value={order} onChange={onOrder} natural="Soonest first" list="Later" />}
-      />
+      {/* The tab above already says Later: just the count and the order, no second title. */}
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-ink-soft">{tasks?.length ? `${tasks.length} waiting` : ''}</p>
+        <ListOrderSwitch value={order} onChange={onOrder} natural="Soonest first" list="Later" />
+      </div>
       <TaskList
         tasks={tasks}
         onChanged={refresh}

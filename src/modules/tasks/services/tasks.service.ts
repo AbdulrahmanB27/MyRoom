@@ -5,6 +5,7 @@ import { normalizeTags } from '@/core/utils/tags'
 import type { StorageInterface } from '@/core/types'
 import { createTasksRepository } from '../storage/tasks.repository'
 import { TASKS_COLLECTION, type Project, type Task, type TaskPriority, type TaskStatus } from '../schema'
+import type { ListOrder } from '../settings'
 
 export type TasksView = 'today' | 'later' | 'all' | 'completed' | 'archived'
 /** The two lists an open task can be on — always exactly one of them. */
@@ -38,6 +39,8 @@ export interface TasksWidgetOverview {
   later: number
   /** Tasks finished today, wherever they were (todayProgress). */
   doneToday: number
+  /** What's next: the first few on Today, in the order the Today tab shows them. */
+  next: { id: string; title: string; overdue: boolean }[]
 }
 
 /** Today's progress: tasks finished today against those plus what is still on Today. */
@@ -267,6 +270,7 @@ export function createTasksService(storage: StorageInterface) {
     },
     updateProject: repository.updateProject,
     archiveProject: (id: string) => repository.archiveProject(id, true),
+    restoreProject: (id: string) => repository.archiveProject(id, false),
 
     async projectSummaries(): Promise<ProjectSummary[]> {
       const [projects, tasks] = await Promise.all([repository.listProjects(false), repository.listTasks(false)])
@@ -286,10 +290,18 @@ export function createTasksService(storage: StorageInterface) {
       return [...new Set(tasks.flatMap((task) => task.tags))].sort()
     },
 
-    /** Counts by the same rule as the tabs, so the widget and Today never disagree. */
-    async getWidgetOverview(): Promise<TasksWidgetOverview> {
+    /**
+     * Counts by the same rule as the tabs, so the widget and Today never
+     * disagree — and the first `next` tasks on Today, in Today's `order`
+     * (its own, or My order: whichever the Today tab is set to).
+     */
+    async getWidgetOverview({
+      order = 'natural',
+      next = 3,
+    }: { order?: ListOrder; next?: number } = {}): Promise<TasksWidgetOverview> {
       const today = todayKey()
-      const overview: TasksWidgetOverview = { today: 0, overdue: 0, later: 0, doneToday: 0 }
+      const overview: TasksWidgetOverview = { today: 0, overdue: 0, later: 0, doneToday: 0, next: [] }
+      const onToday: Task[] = []
       for (const task of await repository.listTasks(true)) {
         // Work finished today stays today's, filed away or not.
         if (doneOn(task, today)) overview.doneToday += 1
@@ -298,8 +310,13 @@ export function createTasksService(storage: StorageInterface) {
         if (when === 'later') overview.later += 1
         if (when !== 'today') continue
         overview.today += 1
+        onToday.push(task)
         if (isOverdue(task, today)) overview.overdue += 1
       }
+      overview.next = onToday
+        .sort(order === 'manual' ? compare('manual') : todayOrder(today))
+        .slice(0, next)
+        .map((task) => ({ id: task.id, title: task.title, overdue: isOverdue(task, today) }))
       return overview
     },
 

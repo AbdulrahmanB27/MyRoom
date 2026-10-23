@@ -293,6 +293,17 @@ V1 requirements:
 - all core daily logging should be possible from this screen
 - should remain usable in under a minute
 
+> **As built (2026-10-22):** one header heads the day — the date, "2 of
+> 5 done" and a progress bar in the Habits accent, as Tasks' Today has —
+> and a past day's page (from the calendar or Notes) is the same editor
+> under a back link, with the Calendar tab lit. Each habit is the shared
+> list row with its check at the left, like a task's: a ring in the
+> habit's colour, filled when done; a done habit's name goes quiet
+> rather than struck out. The checklist's drag grip sits at the right
+> edge, so the checks line up with Tasks'. Green and red days are drawn in the success
+> and danger colours everywhere (how a day went is a status, not a
+> module's identity).
+
 ### 2. Calendar View
 
 Purpose:
@@ -320,6 +331,12 @@ V1 requirements:
 - should work well on desktop and mobile
 - must support filtering, not just raw display
 
+> **As built (2026-10-22):** the month is drawn like the Calendar
+> module's: the day's number at the top left, today in a filled circle
+> in the Habits accent, the day colour as a tint, completion as a thin
+> bar along the bottom and a note mark at the top right. Days still to
+> come are quieter and can't be opened.
+
 ### 3. Habits View
 
 Purpose:
@@ -341,13 +358,20 @@ Key actions:
 
 > **As built (2026-10-11):** habits are dragged into the person's own
 > order — by the grip on each row of the Habits list, and on the day
-> checklist (Today and any past day), where the grip stays quiet until
-> the row is pointed at. It is one order (`Habit.orderIndex`) that every
+> checklist (Today and any past day), where the grip (at the row's right
+> end) stays quiet until the row is pointed at. It is one order (`Habit.orderIndex`) that every
 > list follows: the checklist, the Habits list, the calendar's month
 > grid and Trends. Habits never dragged follow, oldest first, so a new
 > one lands last. The checklist leaves paused habits out, and they keep
 > their places; archived habits keep theirs too, so one restored comes
 > back where it was.
+>
+> **As built (2026-10-22):** the add form is one row from `sm` up (name,
+> category, the shared colour swatches, Add habit); on a phone the name
+> and its button (the icon there) share the first row, the category and
+> the colours each take one below. Each habit is the shared list row —
+> grip, colour dot, name with its category beside it, then Edit, Pause
+> and Archive at the right; archiving offers an Undo.
 
 V1 requirements:
 - habit setup should be simple
@@ -373,6 +397,13 @@ Key actions:
 V1 requirements:
 - useful summaries
 - no overbuilt analytics engine
+
+> **As built (2026-10-22):** six numbers on top (today, 7 and 30 days,
+> the perfect streak, green and red days), then one month panel headed
+> by its month and the switcher, holding the month's ring and bars, the
+> day-by-day grid (habit names pinned at the left; on a narrow screen it
+> scrolls today into view and fades where more days wait) and the
+> per-habit list.
 
 ### 5. Notes View
 
@@ -510,6 +541,11 @@ Suggested quick action:
 
 Widget click behavior:
 - open Habits Today view
+
+> **As built (2026-10-22):** the count, the day's colour ("Green day")
+> and every habit as a small pill — tinted in its colour with a check
+> when done, outlined when not — so what's left is named at a glance.
+> Sleep lives in the Schedule module, so no sleep summary here.
 
 This widget should work in:
 - room mode

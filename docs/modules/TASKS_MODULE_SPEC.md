@@ -330,7 +330,23 @@ The Tasks module should have these V1 views.
 > Later or anywhere) against those plus what is still on Today, as
 > "2 of 5 done today · 40%". The bar fills as the list empties; pulling a
 > task in from Later grows the day instead of shrinking it. The widget
-> shows the same bar.
+> shows the same bar. Since 2026-10-22 the count is the heading's own
+> line — "2 of 5 done · 1 overdue" (or "All 5 done") — with the bar and
+> its percentage under it, the one header Habits' Today has too; a day
+> ticked off empties to "All done for today". Later has no heading of
+> its own (the tab names it): just "4 waiting" and its order switch.
+>
+> **Cards (2026-10-22).** A task is the list row every module shares:
+> flat (no shadow), the edge darkening under the pointer, the title
+> (up to two lines) with its chips beside it from `sm` up and under it
+> on a phone. Overdue and Critical use the danger colour, never a
+> module's accent. The **Later** / **Today** move button shows on hover
+> or focus with a mouse and always on touch. Quick add is one row from
+> `sm` up; on a phone the field and its button (the icon there) keep the
+> first row and, once there are projects, the priority and project menus
+> share a second — never a field squeezed to a few letters. It confirms
+> with the button's done state. All's filters are a grid of full-width
+> menus on a phone.
 >
 > **My order (2026-10-11).** Today and Later each have a small switch
 > beside their heading: the list's own order ("Overdue first" on Today,
@@ -441,6 +457,11 @@ Purpose:
 ---
 
 ## Task Detail View
+
+> **As built (2026-10-22):** the detail page heads with the shared
+> `DetailToolbar` (back to Tasks, Archive or Restore, the draft notice
+> in flow, Save), the title is the shared `TitleField`, and Status is a
+> `SegmentedControl` (Today | Later | Done) tinted in the Tasks accent.
 
 Opening a task should show:
 
@@ -570,6 +591,14 @@ If reverted:
 - `completedAt` becomes null
 - status returns to previous logical state or `active`
 
+> **As built (2026-10-22):** ticking a task off shows a toast —
+> "“Call the plumber” done · Undo" — since the task leaves its list at
+> once and a near miss on the circle shouldn't cost a trip to Done. Undo
+> puts it back on the list it came from (a Later task stays on Later).
+> The complete circle keeps its small look but has a 32px hit area (44px
+> on touch). Archiving a project returns to the project list with the
+> same kind of Undo toast.
+
 ---
 
 ## Archive Behavior
@@ -634,6 +663,13 @@ The Tasks widget should show:
 - active high-priority tasks count
 - a short list of top tasks
 - quick add action
+
+> **As built (2026-10-22):** the widget shows the Today count, what
+> waits on Later and what is overdue (in the danger colour), Today's
+> progress bar, and under it the first three Today titles in the order
+> the Today tab is set to (`getWidgetOverview({ order })` → `next`), an
+> overdue one marked with a danger dot. No high-priority count and no
+> quick add of its own — the hub's quick add covers that.
 
 ### Room object
 

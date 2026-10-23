@@ -1,4 +1,5 @@
 import { Select } from '@/design/components'
+import { cn } from '@/design/cn'
 import { PRIORITY_LABELS, type TaskPriority } from '../schema'
 import type { Project } from '../schema'
 import type { TaskSort, TaskWhen } from '../services/tasks.service'
@@ -20,15 +21,21 @@ const sortLabels: Record<TaskSort, string> = {
   manual: 'My order',
 }
 
+const field = 'w-full min-w-0 sm:w-auto'
+
 export function TaskFilters({ projects, tags, value, onChange }: {
   projects: Project[]
   tags: string[]
   value: TaskFilterValue
   onChange: (value: TaskFilterValue) => void
 }) {
+  // On a phone a tidy grid of full-width menus, two to a row (the sort takes a whole row when it is left
+  // over); from sm up one row, the sort at the right.
+  const count = 3 + (projects.length > 0 ? 1 : 0) + (tags.length > 0 ? 1 : 0)
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
       <Select
+        className={field}
         aria-label="Filter by list"
         value={value.when}
         onChange={(event) => onChange({ ...value, when: event.target.value as TaskFilterValue['when'] })}
@@ -38,6 +45,7 @@ export function TaskFilters({ projects, tags, value, onChange }: {
         <option value="later">Later</option>
       </Select>
       <Select
+        className={field}
         aria-label="Filter by priority"
         value={value.priority}
         onChange={(event) => onChange({ ...value, priority: Number(event.target.value) as TaskFilterValue['priority'] })}
@@ -51,6 +59,7 @@ export function TaskFilters({ projects, tags, value, onChange }: {
       </Select>
       {projects.length > 0 && (
         <Select
+          className={field}
           aria-label="Filter by project"
           value={value.projectId}
           onChange={(event) => onChange({ ...value, projectId: event.target.value })}
@@ -65,6 +74,7 @@ export function TaskFilters({ projects, tags, value, onChange }: {
       )}
       {tags.length > 0 && (
         <Select
+          className={field}
           aria-label="Filter by tag"
           value={value.tag}
           onChange={(event) => onChange({ ...value, tag: event.target.value })}
@@ -81,7 +91,7 @@ export function TaskFilters({ projects, tags, value, onChange }: {
         aria-label="Sort tasks"
         value={value.sort}
         onChange={(event) => onChange({ ...value, sort: event.target.value as TaskSort })}
-        className="ml-auto"
+        className={cn(field, 'sm:ml-auto', count % 2 === 1 && 'col-span-2')}
       >
         {Object.entries(sortLabels).map(([sort, label]) => (
           <option key={sort} value={sort}>

@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { useModuleSettings } from '@/core/settings/useModuleSettings'
-import { IconButton, Select } from '@/design/components'
+import { IconButton, LoadingState, Select } from '@/design/components'
 import { CalendarGrid } from '../components/CalendarGrid'
 import { useHabitsService } from '../hooks/useHabitsService'
 import { habitsSettingsDefaults, type HabitsSettings } from '../settings'
@@ -22,9 +22,11 @@ export function HabitsCalendarView() {
 
   const habits = useAsyncValue(() => service.listHabits(), [service]) ?? []
   const prefs = useModuleSettings<HabitsSettings>('habits', habitsSettingsDefaults)
+  // The month in view stays up while the next one loads: switching never blinks the grid out.
   const cells = useAsyncValue(
     () => service.getMonthData(year, month, habitId || undefined),
     [service, year, month, habitId],
+    { keepPrevious: true },
   )
 
   function shiftMonth(delta: number) {
@@ -42,7 +44,7 @@ export function HabitsCalendarView() {
           <IconButton label="Previous month" onClick={() => shiftMonth(-1)}>
             <ChevronLeft className="size-4" />
           </IconButton>
-          <span className="min-w-40 text-center text-sm font-semibold">{label}</span>
+          <span className="min-w-32 text-center text-sm font-semibold sm:min-w-40">{label}</span>
           <IconButton label="Next month" onClick={() => shiftMonth(1)}>
             <ChevronRight className="size-4" />
           </IconButton>
@@ -59,7 +61,7 @@ export function HabitsCalendarView() {
         )}
       </div>
       {cells === undefined ? (
-        <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
+        <LoadingState />
       ) : (
         <CalendarGrid
           cells={cells}
@@ -68,9 +70,8 @@ export function HabitsCalendarView() {
           onSelectDay={(date) => navigate(`${base}/day/${date}`)}
         />
       )}
-      <p className="text-xs text-ink-soft/70">
-        Day color fills the cell, the bar shows habit completion, and the corner marker means a note exists. Click any
-        past day to review or edit it.
+      <p className="text-xs text-ink-faint">
+        The tint is how the day went, the bar how many habits got done, the corner mark a note. Pick a day to review it.
       </p>
     </div>
   )
