@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
 import { createSettingsService } from '@/core/settings/settingsService'
+import { runBootMigrations } from '@/core/storage/migrations'
 import { defaultRoomConfig, firstRoomConfig } from './presets'
 import { createRoomConfigService } from './roomConfig'
+import { loadRoomConfig } from './roomConfigStore'
 
 const service = (storage = createMemoryStorage()) => createRoomConfigService(storage, defaultRoomConfig, firstRoomConfig)
 
@@ -28,5 +30,36 @@ describe('room config', () => {
     expect(room.background).toBe('clear')
     expect(room.clearLayout).toBe('dock')
     expect(room.showHints).toBe(false)
+  })
+})
+
+// Flags as an older dataset carries them: it booted before the room could start clear.
+const EARLIER_FLAGS = { sleepToSchedule: true, foldScheduleSeedCopies: true, foldSettingsCopies: true }
+
+describe('the room a dataset opens on after the boot migrations', () => {
+  it('opens a new install on the clear dock', async () => {
+    const storage = createMemoryStorage()
+    const room = await loadRoomConfig(storage)
+    expect(room.background).toBe('clear')
+    expect(room.clearLayout).toBe('dock')
+    expect(await createSettingsService(storage).getScoped('room', {})).toEqual({})
+  })
+
+  it('keeps an older dataset that never saved its room on the illustrated room', async () => {
+    const storage = createMemoryStorage()
+    await createSettingsService(storage).updateScoped('migrations', EARLIER_FLAGS)
+    const room = await loadRoomConfig(storage)
+    expect(room.background).toBe('room')
+    expect(room.hotspots).toEqual(defaultRoomConfig.hotspots)
+  })
+
+  it('leaves a room an older dataset saved as it was', async () => {
+    const storage = createMemoryStorage()
+    const settings = createSettingsService(storage)
+    await settings.updateScoped('migrations', EARLIER_FLAGS)
+    await settings.updateScoped('room', { showHints: false })
+    await runBootMigrations(storage)
+    expect(await settings.getScoped('room', {})).toEqual({ showHints: false })
+    expect((await loadRoomConfig(storage)).background).toBeUndefined()
   })
 })

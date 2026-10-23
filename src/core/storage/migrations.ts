@@ -175,11 +175,32 @@ async function foldSettingsCopies(storage: StorageInterface): Promise<void> {
   }
 }
 
+const ROOM_SCOPE = 'room'
+
+/**
+ * Since 2026-10-22 a room no one has saved opens clear, on the glass dock
+ * (firstRoomConfig in features/room/presets) — the owner's call for a new
+ * install only. A dataset that booted before (it had flags here already)
+ * and never saved its room has shown the illustrated room all along:
+ * record that, so the upgrade leaves it where it was. A brand-new dataset
+ * has no flags yet, so its room stays unsaved and opens clear.
+ */
+async function keepIllustratedRoom(storage: StorageInterface, earlier: Record<string, unknown>): Promise<void> {
+  if (Object.keys(earlier).length === 0) return
+  const settings = createSettingsService(storage)
+  if (Object.keys(await settings.getScoped(ROOM_SCOPE, {})).length > 0) return
+  await settings.updateScoped(ROOM_SCOPE, { background: 'room' })
+}
+
+/** `earlier` is the 'migrations' scope as this boot found it — empty on a dataset never booted. */
+type Migration = (storage: StorageInterface, earlier: Record<string, unknown>) => Promise<void>
+
 /** In order; the key is the flag in the 'migrations' scope. */
-const MIGRATIONS: [key: string, migrate: (storage: StorageInterface) => Promise<void>][] = [
+const MIGRATIONS: [key: string, migrate: Migration][] = [
   ['sleepToSchedule', migrateSleepToSchedule],
   ['foldScheduleSeedCopies', foldScheduleSeedCopies],
   ['foldSettingsCopies', foldSettingsCopies],
+  ['keepIllustratedRoom', keepIllustratedRoom],
 ]
 
 async function runPending(storage: StorageInterface): Promise<void> {
@@ -189,7 +210,7 @@ async function runPending(storage: StorageInterface): Promise<void> {
   try {
     for (const [key, migrate] of MIGRATIONS) {
       if (done[key] === true) continue
-      await migrate(storage)
+      await migrate(storage, done)
       ran[key] = true
     }
   } finally {

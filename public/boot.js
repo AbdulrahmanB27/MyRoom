@@ -16,8 +16,10 @@ try {
 //    — on the desktop app's wallpaper layer a dark first frame would flash
 //    over the real desktop. The room replaces the mark once its config is
 //    in (src/features/room/clear/useClearBackdrop.ts); the room route only.
-//    No mark at all is a first boot, and a new room starts clear too
-//    (firstRoomConfig in src/features/room/presets.ts).
+//    No mark at all is most likely a first boot, and a new install's room
+//    starts clear too (firstRoomConfig in src/features/room/presets.ts); an
+//    older install with no mark that kept its illustrated room starts
+//    see-through once, until the room sets the mark.
 try {
   const background = localStorage.getItem('myroom-room-background')
   if ((background === 'clear' || background === null) && /^#\/room(\/|$)/.test(location.hash)) {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { defaultRoomConfig, firstRoomConfig, withCurrentPreset } from './presets'
 import { createRoomConfigService, type RoomConfig } from './roomConfig'
+import { runBootMigrations } from '@/core/storage/migrations'
 import type { StorageInterface } from '@/core/types'
 
 /**
@@ -26,8 +27,25 @@ let writes = 0
 
 const service = (storage: StorageInterface) => createRoomConfigService(storage, defaultRoomConfig, firstRoomConfig)
 
+// The first read waits for the boot migrations: one of them decides what a
+// room never saved shows (keepIllustratedRoom), and a read before it would
+// open an older dataset's room clear. Once they have run, reads go straight on.
+const migrated = new WeakSet<StorageInterface>()
+async function afterMigrations(storage: StorageInterface): Promise<void> {
+  if (migrated.has(storage)) return
+  try {
+    await runBootMigrations(storage)
+    migrated.add(storage)
+  } catch {
+    // Logged at boot (useBootMigrations). The room still loads; the next read tries them again.
+  }
+}
+
 // A room saved on a preset that has since been retired reads as today's.
-const read = async (storage: StorageInterface) => withCurrentPreset(await service(storage).load())
+const read = async (storage: StorageInterface) => {
+  await afterMigrations(storage)
+  return withCurrentPreset(await service(storage).load())
+}
 
 export async function loadRoomConfig(storage: StorageInterface): Promise<RoomConfig> {
   const startedAt = writes

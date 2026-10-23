@@ -108,7 +108,9 @@ export const defaultRoomConfig: RoomConfig = {
  * A room no one has set up yet: clear, the glass dock over the desktop's
  * own picture (the owner's call for a fresh install, 2026-10-22). A room
  * that has been saved at all keeps `defaultRoomConfig` under its own
- * fields — unset `background` there still means the illustrated room.
+ * fields — unset `background` there still means the illustrated room. An
+ * older dataset that never saved its room is given one at boot that says
+ * illustrated (keepIllustratedRoom in src/core/storage/migrations.ts).
  */
 export const firstRoomConfig: RoomConfig = { ...defaultRoomConfig, background: 'clear', clearLayout: 'dock' }
 

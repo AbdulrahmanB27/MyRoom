@@ -150,12 +150,18 @@ describe('folding copies left by racing seeds (pre 2026-10-08)', () => {
     await runBootMigrations(storage)
 
     const left = await records.list()
-    expect(left.map((record) => record.scope).sort()).toEqual(['app', 'migrations'])
+    // 'room' too: an older dataset that never saved its room keeps the illustrated one (keepIllustratedRoom).
+    expect(left.map((record) => record.scope).sort()).toEqual(['app', 'migrations', 'room'])
     expect(left.find((record) => record.scope === 'app')?.id).toBe(app.id)
     expect(await createSettingsService(storage).getAppSettings()).toEqual(before)
     // The surviving marker carries every flag, so the next boot skips all of it.
     const done = await createSettingsService(storage).getScoped('migrations', {})
-    expect(done).toEqual({ sleepToSchedule: true, foldScheduleSeedCopies: true, foldSettingsCopies: true })
+    expect(done).toEqual({
+      sleepToSchedule: true,
+      foldScheduleSeedCopies: true,
+      foldSettingsCopies: true,
+      keepIllustratedRoom: true,
+    })
   })
 
   it('changes nothing when it runs again (the marker lost, or another surface)', async () => {
