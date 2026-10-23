@@ -39,8 +39,10 @@ function hoursBetween(a: number, b: number): number[] {
  *
  * - A mouse paints from the press; a drag fills every hour it crosses, however
  *   fast it moves (pointer events arrive ~16ms apart and skip rows).
- * - A finger scrolls the page as usual. A tap paints one hour; a press held a
- *   moment without moving starts a stroke, and the page holds still for it.
+ * - A finger scrolls the page as usual. A tap paints one hour (on the click the
+ *   browser sends for it, so the touch that stops a fling paints nothing); a
+ *   press held a moment without moving starts a stroke, and the page holds
+ *   still for it.
  * - The keyboard: each hour is a button in one Tab stop. ↑/↓ (Home/End) move,
  *   Shift extends a range, Enter or Space paints it, Escape lets go.
  *
@@ -88,6 +90,8 @@ export function HourPaintColumn({
   const painting = useRef(false)
   const lastHour = useRef<number | null>(null)
   const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number; hour: number } | null>(null)
+  // A finger lifted before the hold: the hour it would paint, if the browser calls it a tap (its click).
+  const tapHour = useRef<number | null>(null)
   // The keyboard's place: the one cell in the Tab order, and where a Shift range began.
   const [active, setActive] = useState(() => nowHour ?? 8)
   const [anchor, setAnchor] = useState<number | null>(null)
@@ -156,6 +160,7 @@ export function HourPaintColumn({
     const hour = hourAt(event.clientY)
     setActive(hour)
     setAnchor(null)
+    tapHour.current = null
     if (event.pointerType === 'mouse') {
       event.preventDefault()
       columnRef.current?.setPointerCapture(event.pointerId)
@@ -186,11 +191,11 @@ export function HourPaintColumn({
 
   function handleUp() {
     if (hold.current) {
-      // Lifted before the hold: a tap, which paints its one hour.
-      const { hour } = hold.current
+      // Lifted before the hold: maybe a tap, which paints its one hour — from
+      // the click that follows. A touch that stopped a fling, or turned into a
+      // scroll, lifts the same way, and the browser sends no click for it.
+      tapHour.current = hold.current.hour
       cancelHold()
-      show(new Set([hour]))
-      commit([hour])
       return
     }
     if (painting.current) commit(pendingRef.current ?? [])
@@ -198,6 +203,7 @@ export function HourPaintColumn({
 
   function handleCancel() {
     // The browser took the touch for a scroll (or the pointer went away): nothing lands.
+    tapHour.current = null
     cancelHold()
     painting.current = false
     lastHour.current = null
@@ -243,9 +249,17 @@ export function HourPaintColumn({
   }
 
   function handleClick(event: ReactMouseEvent, hour: number) {
-    // A pointer's press already painted (above). A click with no pointer behind
-    // it is Enter or Space, or a screen reader's activation.
-    if (event.detail !== 0) return
+    if (event.detail !== 0) {
+      // A finger's tap paints here; a mouse's press already painted (above).
+      const tapped = tapHour.current
+      tapHour.current = null
+      if (tapped !== null) {
+        show(new Set([tapped]))
+        commit([tapped])
+      }
+      return
+    }
+    // A click with no pointer behind it is Enter or Space, or a screen reader's activation.
     const hours = anchor === null ? [hour] : hoursBetween(anchor, hour)
     setAnchor(null)
     show(new Set(hours))
