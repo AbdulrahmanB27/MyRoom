@@ -25,6 +25,7 @@ export interface QuickCaptureInput {
 
 export interface IdeasOverview {
   inboxCount: number
+  /** Ideas whose status is Active — the inbox is counted on its own. */
   activeCount: number
   latestTitle?: string
 }
@@ -122,10 +123,11 @@ export function createIdeasService(storage: StorageInterface) {
       return repository.updateIdea(id, clean)
     },
 
-    async setStatus(id: string, status: IdeaStatus): Promise<Idea> {
+    /** `completedAt` hands an undone reopen its original completion date back. */
+    async setStatus(id: string, status: IdeaStatus, completedAt?: string): Promise<Idea> {
       return repository.updateIdea(id, {
         status,
-        completedAt: status === 'completed' ? new Date().toISOString() : undefined,
+        completedAt: status === 'completed' ? (completedAt ?? new Date().toISOString()) : undefined,
       })
     },
 
@@ -170,11 +172,11 @@ export function createIdeasService(storage: StorageInterface) {
 
     async getOverview(): Promise<IdeasOverview> {
       const ideas = await repository.listIdeas(false)
-      const active = ideas.filter((idea) => idea.status !== 'completed')
-      const latest = [...active].sort(compare('newest'))[0]
+      const open = ideas.filter((idea) => idea.status !== 'completed')
+      const latest = [...open].sort(compare('newest'))[0]
       return {
-        inboxCount: active.filter((idea) => idea.status === 'inbox').length,
-        activeCount: active.length,
+        inboxCount: open.filter((idea) => idea.status === 'inbox').length,
+        activeCount: open.filter((idea) => idea.status === 'active').length,
         latestTitle: latest?.title,
       }
     },

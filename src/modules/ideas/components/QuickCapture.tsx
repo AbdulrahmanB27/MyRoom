@@ -44,12 +44,13 @@ export function QuickCapture({ onCaptured }: { onCaptured: () => void }) {
         ref={inputRef}
         value={text}
         onChange={(event) => setText(event.target.value)}
-        placeholder="Capture an idea — organize it later"
+        placeholder="Capture an idea"
         aria-label="Capture an idea"
         aria-keyshortcuts={comboAria('n')}
         autoComplete="off"
       />
-      <Button type="submit" variant="primary" disabled={!text.trim()} className="shrink-0">
+      {/* Done is no disabled button: the field has just been cleared, but this is a success. */}
+      <Button type="submit" variant="primary" disabled={!flash && !text.trim()} done={flash} className="shrink-0">
         {flash ? <Check className="size-4" /> : <Plus className="size-4" />}
         {flash ? 'Captured' : 'Capture'}
       </Button>

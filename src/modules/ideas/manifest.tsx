@@ -29,9 +29,9 @@ export const ideasManifest: ModuleManifest = {
   collections: [IDEAS_COLLECTION, IDEA_COLLECTIONS_COLLECTION],
   navItems: [
     { id: 'inbox', label: 'Inbox', path: '' },
-    { id: 'all', label: 'All Ideas', path: 'all' },
+    { id: 'all', label: 'All', path: 'all' },
     { id: 'collections', label: 'Collections', path: 'collections' },
-    { id: 'favorites', label: 'Favorites', path: 'favorites' },
+    { id: 'favorites', label: 'Starred', path: 'favorites' },
     { id: 'completed', label: 'Completed', path: 'completed' },
     { id: 'archived', label: 'Archived', path: 'archived' },
   ],

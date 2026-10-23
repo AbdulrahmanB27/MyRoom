@@ -41,7 +41,7 @@ V1 must include:
 - search
 - archive
 - complete
-- pin or favorite
+- star (pin) the ideas that matter most
 - export and import
 - prompt-copy helpers for idea branching
 - widget support in room and simple dashboard modes
@@ -214,7 +214,8 @@ Useful for project-like clusters such as:
 - portfolio
 
 #### `pinned`
-Allows high-priority or favorite ideas to remain surfaced.
+Allows high-priority or favorite ideas to remain surfaced. The UI calls this **starring** (Star / Starred,
+a star icon) — "Pin" belongs to Quotes, where it pins a quote to the board. The field keeps its name.
 
 ## Supporting Entity
 
@@ -276,8 +277,8 @@ Content:
 - quick filters for unorganized ideas
 - fast access to edit and categorize
 
-### 2. All Ideas
-Master list of active ideas.
+### 2. All
+Master list of active ideas (the tab is labelled "All"; the module name already says Ideas).
 
 Purpose:
 - broad browsing
@@ -291,8 +292,9 @@ Purpose:
 - cluster ideas by broader initiative
 - help the user revisit grouped concepts
 
-### 4. Favorites
-Pinned or high-value ideas.
+### 4. Starred
+Starred (pinned) or high-value ideas. The view keeps its old `favorites` id and path, so links and
+the "Opens on" setting keep working.
 
 Purpose:
 - surface best or most relevant ideas quickly
@@ -316,29 +318,43 @@ Use the standard module navigation structure from `docs/NAVIGATION_MODEL.md`.
 Suggested view order:
 
 - Inbox
-- All Ideas
+- All
 - Collections
-- Favorites
+- Starred
 - Completed
 - Archived
 
 ## View Behavior
 
+Every list draws an idea as the same flat row (hairline border, no shadow, a border that firms up on
+hover): the title wraps to two lines rather than clipping, a short excerpt under it, and the date beside
+the title when there are no chips (category, tags, status) to share a line with. Row actions are small
+icon buttons at the right; the star is lit in the Ideas accent when on. A list keeps its rows on screen
+while it reloads (after a search keystroke or an action), so it never blinks to "Loading".
+
+Any action that takes an idea off the list on screen (activate, archive, restore, reopen, unstar)
+shows a toast with **Undo**.
+
 ### Inbox behavior
-- optimized for quick triage
+- optimized for quick triage: each row has an **Activate** button and an **Archive** icon button,
+  both with Undo
 - supports bulk category or tag assignment later if implemented
 - shows newest entries prominently
 
-### All Ideas behavior
-- supports sorting by newest, oldest, recently updated, pinned
-- supports filters for category, tag, status, collection
+### All behavior
+- search, with the sort menu at the end of the search row (newest, oldest, recently updated, starred
+  first)
+- category and tag filters on a row under it, drawn only when the library has categories or tags
+- a search that finds nothing offers "Clear search and filters"; an empty library is just its empty
+  state, with no search row
+- status badges for Active, Completed and Archived — Inbox, where every idea starts, gets none
 
 ### Collections behavior
-- shows collections as cards or grouped sections
-- clicking a collection opens its ideas
+- shows collections as rows with their idea count; a quiet "New collection" row follows them
+- clicking a collection opens its ideas under a "Collections › name" breadcrumb
 
-### Favorites behavior
-- only pinned ideas shown
+### Starred behavior
+- only starred ideas shown; unstarring one here offers Undo
 
 ### Completed behavior
 - read-focused historical list with optional restore
@@ -376,7 +392,7 @@ User actions:
 - add details
 - add category and tags
 - assign collection
-- pin if important
+- star if important
 - change status
 
 ### Flow 3: Organize and Filter
@@ -398,6 +414,7 @@ Rules:
 - completing and archiving are different actions
 - completed means the idea was meaningfully resolved or realized
 - archived means hidden from active use but preserved
+- archiving from the detail page goes back to the list (the idea has left it) and shows a toast with Undo
 
 ### Flow 5: Copy Prompt Helper
 Purpose:
@@ -407,6 +424,9 @@ Rules:
 - prompts are copied, not executed in-app in V1
 - prompt helpers should pull in idea content automatically
 - prompt helpers should be easy to access from idea detail
+- one click on a helper chip copies its prompt at once; the chip reads "Copied" for a moment
+- the prompt text itself waits behind a collapsed "Show the prompt" disclosure, which opens by itself
+  when the clipboard can't be reached so the prompt can be copied by hand
 
 ## Prompt Helper System
 
@@ -480,9 +500,9 @@ Show the current state of the user's idea system at a glance and provide instant
 File cabinet
 
 ### Suggested simple dashboard widget content
-- active idea count
+- inbox count, then the count of ideas whose status is Active ("5 in inbox · 2 active"; the active
+  part is left out at 0)
 - latest captured idea title
-- pinned idea count or inbox count
 - quick add action
 
 ### Suggested room preview behavior
@@ -556,10 +576,22 @@ A full idea detail screen or panel should include:
 - tags
 - collection selector
 - status control
-- pin toggle
+- star toggle
 - timestamps
 - prompt helper actions
 - archive and complete actions
+
+As built, it reads as a page rather than a stack of form boxes:
+
+- the shared detail toolbar: back to Ideas, Star and Archive (or Restore) — icon-only on a phone so
+  Save stays on screen — the draft notice in flow, and Save as the one primary action
+- the title as a large field that grows with the text (never clipped), then the quick note as a quiet,
+  borderless line and the details textarea, each under the same small label
+- under a divider, the metadata as ordinary boxed fields: category, collection, tags, and the status as
+  a segmented control (Inbox / Active / Completed) in the Ideas accent, captioned that it changes right
+  away (it doesn't wait for Save)
+- the dates ("Captured … · Updated …") close the panel
+- prompt helpers and linked items follow as their own panels
 
 Optional later:
 - related items panel through cross-links
@@ -572,17 +604,19 @@ Optional later:
 Message direction:
 Capture your first idea. Organize it later.
 
-### All Ideas empty state
+### All empty state
 Message direction:
 Your idea library will show up here as you start saving thoughts.
+
+A search or filter that finds nothing says so ("No ideas match") and offers "Clear search and filters".
 
 ### Collections empty state
 Message direction:
 Group related ideas into collections when you need broader structure.
 
-### Favorites empty state
+### Starred empty state
 Message direction:
-Pin your most valuable ideas to keep them visible.
+No starred ideas — star your most valuable ideas to keep them here.
 
 ### Completed empty state
 Message direction:
@@ -598,14 +632,14 @@ Archived ideas stay preserved without cluttering your active views.
 - newest first
 - oldest first
 - recently updated
-- pinned first
+- starred first
 
 ### Suggested V1 filters
 - category
 - tag
 - status
 - collection
-- pinned only
+- starred only (the Starred view)
 
 Do not overload V1 with too many advanced filter rules.
 
@@ -702,7 +736,7 @@ Should own:
 - creation rules
 - update rules
 - status transitions
-- pinning
+- starring (the `pinned` field)
 - prompt generation
 - filter orchestration if needed
 
@@ -747,7 +781,7 @@ Build Inbox, All Ideas, and Detail views.
 Add quick add, tags, category, and status actions.
 
 ### Step 5
-Add search, Favorites, Completed, and Archived views.
+Add search, Starred, Completed, and Archived views.
 
 ### Step 6
 Add collections support.

@@ -1,5 +1,5 @@
-import { Archive, ArchiveRestore, ArrowLeft, Check, Star } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Archive, ArchiveRestore, Check, Star } from 'lucide-react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
@@ -7,19 +7,46 @@ import { LinkedItemsPanel } from '@/core/links/LinkedItemsPanel'
 import { useModuleSettings } from '@/core/settings/useModuleSettings'
 import { formatDate } from '@/core/utils/formatDate'
 import { useDraftedForm } from '@/core/drafts/useDraft'
-import { Button, DraftNotice, Input, Panel, Select, TagInput, Textarea } from '@/design/components'
+import {
+  Button,
+  DetailToolbar,
+  DraftNotice,
+  Input,
+  LoadingState,
+  Panel,
+  SegmentedControl,
+  Select,
+  TagInput,
+  Textarea,
+  TitleField,
+  type SegmentedOption,
+} from '@/design/components'
+import { fieldFocus } from '@/design/components/field'
 import { cn } from '@/design/cn'
 import { useUnsavedEscape } from '@/design/keyboard'
+import { showToast } from '@/design/toasts'
 import { PromptHelperPanel } from '../components/PromptHelperPanel'
-import { useIdeasService } from '../hooks/useIdeas'
+import { ideasChanged, useIdeasService } from '../hooks/useIdeas'
 import { ideasSettingsDefaults } from '../settings'
+import { toastTitle } from '../utils/toastTitle'
 import type { IdeaStatus } from '../schema'
 
-const statusOptions: { value: IdeaStatus; label: string }[] = [
+const statusOptions: SegmentedOption<IdeaStatus>[] = [
   { value: 'inbox', label: 'Inbox' },
   { value: 'active', label: 'Active' },
   { value: 'completed', label: 'Completed' },
 ]
+
+// Every field's label: small, the same everywhere on the page.
+const labelClass = 'mb-1 block text-xs font-medium text-ink-soft'
+
+// The quick note reads as the idea's subtitle, not a form box: no border until
+// hovered or focused, bleeding 8px each side so its text lines up with the page.
+const quietField = cn(
+  '-mx-2 block w-[calc(100%+1rem)] rounded-control border border-transparent bg-transparent px-2 py-1.5',
+  'text-base text-ink placeholder:text-ink-faint transition-[border-color,box-shadow] duration-150 hover:border-line',
+  fieldFocus,
+)
 
 interface Draft {
   title: string
@@ -37,6 +64,8 @@ export function IdeaDetailView() {
   const base = useModuleBasePath('ideas')
   const service = useIdeasService()
   const prefs = useModuleSettings('ideas', ideasSettingsDefaults)
+  const ids = useId()
+  const noteRef = useRef<HTMLInputElement>(null)
 
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
@@ -91,9 +120,7 @@ export function IdeaDetailView() {
   useUnsavedEscape({ dirty, kept: true, onLeave: () => navigate(base), onSave: () => void save() })
 
   // Loading — and for the moment between the record arriving and its form filling in.
-  if (idea === undefined || (idea && !draft)) {
-    return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
-  }
+  if (idea === undefined || (idea && !draft)) return <LoadingState />
   if (idea === null || !draft) {
     return (
       <div className="space-y-4 py-10 text-center text-sm text-ink-soft">
@@ -105,154 +132,197 @@ export function IdeaDetailView() {
     )
   }
 
-  return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
-        <Link
-          to={base}
-          className="flex items-center gap-1.5 text-sm text-ink-soft transition-colors duration-150 hover:text-ink"
-        >
-          <ArrowLeft className="size-4" /> Ideas
-        </Link>
-        <div className="relative flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="ghost"
-            data-tip={idea.pinned ? 'Unpin it' : 'Pinned ideas stay at the top of the lists'}
-            onClick={async () => {
-              await service.togglePinned(idea.id)
-              refresh()
-            }}
-            className={cn(idea.pinned && 'text-[color:var(--color-ideas)]')}
-          >
-            <Star className="size-4" fill={idea.pinned ? 'currentColor' : 'none'} />
-            {idea.pinned ? 'Pinned' : 'Pin'}
-          </Button>
-          {idea.archived ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              data-tip="Back onto the lists"
-              data-tip-align="end"
-              onClick={async () => {
-                await service.restoreIdea(idea.id)
-                refresh()
-              }}
-            >
-              <ArchiveRestore className="size-4" /> Restore
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              variant="ghost"
-              data-tip="Off the lists, never deleted — Archived has it if you want it back"
-              data-tip-align="end"
-              onClick={async () => {
-                await service.archiveIdea(idea.id)
-                refresh()
-              }}
-            >
-              <Archive className="size-4" /> Archive
-            </Button>
-          )}
-          <Button size="sm" variant="primary" disabled={!savable} onClick={save}>
-            {saved ? <Check className="size-4" /> : null}
-            {saved ? 'Saved' : 'Save'}
-          </Button>
-          <DraftNotice
-            show={dirty}
-            restored={restored}
-            onDiscard={discard}
-            className="absolute top-full right-0 z-10 mt-1.5"
-          />
-        </div>
-      </div>
+  async function toggleStar() {
+    if (!idea) return
+    await service.togglePinned(idea.id)
+    refresh()
+  }
 
-      <Panel className="space-y-4">
-        <Input
-          value={draft.title}
-          onChange={(event) => setDraft({ ...draft, title: event.target.value })}
-          aria-label="Idea title"
-          className="text-base font-semibold"
-        />
-        <Input
-          value={draft.quickNote}
-          onChange={(event) => setDraft({ ...draft, quickNote: event.target.value })}
-          placeholder="Quick note — a one-line summary"
-          aria-label="Quick note"
-        />
-        <Textarea
-          value={draft.details}
-          onChange={(event) => setDraft({ ...draft, details: event.target.value })}
-          placeholder="Details — expand the idea when inspiration returns"
-          aria-label="Details"
-          rows={7}
-        />
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label className="block text-sm">
-            <span className="mb-1 block text-xs font-medium text-ink-soft">Category</span>
-            <Input
-              value={draft.category}
-              onChange={(event) => setDraft({ ...draft, category: event.target.value })}
-              placeholder="e.g. engineering, business"
-              list="idea-categories"
-              aria-label="Category"
-            />
-            <datalist id="idea-categories">
-              {categories.map((category) => (
-                <option key={category} value={category} />
-              ))}
-            </datalist>
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1 block text-xs font-medium text-ink-soft">Collection</span>
-            <Select
-              value={draft.collectionId}
-              onChange={(event) => setDraft({ ...draft, collectionId: event.target.value })}
-              aria-label="Collection"
-              className="w-full"
+  // Archive takes it off every list, so the page goes back to one — with a way to undo.
+  async function archive() {
+    if (!idea) return
+    await service.archiveIdea(idea.id)
+    navigate(base)
+    showToast({
+      message: `Archived ${toastTitle(idea.title)}`,
+      action: {
+        label: 'Undo',
+        run: async () => {
+          await service.restoreIdea(idea.id)
+          ideasChanged()
+        },
+      },
+    })
+  }
+
+  return (
+    <div className="space-y-6">
+      <DetailToolbar
+        backTo={base}
+        backLabel="Ideas"
+        actions={
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Star idea"
+              aria-pressed={idea.pinned}
+              data-tip={idea.pinned ? 'Unstar' : 'Star — keeps it at the top of the lists'}
+              onClick={toggleStar}
             >
-              <option value="">No collection</option>
-              {collections.map((collection) => (
-                <option key={collection.id} value={collection.id}>
-                  {collection.name}
-                </option>
-              ))}
-            </Select>
-          </label>
-        </div>
-        <div>
-          <span className="mb-1 block text-xs font-medium text-ink-soft">Tags</span>
-          <TagInput
-            tags={draft.tags}
-            onChange={(tags) => setDraft({ ...draft, tags })}
-            draftKey={`ideas.idea.${idea.id}.tag`}
-          />
-        </div>
-        <div>
-          <span className="mb-1 block text-xs font-medium text-ink-soft">Status</span>
-          <div className="flex gap-1 rounded-control border border-line bg-surface-2/50 p-1">
-            {statusOptions.map((option) => (
-              <button
-                key={option.value}
-                type="button"
+              <Star
+                className="size-4"
+                fill={idea.pinned ? 'currentColor' : 'none'}
+                style={idea.pinned ? { color: 'var(--color-ideas)' } : undefined}
+              />
+              <span className="hidden sm:inline">{idea.pinned ? 'Starred' : 'Star'}</span>
+            </Button>
+            {idea.archived ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="Restore"
+                data-tip="Back onto the lists"
+                data-tip-align="end"
                 onClick={async () => {
-                  await service.setStatus(idea.id, option.value)
+                  await service.restoreIdea(idea.id)
                   refresh()
                 }}
-                className={cn(
-                  'flex-1 rounded-[7px] px-3 py-1.5 text-sm transition-colors duration-150',
-                  idea.status === option.value
-                    ? 'bg-surface font-medium text-ink shadow-soft'
-                    : 'text-ink-soft hover:text-ink',
-                )}
               >
-                {option.label}
-              </button>
-            ))}
+                <ArchiveRestore className="size-4" /> <span className="hidden sm:inline">Restore</span>
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="Archive"
+                data-tip="Off the lists, never deleted — Archived has it if you want it back"
+                data-tip-align="end"
+                onClick={archive}
+              >
+                <Archive className="size-4" /> <span className="hidden sm:inline">Archive</span>
+              </Button>
+            )}
+          </>
+        }
+        notice={<DraftNotice show={dirty} restored={restored} onDiscard={discard} />}
+        primary={
+          <Button size="sm" variant="primary" disabled={!saved && !savable} done={saved} onClick={save}>
+            {saved && <Check className="size-4" />}
+            {saved ? 'Saved' : 'Save'}
+          </Button>
+        }
+      />
+
+      <Panel className="space-y-5">
+        {idea.archived && (
+          <p className="text-xs text-ink-soft">Archived — off the lists until you restore it.</p>
+        )}
+
+        {/* The idea itself reads as the page: its title, its one-line note, its details. */}
+        <div className="space-y-4">
+          <TitleField
+            value={draft.title}
+            onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+            onEnter={() => noteRef.current?.focus()}
+            aria-label="Idea title"
+            placeholder="Name the idea"
+          />
+          <div>
+            <label htmlFor={`${ids}-note`} className={labelClass}>
+              Quick note
+            </label>
+            <input
+              id={`${ids}-note`}
+              ref={noteRef}
+              value={draft.quickNote}
+              onChange={(event) => setDraft({ ...draft, quickNote: event.target.value })}
+              placeholder="A one-line summary"
+              autoComplete="off"
+              className={quietField}
+            />
+          </div>
+          <div>
+            <label htmlFor={`${ids}-details`} className={labelClass}>
+              Details
+            </label>
+            <Textarea
+              id={`${ids}-details`}
+              value={draft.details}
+              onChange={(event) => setDraft({ ...draft, details: event.target.value })}
+              placeholder="Expand the idea when inspiration returns"
+              rows={6}
+              className="min-h-36 field-sizing-content"
+            />
           </div>
         </div>
-        <p className="text-xs text-ink-soft/70">
+
+        {/* Its metadata, boxed like a form, under a line. */}
+        <div className="space-y-4 border-t border-line pt-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor={`${ids}-category`} className={labelClass}>
+                Category
+              </label>
+              <Input
+                id={`${ids}-category`}
+                value={draft.category}
+                onChange={(event) => setDraft({ ...draft, category: event.target.value })}
+                placeholder="e.g. engineering, business"
+                list={`${ids}-categories`}
+              />
+              <datalist id={`${ids}-categories`}>
+                {categories.map((category) => (
+                  <option key={category} value={category} />
+                ))}
+              </datalist>
+            </div>
+            <div>
+              {/* The shared Select is a custom listbox with no id to point a label at: it names itself. */}
+              <span className={labelClass}>Collection</span>
+              <Select
+                value={draft.collectionId}
+                onChange={(event) => setDraft({ ...draft, collectionId: event.target.value })}
+                aria-label="Collection"
+                className="w-full"
+              >
+                <option value="">No collection</option>
+                {collections.map((collection) => (
+                  <option key={collection.id} value={collection.id}>
+                    {collection.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+          <div>
+            <span className={labelClass}>Tags</span>
+            <TagInput
+              tags={draft.tags}
+              onChange={(tags) => setDraft({ ...draft, tags })}
+              draftKey={`ideas.idea.${idea.id}.tag`}
+            />
+          </div>
+          <div>
+            {/* Unlike the fields above, the status doesn't wait for Save — the caption says so. */}
+            <div className="mb-1 flex items-baseline gap-2">
+              <span className="text-xs font-medium text-ink-soft">Status</span>
+              <span className="text-xs text-ink-faint">changes right away</span>
+            </div>
+            <SegmentedControl
+              options={statusOptions}
+              value={idea.status}
+              accent="var(--color-ideas)"
+              aria-label="Status"
+              onChange={async (status) => {
+                await service.setStatus(idea.id, status)
+                refresh()
+              }}
+            />
+          </div>
+        </div>
+
+        <p className="text-xs text-ink-faint">
           Captured {formatDate(idea.createdAt)} · Updated {formatDate(idea.updatedAt)}
           {idea.completedAt && ` · Completed ${formatDate(idea.completedAt)}`}
           {idea.archivedAt && ` · Archived ${formatDate(idea.archivedAt)}`}

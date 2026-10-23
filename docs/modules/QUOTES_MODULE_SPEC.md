@@ -224,21 +224,30 @@ Should support:
 - favorite state
 - search and filter
 
+As built: search with the sort menu at the end of its row; theme, occasion and tag filters on a row
+under it, drawn only when there are values to filter by. A search that finds nothing offers "Clear
+search and filters"; an empty library is just its empty state, with no search row.
+
+Every list draws a quote as the same flat row (hairline border, no shadow, a border that firms up on
+hover). The opening quote mark hangs in the left gutter, so it never sits alone on a line — the Home
+widget and Random hang it too. Pin and heart are small icon buttons at the right, lit in the Quotes
+accent when on; an archived quote shows neither (it only gets restored or deleted). A list keeps its
+rows on screen while it reloads, so it never blinks to "Loading".
+
 ### 2. Themes
 Purpose:
 Browse quotes by theme.
 
 Should support:
-- grouped views by theme
-- easy theme selection
-- quote counts per theme later if useful
+- grouped views by theme, as rows with their quote count
+- easy theme selection; a theme's page has a "Themes › name" breadcrumb back up
 
 ### 3. Favorites
 Purpose:
 Quick access to important quotes.
 
 Should support:
-- favorite-only filtered list
+- favorite-only filtered list; un-hearting one here offers Undo
 - full detail opening
 
 ### 4. Random
@@ -246,16 +255,17 @@ Purpose:
 A dedicated space to surface one or more random quotes.
 
 Should support:
-- refresh random quote
+- refresh random quote ("Another")
 - optional filter by theme or occasion
-- favorite from random view
+- favorite and pin ("Pin" / "Pinned") from random view; the button row wraps on a phone
 
 ### 5. Archived
 Purpose:
 Hide quotes without deleting them.
 
 Should support:
-- restore later
+- restore later (with Undo)
+- delete for good, behind a danger-toned confirmation
 - historical storage
 
 ## Main Workflows
@@ -267,6 +277,10 @@ Fast path should capture:
 
 Then allow editing later.
 
+The capture bar ("Type or paste a quote", Author, Save quote) sits above the tabs. On a phone the words
+take the full width and the author and button share the row under them. After a save the focus goes
+back to the words for the next quote, and the button shows "Saved" for a moment.
+
 ### Full add quote
 Full form should allow:
 - text
@@ -276,6 +290,12 @@ Full form should allow:
 - occasion
 - tags
 - favorite toggle
+
+As built, the quote's page uses the shared detail toolbar (back to Quotes; Favorite, Pin and Archive,
+icon-only on a phone so Save stays on screen; Save as the one primary action). The words stand as a
+centred poster, edited in place, with "— Author" under them; Source, Theme, Occasion and Tags follow in
+a second panel that closes with the dates. Archiving goes back to the library and shows a toast with
+Undo.
 
 ### Random surfacing
 The module should support:
@@ -287,7 +307,8 @@ The module should support:
 Mark and unmark favorites quickly.
 
 ### Archive quote
-Remove from normal views without deleting.
+Remove from normal views without deleting. Any action that takes a quote off the list on screen
+(archive, restore, un-favorite in Favorites) shows a toast with Undo.
 
 ## Search and Filters
 

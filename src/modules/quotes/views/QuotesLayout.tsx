@@ -48,6 +48,8 @@ export function QuotesLayout() {
     const sent = { text, author }
     clearText()
     clearAuthor()
+    // Back to the words: the next quote is typed there, never into Author.
+    textRef.current?.focus()
     await service.captureQuote(sent).catch((error: unknown) => {
       setText((current) => (current.trim() ? current : sent.text))
       setAuthor((current) => (current.trim() ? current : sent.author))
@@ -64,9 +66,10 @@ export function QuotesLayout() {
   useUnsavedEscape({ dirty: text.trim() !== '', kept: true, onSave: () => void save(), saveLabel: 'Save quote' })
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
+      {/* On a phone the words take the full width, the author and the button share a row under them. */}
       <form
-        className="flex flex-wrap items-center gap-2"
+        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex"
         onSubmit={(event) => {
           event.preventDefault()
           void save()
@@ -76,11 +79,11 @@ export function QuotesLayout() {
           ref={textRef}
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder="Words worth keeping close"
+          placeholder="Type or paste a quote"
           aria-label="Quote text"
           aria-keyshortcuts={comboAria('n')}
           autoComplete="off"
-          className="min-w-56 flex-[2]"
+          className="col-span-2 w-full sm:w-auto sm:min-w-56 sm:flex-[2]"
         />
         <Input
           value={author}
@@ -88,9 +91,10 @@ export function QuotesLayout() {
           placeholder="Author (optional)"
           aria-label="Quote author"
           autoComplete="off"
-          className="min-w-32 flex-1"
+          className="w-full min-w-0 sm:w-auto sm:min-w-32 sm:flex-1"
         />
-        <Button type="submit" variant="primary" disabled={!text.trim()} className="shrink-0">
+        {/* Done is no disabled button: the fields have just been cleared, but this is a success. */}
+        <Button type="submit" variant="primary" disabled={!flash && !text.trim()} done={flash} className="shrink-0">
           {flash ? <Check className="size-4" /> : <Plus className="size-4" />}
           {flash ? 'Saved' : 'Save quote'}
         </Button>

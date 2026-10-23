@@ -19,9 +19,9 @@ export const ideasSettings: ModuleSettingsDefinition = {
       kind: 'select',
       options: [
         { value: 'inbox', label: 'Inbox' },
-        { value: 'all', label: 'All Ideas' },
+        { value: 'all', label: 'All' },
         { value: 'collections', label: 'Collections' },
-        { value: 'favorites', label: 'Favorites' },
+        { value: 'favorites', label: 'Starred' },
       ],
     },
     {
