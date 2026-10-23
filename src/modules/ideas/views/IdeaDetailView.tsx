@@ -66,6 +66,8 @@ export function IdeaDetailView() {
   const prefs = useModuleSettings('ideas', ideasSettingsDefaults)
   const ids = useId()
   const noteRef = useRef<HTMLInputElement>(null)
+  // One status change at a time: a second press while the first writes would race it.
+  const changingStatus = useRef(false)
 
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
@@ -135,6 +137,17 @@ export function IdeaDetailView() {
   async function toggleStar() {
     if (!idea) return
     await service.togglePinned(idea.id)
+    refresh()
+  }
+
+  async function changeStatus(status: IdeaStatus) {
+    if (!idea || changingStatus.current) return
+    changingStatus.current = true
+    try {
+      await service.setStatus(idea.id, status)
+    } finally {
+      changingStatus.current = false
+    }
     refresh()
   }
 
@@ -314,10 +327,7 @@ export function IdeaDetailView() {
               value={idea.status}
               accent="var(--color-ideas)"
               aria-label="Status"
-              onChange={async (status) => {
-                await service.setStatus(idea.id, status)
-                refresh()
-              }}
+              onChange={(status) => void changeStatus(status)}
             />
           </div>
         </div>

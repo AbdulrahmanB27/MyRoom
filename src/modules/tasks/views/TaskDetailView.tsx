@@ -80,6 +80,8 @@ export function TaskDetailView() {
   const [saved, setSaved] = useState(false)
   const descriptionRef = useRef<HTMLTextAreaElement>(null)
   const statusRef = useRef<HTMLDivElement>(null)
+  // A move is a save and one or two writes: a second press while it runs would race it.
+  const moving = useRef(false)
   // A task needs its title: until it has one, the edit waits as a draft.
   const savable = dirty && Boolean(draft?.title.trim())
 
@@ -125,16 +127,21 @@ export function TaskDetailView() {
   const shownId = task.id
 
   async function moveTo(target: Place) {
-    if (target === place) return
-    // Unsaved edits go first: a date typed just now counts for the move, and the re-read keeps it.
-    // A blank title can't be saved — the move still happens, the edit waits for its title.
-    await persist()
-    if (target === 'today') await service.moveToToday(shownId)
-    else if (target === 'later') await service.moveToLater(shownId)
-    else {
-      await service.setStatus(shownId, 'completed')
-      // From the Done segment (the status control's last).
-      celebrate(statusRef.current?.querySelector('[role=radio]:last-child'))
+    if (target === place || moving.current) return
+    moving.current = true
+    try {
+      // Unsaved edits go first: a date typed just now counts for the move, and the re-read keeps it.
+      // A blank title can't be saved — the move still happens, the edit waits for its title.
+      await persist()
+      if (target === 'today') await service.moveToToday(shownId)
+      else if (target === 'later') await service.moveToLater(shownId)
+      else {
+        await service.setStatus(shownId, 'completed')
+        // From the Done segment (the status control's last).
+        celebrate(statusRef.current?.querySelector('[role=radio]:last-child'))
+      }
+    } finally {
+      moving.current = false
     }
     refresh()
   }

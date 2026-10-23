@@ -321,7 +321,10 @@ margin, placement).
   view and fades at the right while there is more — it never wraps and
   never widens the page.
 - **`SegmentedControl`** — one choice of a few, all in view (a status, a
-  scope). A radiogroup: one Tab stop, the arrow keys move and choose.
+  scope). A radiogroup: one Tab stop, the arrow keys move and Enter,
+  Space or a click choose — never every segment passed on the way, since
+  a status change writes (`activation="auto"` for a choice that only
+  changes what is shown).
   The selected segment is the `accent` mixed into the paper with an
   inset ring of it and ink text, legible in both themes. Use it instead
   of a row of hand-styled buttons. `fill` stretches it to the full width.
@@ -339,7 +342,9 @@ margin, placement).
 - **`ColorSwatches`** — pick a colour from a palette: a radiogroup of
   round swatches, the selected one ringed in its own colour. A current
   colour outside the palette (a built-in, an old choice) is shown first,
-  so the selection never disappears. `nameOf` gives swatches names
+  so the selection never disappears, and the one it opened with stays
+  on offer while it is open. Arrows move, Enter, Space or a click
+  choose, as in `SegmentedControl`. `nameOf` gives swatches names
   (their label and tip).
 - **`LoadingState`** — the one "Loading…" line (`role="status"`,
   `ink-faint`). It appears only once loading has taken 250ms, so a local
@@ -467,9 +472,10 @@ nothing adds its own `keydown` listener to the window. The rules:
 on open (an `autoFocus` field keeps it, else the body's first control),
 Tab and Shift+Tab stay inside, and focus returns where it was on close.
 `Tabs` is one Tab stop; ←/→ move and select, Home/End jump to the ends.
-`SegmentedControl` and `ColorSwatches` are radiogroups that work the
+`SegmentedControl` and `ColorSwatches` are radiogroups that move the
 same way (all four arrows, Home/End; `rovingNext` in `design/roving.ts`
-for any new group).
+for any new group) but choose only on Enter, Space or a click: their
+choices write data, so passing over one must not pick it.
 
 ## Widget Design Rules
 

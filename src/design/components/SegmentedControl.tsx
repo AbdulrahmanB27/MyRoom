@@ -17,14 +17,22 @@ export interface SegmentedControlProps<T extends string = string> {
   'aria-label': string
   /** Stretch to the full width, segments sharing it equally. */
   fill?: boolean
+  /**
+   * 'manual' (the default): the arrow keys only move focus, and Enter, Space
+   * or a click choose — a change that writes data must not happen for every
+   * segment passed on the way. 'auto': moving is choosing, for a choice that
+   * only changes what is shown.
+   */
+  activation?: 'manual' | 'auto'
   className?: string
 }
 
 /**
  * One choice of a few, all in view (a status, a scope). A radiogroup: one Tab
- * stop, the arrow keys move and choose. The selected segment is the accent
- * mixed into the paper with an inset ring of it and ink text, so it stands
- * out in both themes — never a paper chip on a paper track.
+ * stop, the arrow keys move, Enter or Space chooses (see `activation`). The
+ * selected segment is the accent mixed into the paper with an inset ring of
+ * it and ink text, so it stands out in both themes — never a paper chip on a
+ * paper track.
  */
 export function SegmentedControl<T extends string = string>({
   options,
@@ -33,6 +41,7 @@ export function SegmentedControl<T extends string = string>({
   accent = 'var(--color-ink)',
   'aria-label': ariaLabel,
   fill = false,
+  activation = 'manual',
   className,
 }: SegmentedControlProps<T>) {
   const refs = useRef<Array<HTMLButtonElement | null>>([])
@@ -45,7 +54,7 @@ export function SegmentedControl<T extends string = string>({
     if (next === undefined) return
     event.preventDefault()
     refs.current[next]?.focus()
-    if (options[next].value !== value) onChange(options[next].value)
+    if (activation === 'auto' && options[next].value !== value) onChange(options[next].value)
   }
 
   return (

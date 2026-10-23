@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import { cn } from '../cn'
 import { rovingNext } from '../roving'
 
@@ -11,6 +11,12 @@ export interface ColorSwatchesProps {
   label: string
   /** A swatch's name, for its label and tip ('Sage'); the colour value without one. */
   nameOf?: (color: string) => string
+  /**
+   * 'manual' (the default): the arrow keys only move focus, and Enter, Space
+   * or a click choose — a colour that saves must not save for every swatch
+   * passed on the way. 'auto': moving is choosing.
+   */
+  activation?: 'manual' | 'auto'
   className?: string
 }
 
@@ -18,13 +24,28 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 
 /**
  * Pick a colour from a palette: a radiogroup of round swatches (one Tab stop,
- * arrows move and choose). The selected one wears a ring in its own colour.
- * A current colour that isn't in the palette (a built-in, an old choice) is
- * shown first, so the selection is never invisible.
+ * arrows move, Enter or Space chooses). The selected one wears a ring in its
+ * own colour. A current colour that isn't in the palette (a built-in, an old
+ * choice) is shown first, so the selection is never invisible — and the one
+ * it opened with stays there while it is open, so stepping off it (Sleep's
+ * Indigo) never loses it for good.
  */
-export function ColorSwatches({ colors, value, onChange, label, nameOf, className }: ColorSwatchesProps) {
+export function ColorSwatches({
+  colors,
+  value,
+  onChange,
+  label,
+  nameOf,
+  activation = 'manual',
+  className,
+}: ColorSwatchesProps) {
   const refs = useRef<Array<HTMLButtonElement | null>>([])
-  const palette = !value || colors.some((color) => same(color, value)) ? colors : [value, ...colors]
+  const [opened] = useState(value)
+  const extras = [opened, value].filter(
+    (color, index, both) =>
+      color && !colors.some((other) => same(other, color)) && both.findIndex((other) => same(other, color)) === index,
+  )
+  const palette = [...extras, ...colors]
   const selectedIndex = palette.findIndex((color) => same(color, value))
 
   function onKeyDown(event: KeyboardEvent) {
@@ -34,7 +55,7 @@ export function ColorSwatches({ colors, value, onChange, label, nameOf, classNam
     if (next === undefined) return
     event.preventDefault()
     refs.current[next]?.focus()
-    onChange(palette[next])
+    if (activation === 'auto') onChange(palette[next])
   }
 
   return (
@@ -44,8 +65,8 @@ export function ColorSwatches({ colors, value, onChange, label, nameOf, classNam
         const name = nameOf?.(color) ?? color
         return (
           <button
-            // Keyed by colour, not position: picking a palette colour drops the
-            // prepended one, and the focused swatch must stay the same element.
+            // Keyed by colour, not position: the colours shown first come and go
+            // with the value, and the focused swatch must stay the same element.
             key={color}
             ref={(element) => {
               refs.current[index] = element
