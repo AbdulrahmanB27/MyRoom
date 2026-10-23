@@ -39,11 +39,14 @@ export function DayEditor({ date, onLeave }: { date: string; onLeave?: () => voi
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
   // A refresh (a check-off, a saved note) keeps the editor mounted and focus where it was.
-  const overview = useAsyncValue(() => service.getDayOverview(date), [service, date, version], { keepPrevious: true })
+  const loaded = useAsyncValue(() => service.getDayOverview(date), [service, date, version], { keepPrevious: true })
+  // …but a day that is no longer `date` (past midnight, before the new day
+  // arrives) isn't shown: a check-off or a colour picked on it would land on
+  // the new date, decided from the old day's state.
+  const overview = loaded?.date === date ? loaded : undefined
 
   // The day's note; an unsaved one stays a draft if you leave. The form
-  // follows the day that is loaded — past midnight the old day can still
-  // be the one on screen, and its note must not move onto the new one.
+  // follows the day that is loaded, so a note is never kept under another day.
   const shownDate = overview?.date
   const savedNote = overview?.dayLog?.note ?? ''
   const stored = useMemo(() => (shownDate ? { note: savedNote } : null), [shownDate, savedNote])

@@ -28,7 +28,11 @@ export function ScheduleDayView() {
   const refresh = () => setVersion((v) => v + 1)
   // Kept while a paint reloads, so the column never blinks (or drops the keyboard's place).
   const categories = useAsyncValue(() => service.listCategories(true), [service, version], { keepPrevious: true })
-  const day = useAsyncValue(() => service.getDay(date), [service, date, version], { keepPrevious: true })
+  const loaded = useAsyncValue(() => service.getDay(date), [service, date, version], { keepPrevious: true })
+  // …but only while it is the day on screen: just after a change of day the
+  // previous one is still kept, and a sleep edit on it would write its times
+  // into the new date.
+  const day = loaded?.date === date ? loaded : undefined
   const dayType = useAsyncValue(() => service.dayTypeOf(date), [service, date])
 
   const [brush, setBrush] = useState<string | null>(null)
