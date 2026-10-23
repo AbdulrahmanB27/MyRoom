@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { announceLocalDataChange } from '@/core/storage/changeFeed'
 import { dismissToast, useToasts, type Toast } from '../toasts'
 
 /**
@@ -49,8 +50,10 @@ function ToastPill({ toast }: { toast: Toast }) {
         <button
           type="button"
           onClick={() => {
-            toast.action?.run()
             dismissToast(toast.id)
+            // The room's widgets and cards don't see an Undo pressed after its
+            // overlay closed: once it has landed, they read again.
+            void Promise.resolve(toast.action?.run()).finally(announceLocalDataChange)
           }}
           // On the ink pill the amber ring would vanish: ring in the pill's own text colour.
           className="-my-1 shrink-0 rounded-full px-2 py-1 font-semibold underline-offset-4 hover:underline focus-visible:outline-canvas"

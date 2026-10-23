@@ -19,7 +19,7 @@ export function GoalsCompletedView() {
       message: `${quoteTitle(goal.title)} is active again`,
       action: {
         label: 'Undo',
-        run: () => void service.setGoalStatus(goal.id, 'completed', goal.completedAt).then(goalsChanged),
+        run: () => service.setGoalStatus(goal.id, 'completed', goal.completedAt).then(goalsChanged),
       },
     })
   }

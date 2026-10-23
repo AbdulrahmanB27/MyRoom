@@ -150,7 +150,7 @@ export function GoalDetailView() {
     navigate(base)
     showToast({
       message: `Archived ${quoteTitle(goal.title)}`,
-      action: { label: 'Undo', run: () => void service.restoreGoal(goal.id).then(goalsChanged) },
+      action: { label: 'Undo', run: () => service.restoreGoal(goal.id).then(goalsChanged) },
     })
   }
 

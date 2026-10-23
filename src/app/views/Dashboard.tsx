@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { WidgetRefreshProvider } from '@/core/hooks/useWidgetValue'
 import { registry } from '@/core/registry/registry'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
+import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { SectionHeader, WidgetShell } from '@/design/components'
 import { cn } from '@/design/cn'
 import { comboText } from '@/design/keyboard'
@@ -27,8 +28,10 @@ export function Dashboard() {
   const navigate = useNavigate()
   const hidden = useModuleVisibility((state) => state.hiddenModules)
   const widgets = registry.getWidgets().filter(({ module }) => !hidden.includes(module.id))
-  // Each quick add refreshes the widgets in place so counts reflect it.
+  // Each quick add refreshes the widgets in place so counts reflect it — and so
+  // does data changed in another window, or an Undo pressed here (the change feed).
   const added = useQuickAdd((state) => state.added)
+  const data = useRemoteChanges((state) => state.data)
   const searchRef = useRef<HTMLInputElement>(null)
   useSearchFocusRequest(searchRef)
   const now = new Date()
@@ -47,7 +50,7 @@ export function Dashboard() {
         inputRef={searchRef}
         placeholder={touch ? 'Search everything' : `Search everything · ${comboText('mod+k')}`}
       />
-      <WidgetRefreshProvider value={added}>
+      <WidgetRefreshProvider value={`${added}:${data}`}>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {widgets.map(({ module, widget }) => (
             <WidgetShell

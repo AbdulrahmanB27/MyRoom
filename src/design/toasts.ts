@@ -12,7 +12,8 @@ import { create } from 'zustand'
 export interface ToastAction {
   /** One word or two ('Undo', 'Open'). */
   label: string
-  run: () => void
+  /** Return the write's promise: the room's widgets read again once it has settled. */
+  run: () => void | Promise<unknown>
 }
 
 export interface ToastOptions {

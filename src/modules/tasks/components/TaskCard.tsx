@@ -63,8 +63,7 @@ export function TaskCard({ task, onChanged, projectTitle, showLater = false, act
       message: `${quoted(task.title)} done`,
       action: {
         label: 'Undo',
-        run: () =>
-          void service.setStatus(task.id, was === 'planned' ? 'planned' : 'active').then(touchTasks),
+        run: () => service.setStatus(task.id, was === 'planned' ? 'planned' : 'active').then(touchTasks),
       },
     })
   }

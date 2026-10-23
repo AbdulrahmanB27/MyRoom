@@ -28,7 +28,7 @@ export function GoalsActiveView() {
     goalsChanged()
     showToast({
       message: `Completed ${quoteTitle(goal.title)}`,
-      action: { label: 'Undo', run: () => void service.setGoalStatus(goal.id, 'active').then(goalsChanged) },
+      action: { label: 'Undo', run: () => service.setGoalStatus(goal.id, 'active').then(goalsChanged) },
     })
   }
 

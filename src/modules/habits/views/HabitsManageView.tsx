@@ -141,7 +141,7 @@ function HabitRow({ habit, onChanged, item, grip }: {
                       message: `Archived “${habit.name}”`,
                       action: {
                         label: 'Undo',
-                        run: () => void service.restoreHabit(habit.id).then(onChanged),
+                        run: () => service.restoreHabit(habit.id).then(onChanged),
                       },
                     })
                   }}

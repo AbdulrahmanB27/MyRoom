@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { WidgetRefreshProvider } from '@/core/hooks/useWidgetValue'
 import { registry } from '@/core/registry/registry'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
+import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { useThemeStore } from '@/core/theme/themeStore'
 import { useWeOverrides } from '@/core/we/weOverrides'
 import { cn } from '@/design/cn'
@@ -183,8 +184,10 @@ export function RoomDashboardOverlay({ glass }: RoomOverlayProps) {
     .filter(({ module }) => !weHidden.includes(module.id) && !appHidden.includes(module.id))
   const [query, setQuery] = useState('')
   const showQuickAdd = useQuickAdd((state) => state.show)
-  // Each quick add refreshes the widgets in place so counts reflect it.
+  // Each quick add refreshes the widgets in place so counts reflect it — and so
+  // does data changed in another window, or an Undo pressed here (the change feed).
   const added = useQuickAdd((state) => state.added)
+  const data = useRemoteChanges((state) => state.data)
   const searchRef = useRef<HTMLInputElement>(null)
   useSearchFocusRequest(searchRef)
   return (
@@ -209,7 +212,7 @@ export function RoomDashboardOverlay({ glass }: RoomOverlayProps) {
           </Button>
         </div>
         <GlobalSearchResults query={query} pathPrefix="/room" onNavigate={() => setQuery('')} />
-        <WidgetRefreshProvider value={added}>
+        <WidgetRefreshProvider value={`${added}:${data}`}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {widgets.map(({ module, widget }) => (
               <WidgetShell

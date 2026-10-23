@@ -32,9 +32,10 @@ const REFRESH_DEBOUNCE_MS = 1000
 
 /**
  * When the cards should read their numbers again (useWidgetValue, in
- * place — the cards never remount): data written in another window, a
- * quick add here, every return to the room from an overlay (where the
- * data was probably just changed), and midnight (today's counts start over).
+ * place — the cards never remount): data written in another window or
+ * announced here (a toast's Undo), a quick add here, every return to the
+ * room from an overlay (where the data was probably just changed), and
+ * midnight (today's counts start over).
  */
 function useRefreshKey(): string {
   const { pathname } = useLocation()

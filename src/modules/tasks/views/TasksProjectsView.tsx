@@ -143,7 +143,7 @@ function ProjectDetail({ projectId }: { projectId: string }) {
                 navigate(`${base}/projects`)
                 showToast({
                   message: `Archived “${project.title}”`,
-                  action: { label: 'Undo', run: () => void service.restoreProject(project.id).then(touchTasks) },
+                  action: { label: 'Undo', run: () => service.restoreProject(project.id).then(touchTasks) },
                 })
               }}
             >
