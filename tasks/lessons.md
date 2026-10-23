@@ -1242,3 +1242,57 @@ the installed build with `MYROOM_COVERED_LOOK_SECS`.
 A repair that waits for the user to look at the problem is a repair that
 never runs for someone who rarely looks. Detect it where it can be
 detected — here, the window itself — not only where it shows.
+
+## A kept record let a page write the previous day into the new one (2026-10-23)
+
+### Problem
+After "Previous day" in Schedule, the title said Oct 22 while the column
+and the sleep panel still showed Oct 23 until the new read landed — and a
+sleep edit in that moment wrote Oct 23's times into Oct 22. Habits' day
+page had the same shape past midnight.
+
+### Root Cause
+The UI overhaul gave the day's load `keepPrevious` (so a refresh after a
+paint doesn't blink), but its deps include the date: on a change of day
+the hook kept the old day's record while the page wrote with the new
+date. `useAsyncValue` only replaces a kept value on success, so a failed
+read left the wrong day on screen indefinitely.
+
+### Correct Solution
+Show the kept value only while it is for the key on screen:
+`const day = loaded?.date === date ? loaded : undefined` — Loading on a
+change of day, no blink on a refresh of the same one. Detail views that
+write by the shown record's own id (and key their drafts by it, as
+`useDraftedForm` does) are safe; views that only read are too.
+
+### Rule
+`keepPrevious` with an id or date in the deps keeps a record that may no
+longer be the one the page is about. If the page writes, decides from
+it, or writes with the route's key, gate the kept value on its own
+id/date matching the current one.
+
+## Radio-style controls that write data chose on every arrow key (2026-10-23)
+
+### Problem
+Arrowing a task's Status from Today to Done passed through Later, which
+dropped its due date; an idea arrowed off Completed and back lost its
+completion date; arrowing off Sleep's Indigo saved another colour and
+took Indigo out of the palette for good. Quick presses also raced their
+writes.
+
+### Root Cause
+`SegmentedControl` and `ColorSwatches` used automatic activation (the
+WAI-ARIA radiogroup default: moving is choosing). That suits a choice
+that only changes what is shown; here every change was a write with
+side effects, made for each option passed on the way.
+
+### Correct Solution
+Manual activation by default: arrows and Home/End move focus only;
+Enter, Space or a click choose (`activation="auto"` stays for view-only
+choices). The pages ignore a second move while one is writing, and
+`ColorSwatches` keeps the colour it opened with on offer.
+
+### Rule
+A radio-style control whose change writes data uses manual activation,
+and its handler takes one change at a time. Never let keyboard browsing
+commit.
