@@ -5,6 +5,15 @@ import { useRemoteChanges } from '@/core/storage/changeFeed'
 import type { StorageInterface } from '@/core/types'
 
 /**
+ * What a lit module means, said in words wherever it shows: a hotspot's
+ * name, a tile's or dock button's tooltip and accessible name. A module
+ * lights itself for today: Habits in the day's colour, Calendar in today's
+ * first event's, Schedule in the colour of today's plan — each time, there
+ * is something on today.
+ */
+export const GLOW_REASON = 'something on today'
+
+/**
  * Live hotspot glows from modules that declare the roomGlow capability
  * (e.g. Habits tints its hotspot with today's day color). Refreshed
  * whenever the wallpaper comes back to the front — closing an overlay

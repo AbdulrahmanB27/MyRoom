@@ -109,7 +109,11 @@ on glass in one of three layouts:
   handle and dragging it puts the cards in a new order (arrow keys move
   a focused card one place); in Free a card drags anywhere, kept whole
   on screen and clear of the taskbar and app bars (arrow keys nudge,
-  Shift for bigger steps). Switching to Free moves nothing: a card never
+  Shift for bigger steps), and every card shows a dashed edge and a move
+  grip. Free cards never cover each other: one that would land on a card
+  before it (a calendar that gained events, a smaller screen) starts just
+  below that card instead — on screen only, its dragged place is kept.
+  Switching to Free moves nothing: a card never
   dragged stays where it was stacked, and the first drag pins every card
   where it sits so none slides into the gap. *Reset cards* puts them
   back in module order (in Free, back in the stack). A module shown
@@ -127,14 +131,20 @@ on glass in one of three layouts:
   dock are the same on every screen.
 
 Every shown module gets a tile, dock button or card — registry-driven,
-so a module no hotspot maps (Schedule, Calendar) still appears. Tiles and the dock
+so a module no hotspot maps (Schedule, Calendar) still appears. A
+module lit for today (Habits, Calendar, Schedule — the hotspot glow of
+the illustrated room) shows a dot on its tile or dock button and says
+why in its tooltip and accessible name (*Calendar — something on today
+— key 6*). Tiles and the dock
 follow the order the digits open them (`1`–`9`; the clock, or
 *Dashboard* with the clock off, is `0` and opens the dashboard like the
 monitor does); reordered cards don't renumber the digits, which stay in
 module order — the same in every layout, in simple mode and on every
 screen: two screens' cards may be in different orders, but `3` opens the
 same module on both. Everything
-else is the room's: the same overlays growing out of what was clicked,
+else is the room's: the same overlays growing out of what was clicked
+(on glass, the material of the dock and cards, where the illustrated
+room opens each module onto its object's — cork, ruled paper, plaster),
 the same keys, the same global controls. Switching back restores the
 illustrated room exactly; its artwork and hotspots are kept. What is
 behind the modules depends on the surface (docs/COMPANION.md → "The
@@ -322,8 +332,12 @@ leave the view (Ctrl+K and /, the digits, `,`, `M`) wait the same way.
 ### Room editor
 
 `Esc` cancels (with the unsaved guard), `Ctrl+S` or `Ctrl+Enter` saves
-the room. The global keys are off while editing; `?` still works. In
-clear mode the arrow keys move a focused tile (Shift for bigger steps).
+the room. The global keys are off while editing; `?` still works. On
+the illustrated room a hotspot takes focus (Tab, or a click selects it
+and shows its chips — what it opens, delete): the arrow keys move it
+(Shift for bigger steps) and `Alt` with the arrows resizes it. In clear
+mode the arrow keys move a focused tile or free card (Shift for bigger
+steps); down a side they move a focused card one place.
 
 ### On the desktop wallpaper
 

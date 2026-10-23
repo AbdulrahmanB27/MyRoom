@@ -5,6 +5,8 @@ import { comboAria, comboText } from '@/design/keyboard'
 import { ClockFace } from '../RoomClock'
 import { RoomControls } from '../RoomControls'
 import { DASHBOARD_TARGET, type DockEdge } from '../roomConfig'
+import { GLOW_REASON } from '../useRoomGlows'
+import { GlowDot } from './GlowDot'
 import type { ModuleManifest } from '@/core/types'
 
 const PLACE: Record<DockEdge, string> = {
@@ -47,7 +49,7 @@ const ACTIVE_BAR: Record<DockEdge, string> = {
 
 const itemClass = cn(
   'relative flex flex-col items-center justify-center gap-1 rounded-[0.9rem]',
-  'transition-colors duration-150 hover:bg-glass-hover focus-visible:outline-2 focus-visible:outline-offset-1',
+  'transition-colors duration-150 hover:bg-glass-wash focus-visible:outline-2 focus-visible:outline-offset-1',
 )
 
 /**
@@ -143,7 +145,7 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
           aria-label="Open the dashboard"
           aria-keyshortcuts={comboAria('0')}
           aria-current={active === DASHBOARD_TARGET ? 'true' : undefined}
-          data-tip={`Dashboard · ${comboText('0')}`}
+          data-tip={`Dashboard — key ${comboText('0')}`}
           data-tip-side={tipSide}
           onClick={(event) => onOpen?.(DASHBOARD_TARGET, event.currentTarget)}
           className={cn(itemClass, 'shrink-0', fit.item, showClock ? (vertical ? 'w-16' : 'w-24') : 'w-16')}
@@ -153,7 +155,7 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
           ) : (
             <>
               <LayoutGrid className="size-5" style={{ color: 'var(--color-ideas)' }} />
-              <span className={cn('text-[11px] font-medium', fit.label)}>Dashboard</span>
+              <span className={cn('text-2xs font-medium', fit.label)}>Dashboard</span>
             </>
           )}
           {active === DASHBOARD_TARGET && (
@@ -167,26 +169,29 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
         {divider}
         {modules.map((module, index) => {
           const digit = index < 9 ? String(index + 1) : ''
-          const accent = glows[module.id] ?? module.accentColor
+          const glow = glows[module.id]
+          // A lit module says why, in the tip and its name, beside its badge.
+          const today = glow ? ` — ${GLOW_REASON}` : ''
           return (
             <button
               key={module.id}
               type="button"
-              aria-label={`Open ${module.name}`}
+              aria-label={`Open ${module.name}${today}`}
               aria-keyshortcuts={digit ? comboAria(digit) : undefined}
               aria-current={active === module.id ? 'true' : undefined}
-              data-tip={digit ? `${module.name} · ${comboText(digit)}` : module.name}
+              data-tip={`${module.name}${today}${digit ? ` — key ${comboText(digit)}` : ''}`}
               data-tip-side={tipSide}
               onClick={(event) => onOpen?.(module.id, event.currentTarget)}
               className={cn(itemClass, fit.item, fit.module)}
             >
-              <module.icon className="size-5 shrink-0" style={{ color: accent }} />
-              <span className={cn('max-w-full truncate px-1 text-[11px] font-medium', fit.label)}>{module.name}</span>
+              <module.icon className="size-5 shrink-0" style={{ color: module.accentColor }} />
+              <span className={cn('max-w-full truncate px-1 text-2xs font-medium', fit.label)}>{module.name}</span>
+              {glow && <GlowDot color={glow} className="top-1.5 right-2" />}
               {active === module.id && (
                 <span
                   aria-hidden
                   className={cn('absolute rounded-full', ACTIVE_BAR[edge])}
-                  style={{ backgroundColor: accent }}
+                  style={{ backgroundColor: module.accentColor }}
                 />
               )}
             </button>

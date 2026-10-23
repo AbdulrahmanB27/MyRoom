@@ -25,7 +25,7 @@ import { saveRoomConfig, updateRoomConfig, useRoomConfig, useRoomConfigLoad } fr
 import { getRoomTarget, type RoomTarget } from '@/features/room/targets'
 import { useAutoWeather } from '@/features/room/useAutoWeather'
 import { useRoomCards } from '@/features/room/useRoomCards'
-import { useRoomGlows } from '@/features/room/useRoomGlows'
+import { GLOW_REASON, useRoomGlows } from '@/features/room/useRoomGlows'
 import { useRoomStage } from '@/features/room/useRoomStage'
 import { useShownModules } from '@/features/room/useShownModules'
 import { FULL_SCENE_KINDS, WeatherLayer } from '@/features/room/WeatherLayer'
@@ -72,13 +72,39 @@ function HotspotCard({ card, target }: { card: RoomCardContent; target: RoomTarg
         </span>
         {card.attribution && (
           <span
-            className="mt-[2%] block truncate text-[#4a3a24]/60"
+            className="mt-[2%] block truncate text-[#6e5c42]"
             style={{ fontSize: `clamp(8px, 3.5cqw, 13px)` }}
           >
             {card.attribution}
           </span>
         )}
       </span>
+    </span>
+  )
+}
+
+/**
+ * A hint at rest is one quiet warm line round the object, the same for
+ * every hotspot, so seven of them don't read as coloured debug boxes over
+ * the picture; the module's colour and its glow come only when one is
+ * pointed at or focused — or while the module lights it for today
+ * (roomGlow), which keeps its accent softly pulsing.
+ */
+const HINT_STROKE = 'rgb(243 231 211 / 0.4)'
+
+/** The name under a hotspot, shown on hover and focus — and why it glows, when it does. */
+function HotspotLabel({ name, lit, within }: { name: string; lit: boolean; within?: boolean }) {
+  return (
+    <span
+      className={cn(
+        'pointer-events-none absolute -bottom-8 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-2.5 py-1',
+        'text-2xs font-medium tracking-wide whitespace-nowrap text-room-ink',
+        'opacity-0 transition-opacity duration-150 group-hover:opacity-100',
+        within ? 'group-focus-within:opacity-100' : 'group-focus-visible:opacity-100',
+      )}
+    >
+      {name}
+      {lit && <span className="text-room-ink-soft"> · {GLOW_REASON}</span>}
     </span>
   )
 }
@@ -97,6 +123,7 @@ function QuadHotspotButton({ hotspot, showHint, glow, onOpen }: {
   const target = getRoomTarget(hotspot.target)
   if (!target) return null
   const accent = glow ?? target.accent
+  const points = quadSvgPoints(hotspot)
   return (
     <span
       className="group pointer-events-none absolute"
@@ -110,26 +137,39 @@ function QuadHotspotButton({ hotspot, showHint, glow, onOpen }: {
       <button
         type="button"
         onClick={(event) => onOpen(overlayOriginFrom(event.currentTarget))}
-        aria-label={`Open ${target.name}`}
+        aria-label={`Open ${target.name}${glow ? ` — ${GLOW_REASON}` : ''}`}
         className="pointer-events-auto absolute inset-0 outline-none"
         style={{ clipPath: quadClipPath(hotspot) }}
       />
+      {showHint && !glow && (
+        <svg
+          aria-hidden
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          className="absolute inset-0 h-full w-full overflow-visible transition-opacity duration-300 group-focus-within:opacity-0 group-hover:opacity-0"
+        >
+          <polygon
+            points={points}
+            fill="none"
+            stroke={HINT_STROKE}
+            strokeWidth={1.5}
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      )}
       <svg
         aria-hidden
         viewBox="0 0 100 100"
         preserveAspectRatio="none"
         className={cn(
           'absolute inset-0 h-full w-full overflow-visible transition-opacity duration-300',
-          'group-hover:opacity-100 group-focus-within:opacity-100',
-          glow
-            ? 'room-glow-pulse opacity-50 group-hover:animate-none group-focus-within:animate-none'
-            : showHint
-              ? 'opacity-35'
-              : 'opacity-0',
+          'group-focus-within:opacity-100 group-hover:opacity-100',
+          glow ? 'room-glow-pulse opacity-50 group-focus-within:animate-none group-hover:animate-none' : 'opacity-0',
         )}
       >
         <polygon
-          points={quadSvgPoints(hotspot)}
+          points={points}
           fill={accent}
           fillOpacity={0.08}
           stroke={accent}
@@ -139,15 +179,7 @@ function QuadHotspotButton({ hotspot, showHint, glow, onOpen }: {
           style={{ filter: `drop-shadow(0 0 9px color-mix(in srgb, ${accent} 55%, transparent))` }}
         />
       </svg>
-      <span
-        className={cn(
-          'absolute -bottom-8 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-2.5 py-1',
-          'text-[11px] font-medium tracking-wide whitespace-nowrap text-room-ink',
-          'opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100',
-        )}
-      >
-        {target.name}
-      </span>
+      <HotspotLabel name={target.name} lit={!!glow} within />
     </span>
   )
 }
@@ -171,7 +203,7 @@ function HotspotButton({ hotspot, showHint, glow, card, onOpen }: {
     <button
       type="button"
       onClick={(event) => onOpen(overlayOriginFrom(event.currentTarget))}
-      aria-label={`Open ${target.name}`}
+      aria-label={`Open ${target.name}${glow ? ` — ${GLOW_REASON}` : ''}`}
       className="group absolute rounded-xl outline-none focus-visible:opacity-100"
       style={{
         left: `${hotspot.x}%`,
@@ -182,31 +214,26 @@ function HotspotButton({ hotspot, showHint, glow, card, onOpen }: {
       }}
     >
       {card && <HotspotCard card={card} target={target} />}
+      {showHint && !glow && (
+        <span
+          aria-hidden
+          className="absolute inset-0 rounded-xl border-[1.5px] transition-opacity duration-300 group-hover:opacity-0 group-focus-visible:opacity-0"
+          style={{ borderColor: HINT_STROKE }}
+        />
+      )}
       <span
         aria-hidden
         className={cn(
           'absolute inset-0 rounded-xl border-2 transition-opacity duration-300',
           'group-hover:opacity-100 group-focus-visible:opacity-100',
-          glow
-            ? 'room-glow-pulse opacity-50 group-hover:animate-none group-focus-visible:animate-none'
-            : showHint
-              ? 'opacity-35'
-              : 'opacity-0',
+          glow ? 'room-glow-pulse opacity-50 group-hover:animate-none group-focus-visible:animate-none' : 'opacity-0',
         )}
         style={{
           borderColor: accent,
           boxShadow: `0 0 22px 2px color-mix(in srgb, ${accent} 45%, transparent), inset 0 0 18px color-mix(in srgb, ${accent} 18%, transparent)`,
         }}
       />
-      <span
-        className={cn(
-          'absolute -bottom-8 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-2.5 py-1',
-          'text-[11px] font-medium tracking-wide whitespace-nowrap text-room-ink',
-          'pointer-events-none opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100',
-        )}
-      >
-        {target.name}
-      </span>
+      <HotspotLabel name={target.name} lit={!!glow} />
     </button>
   )
 }
@@ -356,10 +383,14 @@ export function RoomShell() {
     <>
       <Routes>
         <Route index element={null} />
-        <Route path="dashboard" element={<RoomDashboardOverlay />} />
-        <Route path="settings" element={<RoomSettingsOverlay />} />
+        <Route path="dashboard" element={<RoomDashboardOverlay glass={clear} />} />
+        <Route path="settings" element={<RoomSettingsOverlay glass={clear} />} />
         {modules.map((module) => (
-          <Route key={module.id} path={`${module.basePath}/*`} element={<RoomModuleOverlay module={module} />} />
+          <Route
+            key={module.id}
+            path={`${module.basePath}/*`}
+            element={<RoomModuleOverlay module={module} glass={clear} />}
+          />
         ))}
         <Route path="*" element={null} />
       </Routes>

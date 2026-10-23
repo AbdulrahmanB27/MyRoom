@@ -647,3 +647,113 @@
     outline-offset: 2px;
   }
 }
+
+/* ===================================================================
+   The room: its overlays and its chrome (src/features/room,
+   src/app/shells/RoomShell.tsx).
+   =================================================================== */
+
+@theme {
+  /* The room chrome's quieter text (the editor's toolbar and chips): the
+     cream ink a step down, never the cream faded with alpha. 5.3:1 on the
+     toolbar's smoke over a white picture. */
+  --color-room-ink-soft: #d8cbb5;
+  /* A pressed or hovered place inside glass (a dock button): the glass's
+     own ink washed over it — darker on light glass, lighter on dark and
+     neutral — never a whiter frost, which turned into a white box. */
+  --color-glass-wash: color-mix(in oklab, var(--color-glass-ink) 13%, transparent);
+}
+
+/* Paper pinned on a dark board — the cork (Goals) and plaster (Quotes)
+   overlays (overlayThemes.ts `paper`). The panel's ink is light, for the
+   tabs, titles and buttons on the board itself; a card, a field or a
+   listbox drawn on the surface colour takes the paper's dark ink back,
+   and so does all that sits on it. The paper's own focus ring is drawn
+   on the board around it, so only what is inside it rings in the paper's.
+   In the base layer: a card's own text colour (text-ink-soft) still wins. */
+@layer base {
+  .room-overlay-panel[data-paper] .room-overlay-body :is(.bg-surface, .bg-surface\/60) {
+    --color-ink: var(--paper-ink);
+    --color-ink-soft: var(--paper-ink-soft);
+    --color-ink-faint: var(--paper-ink-soft);
+    --color-surface-2: var(--paper-well);
+    --color-line: var(--paper-line);
+    --color-line-strong: var(--paper-line-strong);
+    --color-canvas: var(--paper-canvas);
+    color: var(--color-ink);
+  }
+  .room-overlay-panel[data-paper] .room-overlay-body :is(.bg-surface, .bg-surface\/60) * {
+    --color-focus: var(--paper-focus);
+  }
+  /* By lamplight the board darkens but its paper stays light paper: the
+     night accents, pale for dark pages, would wash out on it (a tag, an
+     overdue date), so on paper they are drawn toward the paper's ink —
+     mixed on the panel, where the theme's accents are still its own. */
+  :root[data-theme='dark'] .room-overlay-panel[data-paper] {
+    --paper-ideas: color-mix(in oklab, var(--color-ideas) 40%, var(--paper-ink));
+    --paper-habits: color-mix(in oklab, var(--color-habits) 40%, var(--paper-ink));
+    --paper-tasks: color-mix(in oklab, var(--color-tasks) 40%, var(--paper-ink));
+    --paper-goals: color-mix(in oklab, var(--color-goals) 40%, var(--paper-ink));
+    --paper-quotes: color-mix(in oklab, var(--color-quotes) 40%, var(--paper-ink));
+    --paper-schedule: color-mix(in oklab, var(--color-schedule) 40%, var(--paper-ink));
+    --paper-calendar: color-mix(in oklab, var(--color-calendar) 40%, var(--paper-ink));
+    --paper-danger: color-mix(in oklab, var(--color-danger) 40%, var(--paper-ink));
+    --paper-success: color-mix(in oklab, var(--color-success) 40%, var(--paper-ink));
+  }
+  :root[data-theme='dark'] .room-overlay-panel[data-paper] .room-overlay-body :is(.bg-surface, .bg-surface\/60) {
+    --color-ideas: var(--paper-ideas);
+    --color-habits: var(--paper-habits);
+    --color-tasks: var(--paper-tasks);
+    --color-goals: var(--paper-goals);
+    --color-quotes: var(--paper-quotes);
+    --color-schedule: var(--paper-schedule);
+    --color-calendar: var(--paper-calendar);
+    --color-danger: var(--paper-danger);
+    --color-success: var(--paper-success);
+  }
+}
+
+/* Clear mode opens every overlay on glass (RoomOverlay), the material of
+   the dock, tiles and cards. The glass utility re-points the inks; the
+   module's paper (cards, fields, lists) stays the theme's own solid
+   surface — a listbox must never show the text behind it — except on
+   neutral glass, whose ink is white whatever the theme: there the paper
+   turns charcoal, and so does the text on an ink fill (a primary button,
+   a tooltip). */
+:root[data-glass='neutral'] .room-overlay-glass {
+  --color-surface: #2a2a2d;
+  --color-canvas: #1c1c1e;
+  --color-line-strong: rgb(255 255 255 / 0.32);
+}
+/* The panel takes focus when it opens (so Tab starts inside it): no ring
+   round the whole of it, as there is none round a material's. */
+.room-overlay-glass.glass:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-glass);
+}
+
+/* The room's own chrome — the controls over the artwork, the editor's bar
+   and its hotspot chips — is smoked glass, cream ink on a dark veil; a tip
+   from it is the same smoke, as a tip on glass is glass. The paper tip
+   (ink on canvas) turned into a cream pill by night, a white box over a
+   pale picture, which the room's chrome never is. Opaque enough to read
+   over anything the picture holds, and edged so it never melts into it. */
+.room-smoke [data-tip]::after,
+.room-smoke[data-tip]::after {
+  background: rgb(22 17 12 / 0.9);
+  color: var(--color-room-ink);
+  border: 1px solid rgb(255 255 255 / 0.16);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+}
+
+/* Light glass: a tip is the glass's ink, not its frost. The frost a step
+   more opaque is a white box, and over a pale picture a white box has no
+   edge left; a dark pill reads over every picture, light or dark, as the
+   tips on dark and neutral glass already do. */
+:root:not([data-theme='dark']):not([data-glass='neutral']) :is(.glass [data-tip], .glass[data-tip])::after {
+  background: rgb(43 35 25 / 0.9);
+  color: #fbf6ec;
+  border-color: rgb(255 255 255 / 0.22);
+}

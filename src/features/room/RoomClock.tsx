@@ -25,7 +25,7 @@ export function RoomClock({ hotspot }: { hotspot: RoomHotspot }) {
       }}
     >
       <span
-        className="font-clock font-medium whitespace-nowrap text-room-ink/90 tabular-nums"
+        className="font-clock font-medium whitespace-nowrap text-room-ink tabular-nums"
         style={{
           fontSize: 'clamp(12px, 24cqh, 34px)',
           textShadow: '0 0 14px rgb(120 160 255 / 0.35), 0 1px 3px rgb(0 0 0 / 0.55)',
@@ -60,7 +60,7 @@ export function ClockFace({ variant }: { variant: 'tile' | 'dock' | 'card' }) {
         className={cn(
           'whitespace-nowrap text-ink-soft',
           variant === 'tile' && 'mt-1.5 text-xs',
-          variant === 'dock' && 'mt-1 text-[10px]',
+          variant === 'dock' && 'mt-1 text-2xs',
           variant === 'card' && 'mt-2 text-sm',
         )}
       >

@@ -1,5 +1,4 @@
-import type { ReactNode } from 'react'
-import { Select } from '@/design/components'
+import { Select, SettingRow } from '@/design/components'
 import type { ClearSettings } from './clear/clearLayout'
 import type { CardsSide, ClearGlass, ClearLayout, RoomConfig } from './roomConfig'
 
@@ -53,7 +52,7 @@ export function RoomStyleFields({
 }: RoomStyleFieldsProps) {
   const clear = value.background === 'clear'
   const background = backgroundNote ? (
-    <span className="text-xs text-room-ink/70">{backgroundNote}</span>
+    <span className="text-xs text-room-ink-soft">{backgroundNote}</span>
   ) : (
     <Select
       value={value.background}
@@ -88,22 +87,22 @@ export function RoomStyleFields({
         tone={tone}
         disabled={disabled}
       >
-        <option value="left">Left edge</option>
-        <option value="right">Right edge</option>
-        <option value="top">Top edge</option>
-        <option value="bottom">Bottom edge</option>
+        <option value="left">Dock: left edge</option>
+        <option value="right">Dock: right edge</option>
+        <option value="top">Dock: top edge</option>
+        <option value="bottom">Dock: bottom edge</option>
       </Select>
     ) : value.layout === 'cards' ? (
       <Select
         value={value.cards.side}
         onChange={(event) => onCardsSide(event.target.value as CardsSide)}
-        aria-label="Card side"
+        aria-label="Card placement"
         tone={tone}
         disabled={disabled}
       >
-        <option value="left">Left side</option>
-        <option value="right">Right side</option>
-        <option value="free">Free</option>
+        <option value="left">Cards on the left</option>
+        <option value="right">Cards on the right</option>
+        <option value="free">Cards anywhere</option>
       </Select>
     ) : null
   const dockHiding =
@@ -111,12 +110,12 @@ export function RoomStyleFields({
       <Select
         value={value.dockAutoHide ? 'hide' : 'show'}
         onChange={(event) => onChange({ clearDockAutoHide: event.target.value === 'hide' })}
-        aria-label="Dock"
+        aria-label="Dock hiding"
         tone={tone}
         disabled={disabled}
       >
-        <option value="show">Always shown</option>
-        <option value="hide">Auto-hide</option>
+        <option value="show">Dock always shown</option>
+        <option value="hide">Dock auto-hides</option>
       </Select>
     ) : null
   const glass = (
@@ -146,25 +145,28 @@ export function RoomStyleFields({
 
   return (
     <>
-      <Row title="Background" description="The illustrated room, or clear — your own desktop wallpaper shows behind the modules.">
+      <SettingRow
+        label="Background"
+        description="The illustrated room, or clear — your own desktop wallpaper shows behind the modules."
+      >
         {background}
-      </Row>
+      </SettingRow>
       {clear && (
-        <Row title="Layout" description={LAYOUT_DESCRIPTIONS[value.layout]}>
+        <SettingRow label="Layout" description={LAYOUT_DESCRIPTIONS[value.layout]}>
           {layout}
-        </Row>
+        </SettingRow>
       )}
       {clear && side && (
-        <Row
-          title={value.layout === 'dock' ? 'Dock side' : 'Card side'}
+        <SettingRow
+          label={value.layout === 'dock' ? 'Dock side' : 'Card placement'}
           description={value.layout === 'dock' ? 'The edge the dock sits on.' : SIDE_DESCRIPTIONS[value.cards.side]}
         >
           {side}
-        </Row>
+        </SettingRow>
       )}
       {clear && dockHiding && (
-        <Row
-          title="Dock"
+        <SettingRow
+          label="Dock hiding"
           description={
             value.dockAutoHide
               ? 'Slides out of sight, like an auto-hiding taskbar: move the pointer to its edge to bring it back.'
@@ -172,25 +174,13 @@ export function RoomStyleFields({
           }
         >
           {dockHiding}
-        </Row>
+        </SettingRow>
       )}
       {clear && (
-        <Row title="Glass" description={GLASS_DESCRIPTIONS[value.glass]}>
+        <SettingRow label="Glass" description={GLASS_DESCRIPTIONS[value.glass]}>
           {glass}
-        </Row>
+        </SettingRow>
       )}
     </>
-  )
-}
-
-function Row({ title, description, children }: { title: string; description: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-2.5">
-      <div className="max-w-md">
-        <span className="block text-sm">{title}</span>
-        <span className="block text-xs text-ink-soft">{description}</span>
-      </div>
-      {children}
-    </div>
   )
 }
