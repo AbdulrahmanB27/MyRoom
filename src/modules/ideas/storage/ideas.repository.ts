@@ -21,7 +21,7 @@ export function createIdeasRepository(storage: StorageInterface) {
     updateIdea: (id: string, patch: Partial<Omit<Idea, 'id' | 'userId' | 'createdAt'>>) =>
       ideas.update(id, patch),
     deleteIdea: (id: string) => ideas.delete(id),
-    archiveIdea: (id: string, archived = true) => ideas.archive(id, archived),
+    archiveIdea: (id: string, archived = true, archivedAt?: string) => ideas.archive(id, archived, archivedAt),
 
     listCollections: () => collections.list({ sortBy: 'name', sortDir: 'asc' }),
     getCollection: (id: string) => collections.getById(id),

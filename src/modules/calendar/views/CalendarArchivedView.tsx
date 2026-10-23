@@ -62,7 +62,7 @@ export function CalendarArchivedView() {
                       action: {
                         label: 'Undo',
                         run: async () => {
-                          await service.archiveEvent(event.id)
+                          await service.archiveEvent(event.id, event.archivedAt)
                           refresh()
                         },
                       },

@@ -12,7 +12,7 @@ export function createGoalsRepository(storage: StorageInterface) {
     getGoal: (id: string) => goals.getById(id),
     createGoal: (input: CreateInput<Goal>) => goals.create(input),
     updateGoal: (id: string, patch: Partial<Omit<Goal, 'id' | 'userId' | 'createdAt'>>) => goals.update(id, patch),
-    archiveGoal: (id: string, archived = true) => goals.archive(id, archived),
+    archiveGoal: (id: string, archived = true, archivedAt?: string) => goals.archive(id, archived, archivedAt),
     deleteGoal: (id: string) => goals.delete(id),
 
     listMilestones: async (goalId: string) =>

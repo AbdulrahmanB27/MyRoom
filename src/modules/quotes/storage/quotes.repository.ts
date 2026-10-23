@@ -10,7 +10,7 @@ export function createQuotesRepository(storage: StorageInterface) {
     createQuote: (input: CreateInput<Quote>) => quotes.create(input),
     updateQuote: (id: string, patch: Partial<Omit<Quote, 'id' | 'userId' | 'createdAt'>>) =>
       quotes.update(id, patch),
-    archiveQuote: (id: string, archived = true) => quotes.archive(id, archived),
+    archiveQuote: (id: string, archived = true, archivedAt?: string) => quotes.archive(id, archived, archivedAt),
     deleteQuote: (id: string) => quotes.delete(id),
   }
 }

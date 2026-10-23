@@ -89,6 +89,18 @@ export function describeStorageConformance(
       expect(await notes.list()).toHaveLength(1)
     })
 
+    it('archives with an earlier date when given one (an undone restore)', async () => {
+      const storage = await fresh()
+      const notes = storage.store<Note>('test.notes')
+      const note = await notes.create({ title: 'Keep', body: '' })
+      const first = '2026-03-01T09:00:00.000Z'
+      await notes.archive(note.id, true, first)
+      await notes.archive(note.id, false)
+      const again = await notes.archive(note.id, true, first)
+      expect(again.archivedAt).toBe(first)
+      expect((await notes.getById(note.id))?.archivedAt).toBe(first)
+    })
+
     it('lists with filter, sort, and limit', async () => {
       const storage = await fresh()
       const notes = storage.store<Note>('test.notes')

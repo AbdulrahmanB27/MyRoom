@@ -11,7 +11,7 @@ export function createCalendarRepository(storage: StorageInterface) {
     createEvent: (input: CreateInput<CalendarEvent>) => events.create(input),
     updateEvent: (id: string, patch: Partial<Omit<CalendarEvent, 'id' | 'userId' | 'createdAt'>>) =>
       events.update(id, patch),
-    archiveEvent: (id: string, archived = true) => events.archive(id, archived),
+    archiveEvent: (id: string, archived = true, archivedAt?: string) => events.archive(id, archived, archivedAt),
     deleteEvent: (id: string) => events.delete(id),
   }
 }

@@ -26,7 +26,7 @@ export function QuotesFavoritesView() {
           action: {
             label: 'Undo',
             run: async () => {
-              await service.toggleFavorite(quote.id)
+              await service.setFavorite(quote.id, true)
               quotesChanged()
             },
           },

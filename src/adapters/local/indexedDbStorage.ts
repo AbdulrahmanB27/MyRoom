@@ -76,8 +76,8 @@ export function createIndexedDbStorage(dbName = DB_NAME): StorageInterface {
       async delete(id) {
         await (await db()).delete('records', [collection, id])
       },
-      async archive(id, archived = true) {
-        const next = applyArchive(await mustGet(id), archived)
+      async archive(id, archived = true, archivedAt) {
+        const next = applyArchive(await mustGet(id), archived, archivedAt)
         await put(collection, next)
         return next
       },

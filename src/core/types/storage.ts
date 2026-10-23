@@ -38,7 +38,8 @@ export interface EntityStore<T extends BaseEntity> {
   create(input: CreateInput<T>, options?: CreateOptions): Promise<T>
   update(id: string, patch: Partial<Omit<T, 'id' | 'userId' | 'createdAt'>>): Promise<T>
   delete(id: string): Promise<void>
-  archive(id: string, archived?: boolean): Promise<T>
+  /** `archivedAt` (archiving only) puts back an earlier archive date — an undone restore; now otherwise. */
+  archive(id: string, archived?: boolean, archivedAt?: string): Promise<T>
   /** Case-insensitive substring search across the given string fields. */
   search(text: string, fields: (keyof T & string)[]): Promise<T[]>
 }

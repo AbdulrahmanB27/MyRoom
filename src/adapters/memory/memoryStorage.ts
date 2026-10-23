@@ -44,8 +44,8 @@ export function createMemoryStorage(): StorageInterface {
       async delete(id) {
         table(collection).delete(id)
       },
-      async archive(id, archived = true) {
-        const next = applyArchive(mustGet(id), archived)
+      async archive(id, archived = true, archivedAt) {
+        const next = applyArchive(mustGet(id), archived, archivedAt)
         table(collection).set(id, next)
         return next
       },

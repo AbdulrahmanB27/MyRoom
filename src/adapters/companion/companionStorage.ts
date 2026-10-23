@@ -74,8 +74,8 @@ export function createCompanionStorage(baseUrl: string, options: CompanionStorag
         await request(recordPath(collection, id), { method: 'DELETE' })
         options.onWrite?.(collection)
       },
-      async archive(id, archived = true) {
-        return put(collection, applyArchive(await mustGet(id), archived))
+      async archive(id, archived = true, archivedAt) {
+        return put(collection, applyArchive(await mustGet(id), archived, archivedAt))
       },
       async search(text, fields) {
         return (await rows<T>(collection)).filter((row) => !row.archived && matchesSearch(row, text, fields))

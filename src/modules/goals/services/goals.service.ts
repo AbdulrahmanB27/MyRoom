@@ -149,7 +149,8 @@ export function createGoalsService(storage: StorageInterface) {
         completedAt: status === 'completed' ? (completedAt ?? new Date().toISOString()) : undefined,
       })
     },
-    archiveGoal: (id: string) => repository.archiveGoal(id, true),
+    /** `archivedAt` puts an undone restore back on the day it was first archived. */
+    archiveGoal: (id: string, archivedAt?: string) => repository.archiveGoal(id, true, archivedAt),
     restoreGoal: (id: string) => repository.archiveGoal(id, false),
 
     /**

@@ -17,7 +17,7 @@ export function GoalsArchivedView() {
     goalsChanged()
     showToast({
       message: `Restored ${quoteTitle(goal.title)}`,
-      action: { label: 'Undo', run: () => void service.archiveGoal(goal.id).then(goalsChanged) },
+      action: { label: 'Undo', run: () => service.archiveGoal(goal.id, goal.archivedAt).then(goalsChanged) },
     })
   }
 

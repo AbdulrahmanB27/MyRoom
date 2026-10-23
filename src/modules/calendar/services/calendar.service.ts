@@ -142,7 +142,8 @@ export function createCalendarService(storage: StorageInterface) {
       return repository.updateEvent(id, cleanEventInput({ ...event, ...patch }))
     },
 
-    archiveEvent: (id: string) => repository.archiveEvent(id, true),
+    /** `archivedAt` puts an undone restore back on the day it was first archived. */
+    archiveEvent: (id: string, archivedAt?: string) => repository.archiveEvent(id, true, archivedAt),
     restoreEvent: (id: string) => repository.archiveEvent(id, false),
     /** Permanent. Offered on archived events only, after asking. */
     deleteEvent: (id: string) => repository.deleteEvent(id),

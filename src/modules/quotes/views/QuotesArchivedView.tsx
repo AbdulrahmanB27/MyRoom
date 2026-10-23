@@ -36,7 +36,7 @@ export function QuotesArchivedView() {
                 action: {
                   label: 'Undo',
                   run: async () => {
-                    await service.archiveQuote(quote.id)
+                    await service.archiveQuote(quote.id, quote.archivedAt)
                     quotesChanged()
                   },
                 },

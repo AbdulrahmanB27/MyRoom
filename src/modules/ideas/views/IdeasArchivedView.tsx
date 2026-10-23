@@ -29,7 +29,7 @@ export function IdeasArchivedView() {
                 action: {
                   label: 'Undo',
                   run: async () => {
-                    await service.archiveIdea(idea.id)
+                    await service.archiveIdea(idea.id, idea.archivedAt)
                     ideasChanged()
                   },
                 },

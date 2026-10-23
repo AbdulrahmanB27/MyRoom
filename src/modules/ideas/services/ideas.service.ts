@@ -136,8 +136,11 @@ export function createIdeasService(storage: StorageInterface) {
       if (!idea) throw new Error(`idea not found: ${id}`)
       return repository.updateIdea(id, { pinned: !idea.pinned })
     },
+    /** Star or unstar outright — an Undo puts back what it saw, whatever happened in between. */
+    setPinned: (id: string, pinned: boolean) => repository.updateIdea(id, { pinned }),
 
-    archiveIdea: (id: string) => repository.archiveIdea(id, true),
+    /** `archivedAt` puts an undone restore back on the day it was first archived. */
+    archiveIdea: (id: string, archivedAt?: string) => repository.archiveIdea(id, true, archivedAt),
     restoreIdea: (id: string) => repository.archiveIdea(id, false),
     /** Permanent. UI must confirm first and only offer it on archived ideas. */
     deleteIdea: (id: string) => repository.deleteIdea(id),

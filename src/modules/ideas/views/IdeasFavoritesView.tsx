@@ -21,7 +21,7 @@ export function IdeasFavoritesView() {
           action: {
             label: 'Undo',
             run: async () => {
-              await service.togglePinned(idea.id)
+              await service.setPinned(idea.id, true)
               ideasChanged()
             },
           },

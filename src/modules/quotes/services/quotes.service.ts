@@ -118,6 +118,8 @@ export function createQuotesService(storage: StorageInterface) {
       if (!quote) throw new Error(`quote not found: ${id}`)
       return repository.updateQuote(id, { favorite: !quote.favorite })
     },
+    /** Favorite or not, outright — an Undo puts back what it saw, whatever happened in between. */
+    setFavorite: (id: string, favorite: boolean) => repository.updateQuote(id, { favorite }),
 
     /** The board holds one pinned quote: pinning replaces the previous pin. */
     async togglePinned(id: string): Promise<Quote> {
@@ -130,7 +132,8 @@ export function createQuotesService(storage: StorageInterface) {
       return repository.updateQuote(id, { pinned: !quote.pinned })
     },
 
-    archiveQuote: (id: string) => repository.archiveQuote(id, true),
+    /** `archivedAt` puts an undone restore back on the day it was first archived. */
+    archiveQuote: (id: string, archivedAt?: string) => repository.archiveQuote(id, true, archivedAt),
     restoreQuote: (id: string) => repository.archiveQuote(id, false),
     /** Permanent. UI must confirm and only offer it on archived quotes. */
     deleteQuote: (id: string) => repository.deleteQuote(id),

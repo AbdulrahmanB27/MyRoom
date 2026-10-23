@@ -45,10 +45,11 @@ export function applyPatch<T extends BaseEntity>(
   }
 }
 
-export function applyArchive<T extends BaseEntity>(entity: T, archived: boolean): T {
+/** `at`: when it was archived — now, unless an undone restore puts the first date back. */
+export function applyArchive<T extends BaseEntity>(entity: T, archived: boolean, at = new Date().toISOString()): T {
   return applyPatch(entity, {
     archived,
-    archivedAt: archived ? new Date().toISOString() : undefined,
+    archivedAt: archived ? at : undefined,
   } as Partial<Omit<T, 'id' | 'userId' | 'createdAt'>>)
 }
 
