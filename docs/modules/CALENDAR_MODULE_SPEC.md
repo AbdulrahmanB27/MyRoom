@@ -57,26 +57,41 @@ a handful of days kept in view.
   "Call the bank tomorrow" (`utils/quickAdd.ts`): weekdays are the next
   one (today included), a month and day rolls to next year once passed,
   the rest is the title. With a day open on the month, a line without a
-  date lands on that day. Everything else is in the full editor.
+  date lands on that day. The field's placeholder stays short ("Add an
+  event…", whole on a phone); the syntax is a hint under it while it has
+  focus, and "✓ Added" confirms in the success colour. Everything else
+  is in the full editor.
 - **Archive, then delete.** Archiving takes an event off the month, the
   agenda, the countdowns and the card; Archived restores it or deletes
-  it for good (asked in the page — never the browser's own confirm box,
-  which can't be clicked on the desktop wallpaper).
+  it for good (asked in the page, in the danger tone — never the
+  browser's own confirm box, which can't be clicked on the desktop
+  wallpaper). Archiving or restoring from a list offers an undo.
 
 ## Views
 
 | View | Path | What it does |
 | --- | --- | --- |
-| Month | `''`, `month/:month`, `day/:date` | Month grid (weeks start on the setting), today marked, events as chips in their colours (3 per day, else 2 and "+N more"; dots when narrow). Prev / next / Today. Picking a day lists its events under the grid, with "Add on this day". The month and the open day live in the address, so an editor comes back to exactly that page. |
+| Month | `''`, `month/:month`, `day/:date` | Month grid (weeks start on the setting), today marked, events as chips in their colours — a timed one led by a compact time ("3p", "9:30a"), an event over several days as one band across the days it covers in each week row, titled where it starts in that row. All-day and multi-day events take lines first so a band keeps its line; 3 lines a day, else 2 and "+N more" (the whole row folds together); dots when narrow. Prev / next / Today. Picking a day lists its events beside the grid when the page is wide (sticky, scrolling itself), under it when narrow, with "Add on this day". The month and the open day live in the address, so an editor comes back to exactly that page. |
 | Upcoming | `upcoming` | Agenda grouped by day — Today, Tomorrow, then dates — for 8 weeks, "Look 8 weeks further" for more. A trip under way is listed under Today; each occurrence once. |
 | Countdowns | `countdowns` | Every countdown, nearest first, days left as a big figure; passed one-offs last with an Archive button; a pin per countdown for the card. |
 | Archived | `archived` | Newest archived first: restore, or delete for good. |
-| New event | `new` | The full editor (days, times, repeat, colour, countdown, notes). Opened with the day the month had open, or ticked as a countdown from Countdowns. |
+| New event | `new` | The full editor (days, times, repeat, colour, countdown, notes). Opened with the day the month had open, or switched to a countdown from Countdowns. |
 | Event | `event/:eventId` | The editor for one event, plus when it next happens and its countdown. Archive / Restore / Delete. |
 
-Both editors keep what was typed as a draft (`calendar.new`,
-`calendar.event.<id>`) with a `DraftNotice`; Escape goes back to the
-view that opened them, Ctrl/⌘+S saves. `N` focuses the capture bar.
+Both editors open under the shared `DetailToolbar` (back, Archive /
+Restore / Delete, the `DraftNotice` in flow) and end in their own
+action row — Cancel, then Create or Save — so a long form on a phone
+needs no trip back to the top. "All day" and "Count down to this" are
+switches; the colour is the shared swatches. What was typed is kept as
+a draft (`calendar.new`, `calendar.event.<id>`): Cancel, the back link
+and Escape all go back to the view that opened the editor and keep it;
+the notice's Discard drops it. Enter in the title or Ctrl/⌘+S saves.
+`N` focuses the capture bar.
+
+Lists (Upcoming, Countdowns, Archived) use every module's flat row: a
+bordered surface, the title, faint metadata on one line, small icon
+actions at the right. Inside a panel (the month's open day) the rows
+are plain.
 
 ## Data
 

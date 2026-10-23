@@ -6,6 +6,7 @@ import { HOME_STATE } from '@/core/settings/DefaultViewRoute'
 import { useDraftState } from '@/core/drafts/useDraft'
 import { isDateKey, todayKey } from '@/core/utils/dates'
 import { Button, IconButton, Input, Tabs } from '@/design/components'
+import { cn } from '@/design/cn'
 import { comboAria, useShortcut } from '@/design/keyboard'
 import { useCalendarService } from '../hooks/useCalendar'
 import { formatEventDate } from '../utils/format'
@@ -32,7 +33,9 @@ export function useCalendarOutletContext(): CalendarOutletContext {
 /**
  * Shared frame: a one-line capture bar ("Dentist fri 3pm") and the view
  * tabs. With a day open on the month, a line without a date lands on that
- * day — the placeholder says so.
+ * day — the placeholder says so. The field stays short ("Add an event…",
+ * whole on a phone); the syntax it understands is a hint under it while
+ * it has focus.
  */
 export function CalendarLayout() {
   const base = useModuleBasePath('calendar')
@@ -43,6 +46,7 @@ export function CalendarLayout() {
   const [text, setText, clearText] = useDraftState('calendar.capture', '')
   const [problem, setProblem] = useState<string>()
   const [flash, setFlash] = useState(false)
+  const [focused, setFocused] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(null)
   const [addedAt, setAddedAt] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -76,8 +80,8 @@ export function CalendarLayout() {
   }
 
   return (
-    <div className="space-y-5">
-      <div>
+    <div className="space-y-6">
+      <div className="relative">
         <form
           className="flex items-center gap-2"
           onSubmit={(event) => {
@@ -92,16 +96,21 @@ export function CalendarLayout() {
               setText(event.target.value)
               setProblem(undefined)
             }}
-            placeholder={
-              openDay && openDay !== today
-                ? `Add to ${formatEventDate(openDay, today)} — "Dentist 3pm"`
-                : `Add an event — "Dentist fri 3pm", "Mum's birthday Nov 3"`
-            }
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            placeholder={openDay && openDay !== today ? `Add to ${formatEventDate(openDay, today)}…` : 'Add an event…'}
             aria-label="New event"
+            aria-describedby="calendar-capture-hint"
             aria-keyshortcuts={comboAria('n')}
             autoComplete="off"
           />
-          <Button type="submit" variant="primary" disabled={!text.trim()} className="shrink-0">
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!flash && !text.trim()}
+            done={flash}
+            className="shrink-0"
+          >
             {flash ? <Check className="size-4" /> : <Plus className="size-4" />}
             {flash ? 'Added' : 'Add'}
           </Button>
@@ -113,9 +122,22 @@ export function CalendarLayout() {
             <CalendarPlus className="size-4" />
           </IconButton>
         </form>
-        {problem && (
-          <p role="status" className="mt-1.5 text-xs text-ink-soft">
+        {problem ? (
+          <p id="calendar-capture-hint" role="status" className="mt-1.5 text-xs text-ink-soft">
             {problem}
+          </p>
+        ) : (
+          // In the gap above the tabs, so showing it moves nothing.
+          <p
+            id="calendar-capture-hint"
+            className={cn(
+              'pointer-events-none absolute inset-x-0 top-full mt-1 truncate text-xs text-ink-faint transition-opacity duration-150',
+              focused ? 'opacity-100' : 'opacity-0',
+            )}
+          >
+            {openDay && openDay !== today
+              ? 'Try "Dentist 3pm" — or name another day: "Lunch sat 1pm"'
+              : `Try "Dentist fri 3pm" or "Mum's birthday Nov 3"`}
           </p>
         )}
       </div>

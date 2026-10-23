@@ -26,6 +26,23 @@ export function formatTime(time: string): string {
   return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
 }
 
+let twelveHourClock: boolean | undefined
+
+/** Whether the reader's clock says AM and PM. */
+function usesTwelveHours(): boolean {
+  twelveHourClock ??= new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12 ?? false
+  return twelveHourClock
+}
+
+/** 'HH:MM' small enough for a month cell: "3p", "9:30a" — or "15:00" where the clock runs to 24. */
+export function compactTime(time: string): string {
+  const [hours, minutes] = time.split(':').map(Number)
+  const mm = String(minutes).padStart(2, '0')
+  if (!usesTwelveHours()) return `${hours}:${mm}`
+  const twelve = hours % 12 === 0 ? 12 : hours % 12
+  return `${twelve}${minutes ? `:${mm}` : ''}${hours < 12 ? 'a' : 'p'}`
+}
+
 /** When an occurrence happens: "All day", "3:00 PM – 4:30 PM", "Fri, Oct 17 – Sun, Oct 19". */
 export function whenLabel(occurrence: Occurrence, today: string): string {
   const { event, date, endDate } = occurrence

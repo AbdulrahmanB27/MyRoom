@@ -1,11 +1,12 @@
-import { Archive, Hourglass, Pin, PinOff, Plus } from 'lucide-react'
+import { Archive, Hourglass, Pin, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { todayKey } from '@/core/utils/dates'
-import { Button, EmptyState, IconButton, Tag } from '@/design/components'
+import { Button, EmptyState, IconButton, LoadingState, Tag } from '@/design/components'
 import { cn } from '@/design/cn'
+import { showToast } from '@/design/toasts'
 import { useCalendarService } from '../hooks/useCalendar'
 import { countdownFigure, type Countdown } from '../utils/countdown'
 import { formatEventDate, repeatLabel } from '../utils/format'
@@ -38,16 +39,14 @@ export function CalendarCountdownsView() {
   const back = `${base}/countdowns`
   const newCountdown = () => navigate(`${base}/new`, { state: { back, countdown: true } })
 
-  if (overview === undefined) {
-    return <p className="py-10 text-center text-sm text-ink-soft/70">Loading…</p>
-  }
+  if (overview === undefined) return <LoadingState />
   if (overview.countdowns.length === 0) {
     return (
       <EmptyState
         icon={Hourglass}
         accent="var(--color-calendar)"
         title="Nothing to count down to yet"
-        description="A trip, a birthday, a deadline: tick “Count down to this” on any event and the days left show here — and the nearest on the Calendar card."
+        description="A trip, a birthday, a deadline: turn on “Count down to this” on any event and the days left show here — and the nearest on the Calendar card."
         action={
           <Button size="sm" variant="primary" onClick={newCountdown}>
             <Plus className="size-4" /> New countdown
@@ -58,17 +57,21 @@ export function CalendarCountdownsView() {
   }
 
   const featured = overview.countdowns.find((countdown) => countdown.event.id === overview.featuredId)
-  const why = featured && overview.pinnedId === featured.event.id ? ' (pinned)' : ' — the nearest'
+  // The row's tag says which one is on the card; its tip says why.
+  const why =
+    featured && overview.pinnedId === featured.event.id
+      ? 'Pinned to the Calendar card'
+      : 'On the Calendar card as the nearest — pin another to show it instead'
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-ink-soft">
-          {featured
-            ? `On the Calendar card: ${featured.event.title}${why}`
-            : 'Every countdown here has passed — the Calendar card waits for the next one.'}
-        </p>
-        <Button size="sm" variant="ghost" onClick={newCountdown}>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {!featured && (
+          <p className="mr-auto text-xs text-ink-faint">
+            Every countdown here has passed — the Calendar card waits for the next one.
+          </p>
+        )}
+        <Button size="sm" variant="ghost" onClick={newCountdown} className="-mr-3">
           <Plus className="size-4" /> New countdown
         </Button>
       </div>
@@ -81,33 +84,31 @@ export function CalendarCountdownsView() {
           return (
             <li
               key={event.id}
-              className={cn(
-                'flex items-center gap-1 rounded-panel border border-line bg-surface pr-2 shadow-soft',
-                countdown.passed && 'opacity-75',
-              )}
+              className="flex items-center gap-1 rounded-panel border border-line bg-surface pr-2 transition-colors duration-150 hover:border-line-strong"
             >
               <Link
                 to={`${base}/event/${event.id}`}
                 state={{ back }}
                 className="flex min-w-0 flex-1 items-center gap-4 rounded-l-panel py-3 pl-4"
               >
+                {/* Passed: the figure goes quiet, the title stays legible. */}
                 <span
-                  className="flex w-16 shrink-0 flex-col items-center"
+                  className={cn('flex w-16 shrink-0 flex-col items-center', countdown.passed && 'text-ink-faint')}
                   style={{ color: countdown.passed ? undefined : event.color }}
                 >
                   <span className="text-2xl leading-none font-semibold tabular-nums">{figure}</span>
-                  {caption && <span className="mt-1 text-[11px] text-ink-soft">{caption}</span>}
+                  {caption && <span className="mt-1 text-2xs text-ink-faint">{caption}</span>}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-2">
-                    <span className="truncate text-sm font-medium">{event.title}</span>
+                    <span className="truncate text-sm font-medium text-ink">{event.title}</span>
                     {event.id === overview.featuredId && (
-                      <Tag accent="var(--color-calendar)" className="shrink-0">
-                        On the card
-                      </Tag>
+                      <span data-tip={why} className="shrink-0">
+                        <Tag accent="var(--color-calendar)">On the card</Tag>
+                      </span>
                     )}
                   </span>
-                  <span className="block truncate text-xs text-ink-soft">
+                  <span className="block truncate text-xs text-ink-faint">
                     {countdown.passed ? `Was ${spanLabel(countdown, today)}` : spanLabel(countdown, today)}
                     {rule && ` · ${rule}`}
                   </span>
@@ -115,26 +116,40 @@ export function CalendarCountdownsView() {
               </Link>
               {countdown.passed ? (
                 <IconButton
+                  size="sm"
                   label="Archive — off the lists, never deleted"
                   tipAlign="end"
                   onClick={async () => {
                     await service.archiveEvent(event.id)
                     refresh()
+                    showToast({
+                      message: `Archived “${event.title}”`,
+                      action: {
+                        label: 'Undo',
+                        run: async () => {
+                          await service.restoreEvent(event.id)
+                          refresh()
+                        },
+                      },
+                    })
                   }}
                 >
                   <Archive className="size-4" />
                 </IconButton>
               ) : (
                 <IconButton
+                  size="sm"
                   label={pinned ? 'Unpin — the card goes back to the nearest' : 'Pin to the Calendar card'}
+                  aria-pressed={pinned}
+                  active={pinned}
+                  accent="var(--color-calendar)"
                   tipAlign="end"
                   onClick={async () => {
                     await service.pinCountdown(pinned ? null : event.id)
                     refresh()
                   }}
-                  className={cn(pinned && 'text-[color:var(--color-calendar)]')}
                 >
-                  {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+                  <Pin className="size-4" />
                 </IconButton>
               )}
             </li>

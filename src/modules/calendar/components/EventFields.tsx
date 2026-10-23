@@ -1,7 +1,6 @@
 import { Hourglass, X } from 'lucide-react'
 import { addDays, daysBetween, isDateKey } from '@/core/utils/dates'
-import { IconButton, Input, Select, Textarea } from '@/design/components'
-import { cn } from '@/design/cn'
+import { ColorSwatches, IconButton, Input, Select, SettingRow, Switch, Textarea, TitleField } from '@/design/components'
 import { CALENDAR_COLORS, type EventRepeat } from '../schema'
 import type { EventForm } from '../utils/eventForm'
 import { repeatLabel } from '../utils/format'
@@ -15,14 +14,22 @@ const repeatOptions: { value: EventRepeat; label: string }[] = [
 
 const label = 'mb-1 block text-xs font-medium text-ink-soft'
 
+const colors = CALENDAR_COLORS.map((color) => color.value)
+const colorName = (value: string) =>
+  CALENDAR_COLORS.find((color) => color.value.toLowerCase() === value.toLowerCase())?.name ?? 'This colour'
+
+const accent = 'var(--color-calendar)'
+
 /** The editor's fields, shared by a new event and an existing one. */
-export function EventFields({ form, onChange, problem, autoFocus = false }: {
+export function EventFields({ form, onChange, problem, autoFocus = false, onEnter }: {
   form: EventForm
   onChange: (form: EventForm) => void
   /** What keeps it from saving, if anything (eventProblem), said under the fields. */
   problem?: string
   /** Start in the title: a new event, where the title is the first thing to say. */
   autoFocus?: boolean
+  /** Enter in the title: create or save, as a one-line form would. */
+  onEnter?: () => void
 }) {
   const edit = (patch: Partial<EventForm>) => onChange({ ...form, ...patch })
 
@@ -39,14 +46,14 @@ export function EventFields({ form, onChange, problem, autoFocus = false }: {
 
   return (
     <div className="space-y-4">
-      <Input
+      <TitleField
         value={form.title}
         onChange={(event) => edit({ title: event.target.value })}
+        onEnter={onEnter}
         placeholder="What's happening?"
         aria-label="Event title"
         autoComplete="off"
         autoFocus={autoFocus}
-        className="text-base font-semibold"
       />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label className="block text-sm">
@@ -74,16 +81,13 @@ export function EventFields({ form, onChange, problem, autoFocus = false }: {
         </div>
       </div>
       <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
-        <label className="flex items-center gap-2 py-2 text-sm">
-          <input
-            type="checkbox"
+        {/* A label around the switch: the words toggle it too. */}
+        <label className="flex cursor-pointer items-center gap-2.5 py-2 text-sm">
+          <Switch
             checked={form.allDay}
+            accent={accent}
             // A timed event starts somewhere sensible rather than with an error.
-            onChange={(event) => {
-              const allDay = event.target.checked
-              edit({ allDay, startTime: allDay ? form.startTime : form.startTime || '09:00' })
-            }}
-            className="size-4 accent-[var(--color-calendar)]"
+            onChange={(allDay) => edit({ allDay, startTime: allDay ? form.startTime : form.startTime || '09:00' })}
           />
           All day
         </label>
@@ -127,47 +131,33 @@ export function EventFields({ form, onChange, problem, autoFocus = false }: {
               </option>
             ))}
           </Select>
-          {rule && <span className="mt-1 block text-xs text-ink-soft/80">{rule}</span>}
+          {rule && <span className="mt-1 block text-xs text-ink-faint">{rule}</span>}
         </label>
         <div className="text-sm">
           <span className={label}>Colour</span>
-          <span className="flex flex-wrap items-center gap-1.5 py-1.5" role="radiogroup" aria-label="Colour">
-            {CALENDAR_COLORS.map((color) => (
-              <button
-                key={color.value}
-                type="button"
-                role="radio"
-                aria-checked={form.color === color.value}
-                aria-label={color.name}
-                data-tip={color.name}
-                onClick={() => edit({ color: color.value })}
-                className={cn(
-                  'size-6 rounded-full transition-transform duration-150',
-                  form.color === color.value ? 'ring-2 ring-ink ring-offset-2 ring-offset-surface' : 'hover:scale-110',
-                )}
-                style={{ backgroundColor: color.value }}
-              />
-            ))}
-          </span>
+          <ColorSwatches
+            colors={colors}
+            value={form.color}
+            onChange={(color) => edit({ color })}
+            label="Colour"
+            nameOf={colorName}
+            className="py-1.5"
+          />
         </div>
       </div>
-      <label className="flex items-start gap-2.5 rounded-control border border-line bg-surface-2/40 px-3 py-2.5 text-sm">
-        <input
-          type="checkbox"
-          checked={form.countdown}
-          onChange={(event) => edit({ countdown: event.target.checked })}
-          className="mt-0.5 size-4 shrink-0 accent-[var(--color-calendar)]"
-        />
-        <span>
-          <span className="flex items-center gap-1.5 font-medium">
-            <Hourglass className="size-3.5" style={{ color: 'var(--color-calendar)' }} />
+      <SettingRow
+        as="label"
+        label={
+          <span className="flex items-center gap-1.5">
+            <Hourglass className="size-4 shrink-0" style={{ color: accent }} />
             Count down to this
           </span>
-          <span className="block text-xs text-ink-soft">
-            Days left on the Countdowns tab — and on the Calendar card, when it's the nearest or you pin it.
-          </span>
-        </span>
-      </label>
+        }
+        description="Days left on the Countdowns tab — and on the Calendar card, when it's the nearest or you pin it."
+        className="border-y border-line"
+      >
+        <Switch checked={form.countdown} accent={accent} onChange={(countdown) => edit({ countdown })} />
+      </SettingRow>
       <Textarea
         value={form.notes}
         onChange={(event) => edit({ notes: event.target.value })}

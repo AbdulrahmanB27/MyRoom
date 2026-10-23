@@ -20,7 +20,7 @@ export function ScheduleLayout() {
   const activeId = segment === 'day' ? 'day' : (tabs.find((tab) => tab.segment === segment)?.id ?? 'day')
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <Tabs
         items={tabs}
         activeId={activeId}
