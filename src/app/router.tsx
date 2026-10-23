@@ -54,6 +54,8 @@ export function createAppRouter() {
             path: `${module.basePath}/*`,
             element: <HubModuleView module={module} />,
           })),
+        // A wrong address in simple mode stays in it, with the way Home.
+        { path: '*', element: <NotFound inSimple /> },
       ],
     },
     ...modules

@@ -20,22 +20,23 @@ export function StandaloneShell({ module }: { module: ModuleManifest }) {
   return (
     <div className="flex h-full flex-col">
       <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-5 py-3">
-          {/* The module's name in the display face, as the hub titles its page. The
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3 sm:px-5 md:px-8">
+          {/* The module's name, as the hub titles its page, on the page column's edge. The
               tagline is for a wide header; on a phone it would wrap to three lines. */}
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 font-display text-lg leading-tight font-semibold tracking-tight">
               <module.icon className="size-5 shrink-0" style={{ color: module.accentColor }} />
-              <span className="min-w-0">{module.name}</span>
+              <span className="min-w-0 truncate">{module.name}</span>
             </h1>
             <p className="hidden pl-7 text-xs text-ink-soft sm:block">{module.description}</p>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <ExportImportButtons module={module} />
             <IconButton
               label={`${module.name} settings`}
               data-tip={`${module.name} settings · ${comboText(',')}`}
               aria-keyshortcuts={comboAria(',')}
+              tipAlign="end"
               onClick={() => setSettingsOpen(true)}
             >
               <Settings className="size-4" />
@@ -43,21 +44,21 @@ export function StandaloneShell({ module }: { module: ModuleManifest }) {
           </div>
         </div>
       </header>
-      <main className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-4xl p-5 md:p-8">
+      {/* Clipped sideways as a backstop: nothing inside may widen a phone's page. */}
+      <main className="flex-1 overflow-x-clip overflow-y-auto">
+        <div className="mx-auto max-w-4xl px-4 py-5 sm:px-5 md:p-8">
           <ErrorBoundary label={module.name}>
             <module.View />
           </ErrorBoundary>
         </div>
+        {/* The family name, quietly at the end of the page: it scrolls away with the content. */}
+        <footer className="pb-6 text-center font-display text-sm text-ink-faint">MyRoom</footer>
       </main>
-      <footer className="px-5 py-3 text-center text-xs text-ink-faint">MyRoom · standalone</footer>
       <Modal open={settingsOpen} onClose={() => setSettingsOpen(false)} title={`${module.name} settings`}>
-        <AppearanceRow />
-        {hasModuleFields && (
-          <div className="border-t border-line pt-1.5">
-            <ModuleSettingsSection manifest={module} showHeader={false} />
-          </div>
-        )}
+        <div className="divide-y divide-line">
+          <AppearanceRow />
+          {hasModuleFields && <ModuleSettingsSection manifest={module} />}
+        </div>
       </Modal>
       <ShortcutSheetHost />
     </div>

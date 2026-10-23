@@ -27,10 +27,10 @@ export function CompanionUnlock({ locked, onDone }: CompanionUnlockProps) {
   const where = locked.base || window.location.host
 
   const intro = locked.staleKey
-    ? 'Its sync password was changed on the PC that holds the data — enter the new one to keep going.'
-    : 'Enter its sync password — it is shown under Settings → Your data on the PC that holds the data.'
+    ? 'Its sync code was changed on the PC that holds the data — enter the new one to keep going.'
+    : 'Enter its sync code — it is shown under Settings → Sync on the PC that holds the data.'
   const problem: Record<Exclude<UnlockResult, 'ok'>, string> = {
-    wrong: "That isn't the password for this room. Check it on the host PC and try again.",
+    wrong: "That isn't the code for this room. Check it on the PC that shares it and try again.",
     unreachable: `Couldn't reach ${where}. Is that PC awake, on this network, and still sharing?`,
     off: 'Sharing is switched off on that PC right now. Turn it on there, then try again.',
   }
@@ -57,7 +57,7 @@ export function CompanionUnlock({ locked, onDone }: CompanionUnlockProps) {
       <Panel className="w-full max-w-sm space-y-4">
         <div className="flex items-center gap-2">
           <Wifi className="size-5 shrink-0 text-ink-soft" />
-          <h1 className="font-display text-lg font-semibold">A shared room</h1>
+          <h1 className="font-display text-lg font-semibold tracking-tight">A shared room</h1>
         </div>
         <p className="text-sm text-ink-soft">
           <code className="rounded bg-surface-2 px-1.5 py-0.5 text-xs tabular-nums">{where}</code> is shared over
@@ -66,7 +66,7 @@ export function CompanionUnlock({ locked, onDone }: CompanionUnlockProps) {
         <form onSubmit={(event) => void submit(event)} className="space-y-3">
           <label className="block space-y-1">
             <span className="flex items-center gap-1.5 text-xs font-medium text-ink-soft">
-              <KeyRound className="size-3.5" /> Sync password
+              <KeyRound className="size-3.5" /> Sync code
             </span>
             <Input
               autoFocus
@@ -81,7 +81,7 @@ export function CompanionUnlock({ locked, onDone }: CompanionUnlockProps) {
             />
           </label>
           {outcome && (
-            <p role="alert" className="text-xs text-[color:var(--color-quotes)]">
+            <p role="alert" className="text-xs text-danger">
               {problem[outcome]}
             </p>
           )}

@@ -1,7 +1,7 @@
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { createSettingsService } from '@/core/settings/settingsService'
 import { useThemeStore } from '@/core/theme/themeStore'
-import { Select } from '@/design/components'
+import { Select, SettingRow } from '@/design/components'
 import type { ThemeMode } from '@/core/types'
 
 /**
@@ -19,13 +19,10 @@ export function AppearanceRow() {
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-2.5">
-      <div>
-        <span className="block text-sm">Appearance</span>
-        <span className="block text-xs text-ink-soft">
-          Auto follows your system. Daylight follows the clock — light by day, dark in the evening.
-        </span>
-      </div>
+    <SettingRow
+      label="Appearance"
+      description="Auto follows your system. Daylight follows the clock — light by day, dark in the evening."
+    >
       <Select
         value={mode ?? 'light'}
         onChange={(event) => void change(event.target.value as ThemeMode)}
@@ -37,6 +34,6 @@ export function AppearanceRow() {
         <option value="auto">Auto — system</option>
         <option value="daylight">Daylight — by the clock</option>
       </Select>
-    </div>
+    </SettingRow>
   )
 }

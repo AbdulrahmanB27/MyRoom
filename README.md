@@ -141,10 +141,12 @@ room — a PC that joined another one sends the phone on to that room.
 ## Keyboard
 
 Press **?** to see every shortcut that works where you are. **Esc**
-closes or goes back, one step per press. **N** adds something new, **/**
-or **Ctrl+K** searches, and **1**–**9** open your modules. On the desktop
-wallpaper, click the room first — its keys are the room's until you
-click something else. (Wallpaper Engine gives wallpapers no keyboard.)
+closes or goes back, one step per press. **N** adds something new — to
+the module you're looking at; while you type, **Alt+1**–**9** sends it to
+another. **/** or **Ctrl+K** searches (on Home, **↑**/**↓** and
+**Enter** open a result), and **1**–**9** open your modules. On the
+desktop wallpaper, click the room first — its keys are the room's until
+you click something else. (Wallpaper Engine gives wallpapers no keyboard.)
 
 Habits, goals, goal steps and tasks drag into your own order by their
 grip (or press ↑/↓ on it); tasks do so when their list is set to *My
