@@ -1067,6 +1067,12 @@ A release is not done when the tag is pushed: run CI's own install
 check (`npm run check:lock`) before tagging, and ask the owner whether
 the downloads appeared when the run can't be seen.
 
+Again in 0.1.13: adding a dependency (`npm install
+@fontsource-variable/plus-jakarta-sans`) quietly dropped the two
+`@emnapi` entries from the lock. Any `npm install` here can: run
+`check:lock` straight after one, and if it fails, splice the entries
+back from the last good lock (`git show <tag>:package-lock.json`).
+
 ## Re-installing a hook can't fix keys that never come its way (2026-10-11)
 
 ### Problem
