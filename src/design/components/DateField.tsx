@@ -378,7 +378,8 @@ export function DateField({
                       aria-label={dayName.format(parseDateKey(key))}
                       onClick={() => choose(key)}
                       className={cn(
-                        'flex size-9 items-center justify-center rounded-control text-sm tabular-nums pointer-coarse:size-11',
+                        'flex size-9 items-center justify-center rounded-control text-sm tabular-nums',
+                        'pointer-coarse:size-11',
                         'transition-colors duration-150',
                         selected
                           ? 'font-semibold text-surface'

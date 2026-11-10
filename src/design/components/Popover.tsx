@@ -1,4 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type HTMLAttributes, type ReactNode, type Ref, type RefObject } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type HTMLAttributes,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '../cn'
 import { mergeRefs } from '../mergeRefs'
@@ -38,7 +47,12 @@ const EDGE = 8
 function frameInsets() {
   const style = getComputedStyle(document.documentElement)
   const read = (name: string) => parseFloat(style.getPropertyValue(name)) || 0
-  return { top: read('--frame-top'), right: read('--frame-right'), bottom: read('--frame-bottom'), left: read('--frame-left') }
+  return {
+    top: read('--frame-top'),
+    right: read('--frame-right'),
+    bottom: read('--frame-bottom'),
+    left: read('--frame-left'),
+  }
 }
 
 export interface PopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {

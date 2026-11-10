@@ -104,9 +104,11 @@ describe('module registry', () => {
 
   it('lists insights only for the modules that declare one, in registration order', () => {
     const registry = createModuleRegistry()
-    registry.register(makeManifest({ id: 'a', basePath: 'a', collections: [], insight: { title: 'A', Component: Null } }))
-    registry.register(makeManifest({ id: 'b', basePath: 'b', collections: [] }))
-    registry.register(makeManifest({ id: 'c', basePath: 'c', collections: [], insight: { title: 'C', Component: Null, span: 2 } }))
+    const module = (id: string, insight?: ModuleManifest['insight']) =>
+      makeManifest({ id, basePath: id, collections: [], insight })
+    registry.register(module('a', { title: 'A', Component: Null }))
+    registry.register(module('b'))
+    registry.register(module('c', { title: 'C', Component: Null, span: 2 }))
     const insights = registry.getInsights()
     expect(insights.map(({ module }) => module.id)).toEqual(['a', 'c'])
     expect(insights[1].insight.span).toBe(2)
