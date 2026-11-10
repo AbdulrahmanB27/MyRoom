@@ -50,6 +50,7 @@ function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onCh
     })
     if (!yes) return
     await service.deleteCategory(category.id)
+    clearName() // a rename left unsaved goes with it
     onChanged()
   }
 

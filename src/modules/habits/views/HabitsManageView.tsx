@@ -1,5 +1,6 @@
 import { Archive, ArchiveRestore, CalendarCheck, Check, Pause, Pencil, Play, Trash2, X } from 'lucide-react'
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { clearDraft } from '@/core/drafts/draftStore'
 import { useDraftedForm } from '@/core/drafts/useDraft'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import {
@@ -72,6 +73,7 @@ function HabitRow({ habit, onChanged, item, grip }: {
     })
     if (!yes) return
     await service.deleteHabit(habit.id)
+    clearDraft(`habits.habit.${habit.id}`) // a rename left unsaved goes with it
     onChanged()
   }
 

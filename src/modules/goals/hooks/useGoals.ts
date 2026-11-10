@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
+import { clearDraft } from '@/core/drafts/draftStore'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { confirmAction } from '@/design/dialogs'
 import { createGoalsService, type GoalsService } from '../services/goals.service'
@@ -46,6 +47,7 @@ export async function deleteGoalAsked(service: GoalsService, goal: Goal, stepCou
   })
   if (!yes) return false
   await service.deleteGoal(goal.id)
+  clearDraft(`goals.goal.${goal.id}`) // an edit left unsaved goes with it
   goalsChanged()
   return true
 }

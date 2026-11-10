@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
+import { clearDraft } from '@/core/drafts/draftStore'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { confirmAction } from '@/design/dialogs'
 import { createQuotesService, type QuotesService } from '../services/quotes.service'
@@ -55,6 +56,7 @@ export async function deleteQuoteAsked(service: QuotesService, quote: Quote): Pr
   })
   if (!yes) return false
   await service.deleteQuote(quote.id)
+  clearDraft(`quotes.quote.${quote.id}`) // an edit left unsaved goes with it
   quotesChanged()
   return true
 }
