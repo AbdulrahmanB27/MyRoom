@@ -11,12 +11,11 @@ const SHOWN = 4
 const WEEKS = 8
 
 const steps = (n: number) => `${n} ${n === 1 ? 'step' : 'steps'}`
-const monthDay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+const monthShort = new Intl.DateTimeFormat(undefined, { month: 'short' })
 
-/** A week's label under its bar: its Monday — with the month where one begins ('Oct 5', '12', '19'). */
+/** A week's label under its bar: the month where one begins ('Oct'), blank between — its tip names the week. */
 function weekLabel(start: string, previous: string | undefined): string {
-  const date = parseDateKey(start)
-  return previous?.slice(0, 7) === start.slice(0, 7) ? String(date.getDate()) : monthDay.format(date)
+  return previous?.slice(0, 7) === start.slice(0, 7) ? '' : monthShort.format(parseDateKey(start))
 }
 
 /**

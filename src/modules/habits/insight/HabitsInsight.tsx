@@ -2,7 +2,7 @@ import { CalendarCheck } from 'lucide-react'
 import { useWidgetValue } from '@/core/hooks/useWidgetValue'
 import { useModuleSettings } from '@/core/settings/useModuleSettings'
 import { parseDateKey } from '@/core/utils/dates'
-import { Heatmap, StatTile } from '@/design/charts'
+import { Heatmap, RingStat, StatTile } from '@/design/charts'
 import { LoadingState } from '@/design/components'
 import { useHabitsService } from '../hooks/useHabitsService'
 import { habitsSettingsDefaults, type HabitsSettings } from '../settings'
@@ -40,7 +40,8 @@ export function HabitsInsight() {
     // Wide, the heatmap and the habits sit side by side; narrow, one under the other.
     <div className="@container">
       <div className="grid gap-x-8 gap-y-5 @xl:grid-cols-[auto_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-3">
+        {/* The weeks, and this one's rate as a ring beside them — under them where the width runs out. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-8 gap-y-4">
           <Heatmap
             values={insight.daily}
             label={`Habits done each day, last ${WEEKS} weeks`}
@@ -51,16 +52,14 @@ export function HabitsInsight() {
             max={total}
             format={(value, date) => `${dayTitle.format(parseDateKey(date))}: ${value} of ${total} done`}
           />
-          <p className="text-sm text-ink-soft">
-            This week{' '}
-            <span className="font-semibold text-ink tabular-nums">
-              {week.pct === undefined ? '—' : `${week.pct}%`}
-            </span>
-            <span className="text-ink-faint tabular-nums">
-              {' '}
-              · {week.done} of {week.possible} ticked
-            </span>
-          </p>
+          <RingStat
+            value={week.done}
+            max={week.possible}
+            label="This week"
+            hint={week.pct === undefined ? 'Nothing due yet' : `${week.pct}% ticked`}
+            accent={ACCENT}
+            size={64}
+          />
         </div>
         <div className="min-w-0">
           <h3 className="mb-1 text-xs font-medium text-ink-soft">Streaks</h3>
