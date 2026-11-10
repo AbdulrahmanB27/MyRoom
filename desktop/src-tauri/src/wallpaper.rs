@@ -392,7 +392,12 @@ const COVERED_LOOK_EVERY: Duration = Duration::from_secs(10 * 60);
 /// A layer's window waits hidden for its page to say it has painted (see
 /// `Reveal`), this long at most; then it is shown whatever it holds — a room
 /// that cannot load says so on screen rather than staying out of sight.
-const REVEAL_TIMEOUT: Duration = Duration::from_secs(8);
+/// Longer than a follower's first request may take: on waking, a PC that
+/// follows another asks that one for the room and gives up on it only after
+/// 8 s (server.rs `CONNECT_TIMEOUT`) before answering from its copy — the
+/// owner's laptop, whose PC is often still asleep. Until then the room is
+/// its loading blank, the brown; meanwhile the desktop's own picture shows.
+const REVEAL_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// MYROOM_COVERED_LOOK_SECS looks at every covered layer through its window
 /// that often instead, and logs every such look — a diagnostic, like
@@ -1406,7 +1411,8 @@ fn make_layer(
                 return;
             }
             // WebView2 says so on the main thread: see `relay`.
-            let (layer_properties, load_gate, load_reveal) = (layer_properties.clone(), load_gate.clone(), load_reveal.clone());
+            let (layer_properties, load_gate) = (layer_properties.clone(), load_gate.clone());
+            let load_reveal = load_reveal.clone();
             relay(move || {
                 let _ = window.eval(&layer_properties);
                 // Battery state is pushed on change; a page that (re)loads
@@ -1636,10 +1642,12 @@ fn power_tick(generation: u32, ticks: &mut Ticks) -> Option<Vec<Probe>> {
         }
         if fake_blank_due() {
             // The diagnostic's look (see `fake_blank_due`), wherever the layer is.
+            // Booked for this tick's `now` (`want_check` books from the
+            // moment it is asked, a little after it, so never due yet).
             if pause {
                 layer.covered_look_owed = true;
-            } else {
-                layer.want_check(Duration::ZERO, Check::Routine);
+            } else if layer.check_at.is_none_or(|(at, _)| at > now) {
+                layer.check_at = Some((now, Check::Routine));
             }
         }
         if let Some(beat) = beats.as_mut().and_then(|beats| beats.get_mut(index)) {
@@ -2551,7 +2559,8 @@ fn after_looks(generation: u32, looks: Vec<Look>) -> bool {
         // What the ladder would take, then where it really goes.
         let straight = straight_to_reattach(verdict, finding, probe.video, layer.slept);
         let steps = if lost_as.is_some() && !uncured {
-            lost_frame_steps(layer.repair, probe.why, straight, ready, layer.frame_at_risk, LADDER_CURED.load(Ordering::SeqCst))
+            let cured_by = LADDER_CURED.load(Ordering::SeqCst);
+            lost_frame_steps(layer.repair, probe.why, straight, ready, layer.frame_at_risk, cured_by)
         } else {
             None
         };
@@ -2608,8 +2617,13 @@ fn after_looks(generation: u32, looks: Vec<Look>) -> bool {
                         log(&format!(
                             "{label}: {}",
                             match straight.filter(|_| step == LADDER_STEPS) {
-                                Some(why) => format!("{}: straight to the re-attach (only a new window has brought such a frame back)", why.describe()),
-                                None => format!("skipping ahead to repair {step}/{LADDER_STEPS}, which brought the room back last time"),
+                                Some(why) => format!(
+                                    "{}: straight to the re-attach (only a new window has brought such a frame back)",
+                                    why.describe()
+                                ),
+                                None => format!(
+                                    "skipping ahead to repair {step}/{LADDER_STEPS}, which brought the room back last time"
+                                ),
                             }
                         ));
                     }
@@ -2673,7 +2687,9 @@ fn repair(layer: &Layer, step: u8, worker: isize, straight: Option<Straight>) {
                 // Black from now until the new window is up is black for
                 // nothing: hidden at once, the desktop's own picture shows.
                 layer.reveal.retire();
-                log(&format!("{label}: hidden until the re-attach replaces it (the desktop's own picture shows meanwhile)"));
+                log(&format!(
+                    "{label}: hidden until the re-attach replaces it (the desktop's own picture shows meanwhile)"
+                ));
             }
         }
     }
@@ -2892,10 +2908,8 @@ fn start_catchers(rects: Vec<RECT>, generation: u32) {
         // The desktop coming to the front without a click on it (see
         // `desktop_came_to_front`): heard on this thread, through its loop.
         let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
-        let front_hooks = [
-            SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, ptr::null_mut(), Some(front_moved), 0, 0, flags),
-            SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, ptr::null_mut(), Some(front_moved), 0, 0, flags),
-        ];
+        let hear = |event: u32| SetWinEventHook(event, event, ptr::null_mut(), Some(front_moved), 0, 0, flags);
+        let front_hooks = [hear(EVENT_SYSTEM_FOREGROUND), hear(EVENT_SYSTEM_MINIMIZESTART)];
         if front_hooks.iter().any(|hook| hook.is_null()) {
             log("not told when the desktop comes to the front: the room takes the keys only when clicked");
         }
@@ -5223,7 +5237,8 @@ unsafe fn desktop_came_to_front() {
     };
     let since_click = GetTickCount64().saturating_sub(DESKTOP_PRESS_AT.load(Ordering::SeqCst));
     let held = BUTTONS.load(Ordering::SeqCst) != 0;
-    if !desktop_takes_keys(what, ROOM_HAS_KEYS.load(Ordering::SeqCst), SESSION_LOCKED.load(Ordering::SeqCst), held, since_click) {
+    let (has_keys, locked) = (ROOM_HAS_KEYS.load(Ordering::SeqCst), SESSION_LOCKED.load(Ordering::SeqCst));
+    if !desktop_takes_keys(what, has_keys, locked, held, since_click) {
         return;
     }
     let Ok(guard) = STATE.try_lock() else {
@@ -5666,11 +5681,13 @@ mod tests {
     fn black_after_standby_goes_straight_to_the_re_attach() {
         let slept = Some(Straight::Slept);
         // The look after resuming, on a fresh ladder or one started over.
-        assert_eq!(ladder_jump(ladder_step(0, Check::Resumed, true, true).unwrap(), slept, true, 0), LADDER_STEPS);
-        assert_eq!(ladder_jump(ladder_step(LADDER_SPENT, Check::Resumed, true, true).unwrap(), slept, true, 0), LADDER_STEPS);
+        for taken in [0, LADDER_SPENT] {
+            let climbed = ladder_step(taken, Check::Resumed, true, true).unwrap();
+            assert_eq!(ladder_jump(climbed, slept, true, 0), LADDER_STEPS, "from {taken}");
+        }
         // A ladder already on its way when the machine slept (13:48: one step per uncover).
         assert_eq!(ladder_jump(STEP_REHOME, slept, true, 0), LADDER_STEPS);
-        assert_eq!(ladder_jump(STEP_THAW, slept, true, STEP_RELOAD), LADDER_STEPS, "the standby rule beats a learned cure");
+        assert_eq!(ladder_jump(STEP_THAW, slept, true, STEP_RELOAD), LADDER_STEPS, "standby beats a learned cure");
     }
 
     #[test]
@@ -5748,7 +5765,8 @@ mod tests {
         assert_eq!(repair_for(blank, true, false, false, 0, Check::Routine), None);
         // Not black at all: the room's own content, a look that could not tell.
         assert_eq!(repair_for(flat_look([0x1e, 0x17, 0x10], 100), false, false, false, 0, Check::Routine), None);
-        assert_eq!(straight_to_reattach(Verdict::Inconclusive { considered: 3, total: 1440 }, Finding::Unknown, false, true), None);
+        let unknown = Verdict::Inconclusive { considered: 3, total: 1440 };
+        assert_eq!(straight_to_reattach(unknown, Finding::Unknown, false, true), None);
         assert_eq!(straight_to_reattach(flat_look([0x1e, 0x17, 0x10], 100), Finding::Content, false, true), None);
     }
 
@@ -5770,9 +5788,11 @@ mod tests {
         assert_eq!(lost_frame_steps(LADDER_SPENT, Check::Routine, straight, false, false, 0), None);
         assert_eq!(lost_frame_steps(LADDER_SPENT, Check::Resumed, straight, false, false, 0), None);
         // News starts it over; while the cooldown holds, from the thaw.
-        assert_eq!(lost_frame_steps(LADDER_SPENT, Check::Awake, straight, false, false, 0), Some((STEP_THAW, STEP_THAW)));
+        let woke = lost_frame_steps(LADDER_SPENT, Check::Awake, straight, false, false, 0);
+        assert_eq!(woke, Some((STEP_THAW, STEP_THAW)));
         // Once it may be re-attached again: straight there.
-        assert_eq!(lost_frame_steps(LADDER_SPENT, Check::Routine, straight, true, false, 0), Some((STEP_THAW, LADDER_STEPS)));
+        let later = lost_frame_steps(LADDER_SPENT, Check::Routine, straight, true, false, 0);
+        assert_eq!(later, Some((STEP_THAW, LADDER_STEPS)));
     }
 
     #[test]
@@ -6430,6 +6450,21 @@ mod tests {
         let calls: Vec<_> = (0..5).map(|_| heard.recv_timeout(Duration::from_secs(5)).expect("relayed")).collect();
         assert_eq!(calls.iter().map(|(n, _)| *n).collect::<Vec<_>>(), vec![0, 1, 2, 3, 4]);
         assert!(calls.iter().all(|(_, thread)| *thread != here));
+    }
+
+    #[test]
+    fn a_new_window_waits_for_its_paint_and_a_retired_one_never_shows_again() {
+        // (No window behind these: `ShowWindowAsync` on none does nothing.
+        // A show that would go through logs, so only refused ones are tried.)
+        let reveal = Reveal::new("wallpaper-test");
+        assert!(reveal.waiting() && !reveal.shown() && !reveal.overdue(), "put up hidden, waiting");
+        reveal.retire();
+        assert!(reveal.retired() && !reveal.waiting() && !reveal.shown());
+        reveal.hide_until_painted("reloaded");
+        assert!(!reveal.waiting(), "a retired window is not reloaded back into view");
+        reveal.show(Some("page visible, frames drawn"));
+        assert!(!reveal.shown(), "nor shown by its page's report");
+        assert!(!reveal.overdue(), "nor by the timeout");
     }
 
     /// A click on the desktop long enough ago to have nothing to do with it.

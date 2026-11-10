@@ -731,7 +731,9 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
     drawn its first real frame (`painted` through the `myroomHost`
     binding, from `src/core/desktop/firstPaint.ts`: the room's artwork
     decoded, or clear mode's backdrop decided — two animation frames
-    later), or after 8 s whatever it holds; a reload hides it again until
+    later), or after 15 s whatever it holds (longer than a follower's
+    first request after a wake, which waits 8 s for a PC still asleep
+    before answering from its copy); a reload hides it again until
     the new page has painted; and the window a re-attach replaces is
     hidden the moment the re-attach is decided and destroyed once a new
     window is on show. Meanwhile the desktop's own picture shows. A

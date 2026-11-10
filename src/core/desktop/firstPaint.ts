@@ -25,8 +25,8 @@ import { HOST_READY_EVENT, hasHost, tellHost } from './host'
 
 /**
  * How often to look again besides the events that may settle it, and when
- * to stop: long after the host has shown the window anyway, and at once on
- * a page no host ever speaks to.
+ * to stop: long after the host has shown the window anyway. On a page no
+ * host ever speaks to, each look stops at "no binding" and costs nothing.
  */
 const POLL_MS = 250
 const GIVE_UP_MS = 30_000
@@ -42,14 +42,14 @@ const decoding = new WeakSet<HTMLImageElement>()
 
 function onScreen(element: Element): DOMRect | null {
   const rect = element.getBoundingClientRect()
-  const visible =
-    rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight
-  return visible ? rect : null
+  const sized = rect.width > 0 && rect.height > 0
+  const inside = rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight
+  return sized && inside ? rect : null
 }
 
 /** Loaded and decoded — or broken: nothing more is coming. `recheck` runs when a decode ends. */
 function mediaReady(media: HTMLImageElement | HTMLVideoElement, recheck: () => void): boolean {
-  if (media instanceof HTMLVideoElement) return media.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA || media.error !== null
+  if (media instanceof HTMLVideoElement) return hasFrame(media) || media.error !== null
   if (!media.complete) return false
   if (media.naturalWidth === 0 || decoded.has(media)) return true
   if (!decoding.has(media)) {
@@ -65,8 +65,12 @@ function mediaReady(media: HTMLImageElement | HTMLVideoElement, recheck: () => v
   return false
 }
 
+function hasFrame(video: HTMLVideoElement): boolean {
+  return video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+}
+
 function shows(media: HTMLImageElement | HTMLVideoElement): boolean {
-  return media instanceof HTMLVideoElement ? media.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA : media.naturalWidth > 0
+  return media instanceof HTMLVideoElement ? hasFrame(media) : media.naturalWidth > 0
 }
 
 /** Whether what the page shows now is its real frame (see above). */
@@ -117,8 +121,8 @@ export function watchFirstPaint(): () => void {
     stopped = true
     window.clearTimeout(poll)
     observer.disconnect()
-    window.removeEventListener('load', check, true)
-    window.removeEventListener('loadeddata', check, true)
+    document.removeEventListener('load', check, true)
+    document.removeEventListener('loadeddata', check, true)
     window.removeEventListener(HOST_READY_EVENT, check)
     document.fonts.removeEventListener('loadingdone', check)
   }
@@ -143,10 +147,16 @@ export function watchFirstPaint(): () => void {
     poll = window.setTimeout(tick, POLL_MS)
   }
 
-  observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-backdrop', 'src'] })
-  // Image loads and video data don't bubble; caught on the way down.
-  window.addEventListener('load', check, true)
-  window.addEventListener('loadeddata', check, true)
+  observer.observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ['data-backdrop', 'src'],
+  })
+  // Image loads and video data don't bubble; caught on the way down — at
+  // the document, which an element's load event never passes beyond.
+  document.addEventListener('load', check, true)
+  document.addEventListener('loadeddata', check, true)
   window.addEventListener(HOST_READY_EVENT, check)
   document.fonts.addEventListener('loadingdone', check)
   tick()
