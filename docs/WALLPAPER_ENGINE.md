@@ -130,7 +130,7 @@ mouse-only. The shortcut list is still one click away — Settings →
   up, the toolbar's *Times of day* row has a slot for day, dusk and
   night, each with a thumbnail, **Upload** (or **Replace**) and a remove
   button; a slot can hold a picture or a video. An empty slot shows the
-  main picture, tinted for the hour. Choose several files at once with
+  main picture (tinted at dusk and night). Choose several files at once with
   **Upload** and they are sorted by their names (day, morning, noon ·
   dusk, sunset, evening · night; a name that says none fills the next
   empty hour): the day one becomes the main picture, and the set

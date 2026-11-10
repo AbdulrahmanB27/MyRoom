@@ -135,8 +135,8 @@ export function PhaseArtSlots({
       })}
       <span className="text-xs text-room-ink-soft">
         {any
-          ? 'An hour without its own shows the main picture, tinted.'
-          : 'Add a version for each time of day — until then the main picture is tinted for the hour.'}
+          ? 'An empty slot shows the main picture, tinted at dusk and night.'
+          : 'Add a version for each time of day — until then the main picture is tinted at dusk and night.'}
       </span>
     </div>
   )

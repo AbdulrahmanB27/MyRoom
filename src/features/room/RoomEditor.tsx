@@ -543,7 +543,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
               )}
             >
               {!clear
-                ? 'Drag on the wallpaper to add a hotspot; click one to choose what it opens. A focused hotspot moves with the arrow keys (Shift for bigger steps) and resizes with Alt. Paste (Ctrl+V) an image or video to make it the wallpaper.'
+                ? 'Drag on the wallpaper to add a hotspot; click one to choose what it opens. Point at an edge of the selected one for a + that adds a point there; drag the points, and Delete or a double-click removes one. A focused hotspot moves with the arrow keys (Shift for bigger steps) and resizes with Alt. Paste (Ctrl+V) an image or video to make it the wallpaper.'
                 : clearSettings.layout === 'dock'
                   ? 'The dock lines up along the edge you pick.'
                   : clearSettings.layout === 'tiles'

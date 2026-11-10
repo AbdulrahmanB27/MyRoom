@@ -161,6 +161,7 @@ function ShapedHotspotButton({ hotspot, shape, showHint, glow, onOpen }: {
           />
         </svg>
       )}
+      {/* The glow is the <svg>'s own filter: Chrome draws no CSS filter on a shape inside one. */}
       <svg
         aria-hidden
         viewBox="0 0 100 100"
@@ -170,16 +171,18 @@ function ShapedHotspotButton({ hotspot, shape, showHint, glow, onOpen }: {
           'group-hover:opacity-100 group-has-[:focus-visible]:opacity-100',
           glow ? 'room-glow-pulse opacity-50 group-hover:animate-none group-has-[:focus-visible]:animate-none' : 'opacity-0',
         )}
+        style={{
+          filter: `drop-shadow(0 0 4px color-mix(in srgb, ${accent} 60%, transparent)) drop-shadow(0 0 12px color-mix(in srgb, ${accent} 45%, transparent))`,
+        }}
       >
         <polygon
           points={points}
           fill={accent}
-          fillOpacity={0.08}
+          fillOpacity={0.1}
           stroke={accent}
           strokeWidth={2}
           strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"
-          style={{ filter: `drop-shadow(0 0 9px color-mix(in srgb, ${accent} 55%, transparent))` }}
         />
       </svg>
       <HotspotLabel name={target.name} lit={!!glow} within />

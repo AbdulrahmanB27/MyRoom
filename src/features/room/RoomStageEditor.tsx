@@ -277,7 +277,10 @@ export function RoomStageEditor({
     event.stopPropagation()
     select(hotspot.id)
     setSelectedPoint(index)
-    stageRef.current?.setPointerCapture(event.pointerId)
+    // Held by the point itself, not the stage: its moves still bubble up to
+    // the stage, and a double-click still lands on the point (one held by
+    // the stage would go to the stage).
+    event.currentTarget.setPointerCapture(event.pointerId)
     setDrag({ kind: 'point', id: hotspot.id, index })
   }
 
@@ -551,11 +554,16 @@ export function RoomStageEditor({
                       onPointerEnter={() => hoverIn(hotspot.id)}
                       onPointerLeave={hoverOut}
                     />
+                    {/* The glow is the <svg>'s own filter: Chrome draws no CSS filter on a shape inside one. */}
                     <svg
                       aria-hidden
                       viewBox="0 0 100 100"
                       preserveAspectRatio="none"
-                      className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+                      className={cn(
+                        'pointer-events-none absolute inset-0 h-full w-full overflow-visible',
+                        hidden && 'opacity-60',
+                      )}
+                      style={{ filter: `drop-shadow(0 0 8px color-mix(in srgb, ${accent} 45%, transparent))` }}
                     >
                       <polygon
                         points={points}
@@ -565,9 +573,14 @@ export function RoomStageEditor({
                         strokeDasharray={hidden ? '6 5' : undefined}
                         strokeLinejoin="round"
                         vectorEffect="non-scaling-stroke"
-                        opacity={hidden ? 0.6 : undefined}
-                        style={{ filter: `drop-shadow(0 0 9px color-mix(in srgb, ${accent} 40%, transparent))` }}
                       />
+                    </svg>
+                    <svg
+                      aria-hidden
+                      viewBox="0 0 100 100"
+                      preserveAspectRatio="none"
+                      className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+                    >
                       {/* The selection, dashed white round the shape; solid when the keyboard is on it. */}
                       <polygon
                         points={points}
