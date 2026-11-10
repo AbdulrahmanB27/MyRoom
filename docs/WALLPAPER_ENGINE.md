@@ -118,6 +118,19 @@ mouse-only. The shortcut list is still one click away — Settings →
   handle to resize — or, once it has focus, the arrow keys move it
   (Shift for bigger steps) and Alt with the arrows resizes it. **Save
   room** persists everything locally.
+- **Set time of day** (the editor's toolbar): *Follows the clock* — the
+  default: day, dusk and night art in turn, by the hour — or one hour
+  kept whatever the time: *Day*, *Dusk* or *Night*. While it follows the
+  clock, *Preview* shows any hour in the editor and changes nothing.
+- **Your own wallpaper at each hour**: with your own picture or video
+  up, the toolbar's *Times of day* row has a slot for day, dusk and
+  night, each with a thumbnail, **Upload** (or **Replace**) and a remove
+  button; a slot can hold a picture or a video. An empty slot shows the
+  main picture, tinted for the hour. Choose several files at once with
+  **Upload** and they are sorted by their names (day, morning, noon ·
+  dusk, sunset, evening · night; a name that says none fills the next
+  empty hour): the day one becomes the main picture, and the set
+  replaces the slots. One file on its own replaces only the main picture.
 - The **eye** toggles the always-on outlines — one quiet line round each
   object, its module's colour only while it is pointed at; without them,
   hotspots only reveal themselves on hover.

@@ -5,6 +5,8 @@
     ["archived", "archivedAt"],
     ["date", "endDate", "allDay", "startTime", "endTime"],
     ["wallpaperId", "customWallpaper", "customAspect", "customKind"],
-    ["quad", "x", "y", "w", "h"]
+    ["quad", "x", "y", "w", "h"],
+    ["followDaylight", "fixedPhase"],
+    ["customWallpaper", "customByPhase"]
   ]
 }

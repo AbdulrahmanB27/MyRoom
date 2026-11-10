@@ -18,7 +18,7 @@ import { overlayOriginFrom, RoomDashboardOverlay, RoomModuleOverlay, RoomSetting
 import { RoomClock } from '@/features/room/RoomClock'
 import { RoomControls } from '@/features/room/RoomControls'
 import { RoomEditor } from '@/features/room/RoomEditor'
-import { defaultRoomConfig, phaseScrims, resolveWallpaper, withPreset } from '@/features/room/presets'
+import { defaultRoomConfig, phaseScrims, resolveWallpaper, roomPhase, withPreset } from '@/features/room/presets'
 import { quadClipPath, quadSvgPoints } from '@/features/room/quad'
 import { DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
 import { saveRoomConfig, updateRoomConfig, useRoomConfig, useRoomConfigLoad } from '@/features/room/roomConfigStore'
@@ -280,10 +280,11 @@ export function RoomShell() {
   const clearSettings = readClearSettings(effectiveConfig)
   const clear = (weBackground ?? clearSettings.background) === 'clear'
   // Clear mode has no artwork to light: no day phases, no weather, no polling for either.
-  const followDaylight = effectiveConfig.followDaylight && !clear
-  const phase = useDayPhase(followDaylight)
-  const wallpaper = resolveWallpaper(effectiveConfig, followDaylight ? phase : undefined)
-  const scrim = followDaylight && !wallpaper.phaseArt ? phaseScrims[phase] : undefined
+  // Otherwise the hour is the clock's, or the one the room was set to (Set time of day).
+  const clockPhase = useDayPhase(effectiveConfig.followDaylight && !clear)
+  const phase = clear ? undefined : roomPhase(effectiveConfig, clockPhase)
+  const wallpaper = resolveWallpaper(effectiveConfig, phase)
+  const scrim = phase && !wallpaper.phaseArt ? phaseScrims[phase] : undefined
   // Clear mode measures the stage too: undragged tiles sit where the hotspots are.
   const { containerRef, stage, stageStyle } = useRoomStage(wallpaper.aspect)
   const modules = registry.getAll().filter((module) => module.supportsHub)

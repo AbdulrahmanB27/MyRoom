@@ -1,4 +1,4 @@
-import { ArrowUpDown, Check, Clock3, HelpCircle, ImagePlus, Monitor, RotateCcw, SunMoon, Trash2, X } from 'lucide-react'
+import { ArrowUpDown, Check, Clock3, HelpCircle, ImagePlus, Monitor, RotateCcw, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { dayPhase, type DayPhase } from '@/core/theme/daylight'
 import { useWeOverrides } from '@/core/we/weOverrides'
@@ -16,14 +16,52 @@ import {
   type CardLayout,
 } from './clear/clearLayout'
 import { ClearEditorSurface } from './clear/ClearEditorSurface'
-import { getPreset, phaseScrims, resolveWallpaper, wallpaperPresets } from './presets'
+import { PhaseArtSlots, TimeOfDaySelect } from './DaylightFields'
+import {
+  artKind,
+  assignArt,
+  DAY_PHASES,
+  getPreset,
+  phaseScrims,
+  resolveWallpaper,
+  roomPhase,
+  wallpaperPresets,
+} from './presets'
 import { DASHBOARD_TARGET, type ClearScreens, type RoomBackground, type RoomConfig } from './roomConfig'
 import { RoomStageEditor, type EditorBox } from './RoomStageEditor'
 import { RoomStyleFields } from './RoomStyleFields'
 import { useShownModules } from './useShownModules'
 import { FULL_SCENE_KINDS, type WeatherKind } from './WeatherLayer'
 
-const PHASES: DayPhase[] = ['day', 'dusk', 'night']
+/** Video wallpapers up to about this size work (each one lives in the room's record as a data URL). */
+const MAX_VIDEO_BYTES = 80 * 1024 * 1024
+
+function readDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+}
+
+/** A picture's or a video's width over its height (16:9 if it won't say). */
+function measureAspect(dataUrl: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const ratio = (width: number, height: number) => resolve(width > 0 && height > 0 ? width / height : 16 / 9)
+    if (artKind(dataUrl) === 'video') {
+      const video = document.createElement('video')
+      video.onloadedmetadata = () => ratio(video.videoWidth, video.videoHeight)
+      video.onerror = () => reject(new Error('unreadable video'))
+      video.src = dataUrl
+    } else {
+      const image = new Image()
+      image.onload = () => ratio(image.naturalWidth, image.naturalHeight)
+      image.onerror = () => reject(new Error('unreadable image'))
+      image.src = dataUrl
+    }
+  })
+}
 
 // The toolbar's quiet controls: cream ink, a smoke well on hover. A toggle
 // that is on, or the hour being previewed, is a neutral pressed chip —
@@ -99,7 +137,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
   onCancel: () => void
 }) {
   const [draft, setDraft] = useState<RoomConfig>({ ...config, hotspots: config.hotspots.map((h) => ({ ...h })) })
-  // Which hour the editor previews; phase uploads land in this slot.
+  // Which hour the editor previews while the room follows the clock.
   const [previewPhase, setPreviewPhase] = useState<DayPhase>(() => dayPhase())
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadTarget = useRef<'base' | DayPhase>('base')
@@ -126,8 +164,10 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
     group: 'Room editor',
   })
 
-  const wallpaper = resolveWallpaper(draft, draft.followDaylight ? previewPhase : undefined)
-  const scrim = draft.followDaylight && !wallpaper.phaseArt ? phaseScrims[previewPhase] : undefined
+  // Following the clock, the hour previewed; set to one hour, that one.
+  const phase = roomPhase(draft, previewPhase)
+  const wallpaper = resolveWallpaper(draft, phase)
+  const scrim = phase && !wallpaper.phaseArt ? phaseScrims[phase] : undefined
   // Only conditions this artwork can host (customs: the particle kinds).
   const weatherSupported = wallpaper.weather?.supported ?? FULL_SCENE_KINDS
   const weatherDefault = wallpaper.weather?.default
@@ -151,8 +191,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
 
   function selectWallpaper(id: string) {
     if (id === 'custom') {
-      uploadTarget.current = 'base'
-      fileInput.current?.click()
+      pickFiles('base')
       return
     }
     const preset = getPreset(id)
@@ -165,42 +204,62 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
     }
   }
 
-  function handleUpload(file: File) {
-    const isVideo = file.type.startsWith('video/')
-    if (isVideo && file.size > 80 * 1024 * 1024) {
-      void showNotice('That video is too big', 'Video wallpapers up to about 80 MB work — try a shorter or more compressed loop.')
-      return
+  /** The file picker, for the main picture (several files at once allowed) or one hour's version. */
+  function pickFiles(target: 'base' | DayPhase) {
+    const input = fileInput.current
+    if (!input) return
+    uploadTarget.current = target
+    input.multiple = target === 'base'
+    input.click()
+  }
+
+  /**
+   * Pictures or videos in. An hour's slot takes the first file: the same
+   * room at another hour, so its geometry is the main picture's. The main
+   * picture alone keeps the hours' versions; several files chosen at once
+   * are one room at its hours — assigned by their names (assignArt), the
+   * day one the main picture — and replace them.
+   */
+  async function upload(files: File[], target: 'base' | DayPhase) {
+    const usable = files.filter((file) => !(file.type.startsWith('video/') && file.size > MAX_VIDEO_BYTES))
+    if (usable.length < files.length) {
+      void showNotice(
+        usable.length === 0 ? 'That video is too big' : 'A video was too big to use',
+        'Video wallpapers up to about 80 MB work — try a shorter or more compressed loop.',
+      )
     }
-    const reader = new FileReader()
-    reader.onload = () => {
-      const dataUrl = reader.result as string
-      const slot = uploadTarget.current
-      if (slot !== 'base') {
-        // A phase variant: same room, different hour — geometry unchanged.
-        setDraft((prev) => ({ ...prev, customByPhase: { ...prev.customByPhase, [slot]: dataUrl } }))
+    if (usable.length === 0) return
+    try {
+      if (target !== 'base') {
+        const dataUrl = await readDataUrl(usable[0])
+        setDraft((prev) => ({ ...prev, customByPhase: { ...prev.customByPhase, [target]: dataUrl } }))
         return
       }
-      const apply = (aspect: number, kind: 'image' | 'video') =>
-        setDraft((prev) => ({
-          ...prev,
-          wallpaperId: 'custom',
-          customWallpaper: dataUrl,
-          customAspect: aspect,
-          customKind: kind,
-        }))
-      if (isVideo) {
-        const video = document.createElement('video')
-        video.onloadedmetadata = () =>
-          apply(video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 16 / 9, 'video')
-        video.onerror = () => void showNotice('Could not read that video file')
-        video.src = dataUrl
-      } else {
-        const image = new Image()
-        image.onload = () => apply(image.naturalWidth > 0 ? image.naturalWidth / image.naturalHeight : 16 / 9, 'image')
-        image.src = dataUrl
+      const art = usable.length === 1 ? undefined : assignArt(usable.map((file) => file.name))
+      const main = await readDataUrl(usable[art?.main ?? 0])
+      const aspect = await measureAspect(main)
+      const phases: NonNullable<RoomConfig['customByPhase']> = {}
+      for (const phase of DAY_PHASES) {
+        const index = art?.phases[phase]
+        if (index !== undefined) phases[phase] = index === art?.main ? main : await readDataUrl(usable[index])
       }
+      setDraft((prev) => ({
+        ...prev,
+        wallpaperId: 'custom',
+        customWallpaper: main,
+        customAspect: aspect,
+        customKind: artKind(main),
+        ...(art && { customByPhase: phases }),
+      }))
+      if (art && art.unused.length > 0) {
+        void showNotice(
+          art.unused.length === 1 ? 'One file was left out' : `${art.unused.length} files were left out`,
+          'A room takes one picture for each time of day. Name them day, dusk and night (or morning, sunset, night) to say which is which.',
+        )
+      }
+    } catch {
+      void showNotice('Could not read that file', 'Try a JPEG, PNG or WebP picture, or an MP4 or WebM video.')
     }
-    reader.readAsDataURL(file)
   }
 
   // Ctrl+V anywhere in the editor: a pasted image (or video) becomes
@@ -214,8 +273,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
       // Clear mode has no wallpaper of its own to replace.
       if (!file || clearRef.current) return
       event.preventDefault()
-      uploadTarget.current = 'base'
-      handleUpload(file)
+      void upload([file], 'base')
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
@@ -319,24 +377,13 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
               size="sm"
               variant="ghost"
               className={quiet}
-              onClick={() => {
-                uploadTarget.current = 'base'
-                fileInput.current?.click()
-              }}
+              data-tip="Your own picture or video — choose several at once (named day, dusk, night) to add a version for each time of day"
+              data-tip-side={barAtBottom ? 'top' : undefined}
+              onClick={() => pickFiles('base')}
             >
               <ImagePlus className="size-4" /> Upload
             </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              data-tip="Wallpaper follows the time of day"
-              data-tip-side={barAtBottom ? 'top' : undefined}
-              aria-pressed={!!draft.followDaylight}
-              className={cn(quiet, draft.followDaylight && pressed)}
-              onClick={() => setDraft((prev) => ({ ...prev, followDaylight: !prev.followDaylight }))}
-            >
-              <SunMoon className="size-4" /> Time of day
-            </Button>
+            <TimeOfDaySelect config={draft} onChange={(patch) => setDraft((prev) => ({ ...prev, ...patch }))} />
           </>
         )}
         <Button
@@ -437,9 +484,13 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
                 />
               </span>
             )}
+            {/* Following the clock, any hour can be looked at here; it is only a look, never saved. */}
             {draft.followDaylight && (
               <div role="group" aria-label="Preview the hour" className="flex items-center gap-1">
-                {PHASES.map((phaseOption) => (
+                <span aria-hidden className="pr-0.5 text-xs text-room-ink-soft">
+                  Preview:
+                </span>
+                {DAY_PHASES.map((phaseOption) => (
                   <button
                     key={phaseOption}
                     type="button"
@@ -456,37 +507,6 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
                   </button>
                 ))}
               </div>
-            )}
-            {draft.followDaylight && draft.wallpaperId === 'custom' && draft.customWallpaper && (
-              <>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  data-tip={`Upload art for the ${previewPhase} hours; without it the base image gets an ambient tint`}
-                  data-tip-side={barAtBottom ? 'top' : undefined}
-                  className={quiet}
-                  onClick={() => {
-                    uploadTarget.current = previewPhase
-                    fileInput.current?.click()
-                  }}
-                >
-                  <ImagePlus className="size-4" /> Set {previewPhase} art
-                </Button>
-                {draft.customByPhase?.[previewPhase] && (
-                  <button
-                    type="button"
-                    aria-label={`Remove ${previewPhase} art`}
-                    data-tip={`Remove ${previewPhase} art`}
-                    data-tip-side={barAtBottom ? 'top' : undefined}
-                    onClick={() =>
-                      setDraft((prev) => ({ ...prev, customByPhase: { ...prev.customByPhase, [previewPhase]: undefined } }))
-                    }
-                    className="flex size-7 items-center justify-center rounded-md text-room-ink-soft hover:bg-white/10 hover:text-room-ink pointer-coarse:size-10"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
-                )}
-              </>
             )}
             {activePreset && (
               <Button
@@ -569,6 +589,15 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
             <Check className="size-4" /> Save room
           </Button>
         </div>
+        {/* The owner's own wallpaper: a version of it for each hour. */}
+        {!clear && draft.wallpaperId === 'custom' && (
+          <PhaseArtSlots
+            config={draft}
+            tipSide={barAtBottom ? 'top' : undefined}
+            onUpload={(slot) => pickFiles(slot)}
+            onRemove={(slot) => setDraft((prev) => ({ ...prev, customByPhase: { ...prev.customByPhase, [slot]: undefined } }))}
+          />
+        )}
         {/* Only where the desktop app said which monitor this is; anywhere else there is one layout. */}
         {cardsLayout && monitorKey && (
           <div className="flex basis-full flex-wrap items-center gap-2 border-t border-white/10 pt-2">
@@ -628,8 +657,8 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
         accept="image/*,video/mp4,video/webm"
         className="hidden"
         onChange={(event) => {
-          const file = event.target.files?.[0]
-          if (file) handleUpload(file)
+          const files = Array.from(event.target.files ?? [])
+          if (files.length > 0) void upload(files, uploadTarget.current)
           event.target.value = ''
         }}
       />

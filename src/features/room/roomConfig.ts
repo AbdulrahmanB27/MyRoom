@@ -1,5 +1,6 @@
 import { createSettingsService } from '@/core/settings/settingsService'
 import { randomUUID } from '@/core/utils/uuid'
+import type { DayPhase } from '@/core/theme/daylight'
 import type { StorageInterface } from '@/core/types'
 
 /** What a hotspot opens: a module overlay or the widget dashboard. */
@@ -92,7 +93,17 @@ export interface RoomConfig {
    * art, customs use per-phase variants below or an ambient tint.
    */
   followDaylight: boolean
-  /** Optional per-phase custom art (same room, different hour). */
+  /**
+   * The hour the wallpaper keeps when it doesn't follow the clock (the
+   * editor's Set time of day), shown the same way as that hour would be.
+   * Unset = the art's base image, untinted, as a room that turned the old
+   * Time of day toggle off has always shown it.
+   */
+  fixedPhase?: DayPhase
+  /**
+   * Optional per-phase custom art (same room, different hour): data URLs,
+   * each an image or a video — its own MIME type says which.
+   */
   customByPhase?: { day?: string; dusk?: string; night?: string }
   hotspots: RoomHotspot[]
   /** Faint outlines on interactive regions even without hover. */
