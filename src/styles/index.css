@@ -606,14 +606,44 @@
 .toast-in {
   animation: toast-in 180ms ease-out both;
 }
+/* A popover (a date field's calendar, a time field's list) fades in from
+   its anchor's side, quickly: it answers a click. */
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.popover-in {
+  animation: popover-in 120ms ease-out both;
+}
+.popover-in[data-side='above'] {
+  animation-name: popover-in-above;
+}
+@keyframes popover-in-above {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .loading-delay,
-  .toast-in {
+  .toast-in,
+  .popover-in {
     animation: none;
   }
 }
 :root[data-motion='reduced'] .loading-delay,
-:root[data-motion='reduced'] .toast-in {
+:root[data-motion='reduced'] .toast-in,
+:root[data-motion='reduced'] .popover-in {
   animation: none;
 }
 
