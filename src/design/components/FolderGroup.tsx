@@ -65,7 +65,8 @@ export function FolderGroup({
   }
 
   return (
-    <section className={cn('min-w-0', className)} aria-label={name}>
+    // A group, not a section: a list of folders mustn't fill the page with landmarks.
+    <div role="group" aria-label={name} className={cn('min-w-0', className)}>
       <div className="flex min-w-0 items-center gap-1">
         <button
           type="button"
@@ -98,8 +99,8 @@ export function FolderGroup({
         {actions && <div className="flex shrink-0 items-center gap-0.5">{actions}</div>}
       </div>
       <div id={bodyId} data-open={open ? '' : undefined} inert={!open} className="folder-body">
-        <div className={cn('min-h-0 overflow-hidden', indent && 'pl-6')}>{children}</div>
+        <div className={cn('min-h-0', indent && 'pl-6')}>{children}</div>
       </div>
-    </section>
+    </div>
   )
 }
