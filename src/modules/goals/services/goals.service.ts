@@ -1,4 +1,5 @@
 import { inTurn } from '@/core/storage/writeQueue'
+import { addDays, dateKey, parseDateKey, todayKey } from '@/core/utils/dates'
 import { byManualOrder, reorderPlan } from '@/core/utils/manualOrder'
 import type { StorageInterface } from '@/core/types'
 import { createGoalsRepository } from '../storage/goals.repository'
@@ -33,6 +34,42 @@ export interface GoalsWidgetOverview {
     percent: number
     stepCount: number
   }
+}
+
+/** The dashboard's Goals panel and key number (manifest `insight`), from one read. */
+export interface GoalsInsight {
+  /** The active goals with their progress, in your order. */
+  goals: GoalSummary[]
+  /** Steps finished this month, and in the whole of last month (see `finishedSteps`). */
+  stepsThisMonth: number
+  stepsLastMonth: number
+  /** Steps finished each week (from Monday), the last `weeks` weeks, oldest first; the last is this week. */
+  weekly: { start: string; count: number }[]
+}
+
+/**
+ * The days steps were finished on, one per step someone ticked: a step
+ * with nothing left to break down, done, by its local day. A step that
+ * finished because its sub-steps all did isn't counted again — the work
+ * was the sub-steps.
+ */
+export function finishedSteps(milestones: Milestone[]): string[] {
+  const days: string[] = []
+  const visit = (nodes: StepNode[]) => {
+    for (const node of nodes) {
+      if (node.children.length > 0) visit(node.children)
+      else if (node.done && node.step.completedAt) days.push(dateKey(new Date(node.step.completedAt)))
+    }
+  }
+  const byGoal = new Map<string, Milestone[]>()
+  for (const milestone of milestones) byGoal.set(milestone.goalId, [...(byGoal.get(milestone.goalId) ?? []), milestone])
+  for (const steps of byGoal.values()) visit(stepTree(steps))
+  return days
+}
+
+/** Monday of the week a date falls in. */
+function mondayOf(date: string): string {
+  return addDays(date, -((parseDateKey(date).getDay() + 6) % 7))
 }
 
 function detailOf(goal: Goal, milestones: Milestone[]): GoalDetail {
@@ -288,6 +325,33 @@ export function createGoalsService(storage: StorageInterface) {
       const goal = await repository.getGoal(id)
       if (!goal) return undefined
       return detailOf(goal, await repository.listMilestones(id))
+    },
+
+    /**
+     * The dashboard insight: the active goals' progress, and the steps
+     * finished this month, last month and each of the last `weeks` weeks —
+     * on any goal still kept, reached or archived ones too: work done is done.
+     */
+    async getInsight(options: { today?: string; weeks?: number } = {}): Promise<GoalsInsight> {
+      const { today = todayKey(), weeks = 8 } = options
+      const [goals, milestones] = await Promise.all([this.listGoals('active'), repository.listAllMilestones()])
+      const kept = new Set((await repository.listGoals(true)).map((goal) => goal.id))
+      const finished = finishedSteps(milestones.filter((milestone) => kept.has(milestone.goalId)))
+      const at = parseDateKey(today)
+      const month = today.slice(0, 7)
+      const lastMonth = dateKey(new Date(at.getFullYear(), at.getMonth() - 1, 1)).slice(0, 7)
+      const thisWeek = mondayOf(today)
+      const weekly = Array.from({ length: weeks }, (_, index) => {
+        const start = addDays(thisWeek, -7 * (weeks - 1 - index))
+        const end = addDays(start, 6)
+        return { start, count: finished.filter((day) => day >= start && day <= end).length }
+      })
+      return {
+        goals: goals.map((goal) => summarize(goal, milestones)),
+        stepsThisMonth: finished.filter((day) => day.startsWith(month) && day <= today).length,
+        stepsLastMonth: finished.filter((day) => day.startsWith(lastMonth)).length,
+        weekly,
+      }
     },
 
     /**
