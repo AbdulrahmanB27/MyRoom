@@ -293,7 +293,12 @@ export function DateField({
           if (keepSelection.current) event.preventDefault()
           keepSelection.current = false
         }}
-        onClick={() => !open && openCalendar(false)}
+        onClick={(event) => {
+          if (open) return
+          openCalendar(false)
+          // A click that opens the calendar readies the field for a new date, as a first click does.
+          if (draftRef.current === null) event.currentTarget.select()
+        }}
         onBlur={(event) => {
           keepSelection.current = false
           // Into the calendar the typing waits for a day to be chosen; anywhere else it is read now.

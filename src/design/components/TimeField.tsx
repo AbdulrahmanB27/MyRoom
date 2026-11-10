@@ -229,7 +229,12 @@ export function TimeField({
           if (keepSelection.current) event.preventDefault()
           keepSelection.current = false
         }}
-        onClick={openList}
+        onClick={(event) => {
+          if (open) return
+          openList()
+          // A click that opens the list readies the field for a new time, as a first click does.
+          if (draftRef.current === null) event.currentTarget.select()
+        }}
         onBlur={() => {
           keepSelection.current = false
           commitDraft()
@@ -282,7 +287,7 @@ export function TimeField({
               onMouseMove={() => index !== active && setActive(index)}
               className={cn(
                 'flex shrink-0 cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-sm tabular-nums',
-                'pointer-coarse:py-2.5',
+                'pointer-coarse:py-3',
                 index === active && 'bg-surface-2',
                 selected ? 'font-semibold text-ink' : 'text-ink-soft',
               )}
