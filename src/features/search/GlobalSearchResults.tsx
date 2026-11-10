@@ -151,24 +151,30 @@ export function GlobalSearchResults({ query, pathPrefix, onNavigate }: {
  * Search everything: the field and its results as one combobox. ↑/↓
  * highlight a result (the first is highlighted as you type), Enter opens
  * it, Escape clears the query; nothing found offers the text to Quick add.
+ * `float` drops the results over the page below instead of pushing it
+ * down (a dashboard that shouldn't jump on every key): they show while
+ * the search has focus, and a press on them keeps it in the field.
  */
-export function GlobalSearch({ pathPrefix, inputRef, placeholder, className }: {
+export function GlobalSearch({ pathPrefix, inputRef, placeholder, float = false, className }: {
   /** '/simple' or '/room'. */
   pathPrefix: string
   /** The field, for a shortcut that focuses it. */
   inputRef?: Ref<HTMLInputElement>
   placeholder: string
+  float?: boolean
   className?: string
 }) {
   const navigate = useNavigate()
   const listId = useId()
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
+  const [focused, setFocused] = useState(false)
   const results = useSearchResults(query)
   // The rows on screen — the last answer stays up while the next one loads, and Enter opens what is seen.
   const hits = results?.hits ?? []
   const active = Math.min(activeIndex, hits.length - 1)
-  const expanded = query.trim() !== '' && hits.length > 0
+  const shown = !float || focused
+  const expanded = shown && query.trim() !== '' && hits.length > 0
 
   // The highlighted row stays in view as the arrows move it through a long list.
   useEffect(() => {
@@ -197,8 +203,24 @@ export function GlobalSearch({ pathPrefix, inputRef, placeholder, className }: {
     }
   }
 
+  const panel = (
+    <ResultsPanel
+      query={query}
+      results={results}
+      listbox={{ id: listId, activeIndex: active, onHover: setActiveIndex }}
+      onOpen={open}
+    />
+  )
+
   return (
-    <div className={cn('space-y-3', className)}>
+    <div
+      className={cn(float ? 'relative' : 'space-y-3', className)}
+      onFocus={() => setFocused(true)}
+      // Focus moving between the field and the results (their Quick add) keeps them up.
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false)
+      }}
+    >
       <SearchInput
         ref={inputRef}
         placeholder={placeholder}
@@ -215,12 +237,20 @@ export function GlobalSearch({ pathPrefix, inputRef, placeholder, className }: {
         aria-controls={expanded ? listId : undefined}
         aria-activedescendant={expanded && active >= 0 ? `${listId}-${active}` : undefined}
       />
-      <ResultsPanel
-        query={query}
-        results={results}
-        listbox={{ id: listId, activeIndex: active, onHover: setActiveIndex }}
-        onOpen={open}
-      />
+      {float ? (
+        shown &&
+        query.trim() !== '' && (
+          <div
+            className="absolute inset-x-0 top-full z-30 mt-2 rounded-panel shadow-lift"
+            // A press on a result mustn't take focus from the field first: the list would close under it.
+            onMouseDown={(event) => event.preventDefault()}
+          >
+            {panel}
+          </div>
+        )
+      ) : (
+        panel
+      )}
     </div>
   )
 }

@@ -191,8 +191,32 @@ the companion; anything else shows a quiet gradient.
 
 ### Home
 
-A greeting for the time of day with the date beneath it, search across
-every module, then each module's widget.
+A dashboard, in a wider column than the other pages (up to 80rem):
+
+- a greeting for the time of day with the date beneath it, and search
+  across every module beside them (under them on a narrow page); its
+  results drop over the page instead of pushing it down, and go away
+  when the search loses focus
+- the key numbers: one row, in one panel, of each shown module's
+  `insight.Stat` (docs/MODULE_CONTRACT.md → E2) — a tile opens its
+  module; the row wraps into even columns and is left out when no
+  module has one
+- **Insights** — each shown module's `insight` panel (its own charts,
+  under the module's icon and the insight's title, with a way into the
+  module), one column and then two; a wide one (span 2) takes its row,
+  the narrow ones pair up around it, and an odd one out takes its row
+  whole, so the grid never ends on a hole
+- **At a glance** — each shown module's widget, its live preview, one
+  click into it
+
+From a 56rem page the insights lead: the widgets stand in a 20rem rail
+at their right when the insights run about as long as it (a row of
+insights for every two widgets), and otherwise spread out under them.
+Narrower — a tablet, a phone (one column there) — the widgets come
+first and the insights after them. The order on screen is the order
+read and tabbed through. A module switched off is left out of all three;
+with every one off, Home says so and points to Settings. The hub only
+lays these out: every number and chart is the module's own.
 
 ## Standalone Module Structure
 
@@ -256,8 +280,9 @@ at once, results flat with module badges. The last results stay up while
 the next load, so the list never blinks, and nothing found offers the
 text to Quick add. On Home the field and its results are one combobox:
 ↑/↓ highlight a result (the first is highlighted as you type), Enter
-opens it, Escape clears the query. Each module keeps its own search for
-its own lists.
+opens it, Escape clears the query; the results float over the dashboard
+while the search has focus. Each module keeps its own search for its own
+lists.
 
 ### In Standalone Mode
 Search remains module-scoped.
