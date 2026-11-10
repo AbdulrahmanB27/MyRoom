@@ -1,8 +1,10 @@
+import { addDays, dateKey, parseDateKey, todayKey } from '@/core/utils/dates'
 import { normalizeTags } from '@/core/utils/tags'
 import type { StorageInterface } from '@/core/types'
 import { createIdeasRepository } from '../storage/ideas.repository'
+import { splitFolderToken } from '../utils/folderToken'
 import { getPromptTemplate } from '../utils/promptTemplates'
-import type { Idea, IdeaStatus } from '../schema'
+import { FOLDER_COLORS, type Idea, type IdeaCollection, type IdeaStatus } from '../schema'
 
 export type IdeasView = 'inbox' | 'all' | 'favorites' | 'completed' | 'archived'
 export type IdeaSort = 'newest' | 'oldest' | 'updated' | 'pinned-first'
@@ -29,6 +31,59 @@ export interface IdeasOverview {
   activeCount: number
   latestTitle?: string
 }
+
+/** One week of the dashboard's bars: its first day ('YYYY-MM-DD', a Monday) and the ideas captured in it. */
+export interface WeekCount {
+  key: string
+  count: number
+}
+
+/** The dashboard's numbers for Ideas (its insight and its key-number tile). */
+export interface IdeasInsight {
+  /** Ideas captured each week, oldest first, this week last. */
+  perWeek: WeekCount[]
+  /** In the inbox, waiting to be sorted. */
+  inbox: number
+  active: number
+}
+
+/** The first day of the week a day falls in: Monday (1, default) or Sunday (0). */
+export function weekOf(key: string, weekStartsOn: 0 | 1 = 1): string {
+  return addDays(key, -((parseDateKey(key).getDay() - weekStartsOn + 7) % 7))
+}
+
+/**
+ * Ideas captured in each of the last `weeks` weeks, oldest first and this
+ * week last, by the local day each was captured — completed and archived
+ * ones too: they were captured all the same.
+ */
+export function capturedPerWeek(ideas: Idea[], weeks: number, today = todayKey(), weekStartsOn: 0 | 1 = 1): WeekCount[] {
+  const counts = new Map<string, number>()
+  for (const idea of ideas) {
+    const week = weekOf(dateKey(new Date(idea.createdAt)), weekStartsOn)
+    counts.set(week, (counts.get(week) ?? 0) + 1)
+  }
+  const now = weekOf(today, weekStartsOn)
+  return Array.from({ length: weeks }, (_, index) => {
+    const key = addDays(now, (index - weeks + 1) * 7)
+    return { key, count: counts.get(key) ?? 0 }
+  })
+}
+
+/**
+ * The colour a new folder gets: the first of FOLDER_COLORS no folder wears
+ * yet — once all are worn, the least worn — so folders made one after
+ * another tell apart at a glance.
+ */
+export function nextFolderColor(worn: (string | undefined)[]): string {
+  const uses = (color: string) => worn.filter((other) => other?.toLowerCase() === color.toLowerCase()).length
+  let pick: string = FOLDER_COLORS[0].value
+  for (const { value } of FOLDER_COLORS) if (uses(value) < uses(pick)) pick = value
+  return pick
+}
+
+/** Folders by name, in any case, as every list of them shows them. */
+const byName = (a: IdeaCollection, b: IdeaCollection) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
 
 function matchesView(idea: Idea, view: IdeasView): boolean {
   switch (view) {
@@ -88,13 +143,30 @@ export function createIdeasService(storage: StorageInterface) {
       .sort(compare(options.sort ?? 'newest'))
   }
 
+  /** The folders on offer, by name. */
+  async function listCollections(): Promise<IdeaCollection[]> {
+    return (await repository.listCollections()).sort(byName)
+  }
+
   return {
     listIdeas,
     getIdea: repository.getIdea,
 
-    /** Quick capture: one line of text is enough. Everything else is later. */
+    /**
+     * Quick capture: one line of text is enough. Everything else is later.
+     * '#Folder name' in it files the idea in that folder (splitFolderToken)
+     * — the module's capture, the hub's quick add and the MCP server alike —
+     * and leaves the title.
+     */
     async captureIdea(input: QuickCaptureInput): Promise<Idea> {
-      const title = input.text.trim()
+      let title = input.text.trim()
+      let collectionId = input.collectionId
+      if (title.includes('#')) {
+        const folders = (await listCollections()).map((folder) => ({ id: folder.id, name: folder.name }))
+        const token = splitFolderToken(title, folders)
+        title = token.text
+        collectionId = token.folderId ?? collectionId
+      }
       if (!title) throw new Error('an idea needs at least a line of text')
       return repository.createIdea({
         title,
@@ -104,7 +176,7 @@ export function createIdeasService(storage: StorageInterface) {
         tags: normalizeTags(input.tags ?? []),
         status: 'inbox',
         pinned: false,
-        collectionId: input.collectionId,
+        collectionId,
       })
     },
 
@@ -142,25 +214,48 @@ export function createIdeasService(storage: StorageInterface) {
     /** `archivedAt` puts an undone restore back on the day it was first archived. */
     archiveIdea: (id: string, archivedAt?: string) => repository.archiveIdea(id, true, archivedAt),
     restoreIdea: (id: string) => repository.archiveIdea(id, false),
-    /** Permanent. UI must confirm first and only offer it on archived ideas. */
+    /** For good, from anywhere — archived or not. The UI asks first, naming the idea. */
     deleteIdea: (id: string) => repository.deleteIdea(id),
 
-    listCollections: repository.listCollections,
+    // Folders. The records are IdeaCollections (schema.ts); "folder" is the word the UI uses.
+    listCollections,
     getCollection: repository.getCollection,
-    async createCollection(name: string, description = '') {
+    /** A new folder, in the next colour no folder wears yet unless one is given. */
+    async createCollection(name: string, color?: string): Promise<IdeaCollection> {
       const clean = name.trim()
-      if (!clean) throw new Error('a collection needs a name')
-      return repository.createCollection({ name: clean, description: description.trim() })
+      if (!clean) throw new Error('a folder needs a name')
+      const worn = (await repository.listCollections()).map((folder) => folder.color)
+      return repository.createCollection({ name: clean, description: '', color: color ?? nextFolderColor(worn) })
+    },
+    /** Rename or recolour. */
+    async updateCollection(id: string, patch: Partial<Pick<IdeaCollection, 'name' | 'color'>>): Promise<IdeaCollection> {
+      const clean = { ...patch }
+      if (clean.name !== undefined) {
+        clean.name = clean.name.trim()
+        if (!clean.name) throw new Error('a folder needs a name')
+      }
+      return repository.updateCollection(id, clean)
     },
 
-    /** Non-archived idea count per collection id (includes completed). */
-    async collectionCounts(): Promise<Record<string, number>> {
-      const ideas = await repository.listIdeas(false)
-      const counts: Record<string, number> = {}
-      for (const idea of ideas) {
-        if (idea.collectionId) counts[idea.collectionId] = (counts[idea.collectionId] ?? 0) + 1
-      }
-      return counts
+    /** Every idea a folder holds — open, completed and archived: what deleting it keeps or takes. */
+    async countInCollection(id: string): Promise<number> {
+      return (await repository.listIdeas(true)).filter((idea) => idea.collectionId === id).length
+    },
+
+    /**
+     * A folder, for good. `withIdeas`: every idea in it goes too, completed
+     * and archived ones included; otherwise they stay, without a folder.
+     * The ideas are seen to first, so a delete cut short leaves the folder,
+     * never ideas filed in nothing.
+     */
+    async deleteCollection(id: string, { withIdeas }: { withIdeas: boolean }): Promise<void> {
+      const own = (await repository.listIdeas(true)).filter((idea) => idea.collectionId === id)
+      await Promise.all(
+        own.map((idea) =>
+          withIdeas ? repository.deleteIdea(idea.id) : repository.updateIdea(idea.id, { collectionId: undefined }),
+        ),
+      )
+      await repository.deleteCollection(id)
     },
 
     /** Distinct values for filter dropdowns and editor suggestions. */
@@ -182,6 +277,18 @@ export function createIdeasService(storage: StorageInterface) {
         activeCount: open.filter((idea) => idea.status === 'active').length,
         latestTitle: latest?.title,
       }
+    },
+
+    /** The dashboard's numbers: ideas captured per week over the last `weeks`, the inbox to sort, the active ones. */
+    async getInsight({ weeks = 12 }: { weeks?: number } = {}): Promise<IdeasInsight> {
+      const all = await repository.listIdeas(true)
+      const insight: IdeasInsight = { perWeek: capturedPerWeek(all, weeks), inbox: 0, active: 0 }
+      for (const idea of all) {
+        if (idea.archived) continue
+        if (idea.status === 'inbox') insight.inbox += 1
+        if (idea.status === 'active') insight.active += 1
+      }
+      return insight
     },
 
     buildPrompt(idea: Idea, templateId: string): string {

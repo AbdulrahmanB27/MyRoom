@@ -25,10 +25,11 @@ export function createIdeasRepository(storage: StorageInterface) {
 
     listCollections: () => collections.list({ sortBy: 'name', sortDir: 'asc' }),
     getCollection: (id: string) => collections.getById(id),
-    createCollection: (input: { name: string; description: string }) => collections.create(input),
-    updateCollection: (id: string, patch: Partial<{ name: string; description: string }>) =>
+    createCollection: (input: { name: string; description: string; color?: string }) => collections.create(input),
+    updateCollection: (id: string, patch: Partial<{ name: string; description: string; color: string }>) =>
       collections.update(id, patch),
     archiveCollection: (id: string) => collections.archive(id),
+    deleteCollection: (id: string) => collections.delete(id),
   }
 }
 
