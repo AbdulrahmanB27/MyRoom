@@ -21,6 +21,14 @@ export function formatHours(minutes: number): string {
   return `${hours.toFixed(hours % 1 === 0 ? 0 : 1)}h`
 }
 
+/** Minutes as hours and minutes: '7h 30m', '8h', '45m'. */
+export function formatDuration(minutes: number): string {
+  const whole = Math.round(Math.abs(minutes))
+  const hours = Math.floor(whole / 60)
+  const rest = whole % 60
+  return hours === 0 ? `${rest}m` : rest === 0 ? `${hours}h` : `${hours}h ${rest}m`
+}
+
 /** Compact clock label for an hour row: '12 AM', '9 AM', '12 PM', '11 PM'. */
 export function formatHour(hour: number): string {
   const h = ((hour % 24) + 24) % 24

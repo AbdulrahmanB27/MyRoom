@@ -31,7 +31,9 @@ export function GoalsInsight() {
   if (!insight) return <LoadingState className="py-6" />
   const moved = insight.weekly.some((week) => week.count > 0)
   if (insight.goals.length === 0 && !moved) {
-    return <p className="text-sm text-ink-soft">No goals on the wall yet. Name one in Goals and its progress shows here.</p>
+    return (
+      <p className="text-sm text-ink-soft">No goals on the wall yet. Name one in Goals and its progress shows here.</p>
+    )
   }
   const shown = insight.goals.slice(0, SHOWN)
   const more = insight.goals.length - shown.length

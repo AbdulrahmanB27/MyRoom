@@ -40,7 +40,8 @@ function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onCh
       idealHours > 0 && `${count(idealHours, 'hour', 'hours')} in your ideal days`,
     ].filter(Boolean)
     const go = hours + idealHours === 1 ? 'goes' : 'go'
-    const emptied = held.length > 0 ? `Its ${held.join(' and ')} ${go} back to empty — Archive keeps them in its colour. ` : ''
+    const emptied =
+      held.length > 0 ? `Its ${held.join(' and ')} ${go} back to empty — Archive keeps them in its colour. ` : ''
     const yes = await confirmAction({
       title: `Delete “${category.name}”?`,
       message: `${emptied}This can't be undone.`,
@@ -139,7 +140,13 @@ function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onCh
         </IconButton>
       )}
       {!isSleep && (
-        <IconButton size="sm" tone="danger" label={`Delete ${category.name}`} tipAlign="end" onClick={() => void remove()}>
+        <IconButton
+          size="sm"
+          tone="danger"
+          label={`Delete ${category.name}`}
+          tipAlign="end"
+          onClick={() => void remove()}
+        >
           <Trash2 className="size-4" />
         </IconButton>
       )}

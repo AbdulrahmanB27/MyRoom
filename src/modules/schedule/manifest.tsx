@@ -7,6 +7,7 @@ import {
   SCHEDULE_DAYS_COLLECTION,
   SCHEDULE_TEMPLATES_COLLECTION,
 } from './schema'
+import { ScheduleInsight, ScheduleStat } from './insight/ScheduleInsight'
 import { ScheduleModule } from './views/ScheduleModule'
 import { ScheduleWidget } from './widget/ScheduleWidget'
 
@@ -36,6 +37,12 @@ export const scheduleManifest: ModuleManifest = {
     size: 'medium',
     roomSlot: 'wall-planner',
     Component: ScheduleWidget,
+  },
+  insight: {
+    title: 'Schedule this week',
+    Component: ScheduleInsight,
+    span: 2,
+    Stat: ScheduleStat,
   },
   settings: scheduleSettings,
   capabilities: {

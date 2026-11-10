@@ -53,7 +53,9 @@ export function HabitsInsight() {
           />
           <p className="text-sm text-ink-soft">
             This week{' '}
-            <span className="font-semibold text-ink tabular-nums">{week.pct === undefined ? '—' : `${week.pct}%`}</span>
+            <span className="font-semibold text-ink tabular-nums">
+              {week.pct === undefined ? '—' : `${week.pct}%`}
+            </span>
             <span className="text-ink-faint tabular-nums">
               {' '}
               · {week.done} of {week.possible} ticked
