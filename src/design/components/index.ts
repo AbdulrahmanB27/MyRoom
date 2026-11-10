@@ -27,3 +27,7 @@ export { SegmentedControl, type SegmentedOption, type SegmentedControlProps } fr
 export { ColorSwatches, type ColorSwatchesProps } from './ColorSwatches'
 export { DetailToolbar, type DetailToolbarProps } from './DetailToolbar'
 export { TitleField, type TitleFieldProps } from './TitleField'
+export { DateField, type DateFieldProps } from './DateField'
+export { TimeField, type TimeFieldProps } from './TimeField'
+export { Popover, type PopoverProps } from './Popover'
+export { FolderGroup, type FolderGroupProps } from './FolderGroup'

@@ -298,6 +298,52 @@ margin, placement).
   empty value, so the caller's handler needs nothing new; `onClear` is
   for more (resetting filters with the search). `Select`'s `tone="dark"`
   is for the room's night chrome.
+- **`DateField`** — every date, in place of `<input type="date">` (never
+  a native date or time input: its popup is a separate window, and over
+  the desktop wallpaper a click in it only closed it). The field shows
+  the date in words ("Tue, Nov 10, 2026") and reads what is typed —
+  'fri', 'next fri', 'tomorrow', '+3', '+2w', '11/12' (in the reader's
+  order), 'Nov 12', '2026-11-12' — on Enter, Tab or leaving it; what it
+  can't read, or what falls outside `min`/`max`, springs back. A click
+  opens a month calendar drawn in the page (a `Popover`) with the text
+  selected, ready to type over; ↓ or the calendar button moves into the
+  grid: ←/→ a day, ↑/↓ a week, PageUp/PageDown a month (Shift: a year),
+  Home/End the week's ends, Enter/Space choose, Escape closes with focus
+  back in the field. Today is ringed in `accent`, the chosen day filled
+  with it (`accentFill`), other months' days and days out of range
+  faint (out of range struck through too). `value` and `onChange` are
+  'YYYY-MM-DD' or ''; `clearable` adds Clear (and lets an emptied field
+  clear), `weekStartsOn` is 1 (Monday, default) or 0. Give it room for
+  "Wed, Sep 30, 2026" — about 11rem; it is full width by default.
+- **`TimeField`** — every time, in place of `<input type="time">`: the
+  reader's clock (12- or 24-hour from the locale — the app has no clock
+  setting) and typing that reads '9' (09:00), '930', '2130', '9:30pm',
+  '930p', 'noon'; without AM or PM an hour is on the 24-hour clock.
+  Focus stays in the field: a click or ↓ opens a list of times every
+  `step` minutes (15 by default) scrolled to the chosen time or the next
+  one from now; ↑/↓ move through it (PageUp/PageDown by the hour), Enter
+  takes what was typed or what the arrows reached, Escape closes it.
+  `value` is 'HH:MM' or ''.
+  Both fields read their typing on Ctrl/⌘+S before the save runs, so a
+  date typed and saved at once is the date saved.
+- **`Popover`** — what DateField and TimeField open, for any panel that
+  opens from a control: portalled to `document.body`, fixed under its
+  anchor (above when there's more room there), kept inside the
+  wallpaper band, following its anchor as the page scrolls, over room
+  overlays and dialogs (z-60; toasts stay above), closing on a press
+  outside. It carries the anchor's surface, ink, line, focus and accent
+  tokens with it, so a calendar opened on neutral glass or pinned paper
+  comes up in that paper, not the theme's. Focus and keys are the
+  caller's; `shape="list"` for a list of choices.
+- **`FolderGroup`** — items grouped into a category that folds away (tasks,
+  ideas): a header button (chevron, colour dot or `icon`, name, `count`)
+  with `aria-expanded`, `actions` at the right outside the toggle, the
+  contents indented under the name. It folds in 180ms (at once with
+  reduced motion); folded contents are inert and hidden, open ones can
+  overflow, so a menu in a row isn't clipped. `storageKey`
+  ('tasks.folder.work') remembers open or folded on this device through
+  `usePersistentToggle`; `open` + `onOpenChange` control it instead (a
+  search that opens every folder).
 - **`TitleField`** — the title of a detail page: the display face, no
   box until hovered or focused, growing with its text so a long thought
   shows whole. `size`: `lg` (an item: an idea, a task) or `xl` (a
@@ -352,7 +398,9 @@ margin, placement).
   `keepPrevious` on list loads so a refresh never blanks the list.
 - **`EmptyState`**, **`Panel`**, **`Card`**, **`Tag`**, **`TagInput`**,
   **`ProgressBar`** / **`ProgressRing`** (their track is the line colour,
-  so an empty bar still shows on a card), **`WidgetShell`** (the accent
+  so an empty bar still shows on a card; the ring's `center` replaces the
+  percentage — '' for none — and its arc eases to a new value, at once
+  with reduced motion), **`WidgetShell`** (the accent
   band is an inset shadow that follows the radius), **`ReorderGrip`**
   (a 32×24 hit area, 44px on touch, around a 16px icon).
 - **`Modal`** — a dialog over everything: a warm scrim with a little
@@ -370,6 +418,15 @@ margin, placement).
   clear mode, dialogs), at most three, gone after 5s and held while the
   pointer or focus is on it. Prefer a toast with Undo over a confirm for
   anything reversible.
+- **Delete is its own action, never "archive first".** Every item that
+  can be removed offers Delete directly — in its detail toolbar or row
+  menu, an `IconButton tone="danger"` or `Button variant="danger"` — and
+  it works on anything, archived or not. It asks once with
+  `confirmAction({ tone: 'danger' })` naming what goes ("Delete 'Plan
+  the trip'? This can't be undone."), or deletes at once and offers a
+  toast whose Undo puts back the exact record (same id, fields, links
+  and place in its order) — never both. Archive stays beside it as the
+  gentler action ("Off the lists, never deleted"), not a step on the way.
 
 ### Also shared
 
@@ -386,8 +443,15 @@ All modules should prefer shared components for:
 - modals
 - drawers
 - widgets
-- charts
+- charts (`@/design/charts`, see "Charts" below)
 - calendar cells
+- dates and times (`DateField`, `TimeField` — never a native date or
+  time input, as there is never a native `<select>`)
+- folders of items (`FolderGroup`)
+- view preferences kept per device — a folder folded, a panel
+  collapsed: `usePersistentToggle(key, initial)` from `@/design/hooks`
+  (localStorage, guarded; a device that can't store it starts from
+  `initial`). Never data: nothing a module stores goes there.
 - empty states
 - tooltips: any icon-only control says what it does on hover or focus
   through `data-tip="…"` (`IconButton` does this from its label). The
@@ -476,6 +540,80 @@ Tab and Shift+Tab stay inside, and focus returns where it was on close.
 same way (all four arrows, Home/End; `rovingNext` in `design/roving.ts`
 for any new group) but choose only on Enter, Space or a click: their
 choices write data, so passing over one must not pick it.
+
+## Charts
+
+`@/design/charts` holds the few charts the app draws — a module's
+dashboard insight (docs/MODULE_CONTRACT.md, E2) is built from them, so
+every panel on simple mode's dashboard reads as one system. No chart
+library: small HTML and SVG pieces drawn from the tokens, readable in
+light and dark, each with a text alternative and one keyboard stop.
+They never animate (a dashboard that regrows on every refresh is noise);
+only `ProgressRing`'s arc eases, and not with reduced motion.
+
+### Pick the form first
+
+- One number now → **`StatTile`**: `label` (sentence case, no colon),
+  `value` (a number, shown 1,284 / 12.9K, or text already formatted:
+  '7h 30m'), optional `delta` `{ value, period: 'vs last week',
+  goodWhen: 'up' | 'down' | 'neither' }` — an arrow, a sign and the
+  success or danger colour, never colour alone — optional `hint`, and an
+  optional `trend` (a dozen values, drawn quiet with now in the accent).
+  Unboxed: a few in a row inside one panel make a KPI row.
+- One ratio against its whole → **`RingStat`** (`value` of `max`, with
+  `label` and `hint`; a ring beside its figure), or `ProgressBar` in a
+  list of them.
+- A count over days or weeks → **`BarChart`**: `data` of `{ key, label,
+  value, name? }`, the module's `accent`, `highlight` (today's key: a
+  quiet band behind it, its value printed, its label in ink), `format`
+  ('3 done'), `height`. Thin bars (24px at most), 4px rounded tops on a
+  hairline baseline, a stub where a day had nothing, labels thinned to
+  about seven past 14 bars.
+- A trend with no axes → **`Sparkline`** (`values`, `accent`, `area` for a
+  10% wash; `tone="quiet"` inside a tile). Decoration unless it's given
+  a `label`.
+- Days of a year at a glance → **`Heatmap`**: `values` by date key, the
+  accent's ramp in five steps from the empty well to the full accent (by
+  night from dark to bright — its own steps, not a flip), month and
+  weekday labels, a Less–More key. It shows as many weeks as fit, up to
+  `weeks` (26), the latest kept: a phone never scrolls sideways.
+- One whole split into parts (hours by category) → **`SegmentedBar`**:
+  `segments` of `{ key, label, value, color? }` in their order. `tall`
+  (28px, default) stands alone: each block prints its share where it
+  fits, in white or near-black, whichever reads on that fill; the names
+  are in a legend below. `thin` (8px, no text) sits beside figures that
+  already give the numbers. To compare parts or rank them, use bars.
+
+### Colour
+
+- **One series is the module's accent.** Bars, line, ring and ramp take
+  the module's `accent`; text never does — values, labels and legends
+  stay in the three ink tiers, and a coloured mark beside them carries
+  the identity.
+- **Parts take their own colour** — a category's, an event's — and keep
+  it whatever is shown beside them. Parts without one take the series
+  colours `--color-chart-1…5` in that order (`SERIES`), never cycled: a
+  sixth folds into "Other" (`--color-chart-other`, a warm grey). The five
+  were validated with the dataviz checks for neighbours in a stack (light:
+  CVD ΔE 17.1, normal vision 20.1; dark: 12.3 and 15.9; all 3:1 or more
+  on the surface). They hold for bars and stacks only — where any two
+  marks can sit side by side (a scatter), three at most. The module
+  accents are too quiet for this (chroma under 0.10) and stay identity.
+- **Status stays status.** A delta that went the wrong way is danger, one
+  that went the right way success; a chart series is never drawn in them.
+- **`accentFill(accent)`** (`@/design/color`) is an accent as a fill under
+  surface-coloured text — the chosen day in a calendar: the accent 28%
+  toward the ink, which carries the paper's text at 4.7:1 or better for
+  every accent in light (better still in dark).
+
+### Reading the values
+
+Every mark's value is in its tip (`data-tip`, so it shows on the
+wallpaper), on hover and on keyboard focus alike: a chart is one Tab
+stop and the arrows walk its marks (a heatmap: ↑/↓ a day, ←/→ a week).
+Screen readers get each mark as a list item named with its value, and a
+summary after the chart's name ("Total 18; most 5, Thu"). Print a value
+on the chart sparingly — today's, the tallest — never on every bar.
 
 ## Widget Design Rules
 

@@ -1,8 +1,13 @@
-import type { ModuleManifest, WidgetDefinition } from '../types'
+import type { InsightDefinition, ModuleManifest, WidgetDefinition } from '../types'
 
 export interface RegisteredWidget {
   module: ModuleManifest
   widget: WidgetDefinition
+}
+
+export interface RegisteredInsight {
+  module: ModuleManifest
+  insight: InsightDefinition
 }
 
 export interface ModuleRegistry {
@@ -11,6 +16,8 @@ export interface ModuleRegistry {
   get(id: string): ModuleManifest | undefined
   getByBasePath(basePath: string): ModuleManifest | undefined
   getWidgets(): RegisteredWidget[]
+  /** The modules that declare a dashboard insight, in registration order (the caller leaves out hidden ones). */
+  getInsights(): RegisteredInsight[]
 }
 
 const BASE_PATH_PATTERN = /^[a-z][a-z0-9-]*$/
@@ -59,6 +66,19 @@ export function validateManifest(manifest: Partial<ModuleManifest>): string[] {
   if (!Array.isArray(manifest.navItems)) {
     errors.push('navItems must be an array')
   }
+  // Optional, but a declared insight must be whole: the dashboard renders it without checking.
+  const insight = manifest.insight
+  if (insight !== undefined) {
+    if (typeof insight !== 'object' || insight === null) {
+      errors.push('insight must be an object')
+    } else {
+      if (typeof insight.title !== 'string' || insight.title.trim() === '') errors.push('insight.title is required')
+      if (insight.Component === undefined || insight.Component === null) errors.push('insight.Component is required')
+      if (insight.span !== undefined && insight.span !== 1 && insight.span !== 2) {
+        errors.push(`insight.span must be 1 or 2: got ${String(insight.span)}`)
+      }
+    }
+  }
   return errors
 }
 
@@ -92,6 +112,9 @@ export function createModuleRegistry(): ModuleRegistry {
     },
     getWidgets() {
       return [...modules.values()].map((module) => ({ module, widget: module.widget }))
+    },
+    getInsights() {
+      return [...modules.values()].flatMap((module) => (module.insight ? [{ module, insight: module.insight }] : []))
     },
   }
 }
