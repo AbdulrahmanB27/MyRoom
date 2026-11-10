@@ -43,7 +43,12 @@ export function GoalsCompletedView() {
           summary={summary}
           actions={
             <>
-              <IconButton size="sm" label="Make it active again" tipAlign="end" onClick={() => void reactivate(summary)}>
+              <IconButton
+                size="sm"
+                label="Make it active again"
+                tipAlign="end"
+                onClick={() => void reactivate(summary)}
+              >
                 <RotateCcw className="size-4" />
               </IconButton>
               <IconButton

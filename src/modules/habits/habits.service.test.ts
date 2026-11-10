@@ -37,6 +37,28 @@ describe('habit management', () => {
     await habits.restoreHabit(habit.id)
     expect((await habits.getDayOverview(todayKey())).totalCount).toBe(1)
   })
+
+  it('deleting a habit takes its check-ins with it; the days keep their colour and note', async () => {
+    const habits = service()
+    const read = await habits.createHabit({ name: 'Read' })
+    const run = await habits.createHabit({ name: 'Run' })
+    const today = todayKey()
+    await habits.toggleHabit(read.id, today)
+    await habits.toggleHabit(read.id, addDays(today, -1))
+    await habits.toggleHabit(run.id, today)
+    await habits.setDayColor(today, 'green')
+    await habits.setNote(today, 'A good one')
+    expect(await habits.countCheckIns(read.id)).toBe(2)
+
+    await habits.deleteHabit(read.id)
+    expect(await habits.getHabit(read.id)).toBeUndefined()
+    expect(await habits.countCheckIns(read.id)).toBe(0)
+    const overview = await habits.getDayOverview(today)
+    expect(overview.habits.map((row) => row.habit.name)).toEqual(['Run'])
+    expect(overview.doneCount).toBe(1)
+    expect(overview.dayLog?.dayColor).toBe('green')
+    expect(overview.dayLog?.note).toBe('A good one')
+  })
 })
 
 describe('your own order', () => {

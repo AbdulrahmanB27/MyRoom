@@ -36,12 +36,10 @@ export function quoteTitle(title: string): string {
  * name, and saying how many steps go with it. True when it is gone.
  */
 export async function deleteGoalAsked(service: GoalsService, goal: Goal, stepCount: number): Promise<boolean> {
+  const steps = stepCount === 1 ? 'Its 1 step goes with it. ' : stepCount > 1 ? `Its ${stepCount} steps go with it. ` : ''
   const yes = await confirmAction({
     title: `Delete ${quoteTitle(goal.title)}?`,
-    message:
-      stepCount > 0
-        ? `Its ${stepCount} step${stepCount === 1 ? '' : 's'} go${stepCount === 1 ? 'es' : ''} with it. This can't be undone.`
-        : "This can't be undone.",
+    message: `${steps}This can't be undone.`,
     confirmLabel: 'Delete',
     tone: 'danger',
   })

@@ -23,10 +23,12 @@ export function createHabitsRepository(storage: StorageInterface) {
     updateHabit: (id: string, patch: Partial<Pick<Habit, 'name' | 'category' | 'active' | 'color' | 'orderIndex'>>) =>
       habits.update(id, patch),
     archiveHabit: (id: string, archived = true) => habits.archive(id, archived),
+    deleteHabit: (id: string) => habits.delete(id),
 
     listEntriesByDate: async (date: string) => entries.list({ filter: { date } }),
     listEntriesInRange: async (from: string, to: string) =>
       (await entries.list()).filter((entry) => entry.date >= from && entry.date <= to),
+    listEntriesOfHabit: (habitId: string) => entries.list({ filter: { habitId } }),
     findEntry: async (habitId: string, date: string) =>
       (await entries.list({ filter: { habitId, date } }))[0],
     // One entry per habit and day, one log per day: the natural key is the

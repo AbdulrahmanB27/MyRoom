@@ -135,6 +135,21 @@ export function createHabitsService(storage: StorageInterface) {
     archiveHabit: (id: string) => repository.archiveHabit(id, true),
     restoreHabit: (id: string) => repository.archiveHabit(id, false),
 
+    /** How many days a habit was ticked: what deleting it would take with it. */
+    async countCheckIns(id: string): Promise<number> {
+      return (await repository.listEntriesOfHabit(id)).length
+    },
+    /**
+     * Permanent: the habit and its check-ins. The days themselves — their
+     * colour and note — belong to no habit and stay. Archive is the way to
+     * set a habit aside and keep its history. The UI asks first.
+     */
+    async deleteHabit(id: string): Promise<void> {
+      const entries = await repository.listEntriesOfHabit(id)
+      await Promise.all(entries.map((entry) => repository.deleteEntry(entry.id)))
+      await repository.deleteHabit(id)
+    },
+
     /**
      * Drag to reorder: `ids` in their new order — all of a list or part of
      * it (Today's checklist leaves paused habits out, and they keep their
