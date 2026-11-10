@@ -1354,3 +1354,26 @@ When the evidence says one remedy is the only one that has worked, take
 it first instead of letting the lighter ones run their course in front of
 the user. And never show a window before its content has painted: a frame
 of a loading state is a flash the user remembers.
+
+## A shaped hotspot drew no glow, and a double-click on a point did nothing (2026-11-10)
+
+### Problem
+- Polygon hotspots in the room editor: the hover and focus glow, a CSS
+  `filter: drop-shadow()` on the `<polygon>`, showed in no Chromium build.
+- A double-click on a point was meant to remove it, but nothing happened.
+
+### Root Cause
+- Chrome ignores a CSS `filter` set on a shape inside an `<svg>`; only the
+  `<svg>` element itself takes one.
+- The drag called `setPointerCapture` on the stage (an ancestor), so the
+  browser sent the click and the double-click to the stage, not the point.
+
+### Correct Solution
+- The filter sits on the `<svg>`, which holds only the one shape.
+- The point captures the pointer itself; its moves still bubble to the
+  stage's handlers, and its click and double-click stay on it.
+
+### Rule
+Put CSS filters on the `<svg>`, never on a shape inside it. Capture the
+pointer on the element the user pressed, not on an ancestor that handles
+the move — capture decides where the click lands.

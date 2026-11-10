@@ -347,7 +347,9 @@ soon as PC 1 answers again (since 0.1.10; until then it answered 502).
   - **Fields that belong together move as one** — a task's (goal's,
     idea's) status and completion date, a step's done-ness and its date,
     archived and when, an event's days and times, the room's wallpaper
-    picture, shape and kind, a hotspot's outline and box. If each side
+    picture, shape and kind with its versions for each time of day, the
+    room's time of day (following the clock, or the hour it is set to),
+    a hotspot's outline (its points) and box. If each side
     changed a field of such a group, even different ones, the whole
     group comes from the newer record, so an event never ends before it
     starts. The groups live in `companion/coupled-fields.json`, read by
