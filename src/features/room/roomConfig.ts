@@ -6,7 +6,7 @@ import type { StorageInterface } from '@/core/types'
 /** What a hotspot opens: a module overlay or the widget dashboard. */
 export type HotspotTarget = string
 
-/** One corner of a freeform hotspot, in percent of the room area. */
+/** One point of a shaped hotspot's outline, in percent of the room area. */
 export interface QuadPoint {
   x: number
   y: number
@@ -24,12 +24,19 @@ export interface RoomHotspot {
   w: number
   h: number
   /**
-   * Freeform corners for surfaces drawn at an angle (posters, frames) —
-   * the scanner-app idea: drag each corner onto the artwork. When set,
-   * the region IS this quadrilateral and x/y/w/h always hold its
-   * bounding box (kept in sync on every edit) so rect consumers — the
-   * clock, overlay origins, editor chrome — keep working unchanged.
-   * Absent = plain rectangle, exactly as before.
+   * A shaped region, for objects that aren't upright rectangles (a poster
+   * at an angle, a lamp, a shelf's run): an outline of three or more
+   * points, in order round the shape. When set, the region IS this
+   * polygon and x/y/w/h always hold its bounding box (kept in sync on
+   * every edit, polygon.ts) so the box's readers — the clock, overlay
+   * origins, clear mode's tiles, editor chrome — keep working unchanged.
+   * Absent = plain rectangle.
+   */
+  points?: QuadPoint[]
+  /**
+   * The four free corners shaped hotspots had before `points`: still read
+   * (as a four-point outline) where `points` is absent, never written —
+   * an edit writes `points` and drops this.
    */
   quad?: Quad
 }

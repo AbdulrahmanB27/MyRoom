@@ -339,8 +339,17 @@ leave the view (Ctrl+K and /, the digits, `,`, `M`) wait the same way.
 `Esc` cancels (with the unsaved guard), `Ctrl+S` or `Ctrl+Enter` saves
 the room. The global keys are off while editing; `?` still works. On
 the illustrated room a hotspot takes focus (Tab, or a click selects it
-and shows its chips — what it opens, delete): the arrow keys move it
-(Shift for bigger steps) and `Alt` with the arrows resizes it. In clear
+and shows its chips — what it opens, its shape, delete): the arrow keys
+move it (Shift for bigger steps) and `Alt` with the arrows resizes it.
+A hotspot can be any shape of three or more points: pointing at an edge
+of the selected one shows a **+** in its middle — click it for a new
+point there, or drag it to place one; points drag, and a point goes
+with `Delete`, `Backspace` or a double-click (never below three); *Free
+shape* in the chips turns a rectangle's corners into points,
+*Rectangle* takes a shape back to its bounding box. From a focused
+hotspot, Tab goes on round its points and the **+** on each edge: the
+arrows nudge a point (Shift for bigger steps), `Delete` removes it, and
+`Enter` on a **+** adds one and moves to it. In clear
 mode the arrow keys move a focused tile or free card (Shift for bigger
 steps); down a side they move a focused card one place.
 

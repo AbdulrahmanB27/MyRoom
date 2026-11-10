@@ -1,5 +1,7 @@
-import { Scan, Trash2 } from 'lucide-react'
+import { Pentagon, Plus, Square, Trash2 } from 'lucide-react'
 import {
+  Fragment,
+  useEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -11,8 +13,23 @@ import {
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { Select } from '@/design/components'
 import { cn } from '@/design/cn'
-import { quadBounds, quadClipPath, quadSvgPoints, quadWithinBounds, rectQuad } from './quad'
-import { newHotspotId, type Quad, type RoomConfig, type RoomHotspot } from './roomConfig'
+import {
+  asRectangle,
+  clipPathOf,
+  edgeMidpoint,
+  insertPoint,
+  MIN_POINTS,
+  outlineOf,
+  rectPoints,
+  removePoint,
+  scalePoints,
+  shapeOf,
+  svgPointsOf,
+  translatePoints,
+  withinBox,
+  withShape,
+} from './polygon'
+import { newHotspotId, type RoomConfig, type RoomHotspot } from './roomConfig'
 import { getRoomTarget, getRoomTargets, type RoomTarget } from './targets'
 import { useRoomStage, type StageBox } from './useRoomStage'
 import type { ResolvedWallpaper } from './presets'
@@ -21,7 +38,7 @@ type Drag =
   | { kind: 'draw'; startX: number; startY: number; x: number; y: number; w: number; h: number }
   | { kind: 'move'; id: string; grabX: number; grabY: number }
   | { kind: 'resize'; id: string }
-  | { kind: 'corner'; id: string; corner: number }
+  | { kind: 'point'; id: string; index: number }
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
 
@@ -83,7 +100,7 @@ function chipRowStyle(hotspot: RoomHotspot, stage: StageBox | null, toolbar: Edi
   return { left, top: y }
 }
 
-/** Arrow keys move a hotspot 0.5% (Shift: 2%); with Alt they resize it. */
+/** Arrow keys move a hotspot (or a point) 0.5% (Shift: 2%); with Alt they resize a hotspot. */
 const ARROWS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
@@ -91,25 +108,20 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
 }
 
-/** The hotspot moved so its box starts at (x, y), a freeform one's corners with it. */
-function movedTo(hotspot: RoomHotspot, x: number, y: number): Partial<RoomHotspot> {
-  if (!hotspot.quad) return { x, y }
-  const dx = x - hotspot.x
-  const dy = y - hotspot.y
-  return { x, y, quad: hotspot.quad.map((point) => ({ x: point.x + dx, y: point.y + dy })) as Quad }
+/** The hotspot moved so its box starts at (x, y), a shaped one's points with it. */
+function movedTo(hotspot: RoomHotspot, x: number, y: number): RoomHotspot {
+  const shape = shapeOf(hotspot)
+  return shape ? withShape(hotspot, translatePoints(shape, x - hotspot.x, y - hotspot.y)) : { ...hotspot, x, y }
 }
 
-/** The hotspot resized to w × h from its top-left corner, a freeform one's corners scaled with it. */
-function resizedTo(hotspot: RoomHotspot, w: number, h: number): Partial<RoomHotspot> {
-  if (!hotspot.quad) return { w, h }
-  const sx = w / (hotspot.w || 1)
-  const sy = h / (hotspot.h || 1)
-  const quad = hotspot.quad.map((point) => ({
-    x: hotspot.x + (point.x - hotspot.x) * sx,
-    y: hotspot.y + (point.y - hotspot.y) * sy,
-  })) as Quad
-  return { quad, ...quadBounds(quad) }
+/** The hotspot resized to w × h from its top-left corner, a shaped one's points stretched with it. */
+function resizedTo(hotspot: RoomHotspot, w: number, h: number): RoomHotspot {
+  const shape = shapeOf(hotspot)
+  return shape ? withShape(hotspot, scalePoints(shape, hotspot, { x: hotspot.x, y: hotspot.y, w, h })) : { ...hotspot, w, h }
 }
+
+/** The handle's key for focus: a point or an edge's plus of one hotspot. */
+const handleKey = (kind: 'point' | 'edge', id: string, index: number) => `${kind}:${id}:${index}`
 
 /**
  * The illustrated room's editing surface: the wallpaper, then drag on it
@@ -117,8 +129,13 @@ function resizedTo(hotspot: RoomHotspot, w: number, h: number): Partial<RoomHots
  * dropdown to choose what each one opens. One hotspot at a time is
  * selected (clicked, focused or just drawn) and shows its chips; a hovered
  * one shows them too, so seven chip rows never pile up on the picture.
- * A focused hotspot moves with the arrow keys and resizes with Alt. The
- * editor's toolbar picks the wallpaper; this draws it.
+ * A selected hotspot can take any shape: pointing at one of its edges
+ * shows a plus in the middle — click or drag it for a new point there —
+ * its points drag, and a point goes with Delete, Backspace or a
+ * double-click (a shape keeps three); Rectangle takes it back to its box.
+ * A focused hotspot moves with the arrow keys and resizes with Alt; Tab
+ * goes on to its points and pluses, whose arrows nudge and Enter adds.
+ * The editor's toolbar picks the wallpaper; this draws it.
  */
 export function RoomStageEditor({
   draft,
@@ -138,15 +155,35 @@ export function RoomStageEditor({
   const [drag, setDrag] = useState<Drag | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
+  // The selected hotspot's point last taken hold of, and the edge pointed at (its plus shows).
+  const [selectedPoint, setSelectedPoint] = useState<number | null>(null)
+  const [hoveredEdge, setHoveredEdge] = useState<number | null>(null)
   // Leaving a hotspot for its own chip row (a gap away) mustn't drop the row on the way.
   const unhover = useRef<number | undefined>(undefined)
   const stageRef = useRef<HTMLDivElement>(null)
+  // A handle to focus once it is drawn: the point just added, or the one before a removed one.
+  const pendingFocus = useRef<string | null>(null)
   const { containerRef, stage, stageStyle } = useRoomStage(wallpaper.aspect)
   // Hidden modules can't be picked for new hotspots; one already on the
   // wall keeps its module, listed as hidden (hotspotOptions).
   const hiddenModules = useModuleVisibility((state) => state.hiddenModules)
   const allTargets = getRoomTargets()
   const targets = allTargets.filter((target) => !hiddenModules.includes(target.id))
+
+  useEffect(() => {
+    const key = pendingFocus.current
+    if (!key) return
+    pendingFocus.current = null
+    stageRef.current?.querySelector<HTMLElement>(`[data-handle="${key}"]`)?.focus()
+  })
+
+  function select(id: string | null) {
+    if (id !== selectedId) {
+      setSelectedPoint(null)
+      setHoveredEdge(null)
+    }
+    setSelectedId(id)
+  }
 
   function hoverIn(id: string) {
     window.clearTimeout(unhover.current)
@@ -177,22 +214,45 @@ export function RoomStageEditor({
     }
   }
 
-  function updateHotspot(id: string, patch: Partial<RoomHotspot>) {
-    setDraft((prev) => ({
-      ...prev,
-      hotspots: prev.hotspots.map((h) => (h.id === id ? { ...h, ...patch } : h)),
-    }))
+  /** Change one hotspot, from the draft as it is by then. */
+  function changeHotspot(id: string, change: (hotspot: RoomHotspot) => RoomHotspot) {
+    setDraft((prev) => ({ ...prev, hotspots: prev.hotspots.map((h) => (h.id === id ? change(h) : h)) }))
   }
 
   function deleteHotspot(id: string) {
     setDraft((prev) => ({ ...prev, hotspots: prev.hotspots.filter((h) => h.id !== id) }))
-    if (selectedId === id) setSelectedId(null)
+    if (selectedId === id) select(null)
+  }
+
+  /** A point moved to (x, y), kept on the room. */
+  function movePoint(id: string, index: number, x: number, y: number) {
+    changeHotspot(id, (hotspot) =>
+      withShape(
+        hotspot,
+        outlineOf(hotspot).map((point, at) => (at === index ? { x: clamp(x, 0, 100), y: clamp(y, 0, 100) } : point)),
+      ),
+    )
+  }
+
+  /** A new point in the middle of an edge; it comes selected, so it can be dragged or nudged at once. */
+  function addPoint(hotspot: RoomHotspot, edge: number) {
+    changeHotspot(hotspot.id, (current) => withShape(current, insertPoint(outlineOf(current), edge)))
+    setSelectedPoint(edge + 1)
+    setHoveredEdge(null)
+  }
+
+  function deletePoint(hotspot: RoomHotspot, index: number) {
+    const outline = outlineOf(hotspot)
+    if (outline.length <= MIN_POINTS) return
+    changeHotspot(hotspot.id, (current) => withShape(current, removePoint(outlineOf(current), index)))
+    setSelectedPoint(null)
+    return index > 0 ? index - 1 : 0
   }
 
   function handleStageDown(event: ReactPointerEvent) {
     if (event.target !== event.currentTarget) return
     // A click on the bare picture lets go of the selection (or starts drawing the next one).
-    setSelectedId(null)
+    select(null)
     stageRef.current?.setPointerCapture(event.pointerId)
     const { px, py } = toPercent(event)
     setDrag({ kind: 'draw', startX: px, startY: py, x: px, y: py, w: 0, h: 0 })
@@ -200,7 +260,7 @@ export function RoomStageEditor({
 
   function handleHotspotDown(event: ReactPointerEvent, hotspot: RoomHotspot) {
     event.stopPropagation()
-    setSelectedId(hotspot.id)
+    select(hotspot.id)
     stageRef.current?.setPointerCapture(event.pointerId)
     const { px, py } = toPercent(event)
     setDrag({ kind: 'move', id: hotspot.id, grabX: px - hotspot.x, grabY: py - hotspot.y })
@@ -208,16 +268,27 @@ export function RoomStageEditor({
 
   function handleResizeDown(event: ReactPointerEvent, hotspot: RoomHotspot) {
     event.stopPropagation()
-    setSelectedId(hotspot.id)
+    select(hotspot.id)
     stageRef.current?.setPointerCapture(event.pointerId)
     setDrag({ kind: 'resize', id: hotspot.id })
   }
 
-  function handleCornerDown(event: ReactPointerEvent, hotspot: RoomHotspot, corner: number) {
+  function handlePointDown(event: ReactPointerEvent, hotspot: RoomHotspot, index: number) {
     event.stopPropagation()
-    setSelectedId(hotspot.id)
+    select(hotspot.id)
+    setSelectedPoint(index)
     stageRef.current?.setPointerCapture(event.pointerId)
-    setDrag({ kind: 'corner', id: hotspot.id, corner })
+    setDrag({ kind: 'point', id: hotspot.id, index })
+  }
+
+  /** Down on an edge's plus: the new point is there, and a drag carries it on. */
+  function handlePlusDown(event: ReactPointerEvent, hotspot: RoomHotspot, edge: number) {
+    event.stopPropagation()
+    event.preventDefault()
+    addPoint(hotspot, edge)
+    pendingFocus.current = handleKey('point', hotspot.id, edge + 1)
+    stageRef.current?.setPointerCapture(event.pointerId)
+    setDrag({ kind: 'point', id: hotspot.id, index: edge + 1 })
   }
 
   function handleHotspotKey(event: KeyboardEvent, hotspot: RoomHotspot) {
@@ -229,17 +300,34 @@ export function RoomStageEditor({
     if (event.altKey) {
       const w = clamp(hotspot.w + dx * step, 2, 100 - hotspot.x)
       const h = clamp(hotspot.h + dy * step, 2, 100 - hotspot.y)
-      updateHotspot(hotspot.id, resizedTo(hotspot, w, h))
+      changeHotspot(hotspot.id, (current) => resizedTo(current, w, h))
     } else {
       const x = clamp(hotspot.x + dx * step, 0, 100 - hotspot.w)
       const y = clamp(hotspot.y + dy * step, 0, 100 - hotspot.h)
-      updateHotspot(hotspot.id, movedTo(hotspot, x, y))
+      changeHotspot(hotspot.id, (current) => movedTo(current, x, y))
     }
   }
 
-  /** Rect ↔ freeform: corners start on the rectangle; leaving freeform keeps the bounding box. */
-  function toggleFreeform(hotspot: RoomHotspot) {
-    updateHotspot(hotspot.id, { quad: hotspot.quad ? undefined : rectQuad(hotspot) })
+  function handlePointKey(event: KeyboardEvent, hotspot: RoomHotspot, index: number) {
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault()
+      const next = deletePoint(hotspot, index)
+      if (next !== undefined) pendingFocus.current = handleKey('point', hotspot.id, next)
+      return
+    }
+    const arrow = ARROWS[event.key]
+    if (!arrow || event.altKey) return
+    event.preventDefault()
+    const step = event.shiftKey ? 2 : 0.5
+    const point = outlineOf(hotspot)[index]
+    movePoint(hotspot.id, index, point.x + arrow[0] * step, point.y + arrow[1] * step)
+  }
+
+  function handlePlusKey(event: KeyboardEvent, hotspot: RoomHotspot, edge: number) {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    addPoint(hotspot, edge)
+    pendingFocus.current = handleKey('point', hotspot.id, edge + 1)
   }
 
   function handleMove(event: ReactPointerEvent) {
@@ -258,21 +346,15 @@ export function RoomStageEditor({
       if (!hotspot) return
       const x = clamp(px - drag.grabX, 0, 100 - hotspot.w)
       const y = clamp(py - drag.grabY, 0, 100 - hotspot.h)
-      updateHotspot(drag.id, movedTo(hotspot, x, y))
-    } else if (drag.kind === 'corner') {
-      const hotspot = draft.hotspots.find((h) => h.id === drag.id)
-      if (!hotspot?.quad) return
-      const quad = hotspot.quad.map((point, index) =>
-        index === drag.corner ? { x: clamp(px, 0, 100), y: clamp(py, 0, 100) } : point,
-      ) as Quad
-      updateHotspot(drag.id, { quad, ...quadBounds(quad) })
+      changeHotspot(drag.id, (current) => movedTo(current, x, y))
+    } else if (drag.kind === 'point') {
+      movePoint(drag.id, drag.index, px, py)
     } else {
-      const hotspot = draft.hotspots.find((h) => h.id === drag.id)
-      if (!hotspot) return
-      updateHotspot(drag.id, {
-        w: clamp(px - hotspot.x, 2, 100 - hotspot.x),
-        h: clamp(py - hotspot.y, 2, 100 - hotspot.y),
-      })
+      changeHotspot(drag.id, (current) => ({
+        ...current,
+        w: clamp(px - current.x, 2, 100 - current.x),
+        h: clamp(py - current.y, 2, 100 - current.y),
+      }))
     }
   }
 
@@ -283,7 +365,7 @@ export function RoomStageEditor({
       const unmapped = targets.find((target) => !draft.hotspots.some((h) => h.target === target.id)) ?? targets[0]
       const hotspot: RoomHotspot = { id: newHotspotId(), target: unmapped.id, x: drag.x, y: drag.y, w: drag.w, h: drag.h }
       setDraft((prev) => ({ ...prev, hotspots: [...prev.hotspots, hotspot] }))
-      setSelectedId(hotspot.id)
+      select(hotspot.id)
     }
     setDrag(null)
   }
@@ -295,10 +377,117 @@ export function RoomStageEditor({
       role: 'button',
       'aria-roledescription': 'movable hotspot',
       'aria-label': `${target?.name ?? 'Missing module'}${hidden ? ' (hidden)' : ''} hotspot`,
-      'aria-description': 'Arrow keys move it, Shift for bigger steps; Alt with the arrows resizes it.',
-      onFocus: () => setSelectedId(hotspot.id),
+      'aria-description':
+        'Arrow keys move it, Shift for bigger steps; Alt with the arrows resizes it. Tab goes on to its points and the pluses on its edges.',
+      onFocus: () => select(hotspot.id),
       onKeyDown: (event: KeyboardEvent) => handleHotspotKey(event, hotspot),
     } as const
+  }
+
+  /**
+   * The selected hotspot's shape handles, over the stage: a wide invisible
+   * line along each edge (pointing at it shows that edge's plus), the
+   * pluses, and — once it has a shape — its points, in order round it so
+   * Tab walks the outline.
+   */
+  function shapeHandles(hotspot: RoomHotspot, accent: string) {
+    const shape = shapeOf(hotspot)
+    const outline = shape ?? rectPoints(hotspot)
+    const count = outline.length
+    const atMinimum = count <= MIN_POINTS
+    // An edge's middle stretch: its ends are the points' (and a rectangle's resize grip's).
+    const along = (from: number, to: number, share: number) => from + (to - from) * share
+    return (
+      <div className="room-smoke pointer-events-none absolute inset-0 z-[5]">
+        <svg
+          aria-hidden
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          className="absolute inset-0 h-full w-full overflow-visible"
+        >
+          {outline.map((point, edge) => {
+            const next = outline[(edge + 1) % count]
+            return (
+              <line
+                key={edge}
+                x1={along(point.x, next.x, 0.2)}
+                y1={along(point.y, next.y, 0.2)}
+                x2={along(point.x, next.x, 0.8)}
+                y2={along(point.y, next.y, 0.8)}
+                stroke="transparent"
+                strokeWidth={16}
+                vectorEffect="non-scaling-stroke"
+                pointerEvents="stroke"
+                className="cursor-move"
+                onPointerEnter={() => setHoveredEdge(edge)}
+                onPointerLeave={() => setHoveredEdge((current) => (current === edge ? null : current))}
+                onPointerDown={(event) => handleHotspotDown(event, hotspot)}
+              />
+            )
+          })}
+        </svg>
+        {outline.map((point, index) => {
+          const middle = edgeMidpoint(outline, index)
+          const pointSelected = selectedPoint === index
+          return (
+            <Fragment key={index}>
+              {shape && (
+                <span
+                  role="button"
+                  tabIndex={0}
+                  data-handle={handleKey('point', hotspot.id, index)}
+                  aria-roledescription="point"
+                  aria-label={`Point ${index + 1} of ${count}`}
+                  aria-description={
+                    atMinimum
+                      ?'Arrow keys move it, Shift for bigger steps. A shape keeps at least three points.'
+                      : 'Arrow keys move it, Shift for bigger steps; Delete removes it.'
+                  }
+                  className={cn(
+                    'pointer-events-auto absolute size-3.5 -translate-x-1/2 -translate-y-1/2 cursor-move rounded-full border border-black/50',
+                    // A bigger invisible grip round the small dot.
+                    'before:absolute before:-inset-1.5 pointer-coarse:before:-inset-3.5',
+                    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white',
+                    pointSelected && 'ring-2 ring-white ring-offset-1 ring-offset-black/60',
+                  )}
+                  style={{ left: `${point.x}%`, top: `${point.y}%`, backgroundColor: accent }}
+                  onPointerDown={(event) => handlePointDown(event, hotspot, index)}
+                  onDoubleClick={() => deletePoint(hotspot, index)}
+                  onFocus={() => {
+                    select(hotspot.id)
+                    setSelectedPoint(index)
+                  }}
+                  onKeyDown={(event) => handlePointKey(event, hotspot, index)}
+                />
+              )}
+              <span
+                role="button"
+                tabIndex={0}
+                data-handle={handleKey('edge', hotspot.id, index)}
+                aria-label={`Add a point after point ${index + 1}`}
+                data-tip="Add a point here"
+                className={cn(
+                  'pointer-events-auto absolute flex size-5 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full',
+                  'border border-white/70 bg-black/70 text-room-ink shadow-[0_1px_4px_rgb(0_0_0/0.4)] transition-opacity duration-150',
+                  'before:absolute before:-inset-1.5 pointer-coarse:size-7',
+                  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white',
+                  // Shown on its edge's hover or its own focus; a touch screen has no hover, so there it always shows.
+                  hoveredEdge === index ? 'opacity-100' : 'opacity-0 focus-visible:opacity-100 pointer-coarse:opacity-100',
+                )}
+                style={{ left: `${middle.x}%`, top: `${middle.y}%` }}
+                onPointerEnter={() => setHoveredEdge(index)}
+                onPointerLeave={() => setHoveredEdge((current) => (current === index ? null : current))}
+                onPointerDown={(event) => handlePlusDown(event, hotspot, index)}
+                onFocus={() => select(hotspot.id)}
+                onKeyDown={(event) => handlePlusKey(event, hotspot, index)}
+              >
+                <Plus aria-hidden className="size-3" />
+              </span>
+            </Fragment>
+          )
+        })}
+      </div>
+    )
   }
 
   // The chip rows on show: the selected hotspot's, and the hovered one's.
@@ -333,159 +522,167 @@ export function RoomStageEditor({
             const accent = target?.accent ?? '#fff'
             const hidden = !targets.some((shown) => shown.id === hotspot.target)
             const selected = hotspot.id === selectedId
-            // The keyboard's focus ring, and the selection: white, the same for every module.
-            // (No outline-none here: it zeroes the outline style these rings draw with.)
-            const ring = cn(
-              'focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white',
-              selected && 'outline-2 outline-offset-2 outline-white/90',
-            )
-            if (hotspot.quad) {
-              // Freeform: shaped fill moves the quad, SVG draws it, one
-              // handle per corner. Empty bounding-box corners stay
-              // click-through so the stage underneath can still draw. The
-              // box takes the focus: a clip-path would clip its ring.
+            const shape = shapeOf(hotspot)
+            const box = {
+              left: `${hotspot.x}%`,
+              top: `${hotspot.y}%`,
+              width: `${hotspot.w}%`,
+              height: `${hotspot.h}%`,
+            }
+            const handles = selected && shapeHandles(hotspot, accent)
+            if (shape) {
+              // Shaped: the clipped fill moves it, SVG draws it (and its
+              // selection and keyboard ring, round the shape itself). The
+              // box's empty corners stay click-through so the stage
+              // underneath can still draw. The box takes the focus: a
+              // clip-path would clip its ring.
+              const points = svgPointsOf(withinBox(shape, hotspot))
               return (
-                <div
-                  key={hotspot.id}
-                  {...hotspotA11y(hotspot, target, hidden)}
-                  className={cn('pointer-events-none absolute rounded-sm', ring, selected && 'outline-dashed')}
-                  style={{
-                    left: `${hotspot.x}%`,
-                    top: `${hotspot.y}%`,
-                    width: `${hotspot.w}%`,
-                    height: `${hotspot.h}%`,
-                  }}
-                >
+                <Fragment key={hotspot.id}>
                   <div
-                    className="pointer-events-auto absolute inset-0 cursor-move bg-black/10"
-                    style={{ clipPath: quadClipPath(hotspot) }}
-                    onPointerDown={(event) => handleHotspotDown(event, hotspot)}
-                    onPointerEnter={() => hoverIn(hotspot.id)}
-                    onPointerLeave={hoverOut}
-                  />
-                  <svg
-                    aria-hidden
-                    viewBox="0 0 100 100"
-                    preserveAspectRatio="none"
-                    className={cn(
-                      'pointer-events-none absolute inset-0 h-full w-full overflow-visible',
-                      hidden && 'opacity-60',
-                    )}
+                    {...hotspotA11y(hotspot, target, hidden)}
+                    className="group pointer-events-none absolute outline-none"
+                    style={box}
                   >
-                    <polygon
-                      points={quadSvgPoints(hotspot)}
-                      fill="none"
-                      stroke={accent}
-                      strokeWidth={2}
-                      strokeDasharray={hidden ? '6 5' : undefined}
-                      strokeLinejoin="round"
-                      vectorEffect="non-scaling-stroke"
-                      style={{ filter: `drop-shadow(0 0 9px color-mix(in srgb, ${accent} 40%, transparent))` }}
+                    <div
+                      className="pointer-events-auto absolute inset-0 cursor-move bg-black/10"
+                      style={{ clipPath: clipPathOf(withinBox(shape, hotspot)) }}
+                      onPointerDown={(event) => handleHotspotDown(event, hotspot)}
+                      onPointerEnter={() => hoverIn(hotspot.id)}
+                      onPointerLeave={hoverOut}
                     />
-                  </svg>
-                  {quadWithinBounds(hotspot).map((point, index) => (
-                    <span
-                      key={index}
-                      className={cn(
-                        'pointer-events-auto absolute size-3.5 -translate-x-1/2 -translate-y-1/2 cursor-move rounded-full border border-black/40',
-                        // A bigger invisible grip round the small dot.
-                        'before:absolute before:-inset-1.5 pointer-coarse:before:-inset-3.5',
-                      )}
-                      style={{ left: `${point.x}%`, top: `${point.y}%`, backgroundColor: accent }}
-                      onPointerDown={(event) => handleCornerDown(event, hotspot, index)}
-                    />
-                  ))}
-                </div>
+                    <svg
+                      aria-hidden
+                      viewBox="0 0 100 100"
+                      preserveAspectRatio="none"
+                      className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+                    >
+                      <polygon
+                        points={points}
+                        fill="none"
+                        stroke={accent}
+                        strokeWidth={2}
+                        strokeDasharray={hidden ? '6 5' : undefined}
+                        strokeLinejoin="round"
+                        vectorEffect="non-scaling-stroke"
+                        opacity={hidden ? 0.6 : undefined}
+                        style={{ filter: `drop-shadow(0 0 9px color-mix(in srgb, ${accent} 40%, transparent))` }}
+                      />
+                      {/* The selection, dashed white round the shape; solid when the keyboard is on it. */}
+                      <polygon
+                        points={points}
+                        fill="none"
+                        stroke="white"
+                        strokeWidth={2}
+                        strokeLinejoin="round"
+                        vectorEffect="non-scaling-stroke"
+                        className={cn(
+                          selected ? 'opacity-90 [stroke-dasharray:5_4]' : 'opacity-0',
+                          'group-focus-visible:opacity-100 group-focus-visible:[stroke-dasharray:none]',
+                        )}
+                      />
+                    </svg>
+                  </div>
+                  {handles}
+                </Fragment>
               )
             }
             return (
-              <div
-                key={hotspot.id}
-                {...hotspotA11y(hotspot, target, hidden)}
-                className={cn(
-                  'absolute cursor-move rounded-xl border-2 bg-black/10',
-                  // A hotspot whose module is hidden: dashed and dimmed, it opens nothing in the room.
-                  hidden && 'border-dashed opacity-60',
-                  ring,
-                )}
-                style={{
-                  left: `${hotspot.x}%`,
-                  top: `${hotspot.y}%`,
-                  width: `${hotspot.w}%`,
-                  height: `${hotspot.h}%`,
-                  borderColor: accent,
-                  boxShadow: `0 0 18px color-mix(in srgb, ${accent} 40%, transparent)`,
-                }}
-                onPointerDown={(event) => handleHotspotDown(event, hotspot)}
-                onPointerEnter={() => hoverIn(hotspot.id)}
-                onPointerLeave={hoverOut}
-              >
-                <span
+              <Fragment key={hotspot.id}>
+                <div
+                  {...hotspotA11y(hotspot, target, hidden)}
                   className={cn(
-                    'absolute right-0 bottom-0 size-3.5 translate-x-1/2 translate-y-1/2 cursor-nwse-resize rounded-sm border border-black/40',
-                    'before:absolute before:-inset-1.5 pointer-coarse:before:-inset-3.5',
+                    'absolute cursor-move rounded-xl border-2 bg-black/10',
+                    // A hotspot whose module is hidden: dashed and dimmed, it opens nothing in the room.
+                    hidden && 'border-dashed opacity-60',
+                    // The keyboard's focus ring, and the selection: white, the same for every module.
+                    // (No outline-none here: it zeroes the outline style these rings draw with.)
+                    'focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white',
+                    selected && 'outline-2 outline-offset-2 outline-white/90',
                   )}
-                  style={{ backgroundColor: accent }}
-                  onPointerDown={(event) => handleResizeDown(event, hotspot)}
-                />
-              </div>
+                  style={{
+                    ...box,
+                    borderColor: accent,
+                    boxShadow: `0 0 18px color-mix(in srgb, ${accent} 40%, transparent)`,
+                  }}
+                  onPointerDown={(event) => handleHotspotDown(event, hotspot)}
+                  onPointerEnter={() => hoverIn(hotspot.id)}
+                  onPointerLeave={hoverOut}
+                >
+                  <span
+                    className={cn(
+                      'absolute right-0 bottom-0 size-3.5 translate-x-1/2 translate-y-1/2 cursor-nwse-resize rounded-sm border border-black/40',
+                      'before:absolute before:-inset-1.5 pointer-coarse:before:-inset-3.5',
+                    )}
+                    style={{ backgroundColor: accent }}
+                    onPointerDown={(event) => handleResizeDown(event, hotspot)}
+                  />
+                </div>
+                {handles}
+              </Fragment>
             )
           })}
           {/* Chip rows live at stage level: their placement is clamped to
               the visible room and kept off the toolbar, which a hotspot's
               own box can't express. */}
-          {chipped.map((hotspot) => (
-            <div
-              key={`${hotspot.id}-controls`}
-              className="room-smoke absolute z-10 flex items-center gap-1"
-              style={chipRowStyle(hotspot, stage, toolbar)}
-              onPointerDown={(event) => {
-                event.stopPropagation()
-                setSelectedId(hotspot.id)
-              }}
-              onPointerEnter={() => hoverIn(hotspot.id)}
-              onPointerLeave={hoverOut}
-              onFocus={() => setSelectedId(hotspot.id)}
-            >
-              <Select
-                value={hotspot.target}
-                onChange={(event) => updateHotspot(hotspot.id, { target: event.target.value })}
-                tone="dark"
-                className="h-7 px-1.5 py-0 text-xs pointer-coarse:h-10"
-                aria-label="Hotspot opens"
+          {chipped.map((hotspot) => {
+            const shaped = !!shapeOf(hotspot)
+            return (
+              <div
+                key={`${hotspot.id}-controls`}
+                className="room-smoke absolute z-10 flex items-center gap-1"
+                style={chipRowStyle(hotspot, stage, toolbar)}
+                onPointerDown={(event) => {
+                  event.stopPropagation()
+                  select(hotspot.id)
+                }}
+                onPointerEnter={() => hoverIn(hotspot.id)}
+                onPointerLeave={hoverOut}
+                onFocus={() => select(hotspot.id)}
               >
-                {hotspotOptions(hotspot).map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.name}
-                  </option>
-                ))}
-              </Select>
-              <button
-                type="button"
-                aria-label="Free corners"
-                aria-pressed={!!hotspot.quad}
-                data-tip={
-                  hotspot.quad ? 'Back to a simple rectangle' : 'Free corners — drag each corner onto an angled surface'
-                }
-                onClick={() => toggleFreeform(hotspot)}
-                className={cn(
-                  'flex size-7 items-center justify-center rounded-md bg-black/60 transition-colors duration-150 hover:text-room-ink pointer-coarse:size-10',
-                  hotspot.quad ? 'text-room-glow' : 'text-room-ink-soft',
-                )}
-              >
-                <Scan className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Delete hotspot"
-                data-tip="Delete hotspot"
-                onClick={() => deleteHotspot(hotspot.id)}
-                className="flex size-7 items-center justify-center rounded-md bg-black/60 text-room-ink-soft transition-colors duration-150 hover:text-room-ink pointer-coarse:size-10"
-              >
-                <Trash2 className="size-3.5" />
-              </button>
-            </div>
-          ))}
+                <Select
+                  value={hotspot.target}
+                  onChange={(event) => changeHotspot(hotspot.id, (current) => ({ ...current, target: event.target.value }))}
+                  tone="dark"
+                  className="h-7 px-1.5 py-0 text-xs pointer-coarse:h-10"
+                  aria-label="Hotspot opens"
+                >
+                  {hotspotOptions(hotspot).map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </Select>
+                <button
+                  type="button"
+                  aria-label={shaped ? 'Rectangle' : 'Free shape'}
+                  data-tip={
+                    shaped
+                      ? 'Rectangle — back to its box'
+                      : 'Free shape — drag its corners, and the plus on an edge adds a point'
+                  }
+                  onClick={() => {
+                    changeHotspot(hotspot.id, (current) =>
+                      shaped ? asRectangle(current) : withShape(current, rectPoints(current)),
+                    )
+                    setSelectedPoint(null)
+                  }}
+                  className="flex size-7 items-center justify-center rounded-md bg-black/60 text-room-ink-soft transition-colors duration-150 hover:text-room-ink pointer-coarse:size-10"
+                >
+                  {shaped ? <Square className="size-3.5" /> : <Pentagon className="size-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Delete hotspot"
+                  data-tip="Delete hotspot"
+                  onClick={() => deleteHotspot(hotspot.id)}
+                  className="flex size-7 items-center justify-center rounded-md bg-black/60 text-room-ink-soft transition-colors duration-150 hover:text-room-ink pointer-coarse:size-10"
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              </div>
+            )
+          })}
           {drag?.kind === 'draw' && drag.w > 0.5 && (
             <div
               className="pointer-events-none absolute rounded-xl border-2 border-dashed border-white/80 bg-white/10"

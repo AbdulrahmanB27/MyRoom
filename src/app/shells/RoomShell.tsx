@@ -19,8 +19,8 @@ import { RoomClock } from '@/features/room/RoomClock'
 import { RoomControls } from '@/features/room/RoomControls'
 import { RoomEditor } from '@/features/room/RoomEditor'
 import { defaultRoomConfig, phaseScrims, resolveWallpaper, roomPhase, withPreset } from '@/features/room/presets'
-import { quadClipPath, quadSvgPoints } from '@/features/room/quad'
-import { DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
+import { clipPathOf, shapeOf, svgPointsOf, withinBox } from '@/features/room/polygon'
+import { DASHBOARD_TARGET, type QuadPoint, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
 import { saveRoomConfig, updateRoomConfig, useRoomConfig, useRoomConfigLoad } from '@/features/room/roomConfigStore'
 import { getRoomTarget, type RoomTarget } from '@/features/room/targets'
 import { useAutoWeather } from '@/features/room/useAutoWeather'
@@ -100,7 +100,7 @@ function HotspotLabel({ name, lit, within }: { name: string; lit: boolean; withi
         'pointer-events-none absolute -bottom-8 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-2.5 py-1',
         'text-2xs font-medium tracking-wide whitespace-nowrap text-room-ink',
         'opacity-0 transition-opacity duration-150 group-hover:opacity-100',
-        within ? 'group-focus-within:opacity-100' : 'group-focus-visible:opacity-100',
+        within ? 'group-has-[:focus-visible]:opacity-100' : 'group-focus-visible:opacity-100',
       )}
     >
       {name}
@@ -110,12 +110,14 @@ function HotspotLabel({ name, lit, within }: { name: string; lit: boolean; withi
 }
 
 /**
- * A freeform hotspot: the click area is the quad itself (clip-path on
- * the button clips hit-testing too), and the hover glow is an SVG
- * polygon that hugs the angled surface — no rectangle in sight.
+ * A shaped hotspot: the click area is the polygon itself (clip-path on
+ * the button clips hit-testing too), and the hover glow — the keyboard's
+ * ring too, as on a rectangle — is an SVG polygon that hugs the object,
+ * no rectangle in sight.
  */
-function QuadHotspotButton({ hotspot, showHint, glow, onOpen }: {
+function ShapedHotspotButton({ hotspot, shape, showHint, glow, onOpen }: {
   hotspot: RoomHotspot
+  shape: QuadPoint[]
   showHint: boolean
   glow?: string
   onOpen: (origin: OverlayOrigin) => void
@@ -123,7 +125,8 @@ function QuadHotspotButton({ hotspot, showHint, glow, onOpen }: {
   const target = getRoomTarget(hotspot.target)
   if (!target) return null
   const accent = glow ?? target.accent
-  const points = quadSvgPoints(hotspot)
+  const within = withinBox(shape, hotspot)
+  const points = svgPointsOf(within)
   return (
     <span
       className="group pointer-events-none absolute"
@@ -139,14 +142,14 @@ function QuadHotspotButton({ hotspot, showHint, glow, onOpen }: {
         onClick={(event) => onOpen(overlayOriginFrom(event.currentTarget))}
         aria-label={`Open ${target.name}${glow ? ` — ${GLOW_REASON}` : ''}`}
         className="pointer-events-auto absolute inset-0 outline-none"
-        style={{ clipPath: quadClipPath(hotspot) }}
+        style={{ clipPath: clipPathOf(within) }}
       />
       {showHint && !glow && (
         <svg
           aria-hidden
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
-          className="absolute inset-0 h-full w-full overflow-visible transition-opacity duration-300 group-focus-within:opacity-0 group-hover:opacity-0"
+          className="absolute inset-0 h-full w-full overflow-visible transition-opacity duration-300 group-hover:opacity-0 group-has-[:focus-visible]:opacity-0"
         >
           <polygon
             points={points}
@@ -164,8 +167,8 @@ function QuadHotspotButton({ hotspot, showHint, glow, onOpen }: {
         preserveAspectRatio="none"
         className={cn(
           'absolute inset-0 h-full w-full overflow-visible transition-opacity duration-300',
-          'group-focus-within:opacity-100 group-hover:opacity-100',
-          glow ? 'room-glow-pulse opacity-50 group-focus-within:animate-none group-hover:animate-none' : 'opacity-0',
+          'group-hover:opacity-100 group-has-[:focus-visible]:opacity-100',
+          glow ? 'room-glow-pulse opacity-50 group-hover:animate-none group-has-[:focus-visible]:animate-none' : 'opacity-0',
         )}
       >
         <polygon
@@ -195,8 +198,9 @@ function HotspotButton({ hotspot, showHint, glow, card, onOpen }: {
 }) {
   const target = getRoomTarget(hotspot.target)
   if (!target) return null
-  if (hotspot.quad) {
-    return <QuadHotspotButton hotspot={hotspot} showHint={showHint} glow={glow} onOpen={onOpen} />
+  const shape = shapeOf(hotspot)
+  if (shape) {
+    return <ShapedHotspotButton hotspot={hotspot} shape={shape} showHint={showHint} glow={glow} onOpen={onOpen} />
   }
   const accent = glow ?? target.accent
   return (
