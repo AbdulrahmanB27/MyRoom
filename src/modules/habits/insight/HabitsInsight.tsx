@@ -11,6 +11,7 @@ const ACCENT = 'var(--color-habits)'
 const WEEKS = 12
 
 const dayTitle = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+const weekdayLong = new Intl.DateTimeFormat(undefined, { weekday: 'long' })
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
 
 /** The week-start setting as the charts take it: 1 Monday, 0 Sunday. */
@@ -56,7 +57,13 @@ export function HabitsInsight() {
             value={week.done}
             max={week.possible}
             label="This week"
-            hint={week.pct === undefined ? 'Nothing due yet' : `${week.pct}% ticked`}
+            hint={
+              week.possible === 0
+                ? 'Nothing due yet'
+                : week.days === 1
+                  ? 'Today so far'
+                  : `Since ${weekdayLong.format(parseDateKey(week.start))}`
+            }
             accent={ACCENT}
             size={64}
           />
