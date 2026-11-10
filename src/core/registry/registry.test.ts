@@ -56,6 +56,25 @@ describe('manifest validation', () => {
     const errors = validateManifest(makeManifest({ collections: ['other.items'] }))
     expect(errors.some((e) => e.includes('namespaced'))).toBe(true)
   })
+
+  it('accepts a manifest with or without an insight', () => {
+    expect(validateManifest(makeManifest({ insight: { title: 'Demo stats', Component: Null } }))).toEqual([])
+    expect(validateManifest(makeManifest({ insight: { title: 'Wide', Component: Null, span: 2 } }))).toEqual([])
+  })
+
+  it('rejects an insight without a title or component', () => {
+    const untitled = validateManifest(makeManifest({ insight: { title: ' ', Component: Null } }))
+    expect(untitled.some((e) => e.includes('insight.title'))).toBe(true)
+    // @ts-expect-error deliberately breaking the contract
+    const empty = validateManifest(makeManifest({ insight: { title: 'Stats' } }))
+    expect(empty.some((e) => e.includes('insight.Component'))).toBe(true)
+  })
+
+  it('rejects an insight span other than 1 or 2', () => {
+    // @ts-expect-error deliberately breaking the contract
+    const errors = validateManifest(makeManifest({ insight: { title: 'Stats', Component: Null, span: 3 } }))
+    expect(errors.some((e) => e.includes('insight.span'))).toBe(true)
+  })
 })
 
 describe('module registry', () => {
@@ -81,6 +100,17 @@ describe('module registry', () => {
     expect(() =>
       registry.register(makeManifest({ id: 'demo2', collections: ['demo2.items'] })),
     ).toThrow('duplicate basePath')
+  })
+
+  it('lists insights only for the modules that declare one, in registration order', () => {
+    const registry = createModuleRegistry()
+    registry.register(makeManifest({ id: 'a', basePath: 'a', collections: [], insight: { title: 'A', Component: Null } }))
+    registry.register(makeManifest({ id: 'b', basePath: 'b', collections: [] }))
+    registry.register(makeManifest({ id: 'c', basePath: 'c', collections: [], insight: { title: 'C', Component: Null, span: 2 } }))
+    const insights = registry.getInsights()
+    expect(insights.map(({ module }) => module.id)).toEqual(['a', 'c'])
+    expect(insights[1].insight.span).toBe(2)
+    expect(registry.getWidgets()).toHaveLength(3)
   })
 
   it('rejects invalid manifests at registration', () => {

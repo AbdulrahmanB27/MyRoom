@@ -102,6 +102,27 @@ If the module appears in room mode or dashboard mode, it must define:
 - click behavior
 - quick actions if supported
 
+### E2. Dashboard Insight (optional)
+A module may give simple mode's dashboard a stats panel of its own — its
+charts and numbers, from its own data — as `insight` on the manifest:
+
+```ts
+insight: {
+  title: 'Habits this month', // the panel's heading
+  Component: HabitsInsight,   // renders the content; reads its data through the module's own hooks
+  span: 2,                    // optional: 1 (default) or 2 columns, for a wide chart
+}
+```
+
+The hub places it and draws the panel and title around it; it never
+reads the module's data itself. `registry.getInsights()` lists the
+modules that declare one, in registration order, and the caller leaves
+out hidden modules exactly as it does for widgets. Registration rejects
+an insight without a title or `Component`, or with a span other than 1
+or 2. Build the content from the shared charts (`@/design/charts`,
+docs/DESIGN_SYSTEM.md → "Charts"), so every module's panel reads as one
+dashboard.
+
 ### F. Search Definition
 If searchable, the module must declare:
 
@@ -132,7 +153,7 @@ A module may additionally support:
 
 - cross-module links
 - global search participation
-- shared dashboard summaries
+- shared dashboard summaries (`insight`, see E2)
 - room widget placement
 - room reactivity (`roomGlow`: a live color for the module's hotspot, e.g. Habits' day color; `roomCard`: live text pinned onto the hotspot, e.g. Quotes' board quote)
 - unified reports

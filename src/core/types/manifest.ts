@@ -68,6 +68,20 @@ export interface WidgetDefinition {
   Component: ComponentType
 }
 
+/**
+ * A module's own stats panel for simple mode's dashboard: its charts and
+ * numbers, drawn by the module from its own data. The hub only places it
+ * (a hidden module's insight is left out, as its widget is).
+ */
+export interface InsightDefinition {
+  /** The panel's heading, e.g. 'Habits this month'. */
+  title: string
+  /** Renders the panel's content; the hub draws the panel and its title around it. */
+  Component: ComponentType
+  /** Columns it spans in the dashboard's grid: 1 (default) or 2 for a wide chart. */
+  span?: 1 | 2
+}
+
 /** One user-editable setting; the settings surface renders from these. */
 export interface ModuleSettingField {
   key: string
@@ -118,6 +132,8 @@ export interface ModuleManifest {
   /** Module root view; renders the module's own subviews. */
   View: ComponentType
   widget: WidgetDefinition
+  /** Optional: the module's stats panel for simple mode's dashboard. */
+  insight?: InsightDefinition
   settings: ModuleSettingsDefinition
   capabilities?: ModuleCapabilities
 }
