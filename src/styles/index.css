@@ -606,6 +606,48 @@
 .toast-in {
   animation: toast-in 180ms ease-out both;
 }
+/* FolderGroup: the contents fold by their grid row (0fr to 1fr), quickly.
+   Clipped while they move; once open they overflow again, so a menu or a
+   list opened from a row inside isn't cut off at the folder's edge, and
+   once folded they are hidden as well as inert. */
+.folder-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 180ms ease-out;
+}
+.folder-body[data-open] {
+  grid-template-rows: 1fr;
+}
+.folder-body > * {
+  overflow: clip;
+  /* A row's focus ring at the edge still shows while it is clipped. */
+  overflow-clip-margin: 6px;
+  visibility: hidden;
+  transition:
+    visibility 0s linear 180ms,
+    overflow 0s linear 0s allow-discrete;
+}
+.folder-body[data-open] > * {
+  overflow: visible;
+  visibility: visible;
+  transition:
+    visibility 0s linear 0s,
+    overflow 0s linear 180ms allow-discrete;
+}
+.folder-chevron {
+  transition: transform 150ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .folder-body,
+  .folder-body > *,
+  .folder-chevron {
+    transition: none;
+  }
+}
+:root[data-motion='reduced'] :is(.folder-body, .folder-body > *, .folder-chevron) {
+  transition: none;
+}
+
 /* A popover (a date field's calendar, a time field's list) fades in from
    its anchor's side, quickly: it answers a click. */
 @keyframes popover-in {
