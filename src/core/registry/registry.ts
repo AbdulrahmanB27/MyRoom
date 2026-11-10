@@ -77,6 +77,9 @@ export function validateManifest(manifest: Partial<ModuleManifest>): string[] {
       if (insight.span !== undefined && insight.span !== 1 && insight.span !== 2) {
         errors.push(`insight.span must be 1 or 2: got ${String(insight.span)}`)
       }
+      if (insight.Stat !== undefined && typeof insight.Stat !== 'function' && typeof insight.Stat !== 'object') {
+        errors.push('insight.Stat must be a component')
+      }
     }
   }
   return errors

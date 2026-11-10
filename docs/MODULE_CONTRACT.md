@@ -111,8 +111,14 @@ insight: {
   title: 'Habits this month', // the panel's heading
   Component: HabitsInsight,   // renders the content; reads its data through the module's own hooks
   span: 2,                    // optional: 1 (default) or 2 columns, for a wide chart
+  Stat: HabitsStat,           // optional: its one key number for the dashboard's top row (a StatTile)
 }
 ```
+
+`Stat` is how the dashboard's row of the day's key numbers stays the
+modules' own: each module that has a number worth seeing first ('3 due
+today', 'Streak 12 days') renders it as a single `StatTile`, and the hub
+lays the tiles out in a row. A module without one is simply not in it.
 
 The hub places it and draws the panel and title around it; it never
 reads the module's data itself. `registry.getInsights()` lists the

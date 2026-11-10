@@ -80,6 +80,13 @@ export interface InsightDefinition {
   Component: ComponentType
   /** Columns it spans in the dashboard's grid: 1 (default) or 2 for a wide chart. */
   span?: 1 | 2
+  /**
+   * The module's one key number for the dashboard's top row ('3 due
+   * today', 'Streak 12 days'): a StatTile from `@/design/charts`, drawn
+   * from the module's own data. Optional — a module without one is
+   * simply not in the row.
+   */
+  Stat?: ComponentType
 }
 
 /** One user-editable setting; the settings surface renders from these. */

@@ -172,8 +172,8 @@ the companion; anything else shows a quiet gradient.
 
 - a left sidebar: the wordmark; **Search** (`Ctrl K` — goes Home and
   focuses its search) and **Quick add** (`N`), styled like the links;
-  Home and the modules (each one's number key shows on hover); Room and
-  Settings at its foot
+  Home and the modules (their number keys aren't printed — Settings →
+  Keyboard shortcuts lists every key); Room and Settings at its foot
 - one page column for Home, a module or Settings
 - a module's lists sit under its name (no tagline — the sidebar already
   says where you are), its sections as tabs; a detail or editor page (an

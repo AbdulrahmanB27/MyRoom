@@ -60,6 +60,13 @@ describe('manifest validation', () => {
   it('accepts a manifest with or without an insight', () => {
     expect(validateManifest(makeManifest({ insight: { title: 'Demo stats', Component: Null } }))).toEqual([])
     expect(validateManifest(makeManifest({ insight: { title: 'Wide', Component: Null, span: 2 } }))).toEqual([])
+    expect(validateManifest(makeManifest({ insight: { title: 'Key', Component: Null, Stat: Null } }))).toEqual([])
+  })
+
+  it('rejects an insight stat that is not a component', () => {
+    // @ts-expect-error deliberately breaking the contract
+    const errors = validateManifest(makeManifest({ insight: { title: 'Stats', Component: Null, Stat: 'three' } }))
+    expect(errors.some((e) => e.includes('insight.Stat'))).toBe(true)
   })
 
   it('rejects an insight without a title or component', () => {

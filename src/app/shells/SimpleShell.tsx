@@ -154,21 +154,8 @@ export function SimpleShell() {
               aria-keyshortcuts={index < 9 ? comboAria(String(index + 1)) : undefined}
             >
               <module.icon className="size-4" style={{ color: module.accentColor }} />
+              {/* Its number key isn't printed: aria-keyshortcuts says it, and Settings → Keyboard shortcuts lists them all. */}
               <span className="whitespace-nowrap">{module.name}</span>
-              {index < 9 && (
-                // Its number key, shown quietly on hover — aria-keyshortcuts already says it, so the
-                // cap stays out of the link's name.
-                <span aria-hidden="true" className="contents">
-                  <Kbd
-                    className={cn(
-                      'ml-auto hidden opacity-0 transition-opacity duration-150 md:inline-flex',
-                      'group-hover:opacity-100 group-focus-visible:opacity-100',
-                    )}
-                  >
-                    {index + 1}
-                  </Kbd>
-                </span>
-              )}
             </NavLink>
           ))}
         </nav>
