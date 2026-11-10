@@ -2,13 +2,34 @@ import { useMemo } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { HOME_STATE } from '@/core/settings/DefaultViewRoute'
+import { useRemoteChanges } from '@/core/storage/changeFeed'
+import { useModuleSettings } from '@/core/settings/useModuleSettings'
 import { todayKey } from '@/core/utils/dates'
 import { createCalendarService } from '../services/calendar.service'
+import { calendarSettingsDefaults, type CalendarSettings, type WeekStart } from '../settings'
 
 export function useCalendarService() {
   const storage = useStorage()
   return useMemo(() => createCalendarService(storage), [storage])
 }
+
+/** Where the owner's weeks start ("Week starts on"): the month grid's first column, every date picker's too. */
+export function useWeekStart(): WeekStart {
+  const prefs = useModuleSettings<CalendarSettings>('calendar', calendarSettingsDefaults)
+  return prefs?.weekStartsOn ?? calendarSettingsDefaults.weekStartsOn
+}
+
+/**
+ * Bumps when data changed where a view wouldn't see it coming — another
+ * window's write, or a toast's Undo pressed after the view that offered it
+ * was left (core/storage/changeFeed): a list keyed on it reads again.
+ */
+export function useDataRevision(): number {
+  return useRemoteChanges((state) => state.data)
+}
+
+/** The same, as the shared DateField counts it: 1 for Monday, 0 for Sunday. */
+export const weekStartIndex = (weekStartsOn: WeekStart): 0 | 1 => (weekStartsOn === 'sunday' ? 0 : 1)
 
 /**
  * Where an event editor goes back to: the view that opened it (the month

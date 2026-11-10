@@ -9,7 +9,7 @@ import { useUnsavedEscape } from '@/design/keyboard'
 import { EventFields } from '../components/EventFields'
 import { backLink, backState, useBackTo, useCalendarService } from '../hooks/useCalendar'
 import { eventProblem } from '../services/calendar.service'
-import { emptyEventForm, eventInputOf, type EventForm } from '../utils/eventForm'
+import { completeForm, emptyEventForm, eventInputOf, type EventForm } from '../utils/eventForm'
 
 /** What the view that opened the editor passes along: the day it had open, or that it wants a countdown. */
 interface NewEventState {
@@ -36,7 +36,9 @@ export function NewEventView() {
   const [blank] = useState(() =>
     emptyEventForm(isDateKey(state.date) ? state.date : todayKey(), state.countdown === true),
   )
-  const [form, setForm, clearForm] = useDraftState<EventForm>('calendar.new', blank)
+  const [kept, setForm, clearForm] = useDraftState<EventForm>('calendar.new', blank)
+  // A draft kept by an older version lacks the newer fields: they start blank.
+  const form = completeForm(kept, blank)
   // A form that opens differing from blank came back from last time.
   const [restored] = useState(() => !same(form, blank))
   const dirty = !same(form, blank)

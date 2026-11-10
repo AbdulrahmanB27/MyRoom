@@ -1,38 +1,43 @@
 import { addDays, daysBetween } from '@/core/utils/dates'
 import type { CalendarEvent } from '../schema'
 import type { CardShows } from '../settings'
-import { nextOccurrence, spanOf } from './occurrences'
+import { lastStartOf, nextOccurrence, spanOf, type OccurrenceOptions } from './occurrences'
 
 /** A countdown event, measured from today. */
 export interface Countdown {
   event: CalendarEvent
-  /** The day counted to: the next (or current) occurrence's first day — a passed one-off's own date. */
+  /** The day counted to: the next (or current) occurrence's first day — a passed event's last one. */
   date: string
   /** That occurrence's last day. */
   endDate: string
   /**
    * Calendar days from today to `date`: 0 today (and while under way).
-   * For a passed one-off, minus the days since its last day.
+   * For a passed event, minus the days since its last day.
    */
   days: number
   /** Began before today and not over yet — a trip under way. */
   ongoing: boolean
-  /** A one-off whose last day is behind us; a repeating event never passes, it counts to the next. */
+  /**
+   * Nothing of it is left: a one-off whose last day is behind us, or a
+   * series that has ended. A series without an end never passes; it
+   * counts to its next time round.
+   */
   passed: boolean
 }
 
 /** Counted on local calendar days (date keys), so a clock change never makes a day go missing. */
-export function countdownFor(event: CalendarEvent, today: string): Countdown {
-  const next = nextOccurrence(event, today)
+export function countdownFor(event: CalendarEvent, today: string, options: OccurrenceOptions = {}): Countdown {
+  const next = nextOccurrence(event, today, options)
   if (next) {
     const days = daysBetween(today, next.date)
     return { event, date: next.date, endDate: next.endDate, days: Math.max(days, 0), ongoing: days < 0, passed: false }
   }
-  const endDate = addDays(event.date, spanOf(event))
-  return { event, date: event.date, endDate, days: daysBetween(today, endDate), ongoing: false, passed: true }
+  const date = lastStartOf(event, options) ?? event.date
+  const endDate = addDays(date, spanOf(event))
+  return { event, date, endDate, days: daysBetween(today, endDate), ongoing: false, passed: true }
 }
 
-/** Nearest first: under way, then by days left; passed one-offs last, the most recent first. */
+/** Nearest first: under way, then by days left; passed ones last, the most recent first. */
 export function compareCountdowns(a: Countdown, b: Countdown): number {
   if (a.passed !== b.passed) return a.passed ? 1 : -1
   if (a.passed) return b.days - a.days || a.event.title.localeCompare(b.event.title)

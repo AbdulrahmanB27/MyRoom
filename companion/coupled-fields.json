@@ -4,6 +4,7 @@
     ["status", "completed", "completedAt"],
     ["archived", "archivedAt"],
     ["date", "endDate", "allDay", "startTime", "endTime"],
+    ["repeat", "repeatEvery", "repeatDays", "repeatMonthly", "repeatUntil", "repeatCount"],
     ["wallpaperId", "customWallpaper", "customAspect", "customKind"],
     ["quad", "x", "y", "w", "h"],
     ["followDaylight", "fixedPhase"],

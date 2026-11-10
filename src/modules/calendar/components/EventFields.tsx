@@ -1,24 +1,110 @@
-import { Hourglass, X } from 'lucide-react'
+import { Hourglass } from 'lucide-react'
+import { useId, type ReactNode } from 'react'
 import { addDays, daysBetween, isDateKey } from '@/core/utils/dates'
-import { ColorSwatches, IconButton, Input, Select, SettingRow, Switch, Textarea, TitleField } from '@/design/components'
-import { CALENDAR_COLORS, type EventRepeat } from '../schema'
-import type { EventForm } from '../utils/eventForm'
-import { repeatLabel } from '../utils/format'
+import { accentFill } from '@/design/color'
+import { cn } from '@/design/cn'
+import {
+  ColorSwatches,
+  DateField,
+  Input,
+  SegmentedControl,
+  Select,
+  SettingRow,
+  Switch,
+  Textarea,
+  TimeField,
+  TitleField,
+} from '@/design/components'
+import { CALENDAR_COLORS, type EventRepeat, type MonthlyRule } from '../schema'
+import { useWeekStart, weekStartIndex } from '../hooks/useCalendar'
+import { eventInputOf, type EventForm, type RepeatEnds } from '../utils/eventForm'
+import { durationLabel, repeatLabel, timeSpanLabel, weekOrder, weekdayName } from '../utils/format'
+import { isLastOfMonth, nthOfMonth, weekdayOf } from '../utils/occurrences'
 
 const repeatOptions: { value: EventRepeat; label: string }[] = [
   { value: 'none', label: "Doesn't repeat" },
-  { value: 'weekly', label: 'Every week' },
-  { value: 'monthly', label: 'Every month' },
-  { value: 'yearly', label: 'Every year' },
+  { value: 'daily', label: 'Daily' },
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'yearly', label: 'Yearly' },
 ]
 
-const label = 'mb-1 block text-xs font-medium text-ink-soft'
+const endOptions: { value: RepeatEnds; label: string }[] = [
+  { value: 'never', label: 'Never' },
+  { value: 'on', label: 'On a day' },
+  { value: 'after', label: 'After' },
+]
+
+/** What 'every N' counts, by the rule. */
+const units: Record<EventRepeat, [string, string]> = {
+  none: ['', ''],
+  daily: ['day', 'days'],
+  weekly: ['week', 'weeks'],
+  monthly: ['month', 'months'],
+  yearly: ['year', 'years'],
+}
+
+const ordinals = ['1st', '2nd', '3rd', '4th']
 
 const colors = CALENDAR_COLORS.map((color) => color.value)
 const colorName = (value: string) =>
   CALENDAR_COLORS.find((color) => color.value.toLowerCase() === value.toLowerCase())?.name ?? 'This colour'
 
 const accent = 'var(--color-calendar)'
+
+/**
+ * One line of the form: its name, then the controls — beside it where the
+ * form is wide enough (a page, a room overlay), above them on a phone.
+ */
+function Row({ label, htmlFor, children, hint }: { label: string; htmlFor?: string; children: ReactNode; hint?: ReactNode }) {
+  return (
+    <div className="grid gap-1 @md:grid-cols-[5.5rem_minmax(0,1fr)] @md:items-center @md:gap-x-4">
+      {htmlFor ? (
+        <label htmlFor={htmlFor} className="text-xs font-medium text-ink-soft">
+          {label}
+        </label>
+      ) : (
+        <span className="text-xs font-medium text-ink-soft">{label}</span>
+      )}
+      <div className="min-w-0">{children}</div>
+      {hint && <div className="text-xs text-ink-faint @md:col-start-2">{hint}</div>}
+    </div>
+  )
+}
+
+/** The weekdays a weekly event comes on: seven toggles in the reader's week order, several allowed. */
+function WeekdayPicker({ days, onChange, weekStartsOn, labelledBy }: {
+  days: number[]
+  onChange: (days: number[]) => void
+  weekStartsOn: 'monday' | 'sunday'
+  labelledBy: string
+}) {
+  const fill = accentFill(accent)
+  return (
+    <div role="group" aria-labelledby={labelledBy} className="grid max-w-80 grid-cols-7 gap-1">
+      {weekOrder(weekStartsOn).map((day) => {
+        const on = days.includes(day)
+        return (
+          <button
+            key={day}
+            type="button"
+            aria-pressed={on}
+            aria-label={weekdayName(day)}
+            data-tip={weekdayName(day)}
+            onClick={() => onChange(on ? days.filter((d) => d !== day) : [...days, day].sort((a, b) => a - b))}
+            className={cn(
+              'flex h-9 items-center justify-center rounded-control border text-xs font-medium transition-colors duration-150 pointer-coarse:h-11',
+              on ? 'border-transparent text-surface' : 'border-line bg-surface text-ink-soft hover:border-line-strong hover:text-ink',
+            )}
+            style={on ? { backgroundColor: fill } : undefined}
+          >
+            {weekdayName(day, 'short').slice(0, 2)}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
 
 /** The editor's fields, shared by a new event and an existing one. */
 export function EventFields({ form, onChange, problem, autoFocus = false, onEnter }: {
@@ -31,21 +117,57 @@ export function EventFields({ form, onChange, problem, autoFocus = false, onEnte
   /** Enter in the title: create or save, as a one-line form would. */
   onEnter?: () => void
 }) {
+  const id = useId()
+  const weekStartsOn = useWeekStart()
+  const weekStart = weekStartIndex(weekStartsOn)
   const edit = (patch: Partial<EventForm>) => onChange({ ...form, ...patch })
 
   function moveDate(date: string) {
-    // A multi-day event keeps its length when its first day moves.
-    if (form.endDate && isDateKey(form.date) && isDateKey(date)) {
-      edit({ date, endDate: addDays(date, daysBetween(form.date, form.endDate)) })
-    } else {
-      edit({ date })
+    if (!isDateKey(date)) return
+    const patch: Partial<EventForm> = { date }
+    // A long event keeps its length when its first day moves.
+    if (form.endDate && isDateKey(form.date)) patch.endDate = addDays(date, daysBetween(form.date, form.endDate))
+    // The weekly rule's own day goes with the date; days chosen by hand stay.
+    if (isDateKey(form.date) && form.repeatDays.length === 1 && form.repeatDays[0] === weekdayOf(form.date)) {
+      patch.repeatDays = [weekdayOf(date)]
     }
+    // A 5th weekday isn't in every month: the last is what that can mean.
+    if (form.repeatMonthly === 'nth' && nthOfMonth(date) > 4) patch.repeatMonthly = 'last'
+    edit(patch)
   }
 
-  const rule = form.repeat !== 'none' && isDateKey(form.date) ? repeatLabel(form) : undefined
+  function setRepeat(repeat: EventRepeat) {
+    const patch: Partial<EventForm> = { repeat }
+    if (repeat === 'weekly' && form.repeatDays.length === 0 && isDateKey(form.date)) {
+      patch.repeatDays = [weekdayOf(form.date)]
+    }
+    edit(patch)
+  }
+
+  const valid = isDateKey(form.date)
+  const repeating = form.repeat !== 'none'
+  const rule = repeating && valid ? repeatLabel({ ...eventInputOf(form), repeat: form.repeat }, { weekStartsOn }) : undefined
+  const long = valid && isDateKey(form.endDate) && form.endDate > form.date
+  const duration = long
+    ? durationLabel(form.date, form.endDate)
+    : !form.allDay && form.startTime && form.endTime
+      ? timeSpanLabel(form.startTime, form.endTime)
+      : undefined
+
+  const weekday = valid ? weekdayName(weekdayOf(form.date)) : ''
+  const nth = valid ? nthOfMonth(form.date) : 1
+  const monthlyOptions: { value: MonthlyRule; label: string }[] = [
+    { value: 'day', label: valid ? `On day ${Number(form.date.slice(8))}` : 'On the same day' },
+    ...(nth <= 4 ? [{ value: 'nth' as const, label: `On the ${ordinals[nth - 1]} ${weekday}` }] : []),
+    ...(valid && (isLastOfMonth(form.date) || form.repeatMonthly === 'last')
+      ? [{ value: 'last' as const, label: `On the last ${weekday}` }]
+      : []),
+  ]
+  const [one, many] = units[form.repeat]
+  const every = Number(form.repeatEvery) || 0
 
   return (
-    <div className="space-y-4">
+    <div className="@container space-y-4">
       <TitleField
         value={form.title}
         onChange={(event) => edit({ title: event.target.value })}
@@ -55,75 +177,78 @@ export function EventFields({ form, onChange, problem, autoFocus = false, onEnte
         autoComplete="off"
         autoFocus={autoFocus}
       />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <label className="block text-sm">
-          <span className={label}>{form.endDate ? 'First day' : 'Day'}</span>
-          <Input type="date" value={form.date} onChange={(event) => moveDate(event.target.value)} aria-label="Day" />
-        </label>
-        <div className="text-sm">
-          <span className={label}>Last day (for more than one)</span>
-          <span className="flex items-center gap-1">
-            <Input
-              type="date"
-              value={form.endDate}
-              min={form.date || undefined}
-              onChange={(event) => edit({ endDate: event.target.value })}
-              aria-label="Last day"
-              className="min-w-0 flex-1"
+
+      <div className="space-y-3">
+        <Row label="Starts" htmlFor={`${id}-start`}>
+          <div className="flex gap-2">
+            <DateField
+              id={`${id}-start`}
+              value={form.date}
+              onChange={moveDate}
+              weekStartsOn={weekStart}
+              accent={accent}
+              aria-label="Starts"
+              className="min-w-0 flex-1 @md:max-w-60"
             />
-            {/* A date field has no empty button of its own in every browser. */}
-            {form.endDate && (
-              <IconButton label="Just the one day" tipAlign="end" onClick={() => edit({ endDate: '' })}>
-                <X className="size-4" />
-              </IconButton>
+            {!form.allDay && (
+              <TimeField
+                value={form.startTime}
+                onChange={(startTime) => edit({ startTime })}
+                accent={accent}
+                aria-label="Start time"
+                className="w-32 shrink-0"
+              />
             )}
-          </span>
+          </div>
+        </Row>
+        <Row label="Ends" htmlFor={`${id}-end`} hint={duration && `Lasts ${duration.charAt(0).toLowerCase()}${duration.slice(1)}`}>
+          <div className="flex gap-2">
+            <DateField
+              id={`${id}-end`}
+              value={form.endDate}
+              onChange={(endDate) => edit({ endDate })}
+              min={valid ? form.date : undefined}
+              weekStartsOn={weekStart}
+              clearable
+              placeholder="The same day"
+              accent={accent}
+              aria-label="Ends (last day)"
+              className="min-w-0 flex-1 @md:max-w-60"
+            />
+            {!form.allDay && (
+              <TimeField
+                value={form.endTime}
+                onChange={(endTime) => edit({ endTime })}
+                clearable
+                placeholder="Any time"
+                accent={accent}
+                aria-label="End time"
+                className="w-32 shrink-0"
+              />
+            )}
+          </div>
+        </Row>
+        <div className="@md:pl-[6.5rem]">
+          {/* A label around the switch: the words toggle it too. */}
+          <label className="inline-flex cursor-pointer items-center gap-2.5 py-1 text-sm">
+            <Switch
+              checked={form.allDay}
+              accent={accent}
+              // A timed event starts somewhere sensible rather than with an error.
+              onChange={(allDay) => edit({ allDay, startTime: allDay ? form.startTime : form.startTime || '09:00' })}
+            />
+            All day
+          </label>
         </div>
       </div>
-      <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
-        {/* A label around the switch: the words toggle it too. */}
-        <label className="flex cursor-pointer items-center gap-2.5 py-2 text-sm">
-          <Switch
-            checked={form.allDay}
-            accent={accent}
-            // A timed event starts somewhere sensible rather than with an error.
-            onChange={(allDay) => edit({ allDay, startTime: allDay ? form.startTime : form.startTime || '09:00' })}
-          />
-          All day
-        </label>
-        {!form.allDay && (
-          <>
-            <label className="block text-sm">
-              <span className={label}>Starts</span>
-              <Input
-                type="time"
-                value={form.startTime}
-                onChange={(event) => edit({ startTime: event.target.value })}
-                aria-label="Start time"
-                className="w-32"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className={label}>{form.endDate ? 'Ends (on the last day)' : 'Ends'}</span>
-              <Input
-                type="time"
-                value={form.endTime}
-                onChange={(event) => edit({ endTime: event.target.value })}
-                aria-label="End time"
-                className="w-32"
-              />
-            </label>
-          </>
-        )}
-      </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <label className="block text-sm">
-          <span className={label}>Repeats</span>
+
+      <div className="space-y-3 border-t border-line pt-4">
+        <Row label="Repeats">
           <Select
             value={form.repeat}
-            onChange={(event) => edit({ repeat: event.target.value as EventRepeat })}
+            onChange={(event) => setRepeat(event.target.value as EventRepeat)}
             aria-label="Repeats"
-            className="w-full"
+            className="w-full @md:max-w-60"
           >
             {repeatOptions.map((option) => (
               <option key={option.value} value={option.value}>
@@ -131,20 +256,106 @@ export function EventFields({ form, onChange, problem, autoFocus = false, onEnte
               </option>
             ))}
           </Select>
-          {rule && <span className="mt-1 block text-xs text-ink-faint">{rule}</span>}
-        </label>
-        <div className="text-sm">
-          <span className={label}>Colour</span>
+        </Row>
+        {repeating && (
+          <>
+            <Row label="Every" htmlFor={`${id}-every`}>
+              <span className="flex items-center gap-2 text-sm text-ink">
+                <Input
+                  id={`${id}-every`}
+                  inputMode="numeric"
+                  value={form.repeatEvery}
+                  onChange={(event) => edit({ repeatEvery: event.target.value.replace(/\D/g, '').slice(0, 2) })}
+                  aria-label={`Every how many ${many}`}
+                  className="w-16 text-center tabular-nums"
+                />
+                {every === 1 ? one : many}
+              </span>
+            </Row>
+            {form.repeat === 'weekly' && (
+              <Row label="On">
+                <span id={`${id}-days`} className="sr-only">
+                  On these days
+                </span>
+                <WeekdayPicker
+                  days={form.repeatDays}
+                  onChange={(repeatDays) => edit({ repeatDays })}
+                  weekStartsOn={weekStartsOn}
+                  labelledBy={`${id}-days`}
+                />
+              </Row>
+            )}
+            {form.repeat === 'monthly' && (
+              <Row label="On">
+                <Select
+                  value={form.repeatMonthly}
+                  onChange={(event) => edit({ repeatMonthly: event.target.value as MonthlyRule })}
+                  aria-label="Which day of the month"
+                  className="w-full @md:max-w-60"
+                >
+                  {monthlyOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </Row>
+            )}
+            <Row label="Stops">
+              <div className="flex flex-wrap items-center gap-2">
+                <SegmentedControl
+                  options={endOptions}
+                  value={form.repeatEnds}
+                  onChange={(repeatEnds) => edit({ repeatEnds })}
+                  accent={accent}
+                  activation="auto"
+                  aria-label="When the repeat stops"
+                />
+                {form.repeatEnds === 'on' && (
+                  <DateField
+                    value={form.repeatUntil}
+                    onChange={(repeatUntil) => edit({ repeatUntil })}
+                    min={valid ? form.date : undefined}
+                    weekStartsOn={weekStart}
+                    placeholder="Its last day"
+                    accent={accent}
+                    aria-label="Repeats until"
+                    className="w-56 max-w-full"
+                  />
+                )}
+                {form.repeatEnds === 'after' && (
+                  <span className="flex items-center gap-2 text-sm text-ink">
+                    <Input
+                      inputMode="numeric"
+                      value={form.repeatCount}
+                      onChange={(event) => edit({ repeatCount: event.target.value.replace(/\D/g, '').slice(0, 3) })}
+                      aria-label="How many times in all"
+                      className="w-16 text-center tabular-nums"
+                    />
+                    {Number(form.repeatCount) === 1 ? 'time' : 'times'}
+                  </span>
+                )}
+              </div>
+            </Row>
+            {rule && (
+              <p className="text-xs text-ink-soft @md:pl-[6.5rem]" aria-live="polite">
+                {rule}
+              </p>
+            )}
+          </>
+        )}
+        <Row label="Colour">
           <ColorSwatches
             colors={colors}
             value={form.color}
             onChange={(color) => edit({ color })}
             label="Colour"
             nameOf={colorName}
-            className="py-1.5"
+            className="py-1"
           />
-        </div>
+        </Row>
       </div>
+
       <SettingRow
         as="label"
         label={
