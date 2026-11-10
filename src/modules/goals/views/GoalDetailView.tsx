@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Check, ChevronRight, CircleCheck, RotateCcw } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, ChevronRight, CircleCheck, RotateCcw, Trash2 } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
@@ -8,9 +8,10 @@ import { formatDate } from '@/core/utils/formatDate'
 import { useDraftedForm } from '@/core/drafts/useDraft'
 import {
   Button,
+  DateField,
   DetailToolbar,
   DraftNotice,
-  Input,
+  IconButton,
   LoadingState,
   Panel,
   ProgressBar,
@@ -23,7 +24,7 @@ import { fieldFocus } from '@/design/components/field'
 import { useUnsavedEscape } from '@/design/keyboard'
 import { showToast } from '@/design/toasts'
 import { StepList } from '../components/StepList'
-import { goalsChanged, quoteTitle, useGoalsRevision, useGoalsService } from '../hooks/useGoals'
+import { deleteGoalAsked, goalsChanged, quoteTitle, useGoalsRevision, useGoalsService } from '../hooks/useGoals'
 import type { GoalWidgetMode } from '../schema'
 
 interface Draft {
@@ -154,6 +155,13 @@ export function GoalDetailView() {
     })
   }
 
+  // Gone for good, asked once; the page goes back to the list it came from.
+  async function remove() {
+    if (!(await deleteGoalAsked(service, goal, stepCount))) return
+    navigate(base)
+    showToast({ message: `Deleted ${quoteTitle(goal.title)}` })
+  }
+
   // Secondary actions show icons only on a phone; Save stays labelled.
   const actions = (
     <>
@@ -192,6 +200,9 @@ export function GoalDetailView() {
           <Archive className="size-4" /> <span className="hidden sm:inline">Archive</span>
         </Button>
       )}
+      <IconButton tone="danger" label="Delete goal" tipAlign="end" onClick={() => void remove()}>
+        <Trash2 className="size-4" />
+      </IconButton>
     </>
   )
 
@@ -247,12 +258,14 @@ export function GoalDetailView() {
         )}
         <div className="mx-auto flex max-w-xl flex-wrap items-end justify-center gap-3 border-t border-line pt-5">
           <PosterField label="Target date">
-            <Input
-              type="date"
+            <DateField
               value={draft.targetDate}
-              onChange={(event) => edit({ targetDate: event.target.value })}
+              onChange={(targetDate) => edit({ targetDate })}
+              clearable
+              placeholder="No date"
+              accent="var(--color-goals)"
               aria-label="Target date"
-              className="w-auto"
+              className="w-44"
             />
           </PosterField>
           <PosterField label="Priority">

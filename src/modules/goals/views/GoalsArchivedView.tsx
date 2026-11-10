@@ -1,10 +1,9 @@
 import { Archive, ArchiveRestore, Trash2 } from 'lucide-react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { EmptyState, IconButton, LoadingState } from '@/design/components'
-import { confirmAction } from '@/design/dialogs'
 import { showToast } from '@/design/toasts'
 import { GoalCard } from '../components/GoalCard'
-import { goalsChanged, quoteTitle, useGoalsRevision, useGoalsService } from '../hooks/useGoals'
+import { deleteGoalAsked, goalsChanged, quoteTitle, useGoalsRevision, useGoalsService } from '../hooks/useGoals'
 import type { GoalSummary } from '../services/goals.service'
 
 export function GoalsArchivedView() {
@@ -19,18 +18,6 @@ export function GoalsArchivedView() {
       message: `Restored ${quoteTitle(goal.title)}`,
       action: { label: 'Undo', run: () => service.archiveGoal(goal.id, goal.archivedAt).then(goalsChanged) },
     })
-  }
-
-  async function remove({ goal }: GoalSummary) {
-    const yes = await confirmAction({
-      title: `Delete "${goal.title}" for good?`,
-      message: "Its steps go with it. This can't be undone.",
-      confirmLabel: 'Delete',
-      tone: 'danger',
-    })
-    if (!yes) return
-    await service.deleteGoal(goal.id)
-    goalsChanged()
   }
 
   if (summaries === undefined) return <LoadingState />
@@ -58,9 +45,9 @@ export function GoalsArchivedView() {
               <IconButton
                 size="sm"
                 tone="danger"
-                label="Delete for good — can't be undone"
+                label="Delete goal"
                 tipAlign="end"
-                onClick={() => void remove(summary)}
+                onClick={() => void deleteGoalAsked(service, summary.goal, summary.stepCount)}
               >
                 <Trash2 className="size-4" />
               </IconButton>

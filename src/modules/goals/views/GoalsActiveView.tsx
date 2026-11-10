@@ -1,10 +1,10 @@
-import { CircleCheck, Target } from 'lucide-react'
+import { CircleCheck, Target, Trash2 } from 'lucide-react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { EmptyState, IconButton, LoadingState, ReorderGrip } from '@/design/components'
 import { showToast } from '@/design/toasts'
 import { useDragReorder } from '@/design/useDragReorder'
 import { GoalCard } from '../components/GoalCard'
-import { goalsChanged, quoteTitle, useGoalsRevision, useGoalsService } from '../hooks/useGoals'
+import { deleteGoalAsked, goalsChanged, quoteTitle, useGoalsRevision, useGoalsService } from '../hooks/useGoals'
 import type { GoalSummary } from '../services/goals.service'
 
 export function GoalsActiveView() {
@@ -55,9 +55,20 @@ export function GoalsActiveView() {
             item={itemProps(id)}
             grip={<ReorderGrip name={summary.goal.title} className="-ml-1.5 h-5 w-5" {...handleProps(id)} />}
             actions={
-              <IconButton size="sm" label="Mark goal completed" tipAlign="end" onClick={() => void complete(summary)}>
-                <CircleCheck className="size-4" />
-              </IconButton>
+              <>
+                <IconButton size="sm" label="Mark goal completed" tipAlign="end" onClick={() => void complete(summary)}>
+                  <CircleCheck className="size-4" />
+                </IconButton>
+                <IconButton
+                  size="sm"
+                  tone="danger"
+                  label="Delete goal"
+                  tipAlign="end"
+                  onClick={() => void deleteGoalAsked(service, summary.goal, summary.stepCount)}
+                >
+                  <Trash2 className="size-4" />
+                </IconButton>
+              </>
             }
           />
         )

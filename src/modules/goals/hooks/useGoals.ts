@@ -1,7 +1,9 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
-import { createGoalsService } from '../services/goals.service'
+import { confirmAction } from '@/design/dialogs'
+import { createGoalsService, type GoalsService } from '../services/goals.service'
+import type { Goal } from '../schema'
 
 export function useGoalsService() {
   const storage = useStorage()
@@ -27,4 +29,24 @@ export function goalsChanged(): void {
 /** A goal's title as a toast quotes it: whole when short, clipped when it would fill the pill. */
 export function quoteTitle(title: string): string {
   return `“${title.length > 48 ? `${title.slice(0, 46).trimEnd()}…` : title}”`
+}
+
+/**
+ * Delete, asked once, wherever a goal is — a card, its page, Archived: by
+ * name, and saying how many steps go with it. True when it is gone.
+ */
+export async function deleteGoalAsked(service: GoalsService, goal: Goal, stepCount: number): Promise<boolean> {
+  const yes = await confirmAction({
+    title: `Delete ${quoteTitle(goal.title)}?`,
+    message:
+      stepCount > 0
+        ? `Its ${stepCount} step${stepCount === 1 ? '' : 's'} go${stepCount === 1 ? 'es' : ''} with it. This can't be undone.`
+        : "This can't be undone.",
+    confirmLabel: 'Delete',
+    tone: 'danger',
+  })
+  if (!yes) return false
+  await service.deleteGoal(goal.id)
+  goalsChanged()
+  return true
 }
