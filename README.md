@@ -10,6 +10,11 @@ The calendar keeps the days that matter — trips, birthdays (they repeat
 every year), deadlines — and counts down to them: tick *Count down to
 this* on one and its days left stay on your wallpaper's Calendar card.
 
+Simple mode (the room's *Simple mode* button, or **M**; a phone starts
+there) opens on **Home**, a dashboard: the day's key numbers across the
+top, each module's own charts of how it's going, and a card for each
+with what's next. A click on any of them opens that module.
+
 ## Downloads
 
 | Download | What it is |

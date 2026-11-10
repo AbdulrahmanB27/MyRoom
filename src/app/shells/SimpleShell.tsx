@@ -82,6 +82,7 @@ export function SimpleShell() {
     .filter((module) => module.supportsHub && !hidden.includes(module.id))
   // Keyed per section so an error in one module clears when you leave it.
   const section = location.pathname.split('/')[2] ?? 'home'
+  const home = section === 'home' || section === ''
   // The room is desktop-only; small screens stay in simple mode.
   const offersRoom = flags.room && window.matchMedia('(min-width: 768px)').matches
   const { railRef, more } = useRail(location.pathname)
@@ -93,7 +94,7 @@ export function SimpleShell() {
     switchTo: offersRoom ? { path: '/room', label: 'Switch to the room' } : undefined,
   })
   // Escape from any module or Settings lands on Home (a module's own views step back first).
-  useEscapeLayer(section !== 'home' && section !== '', () => navigate('/simple'), { level: 'shell' })
+  useEscapeLayer(!home, () => navigate('/simple'), { level: 'shell' })
 
   function searchEverything() {
     navigate('/simple', { state: searchFocusState(), replace: location.pathname === '/simple' })
@@ -182,8 +183,8 @@ export function SimpleShell() {
       </aside>
       {/* Clipped sideways as a backstop: nothing inside may widen a phone's page. */}
       <main className="min-w-0 flex-1 overflow-x-clip overflow-y-auto">
-        {/* Room at the bottom on a phone for the floating Quick add button. */}
-        <div className="mx-auto max-w-4xl px-5 pt-5 pb-24 md:p-8">
+        {/* Room at the bottom on a phone for the floating Quick add button. Home, a dashboard, takes a wider column. */}
+        <div className={cn('mx-auto px-5 pt-5 pb-24 md:p-8', home ? 'max-w-7xl' : 'max-w-4xl')}>
           <ErrorBoundary key={section} label="This view">
             <Outlet />
           </ErrorBoundary>
