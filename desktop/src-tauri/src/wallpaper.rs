@@ -594,6 +594,18 @@ impl Reveal {
         }
     }
 
+    /// Its window is made and placed: the wait for its page's paint starts
+    /// now — making the first window takes seconds on a cold start (the
+    /// WebView2 browser process with it), which the page never had.
+    fn placed(&self, hwnd: isize) {
+        self.hwnd.store(hwnd, Ordering::SeqCst);
+        if let Ok(mut waiting) = self.waiting.lock() {
+            if let Some((since, _)) = waiting.as_mut() {
+                *since = Instant::now();
+            }
+        }
+    }
+
     fn shown(&self) -> bool {
         self.shown.load(Ordering::SeqCst)
     }
@@ -1445,11 +1457,11 @@ fn make_layer(
         }
     };
     // Placed, not shown: on show once its page has painted (`Reveal`).
-    reveal.hwnd.store(hwnd, Ordering::SeqCst);
     unsafe {
         SetParent(hwnd as HWND, worker as HWND);
         place(hwnd, worker, position.x, position.y, size.width as i32, size.height as i32, false);
     }
+    reveal.placed(hwnd);
     watch_processes(&window, gate.clone(), reveal.clone(), index, generation);
     watch_page(&window, reveal.clone(), index, generation);
     let now = Instant::now();
