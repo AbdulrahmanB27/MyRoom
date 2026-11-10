@@ -43,13 +43,16 @@ the idea was deferred through V1.
   ends — named in its first hour on the Day and Ideal columns — and the
   current hour is a small tick in the module's colour by its label.
 - **Categories are few, colored buckets** (user-managed, archive keeps
-  history). Sleep is a built-in category (`system: 'sleep'`) that can
-  be recolored but never removed.
+  history; delete empties it). Sleep is a built-in category
+  (`system: 'sleep'`) that can be recolored but never removed.
 - **Sleep lives here now** (moved out of Habits 2026-07-19). Bed/wake
   times + optional quality are stored exactly, and auto-paint the sleep
   category into the day's empty cells by the majority-of-hour rule —
   on that date's literal clock, so an overnight range paints the
-  morning head and the bedtime tail of the same column.
+  morning head and the bedtime tail of the same column. Bed and Wake
+  are the shared `TimeField` (2026-11-10): picked from its list or typed
+  ("11pm", "2330", "7") and saved as each is chosen — native time inputs'
+  spinners don't answer on the desktop wallpaper.
 - **Ideal templates** exist per day type (weekday/weekend; which days
   are the weekend is a module setting — Sat–Sun or Fri–Sat).
 - **Balance** is the payoff view: actual vs ideal hours per category
@@ -63,7 +66,16 @@ the idea was deferred through V1.
 | Week | `week` | 7×24 read-only grid; click a day to open it. Weeks start Monday. All seven days fit a phone (narrow cells, a letter and a date per day). |
 | Ideal | `ideal` | Paint the weekday and weekend templates side by side, full width. |
 | Balance | `balance` | The last 7 days: actual vs ideal bars per category, coverage, avg sleep. With no ideal painted yet, just the hours and a line pointing to Ideal. |
-| Categories | `categories` | Add, rename, recolor (the shared swatches; Sleep's own colour shows as chosen), archive with an undo, restore. |
+| Categories | `categories` | Add, rename, recolor (the shared swatches; Sleep's own colour shows as chosen), archive with an undo, restore, delete. |
+
+**Deleting a category** (2026-11-10) is a trash icon on its row, beside
+Archive or Restore — never archive first. It asks once, in the danger
+colour, saying what it empties: "Delete “Gym”? Its 14 hours on 9 days
+and 4 hours in your ideal days go back to empty — Archive keeps them in
+its colour. This can't be undone." Every hour it holds, on logged days
+and in both ideal templates, goes back to an honest gap; then the
+category goes. Sleep has no Delete. Paint left by a category deleted on
+another device draws as nothing rather than guessing.
 
 ## Data
 
@@ -98,3 +110,12 @@ to the kept copy.
   capture as one line).
 - Widget: today's 24-cell strip, hours logged, sleep duration.
   Room slot: `wall-planner`.
+- Dashboard insight (manifest `insight`, "Schedule this week", two
+  columns wide): this week's awake hours (Monday to today, Sleep left
+  out) as one bar split by category in each one's own colour, most
+  first, with a legend; and the last seven nights' sleep as bars with
+  their average, last night (today's log) picked out. A night counts
+  once its bed and wake times are logged — painted Sleep cells alone
+  don't make one. Its `Stat` is "Sleep, 7-day average" with the change
+  against the seven nights before and how many of the seven were logged.
+  Both come from `service.getInsight()`, unit-tested.

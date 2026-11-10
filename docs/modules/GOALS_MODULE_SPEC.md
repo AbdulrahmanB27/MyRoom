@@ -101,6 +101,7 @@ In all supported modes, the module must preserve the same core workflows:
 - add and reorder milestones
 - complete milestones
 - archive and complete goals
+- delete goals (directly — never archive first)
 - switch widget display mode
 - browse active and archived goals
 
@@ -288,6 +289,12 @@ Primary home view showing all active goals.
 > something to say; a goal with no steps says "No steps yet — open it to
 > plan the first one". The round check on a row completes the goal: it
 > leaves the list with a "Completed “…” · Undo" toast.
+>
+> **As built (2026-11-10):** beside the check, a trash icon deletes the
+> goal outright (Completed rows have it too) — the owner didn't want to
+> archive a goal to get rid of it. It asks once, in the danger colour,
+> naming the goal and saying how many steps go with it ("Its 3 steps go
+> with it. This can't be undone."); Archived asks the same question.
 
 > **As built (2026-10-11):** the cards are dragged into the person's own
 > order (`Goal.orderIndex`) by the grip at their left; Roadmaps,
@@ -331,6 +338,14 @@ Should include:
 > wait for Save (Ctrl+S, or Enter in the title) as a draft kept if you
 > leave. Then the roadmap and linked items. Archiving goes back to the
 > list with an "Archived “…” · Undo" toast.
+>
+> **As built (2026-11-10):** Delete is a trash icon at the end of the
+> toolbar, after Archive or Restore: the same one question as the list
+> rows, then back to the list with "Deleted “…”" (an unsaved edit of the
+> goal goes with it). The target date is the shared `DateField` — typed
+> ("next fri", "Nov 12", "+3w") or picked from its in-page month grid,
+> and emptied (or Clear in the grid) for no date — it works over the
+> desktop wallpaper too, where a native date popup can't.
 
 ### 3. Roadmaps
 Purpose:
@@ -401,6 +416,10 @@ Allowed when the user decides the goal is achieved.
 ### Archive goal
 Used to remove goals from active view without deleting them.
 
+### Delete goal
+From a row, the goal's page or Archived, asked once: the goal and its
+steps are gone for good. Archive stays the gentler, separate action.
+
 ## Search and Filters
 
 V1 search should support:
@@ -433,6 +452,18 @@ The widget should show:
 - current display text
 - milestone progress summary
 - quick open
+
+> **Insight (2026-11-10):** the manifest's `insight` ("Goals in motion",
+> one column) gives the dashboard each active goal's progress bar in
+> your order (the first four, then "and N more") and the steps finished
+> each of the last eight weeks as bars — a month's name under the week
+> it begins in, this week picked out, every week's count in its tip.
+> Its `Stat` is "Steps this month", with last month's count under it and
+> twelve weeks as its trend. Both come from `service.getInsight()`
+> (unit-tested): a step counts on the local day it was ticked, only
+> steps with nothing under them count (a step that finished because its
+> sub-steps did isn't counted twice), and steps on reached or archived
+> goals still count — work done is done. A deleted goal's steps go with it.
 
 ### Widget actions
 - open goals module

@@ -184,7 +184,8 @@ Required fields:
 Recommended V1 interpretation:
 - `frequency` should default to daily
 - `active` controls whether it appears in current tracking views
-- `archived` hides it from active tracking but preserves history
+- `archived` hides it from active tracking but preserves history;
+  deleting (2026-11-10) removes the habit and its check-ins for good
 - `orderIndex` (optional, as built 2026-10-11) is its place in the
   person's own order (see Habits View)
 
@@ -354,6 +355,7 @@ Key actions:
 - edit habit
 - archive habit
 - restore habit
+- delete habit
 - reorder habits if supported
 
 > **As built (2026-10-11):** habits are dragged into the person's own
@@ -372,6 +374,14 @@ Key actions:
 > the colours each take one below. Each habit is the shared list row —
 > grip, colour dot, name with its category beside it, then Edit, Pause
 > and Archive at the right; archiving offers an Undo.
+>
+> **As built (2026-11-10):** a trash icon ends every row, archived ones
+> too, so a habit is never archived just to be deleted. It asks once,
+> in the danger colour, saying what goes: "Delete “Journal”? Its 64
+> check-ins go with it — Archive keeps them. This can't be undone." The
+> habit and every check-in of it are deleted (an unsaved rename too);
+> the days themselves — their colour and note — belong to no habit and
+> stay, and Trends and the calendar simply stop counting it.
 
 V1 requirements:
 - habit setup should be simple
@@ -404,6 +414,20 @@ V1 requirements:
 > day-by-day grid (habit names pinned at the left; on a narrow screen it
 > scrolls today into view and fades where more days wait) and the
 > per-habit list.
+
+> **Dashboard insight (2026-11-10):** the manifest's `insight`
+> ("Habits, last 12 weeks", two columns wide) is a compact Trends for
+> the simple-mode dashboard: a heatmap of habits done each day over the
+> last twelve weeks (a cell is full when every habit was done; weeks
+> follow the week-start setting), this week's ring ("8 of 12", "67%
+> ticked" — every active habit on every day from the week's first day to
+> today), and each habit's current streak beside its best. A current
+> streak stays alive through yesterday until today is over, as on
+> Trends. Its `Stat` is "Habits today: 4 of 6" ("2 to go", "All done")
+> with the last twelve days as its trend. Only habits tracked now
+> (active, not archived) count. All of it comes from
+> `service.getInsight()`, unit-tested with `streaksOf` and
+> `weekStartOf`.
 
 ### 5. Notes View
 
