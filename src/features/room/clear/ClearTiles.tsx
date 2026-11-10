@@ -7,7 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { cn } from '@/design/cn'
-import { comboAria, comboText } from '@/design/keyboard'
+import { comboAria } from '@/design/keyboard'
 import { ClockFace } from '../RoomClock'
 import { DASHBOARD_TARGET, type ClearPoint } from '../roomConfig'
 import { clampPercent, nudge } from './clearLayout'
@@ -105,7 +105,7 @@ export function ClearTiles({ modules, positions, glows, showClock, onOpen, edit 
 
   function tileProps(target: string, label: string, digit: string) {
     const point = positions[target] ?? { x: 50, y: 50 }
-    // The tip names the module and its key, as the dock's does.
+    // The tip names the module, as the dock's does; its key is for assistive tech (aria-keyshortcuts).
     const name = target === DASHBOARD_TARGET ? 'Dashboard' : label
     // The dot on a lit tile says why in words too.
     const today = glows[target] ? ` — ${GLOW_REASON}` : ''
@@ -122,7 +122,7 @@ export function ClearTiles({ modules, positions, glows, showClock, onOpen, edit 
       : {
           'aria-label': `${target === DASHBOARD_TARGET ? 'Open the dashboard' : `Open ${label}`}${today}`,
           'aria-keyshortcuts': digit ? comboAria(digit) : undefined,
-          'data-tip': `${name}${today}${digit ? ` — key ${comboText(digit)}` : ''}`,
+          'data-tip': `${name}${today}`,
           // Near the bottom the tip opens upward, near a side it grows inward: onto the screen.
           'data-tip-side': point.y > 75 ? 'top' : undefined,
           'data-tip-align': tipAlign(point.x),

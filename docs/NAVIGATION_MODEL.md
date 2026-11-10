@@ -137,9 +137,11 @@ Every shown module gets a tile, dock button or card — registry-driven,
 so a module no hotspot maps (Schedule, Calendar) still appears. A
 module lit for today (Habits, Calendar, Schedule — the hotspot glow of
 the illustrated room) shows a dot on its tile or dock button and says
-why in its tooltip and accessible name (*Calendar — something on today
-— key 6*). Tiles and the dock
-follow the order the digits open them (`1`–`9`; the clock, or
+why in its tooltip and accessible name (*Calendar — something on today*).
+Tooltips name what a tile, dock button or room control does, never its
+key — the keys are listed under Settings → Keyboard shortcuts and the `?`
+sheet, and assistive tech hears them through `aria-keyshortcuts`. Tiles
+and the dock follow the order the digits open them (`1`–`9`; the clock, or
 *Dashboard* with the clock off, is `0` and opens the dashboard like the
 monitor does); reordered cards don't renumber the digits, which stay in
 module order — the same in every layout, in simple mode and on every
