@@ -192,9 +192,11 @@ The repeat fields move as one in the follow merge
   event); then the next 3 events within two weeks; an empty state
   inviting a first one. Home and the clear-mode cards draw this widget.
 - Insight (manifest `insight`, "Calendar ahead", on simple mode's
-  dashboard): this week's count and the countdown (or what's next) as two
-  `StatTile`s, up to two long events under way with their bars, and the
-  next 30 days as a `BarChart` of events per day, today picked out. Its
+  dashboard): how many events start this week and the countdown (or
+  what's next) as two `StatTile`s, up to two long events under way with
+  their bars, and the month ahead (today and 30 more) as a `BarChart` of
+  what starts on each day, today picked out — a long event counts once,
+  on its first day, so a month away doesn't fill the strip. Its
   `Stat` for the key-numbers row: "This week · 5 events", the countdown
   or the next event under it. Both read through the service's
   `getInsight`. Room slot: `desk-calendar`
