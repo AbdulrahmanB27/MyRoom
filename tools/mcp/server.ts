@@ -26,8 +26,10 @@ import { createScheduleService } from '@/modules/schedule/services/schedule.serv
 import { formatHours, sleepMinutes } from '@/modules/schedule/utils/time'
 import { createCalendarService } from '@/modules/calendar/services/calendar.service'
 import { countdownLabel } from '@/modules/calendar/utils/countdown'
-import type { Occurrence } from '@/modules/calendar/utils/occurrences'
-import type { EventRepeat } from '@/modules/calendar/schema'
+import { progressLabel, repeatLabel } from '@/modules/calendar/utils/format'
+import type { Occurrence, OccurrenceOptions } from '@/modules/calendar/utils/occurrences'
+import { progressOf } from '@/modules/calendar/utils/progress'
+import type { EventRepeat, MonthlyRule } from '@/modules/calendar/schema'
 import type { IdeasView } from '@/modules/ideas/services/ideas.service'
 import { isOverdue, whenOf, type TasksView } from '@/modules/tasks/services/tasks.service'
 import type { Task, TaskPriority } from '@/modules/tasks/schema'
@@ -60,11 +62,22 @@ const listName = (task: Task) => ({ today: 'Today', later: 'Later', done: 'Done'
 const taskLine = (task: Task) =>
   `${task.id} | ${task.title} | ${listName(task)} | p${task.priority}${task.dueDate ? ` | due ${task.dueDate}` : ''}`
 
-/** One calendar occurrence on a line: its days, its times (or all day), the title, the event's id. */
-const occurrenceLine = ({ event, date, endDate }: Occurrence) => {
+/** Weekday names as add_event takes them, 0 (Sunday) on. */
+const WEEKDAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
+
+/**
+ * One calendar occurrence on a line: its days, its times (or all day), the
+ * title with its repeat rule, how far through it is while under way, the
+ * event's id.
+ */
+const occurrenceLine = (occurrence: Occurrence, options: OccurrenceOptions, now = new Date()) => {
+  const { event, date, endDate } = occurrence
   const days = endDate === date ? date : `${date}..${endDate}`
   const time = event.allDay ? 'all day' : [event.startTime, event.endTime].filter(Boolean).join('–')
-  return `${days} | ${time} | ${event.title}${event.repeat !== 'none' ? ` (${event.repeat})` : ''} | ${event.id}`
+  const rule = repeatLabel(event, options)
+  const progress = progressOf(occurrence, now)
+  const under = progress ? ` [under way: ${progressLabel(progress, occurrence)}]` : ''
+  return `${days} | ${time} | ${event.title}${rule ? ` (${rule})` : ''}${under} | ${event.id}`
 }
 
 interface Tool {
@@ -314,9 +327,12 @@ const tools: Tool[] = [
   {
     name: 'add_event',
     description:
-      'Put an event on the Calendar. All day unless start_time is given. repeat: weekly, monthly (a 31st falls on ' +
-      'the last day of shorter months) or yearly (birthdays, anniversaries). countdown: true counts the days down to it ' +
-      'on the Countdowns tab and offers it to the Calendar card on the wallpaper.',
+      'Put an event on the Calendar. All day unless start_time is given; end_date makes it run over several days ' +
+      '(a trip, a course — the app shows how far through it is). repeat: daily, weekly (on repeat_days, several ' +
+      'allowed), monthly (on the same day — a 31st falls on the last day of shorter months — or repeat_monthly: nth ' +
+      "for 'the 2nd Tuesday', last for 'the last Friday', both from date) or yearly (birthdays, anniversaries); " +
+      'repeat_every for every N of them, and repeat_until or repeat_count to end it. countdown: true counts the days ' +
+      'down to it on the Countdowns tab and offers it to the Calendar card on the wallpaper.',
     inputSchema: schema(
       {
         title: { type: 'string' },
@@ -324,7 +340,16 @@ const tools: Tool[] = [
         end_date: { type: 'string', description: "Last day of a multi-day event, 'YYYY-MM-DD'." },
         start_time: { type: 'string', description: "'HH:MM' (24-hour); omit for an all-day event." },
         end_time: { type: 'string', description: "'HH:MM', optional — on the last day for a multi-day event." },
-        repeat: { type: 'string', enum: ['none', 'weekly', 'monthly', 'yearly'] },
+        repeat: { type: 'string', enum: ['none', 'daily', 'weekly', 'monthly', 'yearly'] },
+        repeat_every: { type: 'number', description: 'Every how many days, weeks, months or years (1–99). Default 1.' },
+        repeat_days: {
+          type: 'array',
+          items: { type: 'string', enum: [...WEEKDAY_NAMES] },
+          description: "Weekly: the weekdays, e.g. ['tue', 'thu']. Default: the weekday of date.",
+        },
+        repeat_monthly: { type: 'string', enum: ['day', 'nth', 'last'], description: 'Monthly: which day. Default day.' },
+        repeat_until: { type: 'string', description: "The last day an occurrence may start, 'YYYY-MM-DD'." },
+        repeat_count: { type: 'number', description: 'How many times in all (1–999). Not with repeat_until.' },
         countdown: { type: 'boolean', description: 'Count down to it. Default false.' },
         notes: { type: 'string' },
       },
@@ -332,6 +357,11 @@ const tools: Tool[] = [
     ),
     async run(args) {
       const startTime = str(args, 'start_time')
+      const names: readonly string[] = WEEKDAY_NAMES
+      const days = Array.isArray(args.repeat_days)
+        ? (args.repeat_days as unknown[]).map((day) => names.indexOf(String(day).slice(0, 3).toLowerCase()))
+        : undefined
+      if (days?.some((day) => day < 0)) throw new Error("repeat_days takes weekday names: 'mon' … 'sun'")
       const event = await calendar.createEvent({
         title: str(args, 'title') ?? '',
         date: str(args, 'date') ?? todayKey(),
@@ -340,14 +370,20 @@ const tools: Tool[] = [
         startTime,
         endTime: str(args, 'end_time'),
         repeat: (str(args, 'repeat') ?? 'none') as EventRepeat,
+        repeatEvery: num(args, 'repeat_every'),
+        repeatDays: days,
+        repeatMonthly: str(args, 'repeat_monthly') as MonthlyRule | undefined,
+        repeatUntil: str(args, 'repeat_until'),
+        repeatCount: num(args, 'repeat_count'),
         countdown: args.countdown === true,
         notes: str(args, 'notes'),
       })
-      const days = event.endDate ? `${event.date}..${event.endDate}` : event.date
+      const span = event.endDate ? `${event.date}..${event.endDate}` : event.date
       const at = event.startTime ? ` at ${event.startTime}` : ''
-      const repeat = event.repeat !== 'none' ? `, repeats ${event.repeat}` : ''
+      const rule = repeatLabel(event, await calendar.occurrenceOptions())
+      const repeat = rule ? `, ${rule.charAt(0).toLowerCase()}${rule.slice(1)}` : ''
       const counted = event.countdown ? ', counted down to' : ''
-      return `Added event ${event.id}: "${event.title}" on ${days}${at}${repeat}${counted}.`
+      return `Added event ${event.id}: "${event.title}" on ${span}${at}${repeat}${counted}.`
     },
   },
   {
@@ -359,11 +395,14 @@ const tools: Tool[] = [
     async run(args) {
       const today = todayKey()
       const days = Math.min(Math.max(Math.round(num(args, 'days') ?? 14), 1), 366)
-      const [occurrences, { countdowns }] = await Promise.all([
+      const [occurrences, { countdowns }, options] = await Promise.all([
         calendar.occurrences(today, addDays(today, days - 1)),
         calendar.getCountdowns(today),
+        calendar.occurrenceOptions(),
       ])
-      const agenda = occurrences.map(occurrenceLine).join('\n') || `(nothing in the next ${days} days)`
+      const agenda =
+        occurrences.map((occurrence) => occurrenceLine(occurrence, options)).join('\n') ||
+        `(nothing in the next ${days} days)`
       const counted = countdowns.map((c) => `${c.event.title}: ${countdownLabel(c)} (${c.date})`).join('\n')
       return `Agenda from ${today}, ${days} days:\n${agenda}${counted ? `\nCountdowns:\n${counted}` : ''}`
     },
