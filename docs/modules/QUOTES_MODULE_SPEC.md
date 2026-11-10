@@ -102,6 +102,7 @@ In all supported modes, the module must preserve the same core workflows:
 - search quotes
 - favorite quote
 - archive quote
+- delete quote (directly — never archive first)
 - browse by theme and occasion
 - refresh random quote
 
@@ -231,8 +232,9 @@ search and filters"; an empty library is just its empty state, with no search ro
 Every list draws a quote as the same flat row (hairline border, no shadow, a border that firms up on
 hover). The opening quote mark hangs in the left gutter, so it never sits alone on a line — the Home
 widget and Random hang it too. Pin and heart are small icon buttons at the right, lit in the Quotes
-accent when on; an archived quote shows neither (it only gets restored or deleted). A list keeps its
-rows on screen while it reloads, so it never blinks to "Loading".
+accent when on, then a trash icon (2026-11-10) that deletes the quote outright; an archived quote shows
+none of them (it only gets restored or deleted). A list keeps its rows on screen while it reloads, so it
+never blinks to "Loading".
 
 ### 2. Themes
 Purpose:
@@ -295,7 +297,8 @@ As built, the quote's page uses the shared detail toolbar (back to Quotes; Favor
 icon-only on a phone so Save stays on screen; Save as the one primary action). The words stand as a
 centred poster, edited in place, with "— Author" under them; Source, Theme, Occasion and Tags follow in
 a second panel that closes with the dates. Archiving goes back to the library and shows a toast with
-Undo.
+Undo. Delete (2026-11-10) is a trash icon at the end of the toolbar: it goes back to the library with
+"Deleted “…”" once answered (an unsaved edit goes with it).
 
 ### Random surfacing
 The module should support:
@@ -309,6 +312,11 @@ Mark and unmark favorites quickly.
 ### Archive quote
 Remove from normal views without deleting. Any action that takes a quote off the list on screen
 (archive, restore, un-favorite in Favorites) shows a toast with Undo.
+
+### Delete quote
+From its row, its page or Archived, asked once in the danger colour, naming the quote by its opening
+words, cut to one line ("Delete “Slow is smooth, and smooth is fast.”? This can't be undone."). The
+owner didn't want to archive a quote to get rid of it; Archive stays the gentler, separate action.
 
 ## Search and Filters
 
@@ -351,6 +359,11 @@ The widget should show:
 - open Quotes module
 - add quote
 - refresh random quote
+
+### Dashboard insight
+None, deliberately (2026-11-10). The dashboard's insights are numbers worth watching, and Quotes has
+no such number: a count of saved quotes isn't a trend anyone acts on, and the quote of the day is
+already the widget's job. The manifest leaves `insight` out until a genuinely useful one exists.
 
 ## Room Object Behavior
 

@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Check, Heart, Pin, Quote as QuoteIcon } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, Heart, Pin, Quote as QuoteIcon, Trash2 } from 'lucide-react'
 import { useId, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
@@ -10,6 +10,7 @@ import {
   Button,
   DetailToolbar,
   DraftNotice,
+  IconButton,
   Input,
   LoadingState,
   Panel,
@@ -20,7 +21,7 @@ import { fieldFocus } from '@/design/components/field'
 import { cn } from '@/design/cn'
 import { useUnsavedEscape } from '@/design/keyboard'
 import { showToast } from '@/design/toasts'
-import { quotesChanged, useQuotesService } from '../hooks/useQuotes'
+import { deleteQuoteAsked, quotesChanged, useQuotesService } from '../hooks/useQuotes'
 import { toastText } from '../utils/toastText'
 
 interface Draft {
@@ -118,6 +119,13 @@ export function QuoteDetailView() {
     })
   }
 
+  // Gone for good, asked once; the page goes back to the library.
+  async function remove() {
+    if (!quote || !(await deleteQuoteAsked(service, quote))) return
+    navigate(base)
+    showToast({ message: `Deleted ${toastText(quote.text)}` })
+  }
+
   // A long quote steps down a size, so the poster stays a poster and not a wall.
   // Sized by the saved words, so the text never jumps while it is being edited.
   const posterSize = quote.text.length > 140 ? 'lg' : 'xl'
@@ -191,6 +199,9 @@ export function QuoteDetailView() {
                 <Archive className="size-4" /> <span className="hidden sm:inline">Archive</span>
               </Button>
             )}
+            <IconButton tone="danger" label="Delete quote" tipAlign="end" onClick={() => void remove()}>
+              <Trash2 className="size-4" />
+            </IconButton>
           </>
         }
         notice={<DraftNotice show={dirty} restored={restored} onDiscard={discard} />}

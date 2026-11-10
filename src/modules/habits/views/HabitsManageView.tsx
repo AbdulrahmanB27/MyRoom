@@ -1,5 +1,6 @@
-import { Archive, ArchiveRestore, CalendarCheck, Check, Pause, Pencil, Play, X } from 'lucide-react'
+import { Archive, ArchiveRestore, CalendarCheck, Check, Pause, Pencil, Play, Trash2, X } from 'lucide-react'
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { clearDraft } from '@/core/drafts/draftStore'
 import { useDraftedForm } from '@/core/drafts/useDraft'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import {
@@ -11,6 +12,7 @@ import {
   ReorderGrip,
   type ReorderItemProps,
 } from '@/design/components'
+import { confirmAction } from '@/design/dialogs'
 import { showToast } from '@/design/toasts'
 import { cn } from '@/design/cn'
 import { useDragReorder } from '@/design/useDragReorder'
@@ -58,7 +60,30 @@ function HabitRow({ habit, onChanged, item, grip }: {
     }
   }
 
+  // Gone for good with its check-ins, asked once and saying how many; Archive is the way to keep them.
+  async function remove() {
+    const checkIns = await service.countCheckIns(habit.id)
+    const counted = checkIns === 1 ? 'Its 1 check-in goes' : `Its ${checkIns} check-ins go`
+    const history = checkIns > 0 ? `${counted} with it — Archive keeps them. ` : ''
+    const yes = await confirmAction({
+      title: `Delete “${habit.name}”?`,
+      message: `${history}This can't be undone.`,
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    })
+    if (!yes) return
+    await service.deleteHabit(habit.id)
+    clearDraft(`habits.habit.${habit.id}`) // a rename left unsaved goes with it
+    onChanged()
+  }
+
   const meta = [habit.category, !habit.active && 'Paused'].filter(Boolean).join(' · ')
+
+  const deleteButton = (
+    <IconButton size="sm" tone="danger" label="Delete habit" tipAlign="end" onClick={() => void remove()}>
+      <Trash2 className="size-4" />
+    </IconButton>
+  )
 
   return (
     // The list row every module shares: flat, its parts on one line, the actions at the right.
@@ -103,17 +128,20 @@ function HabitRow({ habit, onChanged, item, grip }: {
           </span>
           <span className="-my-1 flex shrink-0 items-center gap-1">
             {habit.archived ? (
-              <IconButton
-                size="sm"
-                label="Restore habit"
-                tipAlign="end"
-                onClick={async () => {
-                  await service.restoreHabit(habit.id)
-                  onChanged()
-                }}
-              >
-                <ArchiveRestore className="size-4" />
-              </IconButton>
+              <>
+                <IconButton
+                  size="sm"
+                  label="Restore habit"
+                  tipAlign="end"
+                  onClick={async () => {
+                    await service.restoreHabit(habit.id)
+                    onChanged()
+                  }}
+                >
+                  <ArchiveRestore className="size-4" />
+                </IconButton>
+                {deleteButton}
+              </>
             ) : (
               <>
                 <IconButton size="sm" label="Edit habit" onClick={() => setEditing(true)}>
@@ -148,6 +176,7 @@ function HabitRow({ habit, onChanged, item, grip }: {
                 >
                   <Archive className="size-4" />
                 </IconButton>
+                {deleteButton}
               </>
             )}
           </span>

@@ -3,6 +3,9 @@ import type { ModuleManifest } from '@/core/types'
 import { createHabitsService } from './services/habits.service'
 import { habitsSettings } from './settings'
 import { DAY_COLOR_ACCENT, DAY_LOGS_COLLECTION, HABITS_COLLECTION, HABIT_ENTRIES_COLLECTION, type Habit } from './schema'
+import { HabitsInsight, HabitsStat } from './insight/HabitsInsight'
+import { HabitsModule } from './views/HabitsModule'
+import { HabitsWidget } from './widget/HabitsWidget'
 
 const toItemRef = (habit: Habit) => ({
   id: habit.id,
@@ -11,8 +14,6 @@ const toItemRef = (habit: Habit) => ({
   subtitle: habit.category || undefined,
   path: 'habits',
 })
-import { HabitsModule } from './views/HabitsModule'
-import { HabitsWidget } from './widget/HabitsWidget'
 
 export const habitsManifest: ModuleManifest = {
   id: 'habits',
@@ -38,6 +39,12 @@ export const habitsManifest: ModuleManifest = {
     size: 'medium',
     roomSlot: 'tracker-wall',
     Component: HabitsWidget,
+  },
+  insight: {
+    title: 'Habits, last 12 weeks',
+    Component: HabitsInsight,
+    span: 2,
+    Stat: HabitsStat,
   },
   settings: habitsSettings,
   capabilities: {

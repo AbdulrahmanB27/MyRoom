@@ -39,6 +39,27 @@ export interface BalanceSummary {
   avgSleepMinutes: number | undefined
 }
 
+/** The dashboard's Schedule panel and key number (manifest `insight`), from one read. */
+export interface ScheduleInsight {
+  today: string
+  /** Monday of this week: the hours run from it to today. */
+  weekStart: string
+  /** This week's painted hours by category, most first — awake hours: sleep has its nights below. */
+  hours: { category: ScheduleCategory; hours: number }[]
+  /** All of them together. */
+  awakeHours: number
+  /** The last seven nights, oldest first, the last being last night (today's log): minutes slept, or undefined. */
+  nights: { date: string; minutes: number | undefined }[]
+  /** Over the nights logged among those seven, and among the seven before them. */
+  avgSleepMinutes: number | undefined
+  previousAvgSleepMinutes: number | undefined
+}
+
+function averageOf(values: (number | undefined)[]): number | undefined {
+  const logged = values.filter((value): value is number => value !== undefined)
+  return logged.length > 0 ? Math.round(logged.reduce((sum, value) => sum + value, 0) / logged.length) : undefined
+}
+
 export interface ScheduleWidgetOverview {
   slots: (string | null)[]
   /** Colors for the painted slots, resolved for direct rendering. */
@@ -170,6 +191,42 @@ export function createScheduleService(storage: StorageInterface) {
       return repository.archiveCategory(id, true)
     },
     restoreCategory: (id: string) => repository.archiveCategory(id, false),
+
+    /** The hours a category holds — on logged days and in the ideal days: what deleting it would clear. */
+    async categoryUsage(id: string): Promise<{ hours: number; days: number; idealHours: number }> {
+      const [days, templates] = await Promise.all([repository.listDays(), repository.listTemplates()])
+      const held = (slots: (string | null)[] | undefined) => normalizeSlots(slots).filter((slot) => slot === id).length
+      const painted = days.map((day) => held(day.slots)).filter((hours) => hours > 0)
+      return {
+        hours: painted.reduce((sum, hours) => sum + hours, 0),
+        days: painted.length,
+        idealHours: templates.reduce((sum, template) => sum + held(template.slots), 0),
+      }
+    },
+
+    /**
+     * Permanent: the category and its paint — every hour it holds, on the
+     * days and in the ideal days, goes back to empty (archive keeps them in
+     * its colour instead). Sleep is built in and stays.
+     */
+    async deleteCategory(id: string): Promise<void> {
+      const all = await repository.listCategories(true)
+      if (all.find((category) => category.id === id)?.system === 'sleep') {
+        throw new Error('the sleep category is built in')
+      }
+      const clear = (slots: (string | null)[] | undefined) =>
+        normalizeSlots(slots).map((slot) => (slot === id ? null : slot))
+      const [days, templates] = await Promise.all([repository.listDays(), repository.listTemplates()])
+      await Promise.all([
+        ...days
+          .filter((day) => day.slots?.includes(id))
+          .map((day) => repository.updateDay(day.id, { slots: clear(day.slots) })),
+        ...templates
+          .filter((template) => template.slots?.includes(id))
+          .map((template) => repository.updateTemplate(template.id, { slots: clear(template.slots) })),
+      ])
+      await repository.deleteCategory(id)
+    },
 
     async getDay(date: string): Promise<DayLog> {
       return toDayLog(await getDayRecord(date), date)
@@ -322,6 +379,56 @@ export function createScheduleService(storage: StorageInterface) {
           sleepDurations.length > 0
             ? Math.round(sleepDurations.reduce((sum, m) => sum + m, 0) / sleepDurations.length)
             : undefined,
+      }
+    },
+
+    /**
+     * The dashboard insight: where this week's awake hours went, by
+     * category (Monday to today), and the last seven nights' sleep with its
+     * average beside the seven before. A night counts once its bed and wake
+     * times are logged; painted Sleep cells alone don't make one.
+     */
+    async getInsight(options: { today?: string } = {}): Promise<ScheduleInsight> {
+      const { today = todayKey() } = options
+      const weekStart = addDays(today, -((parseDateKey(today).getDay() + 6) % 7))
+      const from = addDays(today, -13) < weekStart ? addDays(today, -13) : weekStart
+      const [categories, records] = await Promise.all([
+        this.listCategories(true),
+        repository.listDaysInRange(from, today),
+      ])
+      const byDate = new Map(records.map((day) => [day.date, day]))
+      const sleepId = categories.find((category) => category.system === 'sleep')?.id
+
+      const counts = new Map<string, number>()
+      for (let date = weekStart; date <= today; date = addDays(date, 1)) {
+        for (const slot of normalizeSlots(byDate.get(date)?.slots)) {
+          if (slot !== null && slot !== sleepId) counts.set(slot, (counts.get(slot) ?? 0) + 1)
+        }
+      }
+      // Paint whose category is gone (deleted on another device) has nothing to show it as.
+      const hours = categories
+        .filter((category) => counts.has(category.id))
+        .map((category) => ({ category, hours: counts.get(category.id)! }))
+        .sort((a, b) => b.hours - a.hours)
+
+      const nightOf = (date: string): number | undefined => {
+        const record = byDate.get(date)
+        const minutes =
+          record?.sleepStart && record.sleepEnd ? sleepMinutes(record.sleepStart, record.sleepEnd) : undefined
+        return minutes !== undefined && minutes > 0 ? minutes : undefined
+      }
+      const nights = Array.from({ length: 7 }, (_, i) => {
+        const date = addDays(today, i - 6)
+        return { date, minutes: nightOf(date) }
+      })
+      return {
+        today,
+        weekStart,
+        hours,
+        awakeHours: hours.reduce((sum, row) => sum + row.hours, 0),
+        nights,
+        avgSleepMinutes: averageOf(nights.map((night) => night.minutes)),
+        previousAvgSleepMinutes: averageOf(Array.from({ length: 7 }, (_, i) => nightOf(addDays(today, i - 13)))),
       }
     },
 

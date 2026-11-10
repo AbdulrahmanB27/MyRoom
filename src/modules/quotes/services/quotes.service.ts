@@ -135,7 +135,7 @@ export function createQuotesService(storage: StorageInterface) {
     /** `archivedAt` puts an undone restore back on the day it was first archived. */
     archiveQuote: (id: string, archivedAt?: string) => repository.archiveQuote(id, true, archivedAt),
     restoreQuote: (id: string) => repository.archiveQuote(id, false),
-    /** Permanent. UI must confirm and only offer it on archived quotes. */
+    /** Permanent, archived or not. The UI asks first (deleteQuoteAsked). */
     deleteQuote: (id: string) => repository.deleteQuote(id),
 
     /** Non-archived quotes grouped by theme; unthemed collected last. */

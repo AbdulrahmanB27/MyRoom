@@ -3,9 +3,14 @@ import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
 import { runBootMigrations } from '@/core/storage/migrations'
 import { addDays, parseDateKey, todayKey } from '@/core/utils/dates'
 import type { BaseEntity } from '@/core/types'
-import { SCHEDULE_TEMPLATES_COLLECTION, type ScheduleTemplate } from './schema'
+import {
+  SCHEDULE_DAYS_COLLECTION,
+  SCHEDULE_TEMPLATES_COLLECTION,
+  type ScheduleDay,
+  type ScheduleTemplate,
+} from './schema'
 import { createScheduleService } from './services/schedule.service'
-import { formatHour, sleepHoursOnDate, sleepMinutes } from './utils/time'
+import { formatDuration, formatHour, sleepHoursOnDate, sleepMinutes } from './utils/time'
 
 function service() {
   return createScheduleService(createMemoryStorage())
@@ -69,6 +74,27 @@ describe('categories', () => {
     const sleep = (await schedule.listCategories())[0]
     await expect(schedule.archiveCategory(sleep.id)).rejects.toThrow(/built in/)
     await expect(schedule.createCategory({ name: '   ' })).rejects.toThrow(/name/)
+  })
+
+  it('deleting a category empties the hours it held, on days and in the ideal — never sleep', async () => {
+    const schedule = service()
+    const gym = await schedule.createCategory({ name: 'Gym' })
+    const [sleep, deep] = await schedule.listCategories()
+    const day = someWeekday()
+    await schedule.paintSlots(day, [7, 8], gym.id)
+    await schedule.paintSlots(day, [9], deep.id)
+    await schedule.paintSlots(addDays(day, -1), [18], gym.id)
+    await schedule.paintTemplateSlots('weekday', [7], gym.id)
+    expect(await schedule.categoryUsage(gym.id)).toEqual({ hours: 3, days: 2, idealHours: 1 })
+
+    await schedule.deleteCategory(gym.id)
+    expect((await schedule.listCategories(true)).some((c) => c.id === gym.id)).toBe(false)
+    const after = await schedule.getDay(day)
+    expect(after.slots.slice(7, 10)).toEqual([null, null, deep.id])
+    expect((await schedule.getDay(addDays(day, -1))).slots[18]).toBeNull()
+    expect((await schedule.getTemplates()).weekday.slots[7]).toBeNull()
+    expect(await schedule.categoryUsage(gym.id)).toEqual({ hours: 0, days: 0, idealHours: 0 })
+    await expect(schedule.deleteCategory(sleep.id)).rejects.toThrow(/built in/)
   })
 })
 
@@ -171,6 +197,62 @@ describe('balance', () => {
   })
 })
 
+describe('the dashboard insight', () => {
+  // A Wednesday: this week is Monday 9 to today.
+  const today = '2026-11-11'
+
+  it("reads this week's awake hours by category and the last seven nights against the seven before", async () => {
+    const storage = createMemoryStorage()
+    const schedule = createScheduleService(storage)
+    const [, deep, leisure] = await schedule.listCategories()
+    const gym = await schedule.createCategory({ name: 'Gym' })
+    await schedule.paintSlots('2026-11-09', [9, 10, 11, 12], deep.id)
+    await schedule.paintSlots('2026-11-09', [18], gym.id)
+    await schedule.paintSlots('2026-11-10', [9, 10], deep.id)
+    await schedule.paintSlots('2026-11-10', [20, 21], leisure.id)
+    // Last week's Sunday is not this week.
+    await schedule.paintSlots('2026-11-08', [9], deep.id)
+    // An archived category keeps its hours; paint whose category is gone has none to show.
+    await schedule.archiveCategory(gym.id)
+    await schedule.setSleep(today, { sleepStart: '23:00', sleepEnd: '07:00' })
+    await schedule.setSleep('2026-11-10', { sleepStart: '23:30', sleepEnd: '06:30' })
+    await schedule.setSleep('2026-11-05', { sleepStart: '22:00', sleepEnd: '06:00' })
+    await schedule.setSleep('2026-11-01', { sleepStart: '00:00', sleepEnd: '06:00' })
+    const days = storage.store<ScheduleDay>(SCHEDULE_DAYS_COLLECTION)
+    const wednesday = (await days.getById(today))!
+    await days.update(today, { slots: wednesday.slots.map((slot, hour) => (hour === 12 ? 'missing' : slot)) })
+
+    const insight = await schedule.getInsight({ today })
+    expect(insight.weekStart).toBe('2026-11-09')
+    expect(insight.hours.map(({ category, hours }) => [category.name, hours])).toEqual([
+      ['Deep work', 6],
+      ['Leisure', 2],
+      ['Gym', 1],
+    ])
+    expect(insight.awakeHours).toBe(9)
+    expect(insight.nights.map((night) => night.date)).toEqual([
+      '2026-11-05',
+      '2026-11-06',
+      '2026-11-07',
+      '2026-11-08',
+      '2026-11-09',
+      '2026-11-10',
+      today,
+    ])
+    const unlogged = [undefined, undefined, undefined, undefined]
+    expect(insight.nights.map((night) => night.minutes)).toEqual([480, ...unlogged, 420, 480])
+    expect(insight.avgSleepMinutes).toBe(460)
+    expect(insight.previousAvgSleepMinutes).toBe(360)
+  })
+
+  it('is empty-safe with nothing logged', async () => {
+    const insight = await service().getInsight({ today })
+    expect(insight).toMatchObject({ hours: [], awakeHours: 0, avgSleepMinutes: undefined })
+    expect(insight.previousAvgSleepMinutes).toBeUndefined()
+    expect(insight.nights.every((night) => night.minutes === undefined)).toBe(true)
+  })
+})
+
 describe('widget overview', () => {
   it('counts logged hours and finds the dominant awake color', async () => {
     const schedule = service()
@@ -201,6 +283,14 @@ describe('time math', () => {
     expect(sleepHoursOnDate('23:30', '07:00')).toEqual([0, 1, 2, 3, 4, 5, 6])
     expect(sleepHoursOnDate('13:00', '14:00')).toEqual([13])
     expect(sleepHoursOnDate('bad', '07:00')).toEqual([])
+  })
+
+  it('reads durations as hours and minutes', () => {
+    expect(formatDuration(450)).toBe('7h 30m')
+    expect(formatDuration(480)).toBe('8h')
+    expect(formatDuration(45)).toBe('45m')
+    expect(formatDuration(0)).toBe('0m')
+    expect(formatDuration(-90)).toBe('1h 30m')
   })
 
   it('labels hours as clock time', () => {

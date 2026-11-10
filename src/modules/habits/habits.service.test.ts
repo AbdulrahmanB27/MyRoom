@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
 import { addDays, todayKey } from '@/core/utils/dates'
-import { createHabitsService } from './services/habits.service'
+import { createHabitsService, streaksOf, weekStartOf } from './services/habits.service'
 import { DAY_LOGS_COLLECTION, HABITS_COLLECTION, type DayColor, type DayLog, type Habit } from './schema'
 
 function service() {
@@ -36,6 +36,28 @@ describe('habit management', () => {
     expect(overview.totalCount).toBe(0)
     await habits.restoreHabit(habit.id)
     expect((await habits.getDayOverview(todayKey())).totalCount).toBe(1)
+  })
+
+  it('deleting a habit takes its check-ins with it; the days keep their colour and note', async () => {
+    const habits = service()
+    const read = await habits.createHabit({ name: 'Read' })
+    const run = await habits.createHabit({ name: 'Run' })
+    const today = todayKey()
+    await habits.toggleHabit(read.id, today)
+    await habits.toggleHabit(read.id, addDays(today, -1))
+    await habits.toggleHabit(run.id, today)
+    await habits.setDayColor(today, 'green')
+    await habits.setNote(today, 'A good one')
+    expect(await habits.countCheckIns(read.id)).toBe(2)
+
+    await habits.deleteHabit(read.id)
+    expect(await habits.getHabit(read.id)).toBeUndefined()
+    expect(await habits.countCheckIns(read.id)).toBe(0)
+    const overview = await habits.getDayOverview(today)
+    expect(overview.habits.map((row) => row.habit.name)).toEqual(['Run'])
+    expect(overview.doneCount).toBe(1)
+    expect(overview.dayLog?.dayColor).toBe('green')
+    expect(overview.dayLog?.note).toBe('A good one')
   })
 })
 
@@ -251,6 +273,70 @@ describe('trends', () => {
     const trends = await service().getTrends()
     expect(trends.todayPct).toBeUndefined()
     expect(trends.perfectStreak).toBe(0)
+  })
+})
+
+describe('the dashboard insight', () => {
+  // A Wednesday: the week so far is Mon–Wed (or Sun–Wed).
+  const today = '2026-11-11'
+
+  it('counts streaks: alive through yesterday while today is open, the longest ever, nothing ahead', () => {
+    const dates = ['2026-01-01', '2026-01-02', '2026-01-04', '2026-01-05', '2026-01-06', '2026-01-09']
+    expect(streaksOf(dates, '2026-01-06')).toEqual({ current: 3, best: 3 })
+    expect(streaksOf(dates, '2026-01-07')).toEqual({ current: 3, best: 3 })
+    expect(streaksOf(dates, '2026-01-08')).toEqual({ current: 0, best: 3 })
+    // A day ticked ahead of today neither starts nor lengthens a run.
+    expect(streaksOf([...dates, '2026-01-07'], '2026-01-06')).toEqual({ current: 3, best: 3 })
+    expect(streaksOf([], today)).toEqual({ current: 0, best: 0 })
+    // Across a clock change the days still run on.
+    expect(streaksOf(['2026-03-28', '2026-03-29', '2026-03-30'], '2026-03-30').best).toBe(3)
+  })
+
+  it('starts the week on the setting', () => {
+    expect(weekStartOf(today, 1)).toBe('2026-11-09')
+    expect(weekStartOf(today, 0)).toBe('2026-11-08')
+    expect(weekStartOf('2026-11-09', 1)).toBe('2026-11-09')
+  })
+
+  it('reads the days, the week and each habit from the habits tracked now', async () => {
+    const habits = service()
+    const read = await habits.createHabit({ name: 'Read' })
+    const run = await habits.createHabit({ name: 'Run' })
+    const stretch = await habits.createHabit({ name: 'Stretch' })
+    await habits.updateHabit(stretch.id, { active: false })
+    const tick = (id: string, ...dates: string[]) => Promise.all(dates.map((date) => habits.toggleHabit(id, date)))
+    await tick(read.id, '2026-11-08', '2026-11-09', '2026-11-10', today, '2026-11-12')
+    await tick(read.id, '2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05', '2026-10-06')
+    await tick(read.id, '2026-08-01')
+    await tick(run.id, '2026-11-09', '2026-11-10')
+    await tick(stretch.id, today)
+
+    const insight = await habits.getInsight({ today })
+    expect(insight).toMatchObject({ today, total: 2, doneToday: 1 })
+    expect(insight.daily[today]).toBe(1)
+    expect(insight.daily['2026-11-10']).toBe(2)
+    expect(insight.daily['2026-10-01']).toBe(1)
+    // Twelve weeks back from this week's Monday, and nothing after today.
+    expect(Object.keys(insight.daily).sort()[0]).toBe('2026-10-01')
+    expect(insight.daily['2026-08-01']).toBeUndefined()
+    expect(insight.daily['2026-11-12']).toBeUndefined()
+    expect(insight.recent).toHaveLength(12)
+    expect(insight.recent.slice(-4)).toEqual([1, 2, 2, 1])
+    expect(insight.week).toEqual({ start: '2026-11-09', days: 3, done: 5, possible: 6, pct: 83 })
+    expect(insight.habits.map(({ habit, current, best, weekDone }) => [habit.name, current, best, weekDone])).toEqual([
+      ['Read', 4, 6, 3],
+      ['Run', 2, 2, 2],
+    ])
+
+    const sunday = await habits.getInsight({ today, weekStartsOn: 0 })
+    expect(sunday.week).toEqual({ start: '2026-11-08', days: 4, done: 6, possible: 8, pct: 75 })
+  })
+
+  it('is empty-safe with no habits', async () => {
+    const insight = await service().getInsight({ today })
+    expect(insight).toMatchObject({ total: 0, doneToday: 0, daily: {}, habits: [] })
+    expect(insight.week.pct).toBeUndefined()
+    expect(insight.recent.every((value) => value === 0)).toBe(true)
   })
 })
 

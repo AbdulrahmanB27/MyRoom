@@ -1,10 +1,9 @@
 import { ArchiveRestore, Trash2 } from 'lucide-react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { IconButton } from '@/design/components'
-import { confirmAction } from '@/design/dialogs'
 import { showToast } from '@/design/toasts'
 import { QuoteList } from '../components/QuoteList'
-import { quotesChanged, useQuotesRevision, useQuotesService } from '../hooks/useQuotes'
+import { deleteQuoteAsked, quotesChanged, useQuotesRevision, useQuotesService } from '../hooks/useQuotes'
 import { toastText } from '../utils/toastText'
 
 export function QuotesArchivedView() {
@@ -48,21 +47,9 @@ export function QuotesArchivedView() {
           <IconButton
             size="sm"
             tone="danger"
-            label="Delete quote permanently"
-            data-tip="Delete permanently — can't be undone"
+            label="Delete quote"
             tipAlign="end"
-            onClick={async () => {
-              const yes = await confirmAction({
-                title: 'Delete this quote for good?',
-                message: "This can't be undone.",
-                confirmLabel: 'Delete',
-                tone: 'danger',
-              })
-              if (yes) {
-                await service.deleteQuote(quote.id)
-                refresh()
-              }
-            }}
+            onClick={() => void deleteQuoteAsked(service, quote)}
           >
             <Trash2 className="size-4" />
           </IconButton>

@@ -1,5 +1,5 @@
 import { inTurn } from '@/core/storage/writeQueue'
-import { addDays, todayKey } from '@/core/utils/dates'
+import { addDays, daysBetween, parseDateKey, todayKey } from '@/core/utils/dates'
 import { byManualOrder, reorderPlan } from '@/core/utils/manualOrder'
 import type { StorageInterface } from '@/core/types'
 import { createHabitsRepository } from '../storage/habits.repository'
@@ -63,6 +63,62 @@ export interface HabitsWidgetOverview {
   dayColor?: DayColor
   /** Today's checklist, in its order: each habit and whether it is done. */
   habits: { id: string; name: string; color: string; done: boolean }[]
+}
+
+/** One habit's runs, for the dashboard. */
+export interface HabitStreak {
+  habit: Habit
+  /** Days in a row up to today — or up to yesterday while today is still open. */
+  current: number
+  /** The longest run it has ever had. */
+  best: number
+  /** Days ticked so far this week. */
+  weekDone: number
+}
+
+/** The dashboard's Habits panel and key number (manifest `insight`), all from one read. */
+export interface HabitsInsight {
+  today: string
+  /** Active habits: the day's whole. */
+  total: number
+  doneToday: number
+  /**
+   * Habits done each day, by date key, from the first day of the week
+   * `weeks - 1` weeks back to today — what the heatmap draws. Only the
+   * habits being tracked now count, so a day never reads over its whole.
+   */
+  daily: Record<string, number>
+  /** Done each day of the last 12, oldest first (today last): the key number's trend. */
+  recent: number[]
+  /** This week so far: from its first day (the week-start setting) to today. */
+  week: { start: string; days: number; done: number; possible: number; pct: number | undefined }
+  /** Each active habit's runs, in your order. */
+  habits: HabitStreak[]
+}
+
+/** The first day of the week a date falls in: Monday (1) or Sunday (0). */
+export function weekStartOf(date: string, weekStartsOn: 0 | 1): string {
+  return addDays(date, -((parseDateKey(date).getDay() - weekStartsOn + 7) % 7))
+}
+
+/**
+ * A habit's runs from the days it was ticked: the current one (alive
+ * through yesterday until today is ticked or over) and the longest ever.
+ * Days after `today` (ticked ahead) don't count.
+ */
+export function streaksOf(dates: Iterable<string>, today: string): { current: number; best: number } {
+  const done = new Set([...dates].filter((date) => date <= today))
+  let current = 0
+  for (let day = done.has(today) ? today : addDays(today, -1); done.has(day); day = addDays(day, -1)) current++
+  let best = 0
+  let run = 0
+  let previous: string | undefined
+  for (const date of [...done].sort()) {
+    run = previous !== undefined && daysBetween(previous, date) === 1 ? run + 1 : 1
+    best = Math.max(best, run)
+    previous = date
+  }
+  return { current, best }
 }
 
 function pct(done: number, total: number): number | undefined {
@@ -134,6 +190,21 @@ export function createHabitsService(storage: StorageInterface) {
     },
     archiveHabit: (id: string) => repository.archiveHabit(id, true),
     restoreHabit: (id: string) => repository.archiveHabit(id, false),
+
+    /** How many days a habit was ticked: what deleting it would take with it. */
+    async countCheckIns(id: string): Promise<number> {
+      return (await repository.listEntriesOfHabit(id)).length
+    },
+    /**
+     * Permanent: the habit and its check-ins. The days themselves — their
+     * colour and note — belong to no habit and stay. Archive is the way to
+     * set a habit aside and keep its history. The UI asks first.
+     */
+    async deleteHabit(id: string): Promise<void> {
+      const entries = await repository.listEntriesOfHabit(id)
+      await Promise.all(entries.map((entry) => repository.deleteEntry(entry.id)))
+      await repository.deleteHabit(id)
+    },
 
     /**
      * Drag to reorder: `ids` in their new order — all of a list or part of
@@ -319,6 +390,51 @@ export function createHabitsService(storage: StorageInterface) {
         greenDays30,
         redDays30,
         perHabit30,
+      }
+    },
+
+    /**
+     * The dashboard insight: done per day over the last `weeks` weeks (the
+     * heatmap), this week's rate, and each active habit's current and best
+     * streak. Counts only the habits tracked now (active, not archived).
+     */
+    async getInsight(options: { today?: string; weekStartsOn?: 0 | 1; weeks?: number } = {}): Promise<HabitsInsight> {
+      const { today = todayKey(), weekStartsOn = 1, weeks = 12 } = options
+      const [habits, entries] = await Promise.all([activeHabits(), repository.listEntries()])
+      const tracked = new Set(habits.map((habit) => habit.id))
+      const datesOf = new Map<string, Set<string>>(habits.map((habit) => [habit.id, new Set()]))
+      for (const entry of entries) {
+        if (tracked.has(entry.habitId)) datesOf.get(entry.habitId)!.add(entry.date)
+      }
+      const doneOn = (date: string) => habits.filter((habit) => datesOf.get(habit.id)!.has(date)).length
+
+      const weekStart = weekStartOf(today, weekStartsOn)
+      const daily: Record<string, number> = {}
+      for (let day = addDays(weekStart, -7 * (weeks - 1)); day <= today; day = addDays(day, 1)) {
+        const done = doneOn(day)
+        if (done > 0) daily[day] = done
+      }
+      const weekDays = daysBetween(weekStart, today) + 1
+      const inWeek = (date: string) => date >= weekStart && date <= today
+      const weekDone = habits.reduce((sum, habit) => sum + [...datesOf.get(habit.id)!].filter(inWeek).length, 0)
+
+      return {
+        today,
+        total: habits.length,
+        doneToday: doneOn(today),
+        daily,
+        recent: Array.from({ length: 12 }, (_, i) => doneOn(addDays(today, i - 11))),
+        week: {
+          start: weekStart,
+          days: weekDays,
+          done: weekDone,
+          possible: habits.length * weekDays,
+          pct: pct(weekDone, habits.length * weekDays),
+        },
+        habits: habits.map((habit) => {
+          const dates = datesOf.get(habit.id)!
+          return { habit, ...streaksOf(dates, today), weekDone: [...dates].filter(inWeek).length }
+        }),
       }
     },
 

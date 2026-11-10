@@ -22,10 +22,12 @@ export function createScheduleRepository(storage: StorageInterface) {
     updateCategory: (id: string, patch: Partial<Pick<ScheduleCategory, 'name' | 'color'>>) =>
       categories.update(id, patch),
     archiveCategory: (id: string, archived = true) => categories.archive(id, archived),
+    deleteCategory: (id: string) => categories.delete(id),
 
     async getDay(date: string): Promise<ScheduleDay | undefined> {
       return (await days.list({ filter: { date } }))[0]
     },
+    listDays: () => days.list({}),
     async listDaysInRange(start: string, end: string): Promise<ScheduleDay[]> {
       return (await days.list({})).filter((day) => day.date >= start && day.date <= end)
     },

@@ -3,6 +3,7 @@ import type { ModuleManifest } from '@/core/types'
 import { createGoalsService } from './services/goals.service'
 import { goalsSettings } from './settings'
 import { GOALS_COLLECTION, MILESTONES_COLLECTION, type Goal } from './schema'
+import { GoalsInsight, GoalsStat } from './insight/GoalsInsight'
 import { GoalsModule } from './views/GoalsModule'
 import { GoalsWidget } from './widget/GoalsWidget'
 
@@ -38,6 +39,11 @@ export const goalsManifest: ModuleManifest = {
     size: 'medium',
     roomSlot: 'poster',
     Component: GoalsWidget,
+  },
+  insight: {
+    title: 'Goals in motion',
+    Component: GoalsInsight,
+    Stat: GoalsStat,
   },
   settings: goalsSettings,
   capabilities: {

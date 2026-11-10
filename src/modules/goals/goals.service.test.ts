@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
-import { createGoalsService } from './services/goals.service'
+import { createGoalsService, finishedSteps } from './services/goals.service'
 import { asPercent, stepTree } from './services/steps'
 import { GOALS_COLLECTION, MILESTONES_COLLECTION, type Goal, type Milestone } from './schema'
 
@@ -362,5 +362,66 @@ describe('summaries and widget', () => {
     const overview = await service().getWidgetOverview()
     expect(overview.activeCount).toBe(0)
     expect(overview.featured).toBeUndefined()
+  })
+})
+
+describe('the dashboard insight', () => {
+  // A Wednesday; its week began Monday 2026-11-09.
+  const today = '2026-11-11'
+  /** A moment on a local day, as completedAt stores it. */
+  const on = (day: string) => new Date(`${day}T10:00:00`).toISOString()
+
+  it('counts the steps someone ticked, by their local day — never a parent its sub-steps finished', async () => {
+    const { goals, raw } = withStorage()
+    const goal = await goals.createGoal({ title: 'Cabin' })
+    const leaf = await goals.addMilestone(goal.id, 'Buy land')
+    const parent = await goals.addMilestone(goal.id, 'Build')
+    const first = await goals.addMilestone(goal.id, 'Walls', '', parent.id)
+    const second = await goals.addMilestone(goal.id, 'Roof', '', parent.id)
+    await goals.addMilestone(goal.id, 'Move in')
+    for (const step of [leaf, first, second]) await goals.toggleMilestone(step.id)
+    await raw.update(leaf.id, { completedAt: on('2026-11-10') })
+    await raw.update(first.id, { completedAt: on('2026-11-02') })
+    await raw.update(second.id, { completedAt: on('2026-11-03') })
+    expect((await raw.getById(parent.id))?.completed).toBe(true)
+    expect(finishedSteps(await raw.list()).sort()).toEqual(['2026-11-02', '2026-11-03', '2026-11-10'])
+  })
+
+  it('reads active goals, this month, last month and the weeks — on every goal still kept', async () => {
+    const { goals, raw } = withStorage()
+    const active = await goals.createGoal({ title: 'Active' })
+    const reached = await goals.createGoal({ title: 'Reached' })
+    const shelved = await goals.createGoal({ title: 'Shelved' })
+    const finish = async (goalId: string, title: string, day: string) => {
+      const step = await goals.addMilestone(goalId, title)
+      await goals.toggleMilestone(step.id)
+      await raw.update(step.id, { completedAt: on(day) })
+    }
+    await finish(active.id, 'One', '2026-11-10')
+    await finish(active.id, 'Two', '2026-11-02')
+    await finish(active.id, 'Three', '2026-11-03')
+    await goals.addMilestone(active.id, 'Four')
+    await finish(reached.id, 'Done long ago', '2026-10-15')
+    await goals.setGoalStatus(reached.id, 'completed')
+    await finish(shelved.id, 'Before shelving', '2026-11-01')
+    await goals.archiveGoal(shelved.id)
+    // A step whose goal was deleted on another device counts for nothing.
+    const orphan = { goalId: 'gone', title: 'Orphan', description: '', orderIndex: 0, completed: true }
+    await raw.create({ ...orphan, completedAt: on('2026-11-05') })
+
+    const insight = await goals.getInsight({ today })
+    expect(insight.goals.map((summary) => [summary.goal.title, summary.percent])).toEqual([['Active', 75]])
+    expect(insight.stepsThisMonth).toBe(4)
+    expect(insight.stepsLastMonth).toBe(1)
+    expect(insight.weekly).toHaveLength(8)
+    expect(insight.weekly[0].start).toBe('2026-09-21')
+    expect(insight.weekly.at(-1)).toEqual({ start: '2026-11-09', count: 1 })
+    expect(insight.weekly.map((week) => week.count)).toEqual([0, 0, 0, 1, 0, 1, 2, 1])
+  })
+
+  it('is empty-safe with no goals', async () => {
+    const insight = await service().getInsight({ today, weeks: 12 })
+    expect(insight).toMatchObject({ goals: [], stepsThisMonth: 0, stepsLastMonth: 0 })
+    expect(insight.weekly.map((week) => week.count)).toEqual(Array(12).fill(0))
   })
 })

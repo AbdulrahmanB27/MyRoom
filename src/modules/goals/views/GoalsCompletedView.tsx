@@ -1,9 +1,9 @@
-import { RotateCcw, Trophy } from 'lucide-react'
+import { RotateCcw, Trash2, Trophy } from 'lucide-react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { EmptyState, IconButton, LoadingState } from '@/design/components'
 import { showToast } from '@/design/toasts'
 import { GoalCard } from '../components/GoalCard'
-import { goalsChanged, quoteTitle, useGoalsRevision, useGoalsService } from '../hooks/useGoals'
+import { deleteGoalAsked, goalsChanged, quoteTitle, useGoalsRevision, useGoalsService } from '../hooks/useGoals'
 import type { GoalSummary } from '../services/goals.service'
 
 export function GoalsCompletedView() {
@@ -42,9 +42,25 @@ export function GoalsCompletedView() {
           key={summary.goal.id}
           summary={summary}
           actions={
-            <IconButton size="sm" label="Make it active again" tipAlign="end" onClick={() => void reactivate(summary)}>
-              <RotateCcw className="size-4" />
-            </IconButton>
+            <>
+              <IconButton
+                size="sm"
+                label="Make it active again"
+                tipAlign="end"
+                onClick={() => void reactivate(summary)}
+              >
+                <RotateCcw className="size-4" />
+              </IconButton>
+              <IconButton
+                size="sm"
+                tone="danger"
+                label="Delete goal"
+                tipAlign="end"
+                onClick={() => void deleteGoalAsked(service, summary.goal, summary.stepCount)}
+              >
+                <Trash2 className="size-4" />
+              </IconButton>
+            </>
           }
         />
       ))}
