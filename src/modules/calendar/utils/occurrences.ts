@@ -1,5 +1,13 @@
 import { addDays, daysBetween, parseDateKey } from '@/core/utils/dates'
-import { EVENT_REPEATS, type CalendarEvent } from '../schema'
+import {
+  EVENT_REPEATS,
+  MAX_REPEAT_COUNT,
+  MAX_REPEAT_EVERY,
+  MONTHLY_RULES,
+  type CalendarEvent,
+  type EventRepeat,
+  type MonthlyRule,
+} from '../schema'
 import type { WeekStart } from '../settings'
 
 /**
@@ -15,6 +23,11 @@ export interface Occurrence {
   date: string
   /** Its last day: `date` again for a one-day event. */
   endDate: string
+}
+
+/** What the weekly rule needs to know: where a week starts ('every 2 weeks on Sat and Sun' keeps a weekend together). */
+export interface OccurrenceOptions {
+  weekStartsOn?: WeekStart
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -43,58 +56,199 @@ export function spanOf(event: Pick<CalendarEvent, 'date' | 'endDate'>): number {
   return event.endDate ? Math.max(0, daysBetween(event.date, event.endDate)) : 0
 }
 
-/** An unknown rule (an old or hand-edited import) is read as no repeat. */
-function repeatOf(event: CalendarEvent) {
-  return EVENT_REPEATS.includes(event.repeat) ? event.repeat : 'none'
+/** 0 (Sunday) to 6 of a date key. */
+export const weekdayOf = (date: string) => parseDateKey(date).getDay()
+
+/** Which of its weekday in the month a day is: the 8th–14th are the 2nd; the 29th on, the 5th. */
+export const nthOfMonth = (date: string) => Math.ceil(Number(date.slice(8)) / 7)
+
+/** Whether a day is its month's last of that weekday — a week later is another month. */
+export const isLastOfMonth = (date: string) => addDays(date, 7).slice(0, 7) !== date.slice(0, 7)
+
+/** The first day of the week a date falls in. */
+export function weekStartOf(date: string, weekStartsOn: WeekStart = 'monday'): string {
+  const first = weekStartsOn === 'sunday' ? 0 : 1
+  return addDays(date, -((weekdayOf(date) - first + 7) % 7))
 }
 
-/** The k-th occurrence's first day; k = 0 is the event's own date. */
-function startOf(event: CalendarEvent, k: number): string {
-  switch (repeatOf(event)) {
-    case 'weekly':
-      return addDays(event.date, 7 * k)
-    case 'monthly':
-      return monthsAfter(event.date, k)
-    case 'yearly':
-      return monthsAfter(event.date, 12 * k)
-    default:
-      return event.date
+/** A repeat rule as the occurrences read it: every part present, odd values (an old record, a hand edit) made sane. */
+export interface RepeatRule {
+  repeat: EventRepeat
+  every: number
+  /** Weekly: the weekdays, ascending from Sunday. */
+  days: number[]
+  monthly: MonthlyRule
+  until?: string
+  count?: number
+  skip: Set<string>
+}
+
+export type RepeatFields = Pick<
+  CalendarEvent,
+  'date' | 'repeat' | 'repeatEvery' | 'repeatDays' | 'repeatMonthly' | 'repeatUntil' | 'repeatCount' | 'skipDates'
+>
+
+const isWeekday = (value: unknown): value is number =>
+  Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 6
+const whole = (value: unknown, max: number) =>
+  Number.isInteger(value) && (value as number) >= 1 ? Math.min(value as number, max) : undefined
+
+/**
+ * The event's repeat rule, read leniently: an unknown rule is no repeat, no
+ * weekdays are the first date's, an every that is not a whole number is 1,
+ * an end before the first day is no end. A 5th weekday (the 29th on) isn't
+ * in every month, so 'nth' there reads as the last.
+ */
+export function repeatRuleOf(event: RepeatFields): RepeatRule {
+  const repeat = EVENT_REPEATS.includes(event.repeat) ? event.repeat : 'none'
+  const days = Array.isArray(event.repeatDays)
+    ? [...new Set(event.repeatDays.filter(isWeekday))].sort((a, b) => a - b)
+    : []
+  let monthly = MONTHLY_RULES.includes(event.repeatMonthly as MonthlyRule) ? (event.repeatMonthly as MonthlyRule) : 'day'
+  if (monthly === 'nth' && nthOfMonth(event.date) > 4) monthly = 'last'
+  return {
+    repeat,
+    every: whole(event.repeatEvery, MAX_REPEAT_EVERY) ?? 1,
+    days: days.length > 0 ? days : [weekdayOf(event.date)],
+    monthly,
+    until: typeof event.repeatUntil === 'string' && event.repeatUntil >= event.date ? event.repeatUntil : undefined,
+    count: whole(event.repeatCount, MAX_REPEAT_COUNT),
+    skip: new Set(Array.isArray(event.skipDates) ? event.skipDates : []),
   }
 }
 
-/** A k at or just before the first occurrence starting on or after `earliest`: no walking from the anchor. */
-function firstIndex(event: CalendarEvent, earliest: string): number {
-  const [anchorYear, anchorMonth] = event.date.split('-').map(Number)
-  const [year, month] = earliest.split('-').map(Number)
-  switch (repeatOf(event)) {
-    case 'weekly':
-      return Math.max(0, Math.floor(daysBetween(event.date, earliest) / 7))
-    case 'monthly':
-      return Math.max(0, (year - anchorYear) * 12 + (month - anchorMonth) - 1)
-    case 'yearly':
-      return Math.max(0, year - anchorYear - 1)
-    default:
-      return 0
+/** year × 12 + month − 1 of a date key. */
+const monthIndex = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1
+
+/** The day a monthly rule anchored at `anchor` lands on in month `index` (year × 12 + month − 1). */
+function monthlyDay(anchor: string, rule: MonthlyRule, index: number): string {
+  if (rule === 'day') return monthsAfter(anchor, index - monthIndex(anchor))
+  const year = Math.floor(index / 12)
+  const month = index - year * 12 + 1
+  const prefix = `${year}-${pad(month)}`
+  // The month's first day of the anchor's weekday, then the nth — or the last there is.
+  const first = 1 + ((weekdayOf(anchor) - weekdayOf(`${prefix}-01`) + 7) % 7)
+  const day =
+    rule === 'nth'
+      ? first + 7 * (nthOfMonth(anchor) - 1)
+      : first + 7 * Math.floor((daysInMonth(year, month) - first) / 7)
+  return `${prefix}-${pad(day)}`
+}
+
+/**
+ * The series in periods — days, weeks, months or years, `every` of them
+ * apart — each holding one start or (weekly) several. Period 0 holds the
+ * first date, and nothing before the first date ever counts.
+ */
+function periodsOf(event: CalendarEvent, rule: RepeatRule, weekStartsOn: WeekStart) {
+  const anchor = event.date
+  const firstWeek = weekStartOf(anchor, weekStartsOn)
+  const startDay = weekStartsOn === 'sunday' ? 0 : 1
+  return {
+    /** Period `p`'s starts, in order, the ones before the first date left out. */
+    starts(p: number): string[] {
+      switch (rule.repeat) {
+        case 'daily':
+          return [addDays(anchor, p * rule.every)]
+        case 'weekly': {
+          const week = addDays(firstWeek, 7 * rule.every * p)
+          return rule.days
+            .map((day) => addDays(week, (day - startDay + 7) % 7))
+            .sort()
+            .filter((date) => date >= anchor)
+        }
+        case 'monthly':
+          return [monthlyDay(anchor, rule.monthly, monthIndex(anchor) + rule.every * p)].filter((date) => date >= anchor)
+        case 'yearly':
+          return [monthsAfter(anchor, 12 * rule.every * p)]
+        default:
+          return p === 0 ? [anchor] : []
+      }
+    },
+    /** A period at or before the one holding `date`: where a search from `date` begins, with no walk from the first. */
+    at(date: string): number {
+      if (date <= anchor) return 0
+      switch (rule.repeat) {
+        case 'daily':
+          return Math.floor(daysBetween(anchor, date) / rule.every)
+        case 'weekly':
+          return Math.floor(daysBetween(firstWeek, date) / (7 * rule.every))
+        case 'monthly':
+          return Math.floor((monthIndex(date) - monthIndex(anchor)) / rule.every)
+        case 'yearly':
+          return Math.floor((Number(date.slice(0, 4)) - Number(anchor.slice(0, 4))) / rule.every)
+        default:
+          return 0
+      }
+    },
   }
 }
 
-/** More than any view asks for; only stops a loop on nonsense data. */
-const MAX_STEPS = 1000
+/** More periods than any view walks through; only stops a loop on nonsense data. */
+const MAX_PERIODS = 20_000
+
+/**
+ * The day the series' last occurrence starts, when it ends: the last start
+ * on or before `repeatUntil`, or the `repeatCount`-th (deleted ones
+ * counted, as they were meant to be there), whichever comes first. A
+ * one-off's own date; undefined for a series that never ends.
+ */
+export function lastStartOf(event: CalendarEvent, options: OccurrenceOptions = {}): string | undefined {
+  const rule = repeatRuleOf(event)
+  if (rule.repeat === 'none') return event.date
+  if (rule.until === undefined && rule.count === undefined) return undefined
+  const series = periodsOf(event, rule, options.weekStartsOn ?? 'monday')
+  const { until } = rule
+  if (rule.count === undefined && until !== undefined) {
+    // Back from the period holding the last day to the first that has a start by then.
+    for (let p = series.at(until); p >= 0; p--) {
+      const last = series.starts(p).filter((date) => date <= until).at(-1)
+      if (last) return last
+    }
+    return event.date
+  }
+  let seen = 0
+  let last = event.date
+  for (let p = 0; p < MAX_PERIODS; p++) {
+    for (const date of series.starts(p)) {
+      if (rule.until !== undefined && date > rule.until) return last
+      last = date
+      if (++seen === rule.count) return date
+    }
+  }
+  return last
+}
+
+/** Every start of the series on or after `earliest`, in order — deleted ones left out, none past its end. */
+function* startsFrom(event: CalendarEvent, earliest: string, options: OccurrenceOptions): Generator<string> {
+  const rule = repeatRuleOf(event)
+  if (rule.repeat === 'none') {
+    if (event.date >= earliest) yield event.date
+    return
+  }
+  const series = periodsOf(event, rule, options.weekStartsOn ?? 'monday')
+  const last = rule.until !== undefined || rule.count !== undefined ? lastStartOf(event, options) : undefined
+  for (let p = series.at(earliest), steps = 0; steps < MAX_PERIODS; p++, steps++) {
+    for (const date of series.starts(p)) {
+      if (last !== undefined && date > last) return
+      if (date >= earliest && !rule.skip.has(date)) yield date
+    }
+  }
+}
 
 /** Every occurrence of one event that overlaps [from, to], both days included, in order. */
-export function occurrencesOf(event: CalendarEvent, from: string, to: string): Occurrence[] {
+export function occurrencesOf(
+  event: CalendarEvent,
+  from: string,
+  to: string,
+  options: OccurrenceOptions = {},
+): Occurrence[] {
   const span = spanOf(event)
-  // An occurrence overlaps the range when it starts by `to` and ends on or after `from`.
-  const earliest = addDays(from, -span)
-  if (repeatOf(event) === 'none') {
-    const overlaps = event.date >= earliest && event.date <= to
-    return overlaps ? [{ event, date: event.date, endDate: addDays(event.date, span) }] : []
-  }
   const found: Occurrence[] = []
-  for (let k = firstIndex(event, earliest), steps = 0; steps < MAX_STEPS; k++, steps++) {
-    const date = startOf(event, k)
+  // An occurrence overlaps the range when it starts by `to` and ends on or after `from`.
+  for (const date of startsFrom(event, addDays(from, -span), options)) {
     if (date > to) break
-    if (date >= earliest) found.push({ event, date, endDate: addDays(date, span) })
+    found.push({ event, date, endDate: addDays(date, span) })
   }
   return found
 }
@@ -115,24 +269,35 @@ function compareOnDay(day: string) {
 }
 
 /** Every occurrence of these events overlapping [from, to], in calendar order. */
-export function occurrencesInRange(events: CalendarEvent[], from: string, to: string): Occurrence[] {
-  return events.flatMap((event) => occurrencesOf(event, from, to)).sort(compareOccurrences)
+export function occurrencesInRange(
+  events: CalendarEvent[],
+  from: string,
+  to: string,
+  options: OccurrenceOptions = {},
+): Occurrence[] {
+  return events.flatMap((event) => occurrencesOf(event, from, to, options)).sort(compareOccurrences)
 }
 
 /**
- * The occurrence under way today, or else the next to start — what a
- * countdown counts to. Undefined once a one-off is over.
+ * The occurrence under way today, or else the next to start, however far
+ * off — what a countdown counts to. Undefined once a one-off, or a series
+ * with an end, is over.
  */
-export function nextOccurrence(event: CalendarEvent, today: string): Occurrence | undefined {
+export function nextOccurrence(
+  event: CalendarEvent,
+  today: string,
+  options: OccurrenceOptions = {},
+): Occurrence | undefined {
   const span = spanOf(event)
-  if (repeatOf(event) === 'none') {
-    const endDate = addDays(event.date, span)
-    return endDate >= today ? { event, date: event.date, endDate } : undefined
-  }
-  // From whichever is later, today or the first occurrence: a year and a
-  // month covers the longest gap between two occurrences (yearly).
-  const from = event.date > today ? event.date : today
-  return occurrencesOf(event, today, addDays(from, 400 + span))[0]
+  // Whatever started up to `span` days back still runs today.
+  const date: string | undefined = startsFrom(event, addDays(today, -span), options).next().value
+  return date === undefined ? undefined : { event, date, endDate: addDays(date, span) }
+}
+
+/** Whether the series happens on some day other than `date` — else deleting "this one" is deleting the event. */
+export function hasOtherOccurrence(event: CalendarEvent, date: string, options: OccurrenceOptions = {}): boolean {
+  for (const start of startsFrom(event, event.date, options)) if (start !== date) return true
+  return false
 }
 
 /** 'YYYY-MM' of a date key. */

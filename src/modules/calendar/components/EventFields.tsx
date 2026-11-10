@@ -2,7 +2,7 @@ import { Hourglass, X } from 'lucide-react'
 import { addDays, daysBetween, isDateKey } from '@/core/utils/dates'
 import { ColorSwatches, IconButton, Input, Select, SettingRow, Switch, Textarea, TitleField } from '@/design/components'
 import { CALENDAR_COLORS, type EventRepeat } from '../schema'
-import type { EventForm } from '../utils/eventForm'
+import { eventInputOf, type EventForm } from '../utils/eventForm'
 import { repeatLabel } from '../utils/format'
 
 const repeatOptions: { value: EventRepeat; label: string }[] = [
@@ -42,7 +42,7 @@ export function EventFields({ form, onChange, problem, autoFocus = false, onEnte
     }
   }
 
-  const rule = form.repeat !== 'none' && isDateKey(form.date) ? repeatLabel(form) : undefined
+  const rule = form.repeat !== 'none' && isDateKey(form.date) ? repeatLabel({ ...eventInputOf(form), repeat: form.repeat }) : undefined
 
   return (
     <div className="space-y-4">

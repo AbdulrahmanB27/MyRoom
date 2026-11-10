@@ -41,7 +41,7 @@ describe('events', () => {
     await expect(calendar.createEvent({ title: '  ', date: TODAY })).rejects.toThrow('needs a title')
     await expect(calendar.createEvent({ title: 'X', date: '2026-02-30' })).rejects.toThrow('needs a date')
     await expect(calendar.createEvent({ title: 'X', date: TODAY, endDate: '2026-10-09' })).rejects.toThrow(
-      'before the first',
+      'ends before it starts',
     )
     await expect(calendar.createEvent({ title: 'X', date: TODAY, allDay: false })).rejects.toThrow('start time')
     await expect(
@@ -188,5 +188,105 @@ describe('countdowns and the card', () => {
     await calendar.createEvent({ title: 'Late', date: TODAY, allDay: false, startTime: '20:00', color: '#3d6cb4' })
     await calendar.createEvent({ title: 'All day', date: TODAY, color: '#41845a' })
     expect(await calendar.todayColor(TODAY)).toBe('#41845a')
+  })
+
+  it('the card shows the long event under way, and the next events without it', async () => {
+    const calendar = service()
+    const course = await calendar.createEvent({ title: 'Course', date: '2026-10-01', endDate: '2026-11-09' })
+    await calendar.createEvent({ title: 'Trip', date: '2026-10-08', endDate: '2026-10-12' })
+    await calendar.createEvent({ title: 'Dentist', date: '2026-10-16' })
+    const card = await calendar.getCardOverview(TODAY, new Date(2026, 9, 10, 12))
+    // The trip ends first, so it is the one with its bar; the course stays in the list.
+    expect(card.underWay?.occurrence.event.title).toBe('Trip')
+    expect(card.underWay?.progress).toMatchObject({ day: 3, days: 5, daysLeft: 2 })
+    expect(card.upcoming.map((o) => o.event.title)).toEqual(['Course', 'Dentist'])
+    const { progress } = await calendar.nextOf(course, TODAY, new Date(2026, 9, 10, 12))
+    expect(progress).toMatchObject({ day: 10, days: 40, daysLeft: 30 })
+  })
+})
+
+describe('repeats', () => {
+  it("stores only what a rule needs: a plain weekly event as it always was", async () => {
+    const calendar = service()
+    // Saturday's own weekday, every 1: nothing more than 'weekly'.
+    const plain = await calendar.createEvent({
+      title: 'Market',
+      date: TODAY,
+      repeat: 'weekly',
+      repeatDays: [6],
+      repeatEvery: 1,
+      repeatMonthly: 'nth',
+    })
+    expect(plain).toMatchObject({ repeat: 'weekly' })
+    expect([plain.repeatDays, plain.repeatEvery, plain.repeatMonthly]).toEqual([undefined, undefined, undefined])
+    const club = await calendar.createEvent({
+      title: 'Club',
+      date: TODAY,
+      repeat: 'weekly',
+      repeatDays: [4, 2, 2],
+      repeatEvery: 2,
+      repeatCount: 6,
+    })
+    expect(club).toMatchObject({ repeatDays: [2, 4], repeatEvery: 2, repeatCount: 6 })
+    // A 5th Saturday (Oct 31) can't be every month's: it is the last Saturday.
+    const last = await calendar.createEvent({ title: 'Swap', date: '2026-10-31', repeat: 'monthly', repeatMonthly: 'nth' })
+    expect(last.repeatMonthly).toBe('last')
+    // Turning the repeat off drops every part of it.
+    const off = await calendar.updateEvent(club.id, { repeat: 'none' })
+    expect([off.repeatDays, off.repeatEvery, off.repeatCount]).toEqual([undefined, undefined, undefined])
+  })
+
+  it('refuses a repeat that makes no sense, saying why', () => {
+    const base = { title: 'X', date: TODAY }
+    expect(eventProblem({ ...base, repeat: 'weekly', repeatDays: [] })).toContain('at least one day')
+    expect(eventProblem({ ...base, repeat: 'weekly', repeatDays: [7] })).toBe('unknown weekday')
+    expect(eventProblem({ ...base, repeat: 'daily', repeatEvery: 0 })).toContain('1 to 99')
+    expect(eventProblem({ ...base, repeat: 'daily', repeatUntil: '2026-10-09' })).toContain('ends before it starts')
+    expect(eventProblem({ ...base, repeat: 'daily', repeatUntil: '' })).toContain('last day')
+    expect(eventProblem({ ...base, repeat: 'daily', repeatCount: 1000 })).toContain('1 to 999 times')
+    expect(eventProblem({ ...base, repeat: 'daily', repeatUntil: '2026-12-01', repeatCount: 3 })).toContain('not both')
+    // A one-off ignores whatever repeat parts came with it.
+    expect(eventProblem({ ...base, repeat: 'none', repeatDays: [] })).toBeUndefined()
+  })
+
+  it('deletes one occurrence of a series, and puts it back', async () => {
+    const calendar = service()
+    const swim = await calendar.createEvent({ title: 'Swim', date: '2026-10-05', repeat: 'weekly' })
+    await calendar.skipOccurrence(swim.id, '2026-10-12')
+    const days = async () => (await calendar.occurrences('2026-10-01', '2026-10-31')).map((o) => o.date)
+    expect(await days()).toEqual(['2026-10-05', '2026-10-19', '2026-10-26'])
+    await calendar.restoreOccurrence(swim.id, '2026-10-12')
+    expect(await days()).toEqual(['2026-10-05', '2026-10-12', '2026-10-19', '2026-10-26'])
+    expect((await calendar.getEvent(swim.id))?.skipDates).toBeUndefined()
+    const party = await calendar.createEvent({ title: 'Party', date: TODAY })
+    await expect(calendar.skipOccurrence(party.id, TODAY)).rejects.toThrow('only a repeating event')
+  })
+
+  it('weeks start where the setting says, for every-other-week rules', async () => {
+    const storage = createMemoryStorage()
+    const calendar = createCalendarService(storage)
+    await calendar.createEvent({ title: 'Weekend', date: '2026-11-14', repeat: 'weekly', repeatDays: [0, 6], repeatEvery: 2 })
+    const days = async () => (await calendar.occurrences('2026-11-01', '2026-11-30')).map((o) => o.date)
+    expect(await days()).toEqual(['2026-11-14', '2026-11-15', '2026-11-28', '2026-11-29'])
+    await createSettingsService(storage).updateModuleSettings('calendar', { weekStartsOn: 'sunday' })
+    expect(await days()).toEqual(['2026-11-14', '2026-11-22', '2026-11-28'])
+  })
+})
+
+describe('the dashboard insight', () => {
+  it("this week's count, the month ahead day by day, the countdown and what's under way", async () => {
+    const calendar = service()
+    await calendar.createEvent({ title: 'Course', date: '2026-10-01', endDate: '2026-10-14' })
+    await calendar.createEvent({ title: 'Gym', date: '2026-10-06', repeat: 'weekly', repeatDays: [2, 4] })
+    await calendar.createEvent({ title: 'Lisbon', date: '2026-11-02', countdown: true })
+    const insight = await calendar.getInsight(TODAY, new Date(2026, 9, 10, 9))
+    // Mon Oct 5 – Sun Oct 11: the course, and the gym on Tuesday and Thursday.
+    expect(insight.week).toEqual({ from: '2026-10-05', to: '2026-10-11', count: 3 })
+    expect(insight.ahead).toHaveLength(30)
+    // Sat to Thu: the course every day until Wednesday, the gym on Tuesday and Thursday.
+    expect(insight.ahead.slice(0, 6).map((day) => day.count)).toEqual([1, 1, 1, 2, 1, 1])
+    expect(insight.featured?.event.title).toBe('Lisbon')
+    expect(insight.underWay.map((u) => [u.occurrence.event.title, u.progress.daysLeft])).toEqual([['Course', 4]])
+    expect(insight.next?.event.title).toBe('Gym')
   })
 })

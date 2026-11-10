@@ -96,7 +96,7 @@ describe('occurrences', () => {
   })
 
   it('reads an unknown repeat rule as none', () => {
-    const odd = event({ date: '2026-10-01', repeat: 'daily' as CalendarEvent['repeat'] })
+    const odd = event({ date: '2026-10-01', repeat: 'hourly' as CalendarEvent['repeat'] })
     expect(starts(occurrencesOf(odd, '2026-10-01', '2026-12-31'))).toEqual(['2026-10-01'])
   })
 
