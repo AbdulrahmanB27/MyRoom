@@ -574,7 +574,20 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
 - **Keyboard.** A left click on the room gives it the keyboard, the way
   clicking an app does, until you press anywhere else (an icon, another
   window, the taskbar, a right or middle click) or another window comes
-  to the front. Meanwhile keystrokes are replayed the same way
+  to the front. **The desktop coming to the front gives it the keyboard
+  too, no click needed**: minimize your windows, use Show desktop
+  (Win+D), close the last one, and your shortcuts reach the room at once
+  — the log says `desktop in front: keys go to the room (<what was in
+  front>)`. The app hears the foreground move and windows start to
+  minimize (`SetWinEventHook`, `EVENT_SYSTEM_FOREGROUND` and
+  `EVENT_SYSTEM_MINIMIZESTART`) and looks once it has settled: with
+  Explorer's desktop in front the room takes the keys; with no window in
+  front at all the desktop is first handed the foreground (allowed while
+  nothing is in front — keys with nowhere to go reach no hook). A click on
+  the desktop in the second before (an icon, bare desktop with the icons
+  shown, the desktop menu) decides instead — an icon's keys stay
+  Explorer's — and anything else coming to the front (an app, Start, the
+  taskbar) takes the keys as before. Meanwhile keystrokes are replayed the same way
   (`Input.dispatchKeyEvent`, characters from the current layout — Shift,
   Caps Lock, AltGr and dead keys included, a held key arriving as
   auto-repeat), so its fields and shortcuts work. When Explorer's

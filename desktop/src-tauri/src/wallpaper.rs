@@ -15,7 +15,11 @@
 //! The room has the keyboard the way a clicked app does: from a left
 //! click on it until a press anywhere else (an icon, another window, a
 //! middle click, a right click off its text fields) or another window
-//! comes to the front. The
+//! comes to the front. It also takes the keyboard, unclicked, whenever the
+//! desktop itself comes to the front — windows minimized, Show desktop
+//! (Win+D) — unless a click on the desktop just put it there
+//! (`desktop_came_to_front`): what is in front is the desktop, and the
+//! room is the desktop's app. The
 //! desktop being "in front" includes nothing being in front at all — a
 //! click on the room leaves Windows with no foreground window. While the
 //! room has the keyboard and Explorer's desktop really is in front, its
@@ -120,7 +124,7 @@ use std::{
     mem,
     ptr,
     sync::{
-        atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering},
         mpsc::{self, Sender},
         Arc, Mutex, Once, OnceLock,
     },
@@ -191,6 +195,7 @@ use windows_sys::Win32::{
         },
     },
     UI::{
+        Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
         Input::{
             GetRawInputData, RegisterRawInputDevices, HRAWINPUT, KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, ToUnicode},
             RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_INPUTSINK, RIDEV_REMOVE, RID_INPUT, RIM_TYPEKEYBOARD,
@@ -198,7 +203,8 @@ use windows_sys::Win32::{
         },
         WindowsAndMessaging::{
             CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumChildWindows, EnumWindows,
-            DEVICE_NOTIFY_CALLBACK, PBT_POWERSETTINGCHANGE,
+            DEVICE_NOTIFY_CALLBACK, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZESTART, PBT_POWERSETTINGCHANGE,
+            WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
             FindWindowExW, FindWindowW, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW, GetParent,
             GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsChild, IsIconic, IsWindow,
             IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, PostMessageW, PostThreadMessageW, RegisterClassW, SetTimer,
@@ -2883,6 +2889,16 @@ fn start_catchers(rects: Vec<RECT>, generation: u32) {
         let mut key_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), module, 0);
         log(&format!("hooks: mouse {mouse_hook:?} keyboard {key_hook:?}"));
         let watch = start_input_watch(module);
+        // The desktop coming to the front without a click on it (see
+        // `desktop_came_to_front`): heard on this thread, through its loop.
+        let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+        let front_hooks = [
+            SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, ptr::null_mut(), Some(front_moved), 0, 0, flags),
+            SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, ptr::null_mut(), Some(front_moved), 0, 0, flags),
+        ];
+        if front_hooks.iter().any(|hook| hook.is_null()) {
+            log("not told when the desktop comes to the front: the room takes the keys only when clicked");
+        }
         let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
         if progman.is_null() {
             log("no Progman: touchpad scrolling stays with Explorer");
@@ -2966,6 +2982,13 @@ fn start_catchers(rects: Vec<RECT>, generation: u32) {
             DestroyWindow(hwnd as HWND);
         }
         stop_input_watch(watch);
+        for hook in front_hooks.into_iter().filter(|hook| !hook.is_null()) {
+            UnhookWinEvent(hook);
+        }
+        let timer = FRONT_TIMER.swap(0, Ordering::SeqCst);
+        if timer != 0 {
+            KillTimer(ptr::null_mut(), timer);
+        }
         UnhookWindowsHookEx(mouse_hook);
         UnhookWindowsHookEx(key_hook);
         CATCHERS.lock().unwrap().clear();
@@ -4871,6 +4894,13 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
         if matches!(wparam as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
             PRESS_HOOK_AT.store(GetTickCount64(), Ordering::SeqCst);
         }
+        let button = matches!(
+            wparam as u32,
+            WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONDOWN | WM_MBUTTONUP
+        );
+        if button && on_the_desktop((*(lparam as *const MSLLHOOKSTRUCT)).pt) {
+            DESKTOP_PRESS_AT.store(GetTickCount64(), Ordering::SeqCst);
+        }
         // Before anything that might bail out: the catcher reads this.
         match wparam as u32 {
             WM_LBUTTONDOWN => BUTTONS.fetch_or(1, Ordering::SeqCst),
@@ -5119,6 +5149,123 @@ unsafe fn desktop_takes_keyboard() {
 /// watch tells a window that kept the keyboard through the click from one
 /// the owner switched to afterwards.
 static FRONT_AT_CLICK: AtomicIsize = AtomicIsize::new(0);
+
+/// When a button last went down or up on the desktop itself — an icon,
+/// bare desktop, the room (`GetTickCount64`). Such a click decides where
+/// the keys go (an icon's are Explorer's, the room's the room's), and the
+/// foreground moving to the desktop just after it is its doing.
+static DESKTOP_PRESS_AT: AtomicU64 = AtomicU64::new(0);
+/// How long after a click on the desktop a move of the foreground to it is
+/// taken for that click's.
+const DESKTOP_PRESS_SETTLES_MS: u64 = 1000;
+/// How long after the foreground moves, and after a window starts to
+/// minimize (Windows may hand the next window the front as it goes), the
+/// desktop is looked at (`desktop_came_to_front`) — each event pushing the
+/// look back. The input thread's timer for it (`SetTimer` with no window).
+const FRONT_SETTLES_MS: u32 = 100;
+const MINIMIZE_SETTLES_MS: u32 = 400;
+static FRONT_TIMER: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether a point is on the desktop itself: Explorer's desktop windows or
+/// a catcher — whatever lies on top there, the room, the icons. The
+/// window under it is asked of `WindowFromPoint`, which sends nothing to
+/// another thread's windows.
+unsafe fn on_the_desktop(pt: POINT) -> bool {
+    let root = GetAncestor(WindowFromPoint(pt), GA_ROOT);
+    !root.is_null() && desktop_in_front(root)
+}
+
+/// A window came to the front, or one started to minimize: look at what is
+/// in front once it has settled (input thread).
+unsafe extern "system" fn front_moved(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    _hwnd: HWND,
+    _object: i32,
+    _child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    look_at_the_front_soon(if event == EVENT_SYSTEM_MINIMIZESTART { MINIMIZE_SETTLES_MS } else { FRONT_SETTLES_MS });
+}
+
+/// Book the look at what is in front `after` ms from now — the one timer,
+/// pushed back by every event (a thread timer is replaced by its id).
+unsafe fn look_at_the_front_soon(after: u32) {
+    let timer = SetTimer(ptr::null_mut(), FRONT_TIMER.load(Ordering::SeqCst), after, Some(front_settled));
+    FRONT_TIMER.store(timer, Ordering::SeqCst);
+}
+
+unsafe extern "system" fn front_settled(_hwnd: HWND, _msg: u32, timer: usize, _time: u32) {
+    KillTimer(ptr::null_mut(), timer);
+    let _ = FRONT_TIMER.compare_exchange(timer, 0, Ordering::SeqCst, Ordering::SeqCst);
+    desktop_came_to_front();
+}
+
+/// The desktop is what is in front and nobody clicked it — windows were
+/// minimized, Show desktop (Win+D) was used, the last window closed: the
+/// room takes the keys at once, as if it had been clicked, so the owner's
+/// shortcuts reach it without a click first. With no window in front at
+/// all the desktop is handed the foreground (any process may set it then),
+/// or keys would reach no hook (`desktop_takes_keyboard`). A click on the
+/// desktop just before decided already — an icon's keys stay Explorer's —
+/// and so does a button still held. Another app coming to the front takes
+/// the keys back as before (`route_key`, `check_hooks`), and Windows' own
+/// keys pass as before (`keep_from_explorer`). Input thread only.
+unsafe fn desktop_came_to_front() {
+    let front = GetAncestor(GetForegroundWindow(), GA_ROOT);
+    let what = if front.is_null() {
+        Front::Nothing
+    } else if explorer_in_front(front) {
+        Front::Desktop
+    } else {
+        Front::Other
+    };
+    let since_click = GetTickCount64().saturating_sub(DESKTOP_PRESS_AT.load(Ordering::SeqCst));
+    let held = BUTTONS.load(Ordering::SeqCst) != 0;
+    if !desktop_takes_keys(what, ROOM_HAS_KEYS.load(Ordering::SeqCst), SESSION_LOCKED.load(Ordering::SeqCst), held, since_click) {
+        return;
+    }
+    let Ok(guard) = STATE.try_lock() else {
+        // Busy for a moment (the power check): look again shortly.
+        look_at_the_front_soon(FRONT_SETTLES_MS);
+        return;
+    };
+    if guard.as_ref().is_none_or(|state| state.layers.is_empty()) {
+        return;
+    }
+    drop(guard);
+    let how = if front.is_null() {
+        let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
+        let taken = !progman.is_null() && SetForegroundWindow(progman) != 0;
+        FRONT_AT_CLICK.store(progman as isize, Ordering::SeqCst);
+        format!("nothing was in front; the desktop was given the foreground: {taken}")
+    } else {
+        FRONT_AT_CLICK.store(front as isize, Ordering::SeqCst);
+        format!("{} came to the front", class_name(front))
+    };
+    ROOM_HAS_KEYS.store(true, Ordering::SeqCst);
+    log(&format!("desktop in front: keys go to the room ({how})"));
+}
+
+/// What is in front, as `desktop_takes_keys` sees it: no window at all,
+/// Explorer's desktop (Progman, a WorkerW), or anything else — an app, the
+/// taskbar, a catcher (only ever in front after a click on it).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Front {
+    Nothing,
+    Desktop,
+    Other,
+}
+
+/// Whether the room takes the keys now that `front` is in front (see
+/// `desktop_came_to_front`): the desktop, or nothing at all — unless the
+/// room has them already, the session is locked, a button is held, or a
+/// click on the desktop came `since_click` ms ago, too lately not to be
+/// what put it there.
+fn desktop_takes_keys(front: Front, has_keys: bool, locked: bool, held: bool, since_click: u64) -> bool {
+    front != Front::Other && !has_keys && !locked && !held && since_click >= DESKTOP_PRESS_SETTLES_MS
+}
 
 /// A window for the log: its class, its program, and whether that program
 /// runs as administrator — keys typed into such a window never reach our
@@ -6284,4 +6431,33 @@ mod tests {
         assert_eq!(calls.iter().map(|(n, _)| *n).collect::<Vec<_>>(), vec![0, 1, 2, 3, 4]);
         assert!(calls.iter().all(|(_, thread)| *thread != here));
     }
+
+    /// A click on the desktop long enough ago to have nothing to do with it.
+    const LONG_AGO: u64 = 60_000;
+
+    #[test]
+    fn the_desktop_coming_to_the_front_hands_the_room_the_keys() {
+        // Show desktop (Win+D), or the last window minimized or closed.
+        assert!(desktop_takes_keys(Front::Desktop, false, false, false, LONG_AGO));
+        assert!(desktop_takes_keys(Front::Nothing, false, false, false, LONG_AGO));
+        // A click on the minimize button is a click elsewhere: it counts as long ago.
+        assert!(desktop_takes_keys(Front::Nothing, false, false, false, DESKTOP_PRESS_SETTLES_MS));
+    }
+
+    #[test]
+    fn a_click_on_the_desktop_keeps_its_own_say_over_the_keys() {
+        // An icon, bare desktop with the icons shown, the desktop menu: the
+        // foreground move just after is that click's, and its keys Explorer's.
+        assert!(!desktop_takes_keys(Front::Desktop, false, false, false, 200));
+        assert!(!desktop_takes_keys(Front::Desktop, false, false, true, LONG_AGO), "a button still held");
+    }
+
+    #[test]
+    fn the_room_never_takes_keys_from_an_app_or_the_lock_screen() {
+        assert!(!desktop_takes_keys(Front::Other, false, false, false, LONG_AGO));
+        assert!(!desktop_takes_keys(Front::Desktop, false, true, false, LONG_AGO), "locked");
+        // It has them already: nothing to do, nothing logged again.
+        assert!(!desktop_takes_keys(Front::Desktop, true, false, false, LONG_AGO));
+    }
+
 }
