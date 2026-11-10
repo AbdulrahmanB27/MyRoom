@@ -1,5 +1,6 @@
 import { Lightbulb } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
+import { IdeasInsight, IdeasStat } from './insight/IdeasInsight'
 import { createIdeasService } from './services/ideas.service'
 import { ideasSettings } from './settings'
 import { IDEA_COLLECTIONS_COLLECTION, IDEAS_COLLECTION } from './schema'
@@ -18,7 +19,7 @@ const toItemRef = (idea: Idea) => ({
 export const ideasManifest: ModuleManifest = {
   id: 'ideas',
   name: 'Ideas',
-  version: '0.2.0',
+  version: '0.3.0',
   description: 'Capture sparks before they fade.',
   icon: Lightbulb,
   accentColor: 'var(--color-ideas)',
@@ -30,7 +31,8 @@ export const ideasManifest: ModuleManifest = {
   navItems: [
     { id: 'inbox', label: 'Inbox', path: '' },
     { id: 'all', label: 'All', path: 'all' },
-    { id: 'collections', label: 'Collections', path: 'collections' },
+    // Folders keep the old 'collections' id and path: links and settings still reach them.
+    { id: 'collections', label: 'Folders', path: 'collections' },
     { id: 'favorites', label: 'Starred', path: 'favorites' },
     { id: 'completed', label: 'Completed', path: 'completed' },
     { id: 'archived', label: 'Archived', path: 'archived' },
@@ -41,6 +43,11 @@ export const ideasManifest: ModuleManifest = {
     size: 'medium',
     roomSlot: 'file-cabinet',
     Component: IdeasWidget,
+  },
+  insight: {
+    title: 'Ideas, last twelve weeks',
+    Component: IdeasInsight,
+    Stat: IdeasStat,
   },
   settings: ideasSettings,
   capabilities: {

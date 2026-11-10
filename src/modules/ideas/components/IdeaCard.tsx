@@ -1,11 +1,13 @@
 import { Star } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { ReactNode } from 'react'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { formatDate } from '@/core/utils/formatDate'
 import { IconButton, Tag } from '@/design/components'
 import { cn } from '@/design/cn'
 import { useIdeasService } from '../hooks/useIdeas'
+import { FolderMark, type FolderChoice } from './FolderMenu'
+import { IdeaRowMenu } from './IdeaRowMenu'
 import { IdeaStatusBadge } from './IdeaStatusBadge'
 import type { Idea } from '../schema'
 
@@ -14,22 +16,27 @@ export interface IdeaCardProps {
   onChanged: () => void
   /** Show the status badge (useful in mixed lists like All). */
   showStatus?: boolean
+  /** The folder's chip — left off where the list already says the folder (in its group, on its page). */
+  folder?: FolderChoice
+  /** The folders its "⋯" menu offers; without them the row has no menu (Archived has its own actions). */
+  folders?: FolderChoice[]
   /** Extra view-specific actions rendered on the right. */
   actions?: ReactNode
   /** After the star toggles, with the idea as it now is (Starred offers an undo when one leaves). */
   onStarToggled?: (idea: Idea) => void
 }
 
-export function IdeaCard({ idea, onChanged, showStatus = false, actions, onStarToggled }: IdeaCardProps) {
+export function IdeaCard({ idea, onChanged, showStatus = false, folder, folders, actions, onStarToggled }: IdeaCardProps) {
   const navigate = useNavigate()
   const base = useModuleBasePath('ideas')
   const service = useIdeasService()
+  const [menuOpen, setMenuOpen] = useState(false)
   const excerpt = idea.quickNote.trim() || idea.details.trim()
   const date = formatDate(idea.createdAt)
   // The chip row is drawn only when it has chips: a card with nothing but its date
   // carries the date beside the title instead, and stays one line tall (on a wide page).
   const badge = showStatus && (idea.archived || idea.status !== 'inbox')
-  const chips = badge || Boolean(idea.category) || idea.tags.length > 0
+  const chips = badge || Boolean(folder) || Boolean(idea.category) || idea.tags.length > 0
 
   async function toggleStar() {
     const updated = await service.togglePinned(idea.id)
@@ -71,7 +78,9 @@ export function IdeaCard({ idea, onChanged, showStatus = false, actions, onStarT
         <div className="mt-2 flex items-center justify-between gap-2 [grid-area:actions] sm:mt-0 sm:justify-end sm:self-start">
           {/* With no chips to sit beside, the date rides beside the title instead of taking a row. */}
           <span className={cn('text-xs leading-5 text-ink-faint tabular-nums', chips && 'sm:hidden')}>{date}</span>
-          {/* The negative margin centres the buttons on the line beside them without making the row taller. */}
+          {/* The negative margin centres the buttons on the line beside them without making the row taller.
+              The menu's clicks come up through here too (a portal bubbles to its React parent): none may open
+              the idea. */}
           <div
             className="-my-1.5 -mr-1.5 flex items-center gap-0.5 pointer-coarse:-my-2.5"
             onClick={(event) => event.stopPropagation()}
@@ -92,11 +101,21 @@ export function IdeaCard({ idea, onChanged, showStatus = false, actions, onStarT
                 <Star className="size-4" fill={idea.pinned ? 'currentColor' : 'none'} />
               </IconButton>
             )}
+            {folders && (
+              <IdeaRowMenu idea={idea} folders={folders} open={menuOpen} onOpenChange={setMenuOpen} onChanged={onChanged} />
+            )}
           </div>
         </div>
         {chips && (
           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 [grid-area:meta]">
             {showStatus && <IdeaStatusBadge idea={idea} />}
+            {folder && (
+              <Tag>
+                <FolderMark color={folder.color} small />
+                <span className="sr-only">Folder: </span>
+                {folder.name}
+              </Tag>
+            )}
             {idea.category && <Tag accent="var(--color-ideas)">{idea.category}</Tag>}
             {idea.tags.slice(0, 3).map((tag) => (
               <Tag key={tag}>{tag}</Tag>

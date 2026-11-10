@@ -2,17 +2,19 @@ import { useRef, useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { Button, SearchInput } from '@/design/components'
 import { comboAria, useShortcut } from '@/design/keyboard'
+import { GroupToggle } from '../components/GroupToggle'
 import { IdeaFilters, IdeaSortSelect, type IdeaFilterValue } from '../components/IdeaFilters'
 import { IdeaList } from '../components/IdeaList'
-import { useIdeasList, useIdeasService } from '../hooks/useIdeas'
+import { useFolderGrouping, useIdeasList, useIdeasService } from '../hooks/useIdeas'
 
-/** Master list of non-completed, non-archived ideas. Search lives here. */
+/** Master list of non-completed, non-archived ideas — in folders, if you like. Search lives here. */
 export function IdeasAllView() {
   const service = useIdeasService()
   const [search, setSearch] = useState('')
   const searchRef = useRef<HTMLInputElement>(null)
   useShortcut('/', () => searchRef.current?.focus(), { label: 'Search ideas', scope: 'view' })
   const [filters, setFilters] = useState<IdeaFilterValue>({ category: '', tag: '', sort: 'newest' })
+  const [grouped, setGrouped] = useFolderGrouping('all')
 
   const categories = useAsyncValue(() => service.listCategories(), [service], { keepPrevious: true }) ?? []
   const tags = useAsyncValue(() => service.listTags(), [service], { keepPrevious: true }) ?? []
@@ -59,28 +61,34 @@ export function IdeasAllView() {
               className="min-w-0 flex-1"
             />
             <IdeaSortSelect value={filters} onChange={setFilters} />
+            {grouped !== undefined && <GroupToggle value={grouped} onChange={setGrouped} />}
           </div>
           <IdeaFilters categories={categories} tags={tags} value={filters} onChange={setFilters} />
         </>
       )}
-      <IdeaList
-        ideas={ideas}
-        onChanged={refresh}
-        showStatus
-        emptyTitle={filtering ? 'No ideas match' : 'Your idea library is empty'}
-        emptyDescription={
-          filtering
-            ? `Nothing matches ${blocker}.`
-            : 'Ideas you capture will show up here as your library grows.'
-        }
-        emptyAction={
-          filtering && (
-            <Button size="sm" onClick={clearAll}>
-              Clear {cleared}
-            </Button>
-          )
-        }
-      />
+      {/* The list waits for its folders setting, so it is never shown one way and then the other. */}
+      {grouped !== undefined && (
+        <IdeaList
+          ideas={ideas}
+          onChanged={refresh}
+          showStatus
+          groupedAs={grouped ? 'all' : undefined}
+          expandAll={filtering}
+          emptyTitle={filtering ? 'No ideas match' : 'Your idea library is empty'}
+          emptyDescription={
+            filtering
+              ? `Nothing matches ${blocker}.`
+              : 'Ideas you capture will show up here as your library grows.'
+          }
+          emptyAction={
+            filtering && (
+              <Button size="sm" onClick={clearAll}>
+                Clear {cleared}
+              </Button>
+            )
+          }
+        />
+      )}
     </div>
   )
 }

@@ -3,14 +3,17 @@ import { useRef, useState } from 'react'
 import { useDraftState } from '@/core/drafts/useDraft'
 import { Button, Input } from '@/design/components'
 import { comboAria, useShortcut } from '@/design/keyboard'
-import { useIdeasService } from '../hooks/useIdeas'
+import { useFolders, useIdeasService } from '../hooks/useIdeas'
 
 /**
  * The signature interaction: type a thought, press Enter, it's saved.
- * Never make idea capture feel heavy.
+ * Never make idea capture feel heavy. '#Folder name' in the line files it
+ * (the service reads it); on a folder's page (`collectionId`) it files
+ * there unless the line names another.
  */
-export function QuickCapture({ onCaptured }: { onCaptured: () => void }) {
+export function QuickCapture({ collectionId, onCaptured }: { collectionId?: string; onCaptured: () => void }) {
   const service = useIdeasService()
+  const folder = useFolders()?.find((one) => one.id === collectionId)
   // Typed and not captured yet: kept if you leave.
   const [text, setText, clearText] = useDraftState('ideas.capture', '')
   const [flash, setFlash] = useState(false)
@@ -22,7 +25,7 @@ export function QuickCapture({ onCaptured }: { onCaptured: () => void }) {
     if (!text.trim()) return
     // Cleared at once: the next thought is often typed before this one is stored.
     clearText()
-    await service.captureIdea({ text }).catch((error: unknown) => {
+    await service.captureIdea({ text, collectionId: folder?.id }).catch((error: unknown) => {
       setText((current) => (current.trim() ? current : text))
       throw error
     })
@@ -44,7 +47,7 @@ export function QuickCapture({ onCaptured }: { onCaptured: () => void }) {
         ref={inputRef}
         value={text}
         onChange={(event) => setText(event.target.value)}
-        placeholder="Capture an idea"
+        placeholder={folder ? `Capture an idea into ${folder.name}` : 'Capture an idea'}
         aria-label="Capture an idea"
         aria-keyshortcuts={comboAria('n')}
         autoComplete="off"

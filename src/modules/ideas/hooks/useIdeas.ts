@@ -1,7 +1,12 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
-import { createIdeasService, type IdeaListOptions } from '../services/ideas.service'
+import { useWidgetValue } from '@/core/hooks/useWidgetValue'
+import { createSettingsService } from '@/core/settings/settingsService'
+import { useModuleSettings } from '@/core/settings/useModuleSettings'
+import type { IdeaCollection } from '../schema'
+import { createIdeasService, type IdeaListOptions, type IdeasInsight } from '../services/ideas.service'
+import { ideasSettingsDefaults, type GroupedList, type IdeasSettings } from '../settings'
 
 export function useIdeasService() {
   const storage = useStorage()
@@ -9,8 +14,8 @@ export function useIdeasService() {
 }
 
 // A change made where no list can refresh itself — an Undo in a toast, which may
-// run after the page that showed it has gone back to a list — reaches every
-// mounted list through this.
+// run after the page that showed it has gone back to a list, or a folder made
+// from a row's menu — reaches every mounted list through this.
 let changes = 0
 const listeners = new Set<() => void>()
 
@@ -21,10 +26,15 @@ function subscribe(listener: () => void) {
   }
 }
 
-/** Ideas changed outside a list's own refresh: every list on screen reloads. */
+/** Ideas or folders changed outside a list's own refresh: every list on screen reloads. */
 export function ideasChanged() {
   changes += 1
   for (const listener of listeners) listener()
+}
+
+/** Changes with every ideasChanged(): a dependency for reads outside useIdeasList. */
+export function useIdeasRevision(): number {
+  return useSyncExternalStore(subscribe, () => changes)
 }
 
 /**
@@ -36,7 +46,7 @@ export function ideasChanged() {
 export function useIdeasList(options: IdeaListOptions) {
   const service = useIdeasService()
   const [version, setVersion] = useState(0)
-  const external = useSyncExternalStore(subscribe, () => changes)
+  const external = useIdeasRevision()
   const ideas = useAsyncValue(
     () => service.listIdeas(options),
     [
@@ -54,4 +64,45 @@ export function useIdeasList(options: IdeaListOptions) {
   )
   const refresh = useCallback(() => setVersion((v) => v + 1), [])
   return { ideas, refresh, service }
+}
+
+/** The folders on offer, by name. Re-read after every ideasChanged() — one made from a row's menu shows everywhere. */
+export function useFolders(): IdeaCollection[] | undefined {
+  const service = useIdeasService()
+  const external = useIdeasRevision()
+  return useAsyncValue(() => service.listCollections(), [service, external], { keepPrevious: true })
+}
+
+const groupKey = {
+  inbox: 'inboxGroups',
+  all: 'allGroups',
+  starred: 'starredGroups',
+} as const satisfies Record<GroupedList, keyof IdeasSettings>
+
+/**
+ * Whether a list shows in its folders, and the button to change it —
+ * remembered per list in the module's settings, so the window and the
+ * wallpaper agree. undefined while the setting loads.
+ */
+export function useFolderGrouping(list: GroupedList): [boolean | undefined, (grouped: boolean) => void] {
+  const storage = useStorage()
+  const settings = useModuleSettings<IdeasSettings>('ideas', ideasSettingsDefaults)
+  // Shown at once; the stored setting follows.
+  const [chosen, setChosen] = useState<boolean>()
+  const stored = settings && settings[groupKey[list]] === true
+  const choose = useCallback(
+    (grouped: boolean) => {
+      setChosen(grouped)
+      void createSettingsService(storage).updateModuleSettings('ideas', { [groupKey[list]]: grouped })
+    },
+    [storage, list],
+  )
+  return [chosen ?? stored, choose]
+}
+
+/** The dashboard's numbers, read again whenever the dashboard refreshes its widgets. */
+export function useIdeasInsight(): IdeasInsight | undefined {
+  const service = useIdeasService()
+  const external = useIdeasRevision()
+  return useWidgetValue(() => service.getInsight(), [service, external])
 }

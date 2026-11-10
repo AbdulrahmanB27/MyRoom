@@ -207,7 +207,7 @@ Examples:
 - experimental
 
 #### `collectionId`
-Optional grouping container.
+Optional grouping container — its **folder** (the word the UI uses; see `IdeaCollection` below).
 Useful for project-like clusters such as:
 - Sweet Moment
 - self-management app
@@ -219,21 +219,29 @@ a star icon) — "Pin" belongs to Quotes, where it pins a quote to the board. Th
 
 ## Supporting Entity
 
-### `IdeaCollection`
+### `IdeaCollection` — a folder
 
-This is recommended for V1 if collections are implemented as first-class objects instead of plain labels.
+A first-class record. Since 2026-11-10 the UI calls it a **folder** everywhere it speaks (the owner:
+"I should be able to group my tasks into categories that can be compacted into folders. Similar thing
+for ideas as well."); the record, its collection (`ideas.collections`), `Idea.collectionId` and the
+`collections` route keep their names, so links, the "Opens on" setting and older clients carry on.
 
-Suggested fields:
+Fields:
 
 - `id`
 - `userId`
 - `name`
-- `description`
+- `description` (kept, not shown)
+- `color` — optional, a hex from `FOLDER_COLORS` in schema.ts: the folder's dot beside its name, never
+  text. A new folder takes the first colour no folder wears yet, then the least worn
+  (`nextFolderColor`); one made before colours shows a quiet grey.
 - `createdAt`
 - `updatedAt`
 - `archived`
 
-If collections are too heavy for first implementation, use a lightweight string-based grouping model and upgrade later.
+Folders list by name in any case. Deleting one asks what becomes of its ideas
+(`deleteCollection(id, { withIdeas })`): kept without a folder, or deleted with it — completed and
+archived ones included, which is why the question counts every idea it holds (`countInCollection`).
 
 ## Search Definition
 
@@ -285,8 +293,8 @@ Purpose:
 - sorting and filtering
 - search destination
 
-### 3. Collections
-Grouped browsing by collection or project container.
+### 3. Folders
+Grouped browsing by folder. The tab keeps the old `collections` id and path.
 
 Purpose:
 - cluster ideas by broader initiative
@@ -319,7 +327,7 @@ Suggested view order:
 
 - Inbox
 - All
-- Collections
+- Folders
 - Starred
 - Completed
 - Archived
@@ -332,8 +340,22 @@ the title when there are no chips (category, tags, status) to share a line with.
 icon buttons at the right; the star is lit in the Ideas accent when on. A list keeps its rows on screen
 while it reloads (after a search keystroke or an action), so it never blinks to "Loading".
 
-Any action that takes an idea off the list on screen (activate, archive, restore, reopen, unstar)
-shows a toast with **Undo**.
+Any action that takes an idea off the list on screen (activate, archive, restore, reopen, unstar,
+move to another folder) shows a toast with **Undo**.
+
+Every row but an archived one has a **⋯** menu at its right: **Move to folder** (No folder, each
+folder, and **New folder…**, which names one in place and moves the idea into it), then **Delete…**,
+which asks once with the danger tone, naming the idea ("Delete “Miso brownies”? This can't be
+undone."). Delete is its own action, never archive first. Outside a folder's own list, an idea in a
+folder carries the folder's chip (its dot and name) before its category.
+
+**Group by folder.** Inbox, All and Starred each have a **Group by folder** button (Inbox and
+Starred: beside the count over the list — "3 to sort", "2 starred"; All: at the end of the search
+row), remembered per list in the module's settings (`inboxGroups`, `allGroups`, `starredGroups`; no
+settings field), so the window and the wallpaper agree. Grouped, the list shows each folder as the
+shared `FolderGroup` — dot, name, count; folders by name, **No folder** last — and keeps its own sort
+inside each. Each folder's folded state is remembered per list on this device. A search or filter on
+All opens every folder, so nothing found is folded away.
 
 ### Inbox behavior
 - optimized for quick triage: each row has an **Activate** button and an **Archive** icon button,
@@ -349,9 +371,14 @@ shows a toast with **Undo**.
   state, with no search row
 - status badges for Active, Completed and Archived — Inbox, where every idea starts, gets none
 
-### Collections behavior
-- shows collections as rows with their idea count; a quiet "New collection" row follows them
-- clicking a collection opens its ideas under a "Collections › name" breadcrumb
+### Folders behavior
+- every folder as a `FolderGroup` of its open ideas (count, fold remembered on this device), with
+  open, rename/recolour and delete in its header; **New folder** above them opens the name and colour
+  in place (a half-typed name survives leaving)
+- a folder's own page (`collections/:id`): the shared toolbar back to Folders with Edit and Delete,
+  the folder's dot and name with its open count, its open ideas, and its completed ones a click away
+- on a folder's page the capture bar files into that folder ("Capture an idea into Kitchen") and
+  stays there to show it
 
 ### Starred behavior
 - only starred ideas shown; unstarring one here offers Undo
@@ -361,6 +388,7 @@ shows a toast with **Undo**.
 
 ### Archived behavior
 - hidden from normal search by default unless user includes archived items
+- each row has Restore (with Undo) and Delete (asks first) — no ⋯ menu
 
 ## Core Flows
 
@@ -375,6 +403,11 @@ Optional fields at creation:
 - category
 - tag
 - collection
+
+As built: one line, Enter. `#Folder name` anywhere in it files the idea in that folder and leaves the
+title without it (`splitFolderToken`): only an existing folder's name counts, in any case, the longest
+that fits, after a space and before a space or the end — so `#3` or `C#` stay as typed. The service
+reads it (`captureIdea`), so the hub's quick add and the MCP `capture_idea` do too.
 
 Rules:
 - user should be able to save with minimal input
@@ -391,7 +424,7 @@ User actions:
 - add summary or quick note
 - add details
 - add category and tags
-- assign collection
+- move it to a folder
 - star if important
 - change status
 
@@ -403,7 +436,7 @@ User actions:
 - filter by category
 - filter by tag
 - filter by status
-- group by collection
+- group by folder
 - search by keyword
 
 ### Flow 4: Archive or Complete
@@ -415,6 +448,7 @@ Rules:
 - completed means the idea was meaningfully resolved or realized
 - archived means hidden from active use but preserved
 - archiving from the detail page goes back to the list (the idea has left it) and shows a toast with Undo
+- deleting is a third, separate action: from the row's ⋯ menu or the detail toolbar, asked once
 
 ### Flow 5: Copy Prompt Helper
 Purpose:
@@ -518,6 +552,15 @@ Primary click:
 Optional quick action:
 - open quick add idea panel
 
+### Dashboard insight
+The manifest's `insight` ("Ideas, last twelve weeks") gives simple mode's dashboard three numbers —
+**Inbox to triage**, **Active**, and **This week**'s captures with the change against last week —
+over a bar chart of ideas captured each week for the last twelve weeks, this week picked out and each
+month named under its first week. Every capture counts on the week it was made (Monday first),
+completed and archived ones too. Its `Stat` for the key-number row is **Inbox to triage**, with the
+active count under it. The service counts it all (`getInsight`; `capturedPerWeek` and `weekOf` are
+pure, tested functions).
+
 ### Default room slot
 `file-cabinet`
 
@@ -583,11 +626,13 @@ A full idea detail screen or panel should include:
 
 As built, it reads as a page rather than a stack of form boxes:
 
-- the shared detail toolbar: back to Ideas, Star and Archive (or Restore) — icon-only on a phone so
-  Save stays on screen — the draft notice in flow, and Save as the one primary action
+- the shared detail toolbar: back to Ideas, Star, Archive (or Restore) and Delete (asks once, then
+  back to the list) — icon-only on a phone so Save stays on screen — the draft notice in flow, and
+  Save as the one primary action
 - the title as a large field that grows with the text (never clipped), then the quick note as a quiet,
   borderless line and the details textarea, each under the same small label
-- under a divider, the metadata as ordinary boxed fields: category, collection, tags, and the status as
+- under a divider, the metadata as ordinary boxed fields: category, folder (a picker that opens the
+  folder menu, where **New folder…** makes one and picks it), tags, and the status as
   a segmented control (Inbox / Active / Completed) in the Ideas accent, captioned that it changes right
   away (it doesn't wait for Save)
 - the dates ("Captured … · Updated …") close the panel
@@ -610,9 +655,10 @@ Your idea library will show up here as you start saving thoughts.
 
 A search or filter that finds nothing says so ("No ideas match") and offers "Clear search and filters".
 
-### Collections empty state
+### Folders empty state
 Message direction:
-Group related ideas into collections when you need broader structure.
+No folders yet — folders keep related ideas together (a project, a hobby, a someday); any list can show
+its ideas in them. With a **New folder** button.
 
 ### Starred empty state
 Message direction:
