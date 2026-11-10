@@ -69,7 +69,13 @@ export function TasksStat() {
       accent={ACCENT}
       hint={
         insight &&
-        (insight.overdue > 0 ? <span className="text-danger">{insight.overdue} overdue</span> : `${insight.open} open in all`)
+        (insight.overdue > 0 ? (
+          <span className="text-danger">{insight.overdue} overdue</span>
+        ) : insight.open > 0 ? (
+          `${insight.open} open in all`
+        ) : (
+          'nothing open'
+        ))
       }
     />
   )
