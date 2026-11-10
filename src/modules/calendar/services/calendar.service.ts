@@ -295,6 +295,11 @@ export function createCalendarService(storage: StorageInterface) {
       })
     },
 
+    /** Where the owner's weeks start: what the occurrences of an every-other-week rule count from. */
+    async occurrenceOptions(): Promise<OccurrenceOptions> {
+      return optionsOf(await readSettings())
+    },
+
     /** Every occurrence of the active events overlapping [from, to]. */
     async occurrences(from: string, to: string): Promise<Occurrence[]> {
       const [events, prefs] = await Promise.all([activeEvents(), readSettings()])

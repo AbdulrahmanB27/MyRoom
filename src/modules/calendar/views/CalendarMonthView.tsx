@@ -1,17 +1,19 @@
 import { CalendarPlus, ChevronLeft, ChevronRight } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { useModuleSettings } from '@/core/settings/useModuleSettings'
 import { daysBetween, isDateKey, parseDateKey, todayKey } from '@/core/utils/dates'
 import { Button, IconButton, LoadingState, Panel } from '@/design/components'
+import { DeleteEvent } from '../components/DeleteEvent'
 import { EventRow } from '../components/EventRow'
 import { MonthGrid } from '../components/MonthGrid'
-import { useCalendarService } from '../hooks/useCalendar'
+import { useCalendarService, useDataRevision } from '../hooks/useCalendar'
 import { calendarSettingsDefaults, type CalendarSettings } from '../settings'
 import { dayHeading } from '../utils/format'
 import { isMonthKey, monthGridDays, monthOf, occurrencesByDay, shiftMonth } from '../utils/occurrences'
+import { progressOf } from '../utils/progress'
 import { useCalendarOutletContext } from './CalendarLayout'
 
 /** "Saturday, October 17" — with the year when it isn't this one. */
@@ -48,9 +50,15 @@ export function CalendarMonthView() {
   const from = days[0]
   const to = days[days.length - 1]
 
-  const occurrences = useAsyncValue(() => service.occurrences(from, to), [service, from, to, addedAt], {
-    keepPrevious: true,
-  })
+  const [version, setVersion] = useState(0)
+  const refresh = () => setVersion((v) => v + 1)
+  const revision = useDataRevision()
+  const occurrences = useAsyncValue(
+    () => service.occurrences(from, to),
+    [service, from, to, addedAt, version, revision],
+    { keepPrevious: true },
+  )
+  const now = new Date()
   const byDay = useMemo(() => occurrencesByDay(occurrences ?? [], from, to), [occurrences, from, to])
   const dayEvents = selected ? (byDay.get(selected) ?? []) : []
 
@@ -129,6 +137,16 @@ export function CalendarMonthView() {
                     today={today}
                     base={base}
                     back={pathname}
+                    progress={progressOf(occurrence, now)}
+                    actions={
+                      <DeleteEvent
+                        event={occurrence.event}
+                        date={occurrence.date}
+                        look="row"
+                        onDeleted={refresh}
+                        onUndone={refresh}
+                      />
+                    }
                     plain
                   />
                 ))}

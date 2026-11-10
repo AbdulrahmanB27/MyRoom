@@ -1,6 +1,7 @@
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useWidgetValue } from '@/core/hooks/useWidgetValue'
 import { todayKey } from '@/core/utils/dates'
+import { EventProgress } from '../components/EventProgress'
 import { createCalendarService } from '../services/calendar.service'
 import { countdownLabel } from '../utils/countdown'
 import { dayHeading, formatEventDate, formatTime } from '../utils/format'
@@ -13,10 +14,22 @@ function whenShort(occurrence: Occurrence, today: string): string {
   return !event.allDay && event.startTime && occurrence.date >= today ? `${day} · ${formatTime(event.startTime)}` : day
 }
 
+/** A dot in the event's colour, then its title. */
+function Title({ color, title }: { color: string; title: string }) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+      <span className="truncate text-sm font-medium">{title}</span>
+    </span>
+  )
+}
+
 /**
  * The card that keeps a day in view on the wallpaper: the featured
- * countdown big ("23 days", "Tomorrow", "Today!"), its title and date,
- * then the next few events.
+ * countdown big ("23 days", "Tomorrow", "Today!"), its title and date;
+ * the long event under way with its bar ("Day 12 of 40 · 28 days left") —
+ * under the countdown when it is the same event; then the next few events.
+ * Home and the clear-mode cards draw this same card.
  */
 export function CalendarWidget() {
   const storage = useStorage()
@@ -37,28 +50,37 @@ export function CalendarWidget() {
     )
   }
 
-  const { featured, upcoming } = card
+  const { featured, underWay, upcoming } = card
+  const underFeatured =
+    underWay && featured && underWay.occurrence.event.id === featured.event.id && underWay.occurrence.date === featured.date
   return (
     <span className="block">
       {featured ? (
         <>
           <span className="block text-2xl font-semibold tabular-nums">{countdownLabel(featured)}</span>
-          <span className="mt-0.5 flex items-center gap-1.5">
-            <span
-              aria-hidden
-              className="size-2 shrink-0 rounded-full"
-              style={{ backgroundColor: featured.event.color }}
-            />
-            <span className="truncate text-sm font-medium">{featured.event.title}</span>
+          <span className="mt-0.5 block">
+            <Title color={featured.event.color} title={featured.event.title} />
           </span>
           <span className="block text-xs text-ink-soft">
             {formatEventDate(featured.date, today)}
             {featured.endDate !== featured.date && ` – ${formatEventDate(featured.endDate, today)}`}
           </span>
+          {underFeatured && <EventProgress occurrence={underWay.occurrence} progress={underWay.progress} className="mt-2" />}
         </>
       ) : (
-        <span className="block text-xs text-ink-soft">
-          No countdown yet — turn on “Count down to this” on an event to keep it here.
+        !underWay && (
+          <span className="block text-xs text-ink-soft">
+            No countdown yet — turn on “Count down to this” on an event to keep it here.
+          </span>
+        )
+      )}
+      {underWay && !underFeatured && (
+        <span className={featured ? 'mt-3 block border-t border-line pt-2' : 'block'}>
+          <span className="block text-2xs font-medium text-ink-soft">Under way</span>
+          <span className="mt-0.5 block">
+            <Title color={underWay.occurrence.event.color} title={underWay.occurrence.event.title} />
+          </span>
+          <EventProgress occurrence={underWay.occurrence} progress={underWay.progress} className="mt-1.5" />
         </span>
       )}
       {upcoming.length > 0 ? (
@@ -76,7 +98,7 @@ export function CalendarWidget() {
           ))}
         </span>
       ) : (
-        !featured && <span className="mt-2 block text-xs text-ink-faint">Nothing in the next two weeks.</span>
+        !featured && !underWay && <span className="mt-2 block text-xs text-ink-faint">Nothing in the next two weeks.</span>
       )}
     </span>
   )

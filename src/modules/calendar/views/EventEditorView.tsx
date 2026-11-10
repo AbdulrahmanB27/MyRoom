@@ -1,34 +1,40 @@
-import { Archive, ArchiveRestore, Check, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Check } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { clearDraft } from '@/core/drafts/draftStore'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useDraftedForm } from '@/core/drafts/useDraft'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
-import { todayKey } from '@/core/utils/dates'
+import { isDateKey, todayKey } from '@/core/utils/dates'
 import { formatDate } from '@/core/utils/formatDate'
 import { Button, DetailToolbar, DraftNotice, LoadingState, Panel } from '@/design/components'
 import { useUnsavedEscape } from '@/design/keyboard'
-import { confirmDelete } from '../utils/confirmDelete'
+import { showToast } from '@/design/toasts'
+import { DeleteEvent } from '../components/DeleteEvent'
 import { EventFields } from '../components/EventFields'
-import { backLink, backState, useBackTo, useCalendarService } from '../hooks/useCalendar'
+import { EventProgress } from '../components/EventProgress'
+import { backLink, backState, useBackTo, useCalendarService, useWeekStart } from '../hooks/useCalendar'
 import { eventProblem } from '../services/calendar.service'
-import { countdownFor, countdownLabel } from '../utils/countdown'
+import { countdownLabel } from '../utils/countdown'
 import { eventFormOf, eventInputOf } from '../utils/eventForm'
 import { formatEventDate } from '../utils/format'
+import { occurrencesOf } from '../utils/occurrences'
 
 /**
  * One event, editable. Unsaved edits stay a draft if you leave; it goes
  * back to the view that opened it (the month at that day, Upcoming,
- * Countdowns). Deleting for good is offered once it is archived. The form
- * ends in its own Save, beside when it was added and changed.
+ * Countdowns). A long one under way shows how far through it is. Delete is
+ * always there — for a series, this one or all of them — and Archive
+ * beside it, the gentler way off the calendar. The form ends in its own
+ * Save, beside when it was added and changed.
  */
 export function EventEditorView() {
   const { eventId = '' } = useParams()
   const navigate = useNavigate()
+  const { state } = useLocation()
   const base = useModuleBasePath('calendar')
   const back = useBackTo(base)
   const service = useCalendarService()
+  const weekStartsOn = useWeekStart()
 
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
@@ -36,6 +42,13 @@ export function EventEditorView() {
   const event = useAsyncValue(
     () => service.getEvent(eventId).then((found) => found ?? null),
     [service, eventId, version],
+    { keepPrevious: true },
+  )
+  const today = todayKey()
+  // When it next happens and how far through it is, as saved — a repeating event's next time round.
+  const next = useAsyncValue(
+    () => (event && !event.archived ? service.nextOf(event, today) : Promise.resolve(undefined)),
+    [service, event, today],
     { keepPrevious: true },
   )
   const stored = useMemo(() => (event ? eventFormOf(event) : null), [event])
@@ -73,13 +86,33 @@ export function EventEditorView() {
     )
   }
 
-  const today = todayKey()
-  // What it counts to, as saved — a repeating event's next time round.
-  const next = !event.archived && (event.countdown || event.repeat !== 'none') ? countdownFor(event, today) : undefined
-  const nextLine =
-    next && !next.passed
-      ? `${event.repeat === 'none' ? '' : 'Next: '}${formatEventDate(next.date, today)} · ${countdownLabel(next)} · `
-      : ''
+  const countdown = next?.countdown
+  const shown = (event.countdown || event.repeat !== 'none') && countdown && !countdown.passed
+  const nextLine = shown
+    ? `${event.repeat === 'none' ? '' : 'Next: '}${formatEventDate(countdown.date, today)} · ${countdownLabel(countdown)} · `
+    : ''
+  // "This one": the occurrence the row it was opened from showed, else the next (or the first).
+  const opened = (state as { date?: unknown } | null)?.date
+  const openedDate =
+    isDateKey(opened) && occurrencesOf(event, opened, opened, { weekStartsOn }).some((o) => o.date === opened)
+      ? opened
+      : undefined
+  const thisOne = openedDate ?? (countdown && !countdown.passed ? countdown.date : event.date)
+
+  const archive = async () => {
+    await service.archiveEvent(event.id)
+    refresh()
+    showToast({
+      message: `Archived “${event.title}”`,
+      action: {
+        label: 'Undo',
+        run: async () => {
+          await service.restoreEvent(event.id)
+          refresh()
+        },
+      },
+    })
+  }
 
   return (
     <div className="space-y-6">
@@ -87,29 +120,13 @@ export function EventEditorView() {
         backTo={backLink(base, back)}
         backLabel="Calendar"
         actions={
-          event.archived ? (
-            <>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label="Delete for good"
-                data-tip="Delete for good — can't be undone"
-                onClick={async () => {
-                  if (!(await confirmDelete(event.title))) return
-                  await service.deleteEvent(event.id)
-                  // No record left to come back to: its kept edits go with it.
-                  clearDraft(`calendar.event.${event.id}`)
-                  leave()
-                }}
-              >
-                <Trash2 className="size-4" /> <span className="hidden sm:inline">Delete</span>
-              </Button>
+          <>
+            {event.archived ? (
               <Button
                 size="sm"
                 variant="ghost"
                 aria-label="Restore"
                 data-tip="Back onto the calendar"
-                data-tip-align="end"
                 onClick={async () => {
                   await service.restoreEvent(event.id)
                   refresh()
@@ -117,25 +134,38 @@ export function EventEditorView() {
               >
                 <ArchiveRestore className="size-4" /> <span className="hidden sm:inline">Restore</span>
               </Button>
-            </>
-          ) : (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label="Archive"
-              data-tip="Off the calendar, never deleted — Archived has it if you want it back"
-              data-tip-align="end"
-              onClick={async () => {
-                await service.archiveEvent(event.id)
-                refresh()
-              }}
-            >
-              <Archive className="size-4" /> <span className="hidden sm:inline">Archive</span>
-            </Button>
-          )
+            ) : (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="Archive"
+                data-tip="Off the calendar, never deleted — Archived has it if you want it back"
+                onClick={() => void archive()}
+              >
+                <Archive className="size-4" /> <span className="hidden sm:inline">Archive</span>
+              </Button>
+            )}
+            <DeleteEvent
+              event={event}
+              date={thisOne}
+              look="toolbar"
+              // Back to where it was opened: the occurrence it showed has gone (its Undo is in the toast).
+              onDeleted={leave}
+            />
+          </>
         }
         notice={<DraftNotice show={dirty} restored={restored} onDiscard={discard} />}
       />
+
+      {next?.progress && countdown && (
+        <section aria-label="Under way" className="space-y-1">
+          <p className="text-xs font-medium text-ink-soft">Under way</p>
+          <EventProgress
+            occurrence={{ event, date: countdown.date, endDate: countdown.endDate }}
+            progress={next.progress}
+          />
+        </section>
+      )}
 
       <Panel className="space-y-4">
         <EventFields form={draft} onChange={setDraft} problem={dirty ? problem : undefined} onEnter={() => void save()} />

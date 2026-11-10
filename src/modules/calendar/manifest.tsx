@@ -6,15 +6,15 @@ import { calendarSettings } from './settings'
 import { CALENDAR_EVENTS_COLLECTION, type CalendarEvent } from './schema'
 import { countdownLabel } from './utils/countdown'
 import { formatEventDate, repeatLabel } from './utils/format'
-import { nextOccurrence } from './utils/occurrences'
+import { nextOccurrence, type OccurrenceOptions } from './utils/occurrences'
 import { CalendarModule } from './views/CalendarModule'
 import { CalendarWidget } from './widget/CalendarWidget'
 
 /** A search hit or link end: dated by its next time round (a 1990 birthday says this year's), else its own day. */
-const toItemRef = (event: CalendarEvent) => {
+const toItemRef = (event: CalendarEvent, options: OccurrenceOptions) => {
   const today = todayKey()
-  const date = formatEventDate(nextOccurrence(event, today)?.date ?? event.date, today)
-  const rule = repeatLabel(event)
+  const date = formatEventDate(nextOccurrence(event, today, options)?.date ?? event.date, today)
+  const rule = repeatLabel(event, { ...options, today })
   return {
     id: event.id,
     type: 'event',
@@ -53,11 +53,14 @@ export const calendarManifest: ModuleManifest = {
   settings: calendarSettings,
   capabilities: {
     async search(storage, text) {
-      return (await createCalendarService(storage).searchEvents(text)).map(toItemRef)
+      const service = createCalendarService(storage)
+      const [events, options] = await Promise.all([service.searchEvents(text), service.occurrenceOptions()])
+      return events.map((event) => toItemRef(event, options))
     },
     async resolveItem(storage, _type, id) {
-      const event = await createCalendarService(storage).getEvent(id)
-      return event && !event.archived ? toItemRef(event) : undefined
+      const service = createCalendarService(storage)
+      const [event, options] = await Promise.all([service.getEvent(id), service.occurrenceOptions()])
+      return event && !event.archived ? toItemRef(event, options) : undefined
     },
     quickAdd: {
       placeholder: `An event — "Dentist fri 3pm", "Mum's birthday Nov 3"…`,

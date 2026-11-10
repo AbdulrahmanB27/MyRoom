@@ -7,7 +7,7 @@ import { EmptyState, IconButton, LoadingState } from '@/design/components'
 import { showToast } from '@/design/toasts'
 import { EventRow } from '../components/EventRow'
 import { confirmDelete } from '../utils/confirmDelete'
-import { useCalendarService } from '../hooks/useCalendar'
+import { useCalendarService, useDataRevision, useWeekStart } from '../hooks/useCalendar'
 import { formatEventDate, repeatLabel } from '../utils/format'
 
 /**
@@ -19,7 +19,11 @@ export function CalendarArchivedView() {
   const service = useCalendarService()
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
-  const events = useAsyncValue(() => service.listEvents({ archived: true }), [service, version], { keepPrevious: true })
+  const revision = useDataRevision()
+  const weekStartsOn = useWeekStart()
+  const events = useAsyncValue(() => service.listEvents({ archived: true }), [service, version, revision], {
+    keepPrevious: true,
+  })
   const today = todayKey()
 
   if (events === undefined) return <LoadingState />
@@ -37,7 +41,7 @@ export function CalendarArchivedView() {
   return (
     <div className="space-y-2">
       {events.map((event) => {
-        const rule = repeatLabel(event)
+        const rule = repeatLabel(event, { weekStartsOn, today })
         const first = formatEventDate(event.date, today)
         const when = event.endDate ? `${first} – ${formatEventDate(event.endDate, today)}` : first
         return (
@@ -77,7 +81,7 @@ export function CalendarArchivedView() {
                   label="Delete for good — can't be undone"
                   tipAlign="end"
                   onClick={async () => {
-                    if (!(await confirmDelete(event.title))) return
+                    if (!(await confirmDelete(event.title, { series: event.repeat !== 'none' }))) return
                     await service.deleteEvent(event.id)
                     refresh()
                   }}

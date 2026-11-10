@@ -7,7 +7,7 @@ import { todayKey } from '@/core/utils/dates'
 import { Button, EmptyState, IconButton, LoadingState, Tag } from '@/design/components'
 import { cn } from '@/design/cn'
 import { showToast } from '@/design/toasts'
-import { useCalendarService } from '../hooks/useCalendar'
+import { useCalendarService, useDataRevision, useWeekStart } from '../hooks/useCalendar'
 import { countdownFigure, type Countdown } from '../utils/countdown'
 import { formatEventDate, repeatLabel } from '../utils/format'
 import { useCalendarOutletContext } from './CalendarLayout'
@@ -33,9 +33,13 @@ export function CalendarCountdownsView() {
   const refresh = () => setVersion((v) => v + 1)
 
   const today = todayKey()
-  const overview = useAsyncValue(() => service.getCountdowns(today), [service, today, addedAt, version], {
-    keepPrevious: true,
-  })
+  const revision = useDataRevision()
+  const weekStartsOn = useWeekStart()
+  const overview = useAsyncValue(
+    () => service.getCountdowns(today),
+    [service, today, addedAt, version, revision, weekStartsOn],
+    { keepPrevious: true },
+  )
   const back = `${base}/countdowns`
   const newCountdown = () => navigate(`${base}/new`, { state: { back, countdown: true } })
 
@@ -80,7 +84,7 @@ export function CalendarCountdownsView() {
           const { event } = countdown
           const { figure, caption } = countdownFigure(countdown)
           const pinned = overview.pinnedId === event.id
-          const rule = repeatLabel(event)
+          const rule = repeatLabel(event, { weekStartsOn, today })
           return (
             <li
               key={event.id}
