@@ -574,7 +574,20 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
 - **Keyboard.** A left click on the room gives it the keyboard, the way
   clicking an app does, until you press anywhere else (an icon, another
   window, the taskbar, a right or middle click) or another window comes
-  to the front. Meanwhile keystrokes are replayed the same way
+  to the front. **The desktop coming to the front gives it the keyboard
+  too, no click needed**: minimize your windows, use Show desktop
+  (Win+D), close the last one, and your shortcuts reach the room at once
+  — the log says `desktop in front: keys go to the room (<what was in
+  front>)`. The app hears the foreground move and windows start to
+  minimize (`SetWinEventHook`, `EVENT_SYSTEM_FOREGROUND` and
+  `EVENT_SYSTEM_MINIMIZESTART`) and looks once it has settled: with
+  Explorer's desktop in front the room takes the keys; with no window in
+  front at all the desktop is first handed the foreground (allowed while
+  nothing is in front — keys with nowhere to go reach no hook). A click on
+  the desktop in the second before (an icon, bare desktop with the icons
+  shown, the desktop menu) decides instead — an icon's keys stay
+  Explorer's — and anything else coming to the front (an app, Start, the
+  taskbar) takes the keys as before. Meanwhile keystrokes are replayed the same way
   (`Input.dispatchKeyEvent`, characters from the current layout — Shift,
   Caps Lock, AltGr and dead keys included, a held key arriving as
   auto-repeat), so its fields and shortcuts work. When Explorer's
@@ -702,10 +715,38 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
     with the display having been off) goes straight to the re-attach,
     on the first look: on 2026-10-08 that black came back twice and only
     a new window cured it, while the ladder climbed one step per glance
-    for twenty minutes. Past the first step the ladder also skips ahead
+    for twenty minutes. So does a **BLANK** on any look — every cell it
+    could see black, on a page that plays no video, nothing of ours on
+    screen: since the layers became see-through only a new window has
+    cured one, and the ladder climbed a rung per covered look (black for
+    40 minutes) or, on screen, two more rungs in front of the owner. The
+    ladder is kept for what is only partly black (icons over it, a sliver
+    of the room) or less sure (black over a video whose GPU process
+    went). Past the first step it also skips ahead
     to the step that last cured a black screen in this run. A re-attach
     may come at most once per 30 minutes — unless the one before brought
-    the room back, which lifts the limit. **Covered when it wakes**, a
+    the room back, which lifts the limit (meanwhile the lighter steps get
+    their turn). **No window is on show before its page has painted.**
+    A layer's window is put up hidden and shown once its page says it has
+    drawn its first real frame (`painted` through the `myroomHost`
+    binding, from `src/core/desktop/firstPaint.ts`: the room's artwork
+    decoded, or clear mode's backdrop decided — two animation frames
+    later), or after 15 s whatever it holds (longer than a follower's
+    first request after a wake, which waits 8 s for a PC still asleep
+    before answering from its copy); a reload hides it again until
+    the new page has painted; and the window a re-attach replaces is
+    hidden the moment the re-attach is decided and destroyed once a new
+    window is on show. Meanwhile the desktop's own picture shows. A
+    window shown at once used to go from nothing to the room's loading
+    background (`bg-room-bg`, #1e1710 — the *brown*) while its settings
+    and artwork loaded, and a re-attach left the black on screen for its
+    ~10 s. The log says `<window>: put up and painted (page …); on show
+    after <n> ms` (or `reloaded and painted`, or `…, but no paint after
+    <n> ms; shown anyway`), `hidden until the re-attach replaces it`, and
+    `<n> old wallpaper window(s) taken down`. A window waiting for its
+    first frame is not paused behind a cover until it is on show (`left
+    running behind its cover until its page has painted`): parked at the
+    breakpoint it would never paint. **Covered when it wakes**, a
     layer is looked at through its own window instead of the screen:
     3 s after the machine wakes or the display comes back (unlocked,
     display on), `PrintWindow` (`PW_RENDERFULLCONTENT`) renders the
@@ -800,7 +841,8 @@ locked` / `session unlocked`; the screen check writes `on screen <why>:
 fine (…)`, `BLANK, <n>% #rrggbb = black: …`
 followed by `inside its window: …` (the windows left in the layer's
 window — evidence for what took the picture), `black after standby or a
-dark display: straight to the re-attach` or `skipping ahead to repair
+dark display: straight to the re-attach` (or `wholly black, nothing of
+ours on screen: …`) or `skipping ahead to repair
 <step>/5, …`, `repair <step>/5: …` and `the room is back on screen` (or
 `still blank after every repair` — or `after the re-attach that was
 asked for it` — then `starting the repairs over`), or
@@ -826,7 +868,11 @@ read is moved to `companion.json.unreadable` and a fresh one started
 `MYROOM_DEVTOOLS_PORT=9223` set opens Chrome DevTools for the wallpaper
 pages at `http://127.0.0.1:9223` (and logs input decisions), and
 `MYROOM_DEEP_AFTER_SECS=5` shortens the deep-pause delay (with that
-option on) to watch the whole pause cycle.
+option on) to watch the whole pause cycle, and `MYROOM_FAKE_BLANK_SECS=30`
+makes the first look 30 s after the start read BLANK whatever is on
+screen (`MYROOM_FAKE_BLANK_SECS: this look is made to read BLANK`) — to
+watch a re-attach (hidden, a new window, shown once painted) without
+waiting for a real lost frame.
 
 If the API contract ever changes, change it in BOTH servers and in
 `src/adapters/companion/` (`companionStorage.ts` for records,

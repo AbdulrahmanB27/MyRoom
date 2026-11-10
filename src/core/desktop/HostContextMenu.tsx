@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '@/design/cn'
+import { watchFirstPaint } from './firstPaint'
+import { tellHost } from './host'
 
 /** One of WebView2's editing entries for a text field, as the desktop app hands it over. */
 interface HostItem {
@@ -31,18 +33,12 @@ interface OpenMenu {
   y: number
 }
 
-interface DesktopHostWindow {
+interface MenuHostWindow {
+  /** What the desktop app calls to open a text field's menu (wallpaper.rs, `watch_page`). */
   __myroomMenu?: { open: (serial: number, items: HostItem[], spelling?: Spelling | null) => void }
-  /** The desktop app's binding (wallpaper.rs `HOST_BINDING`); absent anywhere else. */
-  myroomHost?: (payload: string) => void
 }
 
-const host = window as unknown as DesktopHostWindow
-
-/** Answer the desktop app (desktop/src-tauri/src/wallpaper.rs, `page_said`). */
-function tellHost(message: object) {
-  host.myroomHost?.(JSON.stringify(message))
-}
+const host = window as unknown as MenuHostWindow
 
 function usable(item: MenuItem): boolean {
   return item.kind === 'suggestion' || item.kind === 'learn' || (item.kind === 'host' && item.enabled)
@@ -114,6 +110,11 @@ export function HostContextMenu() {
     if (item.kind === 'suggestion') document.execCommand('insertText', false, item.word)
     else if (item.kind === 'learn') tellHost({ myroom: 'learn', word: item.word })
   }
+
+  // This component is the page's one mount of the desktop host (it sits in
+  // RuntimeProvider), so it also reports the page's first real frame: a
+  // wallpaper window waits hidden for it (src/core/desktop/firstPaint.ts).
+  useEffect(() => watchFirstPaint(), [])
 
   // Where it opens: the right-click's own point (the page hears the click
   // before the app asks for the menu).

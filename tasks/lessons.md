@@ -1302,3 +1302,55 @@ choices). The pages ignore a second move while one is writing, and
 A radio-style control whose change writes data uses manual activation,
 and its handler takes one change at a time. Never let keyboard browsing
 commit.
+
+## Black, then brown, on the way back to the desktop: a ladder for a sure thing, windows shown unpainted (2026-11-10)
+
+### Problem
+The owner still saw a black or brown wallpaper now and then on going back
+to the desktop or after sleep, and had to click the wallpaper before its
+shortcut keys worked, even with every window minimized.
+
+### Root Cause
+- A fully black look (BLANK, 100% #000000: nothing of ours on screen) went
+  up the repair ladder a rung per look. Covered, that is one rung per 10
+  minutes: one stayed black 40 minutes; another, on screen after resuming,
+  re-homed and reloaded in front of the owner for 80 s. Since the layers
+  became see-through only a new window has cured such a frame. Only black
+  after standby went straight to the re-attach.
+- The re-attach then left the black window up for its ~10 s, and every
+  new window (and every reload) was shown before its page had painted:
+  the room's loading background, `bg-room-bg` #1e1710, is the brown —
+  seen in headless Edge between the first render and the artwork decoding.
+- The room took the keyboard only from a left click on it; the desktop
+  coming to the front by minimizing or Win+D was never noticed.
+
+### Correct Solution
+- `straight_to_reattach`: a BLANK on any look goes straight to the
+  re-attach; the ladder stays for partly black or uncertain looks. The
+  whole decision is one pure function (`lost_frame_steps`), tested with
+  both log cases.
+- `Reveal`: windows are put up hidden and shown when the page reports
+  `painted` through the `myroomHost` binding (src/core/desktop/firstPaint.ts:
+  artwork decoded or clear mode's backdrop decided, then two frames), or
+  after 15 s — a follower's first request after a wake waits 8 s for a PC
+  still asleep, and until then the room is its brown blank; a reload
+  hides until the new page paints; the window a
+  re-attach replaces is hidden the moment it is decided and destroyed once
+  the new one is on show. A waiting window is not paused, looked at or
+  sent input. The wait starts once the window is placed: on a cold start
+  making it took 10 s, and the first try timed out before its page had a
+  chance. Verified on the built exe with `MYROOM_FAKE_BLANK_SECS`: the old
+  window hidden 18 ms after the decision, the new one painted 232 ms after
+  it was placed (WebView2 draws in a hidden window: "page visible, frames
+  drawn"), shown, the old one destroyed — 1.2 s, the desktop picture
+  showing throughout.
+- `desktop_came_to_front`: `SetWinEventHook` on the foreground and on
+  minimize; with Explorer's desktop (or nothing) in front and no click on
+  the desktop just before, the room takes the keys and logs
+  `desktop in front: keys go to the room`.
+
+### Rule
+When the evidence says one remedy is the only one that has worked, take
+it first instead of letting the lighter ones run their course in front of
+the user. And never show a window before its content has painted: a frame
+of a loading state is a flash the user remembers.
