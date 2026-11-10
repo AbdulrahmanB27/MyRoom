@@ -351,8 +351,10 @@ The Tasks module should have these V1 views.
 > **Cards (2026-10-22).** A task is the list row every module shares:
 > flat (no shadow), the edge darkening under the pointer, the title
 > (up to two lines) with its chips beside it from `sm` up and under it
-> on a phone. Overdue and Critical use the danger colour, never a
-> module's accent. The **Later** / **Today** move button shows on hover
+> on a phone — there the chips (and the description) run the card's
+> width under the row's actions, so a folder group's narrower rows never
+> break a chip (2026-11-10). Overdue and Critical use the danger colour,
+> never a module's accent. The **Later** / **Today** move button shows on hover
 > or focus with a mouse and always on touch. Quick add is one row from
 > `sm` up; on a phone the field and its button (the icon there) keep the
 > first row and, once there are projects, the priority and project menus
@@ -501,7 +503,10 @@ Purpose:
 > in the Tasks accent (typed 'fri', '+3', 'Nov 12' or picked from its
 > month grid; clearable), never the native date input, so it works in the
 > wallpaper layer. The folder is a picker that opens the folder menu,
-> where **New folder…** makes one and picks it.
+> where **New folder…** makes one and picks it. Priority, folder and date
+> sit three across when the page is wide and, as narrow as a room
+> overlay, priority and folder share a line with the date the full width
+> under them — sized by the panel (a container query), not the screen.
 
 Opening a task should show:
 

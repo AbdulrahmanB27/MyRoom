@@ -236,47 +236,52 @@ export function TaskDetailView() {
             fill
           />
         </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <label className="block text-sm">
-            <span className="mb-1 block text-xs font-medium text-ink-soft">Priority</span>
-            <Select
-              value={draft.priority}
-              onChange={(event) => setDraft({ ...draft, priority: Number(event.target.value) as TaskPriority })}
-              aria-label="Priority"
-              className="w-full"
-            >
-              {([1, 2, 3, 4, 5] as TaskPriority[]).map((value) => (
-                <option key={value} value={value}>
-                  {value} · {PRIORITY_LABELS[value]}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <div className="text-sm">
-            <label htmlFor={`${ids}-date`} className="mb-1 block text-xs font-medium text-ink-soft">
-              Date
+        {/* Sized by the room it has, not the screen: three across on a wide page, and in a room overlay
+            priority and folder side by side with the date the full width under them — its "Tue, Nov 10,
+            2026" never clipped to a third. */}
+        <div className="@container">
+          <div className="grid grid-cols-1 gap-4 @md:grid-cols-2 @2xl:grid-cols-3">
+            <label className="block text-sm">
+              <span className="mb-1 block text-xs font-medium text-ink-soft">Priority</span>
+              <Select
+                value={draft.priority}
+                onChange={(event) => setDraft({ ...draft, priority: Number(event.target.value) as TaskPriority })}
+                aria-label="Priority"
+                className="w-full"
+              >
+                {([1, 2, 3, 4, 5] as TaskPriority[]).map((value) => (
+                  <option key={value} value={value}>
+                    {value} · {PRIORITY_LABELS[value]}
+                  </option>
+                ))}
+              </Select>
             </label>
-            <DateField
-              id={`${ids}-date`}
-              value={draft.dueDate}
-              onChange={(dueDate) => setDraft({ ...draft, dueDate })}
-              clearable
-              placeholder="No date"
-              accent="var(--color-tasks)"
-            />
-            <span className="mt-1 block text-xs text-ink-faint">
-              A Later task comes back to Today on this day. Past dates show as overdue.
-            </span>
-          </div>
-          <div className="text-sm">
-            {/* The picker names itself ("Folder: Home"): no label to point at it. */}
-            <span className="mb-1 block text-xs font-medium text-ink-soft">Folder</span>
-            <FolderPicker
-              value={draft.projectId}
-              onChange={(projectId) => setDraft({ ...draft, projectId })}
-              folders={folders}
-              className="w-full"
-            />
+            <div className="text-sm">
+              {/* The picker names itself ("Folder: Home"): no label to point at it. */}
+              <span className="mb-1 block text-xs font-medium text-ink-soft">Folder</span>
+              <FolderPicker
+                value={draft.projectId}
+                onChange={(projectId) => setDraft({ ...draft, projectId })}
+                folders={folders}
+                className="w-full"
+              />
+            </div>
+            <div className="text-sm @md:col-span-2 @2xl:col-span-1">
+              <label htmlFor={`${ids}-date`} className="mb-1 block text-xs font-medium text-ink-soft">
+                Date
+              </label>
+              <DateField
+                id={`${ids}-date`}
+                value={draft.dueDate}
+                onChange={(dueDate) => setDraft({ ...draft, dueDate })}
+                clearable
+                placeholder="No date"
+                accent="var(--color-tasks)"
+              />
+              <span className="mt-1 block text-xs text-ink-faint">
+                A Later task comes back to Today on this day. Past dates show as overdue.
+              </span>
+            </div>
           </div>
         </div>
         <div>
