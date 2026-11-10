@@ -1,6 +1,9 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
-import { createQuotesService } from '../services/quotes.service'
+import { confirmAction } from '@/design/dialogs'
+import { createQuotesService, type QuotesService } from '../services/quotes.service'
+import { toastText } from '../utils/toastText'
+import type { Quote } from '../schema'
 
 export function useQuotesService() {
   const storage = useStorage()
@@ -36,4 +39,22 @@ export function useQuotesRevision() {
   const external = useSyncExternalStore(subscribe, () => changes)
   const refresh = useCallback(() => setVersion((v) => v + 1), [])
   return { revision: `${version}.${external}`, refresh }
+}
+
+/**
+ * Delete, asked once, wherever a quote is — its card, its page, Archived —
+ * naming it by its opening words. True when it is gone (and every list on
+ * screen has reloaded).
+ */
+export async function deleteQuoteAsked(service: QuotesService, quote: Quote): Promise<boolean> {
+  const yes = await confirmAction({
+    title: `Delete ${toastText(quote.text)}?`,
+    message: "This can't be undone.",
+    confirmLabel: 'Delete',
+    tone: 'danger',
+  })
+  if (!yes) return false
+  await service.deleteQuote(quote.id)
+  quotesChanged()
+  return true
 }

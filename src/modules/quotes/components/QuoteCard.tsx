@@ -1,9 +1,9 @@
-import { Heart, Pin } from 'lucide-react'
+import { Heart, Pin, Trash2 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { IconButton, Tag } from '@/design/components'
-import { useQuotesService } from '../hooks/useQuotes'
+import { deleteQuoteAsked, useQuotesService } from '../hooks/useQuotes'
 import type { Quote } from '../schema'
 
 export function QuoteCard({ quote, onChanged, actions, onFavoriteToggled }: {
@@ -89,6 +89,16 @@ export function QuoteCard({ quote, onChanged, actions, onFavoriteToggled }: {
                 }}
               >
                 <Heart className="size-4" fill={quote.favorite ? 'currentColor' : 'none'} />
+              </IconButton>
+              {/* Delete is its own action, never archive first (Archived offers it beside Restore). */}
+              <IconButton
+                size="sm"
+                tone="danger"
+                label="Delete quote"
+                tipAlign="end"
+                onClick={() => void deleteQuoteAsked(service, quote)}
+              >
+                <Trash2 className="size-4" />
               </IconButton>
             </>
           )}
