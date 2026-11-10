@@ -83,9 +83,13 @@ export interface CountdownsOverview {
 
 /** What the dashboard's Calendar panel shows (manifest `insight`). */
 export interface CalendarInsight {
-  /** This week, from its first day by the week-start setting: its days and how many occurrences meet it. */
+  /** This week, from its first day by the week-start setting: its days and how many occurrences start in it. */
   week: { from: string; to: string; count: number }
-  /** Today and the 29 days after it: occurrences on each (a long one on every day it covers). */
+  /**
+   * Today and the 30 days after it: how many occurrences start on each — a
+   * long one once, on its first day, so a month away doesn't make every
+   * day look busy (what's under way is in `underWay`).
+   */
   ahead: { date: string; count: number }[]
   featured?: Countdown
   /** Long events under way now, the fewest days left first. */
@@ -183,8 +187,8 @@ export function cleanEventInput(input: EventInput): EventFields {
 /** How far ahead the card looks for its next few events. */
 const CARD_DAYS = 14
 const CARD_EVENTS = 3
-/** Days the dashboard's strip looks ahead, today included. */
-const INSIGHT_DAYS = 30
+/** Days the dashboard's strip looks ahead, today included: today and 30 more, so every fifth is labelled from today. */
+const INSIGHT_DAYS = 31
 
 /** Long events under way at `now` among these occurrences, the fewest days left first, then the longest. */
 function underWayOf(occurrences: Occurrence[], now: Date): UnderWay[] {
@@ -358,12 +362,10 @@ export function createCalendarService(storage: StorageInterface) {
       const ahead = occurrencesInRange(events, today, last, options)
       const days = Array.from({ length: INSIGHT_DAYS }, (_, index) => addDays(today, index))
       const countdowns = events.filter((event) => event.countdown).map((event) => countdownFor(event, today, options))
+      const thisWeek = occurrencesInRange(events, weekFrom, weekTo, options)
       return {
-        week: { from: weekFrom, to: weekTo, count: occurrencesInRange(events, weekFrom, weekTo, options).length },
-        ahead: days.map((date) => ({
-          date,
-          count: ahead.filter((occurrence) => occurrence.date <= date && occurrence.endDate >= date).length,
-        })),
+        week: { from: weekFrom, to: weekTo, count: thisWeek.filter((occurrence) => occurrence.date >= weekFrom).length },
+        ahead: days.map((date) => ({ date, count: ahead.filter((occurrence) => occurrence.date === date).length })),
         featured: featuredCountdown(countdowns, prefs.cardShows, prefs.pinnedCountdown),
         underWay: underWayOf(ahead, now),
         next: ahead.filter((occurrence) => occurrence.date >= today).sort(compareOccurrences)[0],

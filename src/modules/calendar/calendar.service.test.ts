@@ -279,14 +279,15 @@ describe('the dashboard insight', () => {
     await calendar.createEvent({ title: 'Course', date: '2026-10-01', endDate: '2026-10-14' })
     await calendar.createEvent({ title: 'Gym', date: '2026-10-06', repeat: 'weekly', repeatDays: [2, 4] })
     await calendar.createEvent({ title: 'Lisbon', date: '2026-11-02', countdown: true })
+    await calendar.createEvent({ title: 'Trip', date: '2026-10-12', endDate: '2026-10-14' })
     const insight = await calendar.getInsight(TODAY, new Date(2026, 9, 10, 9))
-    // Mon Oct 5 – Sun Oct 11: the course, and the gym on Tuesday and Thursday.
-    expect(insight.week).toEqual({ from: '2026-10-05', to: '2026-10-11', count: 3 })
-    expect(insight.ahead).toHaveLength(30)
-    // Sat to Thu: the course every day until Wednesday, the gym on Tuesday and Thursday.
-    expect(insight.ahead.slice(0, 6).map((day) => day.count)).toEqual([1, 1, 1, 2, 1, 1])
+    // Mon Oct 5 – Sun Oct 11: the gym on Tuesday and Thursday; the course began the week before.
+    expect(insight.week).toEqual({ from: '2026-10-05', to: '2026-10-11', count: 2 })
+    expect(insight.ahead).toHaveLength(31)
+    // Sat to Thu: the trip once, on Monday, its first day; the gym on Tuesday and Thursday. The course is under way.
+    expect(insight.ahead.slice(0, 6).map((day) => day.count)).toEqual([0, 0, 1, 1, 0, 1])
     expect(insight.featured?.event.title).toBe('Lisbon')
     expect(insight.underWay.map((u) => [u.occurrence.event.title, u.progress.daysLeft])).toEqual([['Course', 4]])
-    expect(insight.next?.event.title).toBe('Gym')
+    expect(insight.next?.event.title).toBe('Trip')
   })
 })

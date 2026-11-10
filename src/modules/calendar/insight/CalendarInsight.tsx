@@ -33,8 +33,8 @@ const whenShort = (occurrence: Occurrence, today: string) =>
 /**
  * The Calendar's panel on simple mode's dashboard: how full this week
  * is and the countdown (or what's next) as two figures, each long event
- * under way with its bar, then the next 30 days as bars of how busy each
- * is, today picked out.
+ * under way with its bar, then the month ahead as bars of what starts on
+ * each day, today picked out.
  */
 export function CalendarInsight() {
   const insight = useCalendarInsight()
@@ -72,7 +72,7 @@ export function CalendarInsight() {
           <StatTile
             label="Next up"
             value={next ? dayHeading(next.date, today) : 'Nothing'}
-            hint={next ? [next.event.title, timeOf(next)].filter(Boolean).join(' · ') : 'in the next 30 days'}
+            hint={next ? [next.event.title, timeOf(next)].filter(Boolean).join(' · ') : 'in the month ahead'}
             icon={CalendarDays}
             accent={accent}
           />
@@ -101,13 +101,14 @@ export function CalendarInsight() {
         </section>
       )}
 
-      <section aria-label="The next 30 days" className="space-y-2">
+      <section aria-label="The month ahead" className="space-y-2">
         <h3 className="flex items-baseline justify-between gap-2 text-xs font-medium text-ink-soft">
-          The next 30 days
+          The month ahead
           <span className="font-normal text-ink-faint">
             {busy === 0 ? 'all free' : `${busy} busy ${busy === 1 ? 'day' : 'days'}`}
           </span>
         </h3>
+        {/* Today first, its label in ink; each value in its tip — one printed over the first bar would spill out of the panel. */}
         <BarChart
           data={ahead.map((day) => ({
             key: day.date,
@@ -115,12 +116,12 @@ export function CalendarInsight() {
             value: day.count,
             name: formatEventDate(day.date, today),
           }))}
-          label="Events each day, the next 30 days"
+          label="Events starting each day, today and the 30 days after"
           accent={accent}
           highlight={today}
           format={events}
-          labels="max"
-          height={72}
+          labels="none"
+          height={56}
         />
       </section>
     </div>
