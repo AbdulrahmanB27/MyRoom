@@ -110,10 +110,11 @@ export function IdeaCard({ idea, onChanged, showStatus = false, folder, folders,
           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 [grid-area:meta]">
             {showStatus && <IdeaStatusBadge idea={idea} />}
             {folder && (
-              <Tag>
+              // A long folder name ends in an ellipsis rather than breaking inside its chip.
+              <Tag className="min-w-0 max-w-full">
                 <FolderMark color={folder.color} small />
                 <span className="sr-only">Folder: </span>
-                {folder.name}
+                <span className="truncate">{folder.name}</span>
               </Tag>
             )}
             {idea.category && <Tag accent="var(--color-ideas)">{idea.category}</Tag>}

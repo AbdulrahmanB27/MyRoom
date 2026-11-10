@@ -52,7 +52,6 @@ export function TasksInsight() {
           label="Tasks done, last 14 days"
           accent={ACCENT}
           highlight={today}
-          format={(value) => `${value} done`}
         />
       </div>
     </div>

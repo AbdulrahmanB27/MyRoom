@@ -27,9 +27,8 @@ export function IdeasInsight() {
         <StatTile label="Inbox to triage" value={insight.inbox} hint="waiting in Inbox" />
         <StatTile label="Active" value={insight.active} hint="being worked on" />
         <StatTile
-          label="This week"
+          label="Captured this week"
           value={now?.count ?? 0}
-          hint="captured"
           delta={{ value: (now?.count ?? 0) - before, period: 'vs last week', goodWhen: 'neither' }}
         />
       </div>
@@ -50,7 +49,6 @@ export function IdeasInsight() {
           label="Ideas captured, last 12 weeks"
           accent={ACCENT}
           highlight={now?.key}
-          format={(value) => ideas(value)}
         />
       </div>
     </div>
