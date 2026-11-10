@@ -1,11 +1,12 @@
 import { inTurn } from '@/core/storage/writeQueue'
-import { dateKey, parseDateKey, todayKey } from '@/core/utils/dates'
+import { addDays, dateKey, parseDateKey, todayKey } from '@/core/utils/dates'
 import { byManualOrder, reorderPlan } from '@/core/utils/manualOrder'
 import { normalizeTags } from '@/core/utils/tags'
 import type { StorageInterface } from '@/core/types'
 import { createTasksRepository } from '../storage/tasks.repository'
-import { TASKS_COLLECTION, type Project, type Task, type TaskPriority, type TaskStatus } from '../schema'
+import { FOLDER_COLORS, TASKS_COLLECTION, type Project, type Task, type TaskPriority, type TaskStatus } from '../schema'
 import type { ListOrder } from '../settings'
+import { splitFolderToken } from '../utils/folderToken'
 
 export type TasksView = 'today' | 'later' | 'all' | 'completed' | 'archived'
 /** The two lists an open task can be on — always exactly one of them. */
@@ -25,10 +26,24 @@ export interface TaskListOptions {
   sort?: TaskSort
 }
 
-export interface ProjectSummary {
-  project: Project
-  openCount: number
-  doneCount: number
+/** One day of the dashboard's bars: its 'YYYY-MM-DD' and the tasks finished that day. */
+export interface DayCount {
+  key: string
+  count: number
+}
+
+/** The dashboard's numbers for Tasks (its insight and its key-number tile). */
+export interface TasksInsight {
+  /** Tasks finished each day, oldest first, today last. */
+  donePerDay: DayCount[]
+  /** Open tasks, on Today and on Later. */
+  open: number
+  /** What Today asks of today, overdue aside: its tasks dated today, and those brought over undated. */
+  dueToday: number
+  /** Open tasks whose date has passed — all of them on Today. */
+  overdue: number
+  /** Days in a row with something finished, up to today (see doneStreak). */
+  streak: number
 }
 
 export interface TasksWidgetOverview {
@@ -57,6 +72,58 @@ export function doneOn(task: Task, today = todayKey()): boolean {
 export function isOverdue(task: Task, today = todayKey()): boolean {
   return Boolean(task.dueDate && task.dueDate < today && task.status !== 'completed')
 }
+
+/** The local day a done task was finished, or undefined (open, or reopened since). */
+function doneDay(task: Task): string | undefined {
+  return task.status === 'completed' && task.completedAt ? dateKey(new Date(task.completedAt)) : undefined
+}
+
+/**
+ * Tasks finished on each of the last `days` days, oldest first and today
+ * last — archived ones too: work done stays done, filed away or not.
+ */
+export function donePerDay(tasks: Task[], days: number, today = todayKey()): DayCount[] {
+  const counts = new Map<string, number>()
+  for (const task of tasks) {
+    const day = doneDay(task)
+    if (day) counts.set(day, (counts.get(day) ?? 0) + 1)
+  }
+  return Array.from({ length: days }, (_, index) => {
+    const key = addDays(today, index - days + 1)
+    return { key, count: counts.get(key) ?? 0 }
+  })
+}
+
+/**
+ * Days in a row, ending today, with at least one task finished. A day not
+ * over yet doesn't break it: with nothing done today so far, the run
+ * counts back from yesterday.
+ */
+export function doneStreak(tasks: Task[], today = todayKey()): number {
+  const days = new Set(tasks.map(doneDay).filter(Boolean))
+  let day = days.has(today) ? today : addDays(today, -1)
+  let streak = 0
+  while (days.has(day)) {
+    streak += 1
+    day = addDays(day, -1)
+  }
+  return streak
+}
+
+/**
+ * The colour a new folder gets: the first of FOLDER_COLORS no folder wears
+ * yet — once all are worn, the least worn — so folders made one after
+ * another tell apart at a glance.
+ */
+export function nextFolderColor(worn: (string | undefined)[]): string {
+  const uses = (color: string) => worn.filter((other) => other?.toLowerCase() === color.toLowerCase()).length
+  let pick: string = FOLDER_COLORS[0].value
+  for (const { value } of FOLDER_COLORS) if (uses(value) < uses(pick)) pick = value
+  return pick
+}
+
+/** Folders by name, as every list of them shows them. */
+const byTitle = (a: Project, b: Project) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
 
 /**
  * The one rule for which list a task is on. Status decides; a date only
@@ -161,6 +228,11 @@ export function createTasksService(storage: StorageInterface) {
     return task
   }
 
+  /** The folders on offer: not archived, by name. */
+  async function listProjects(): Promise<Project[]> {
+    return (await repository.listProjects(false)).sort(byTitle)
+  }
+
   return {
     listTasks,
     getTask: repository.getTask,
@@ -170,7 +242,9 @@ export function createTasksService(storage: StorageInterface) {
      * normal priority. A task for Today is dated today unless a date is
      * given — every way in (quick add, the hub's quick add, `n`, the MCP
      * server) comes through here, so they all agree. Left undone, it reads
-     * as overdue tomorrow and comes first on Today then.
+     * as overdue tomorrow and comes first on Today then. '#Folder name' in
+     * the title files it in that folder (splitFolderToken) — over a folder
+     * picked beside the field, since it was typed last — and leaves the title.
      */
     async captureTask(input: {
       title: string
@@ -179,7 +253,14 @@ export function createTasksService(storage: StorageInterface) {
       dueDate?: string
       when?: TaskWhen
     }): Promise<Task> {
-      const title = input.title.trim()
+      let title = input.title.trim()
+      let projectId = input.projectId
+      if (title.includes('#')) {
+        const folders = (await listProjects()).map((folder) => ({ id: folder.id, name: folder.title }))
+        const token = splitFolderToken(title, folders)
+        title = token.text
+        projectId = token.folderId ?? projectId
+      }
       if (!title) throw new Error('a task needs a title')
       const later = input.when === 'later'
       return repository.createTask({
@@ -188,7 +269,7 @@ export function createTasksService(storage: StorageInterface) {
         status: later ? 'planned' : 'active',
         priority: input.priority ?? 3,
         tags: [],
-        projectId: input.projectId,
+        projectId,
         dueDate: cleanDate(input.dueDate) ?? (later ? undefined : todayKey()),
       })
     },
@@ -258,30 +339,58 @@ export function createTasksService(storage: StorageInterface) {
 
     archiveTask: (id: string) => repository.archiveTask(id, true),
     restoreTask: (id: string) => repository.archiveTask(id, false),
-    /** Permanent. UI must confirm and only offer it on archived tasks. */
+    /** For good, from anywhere — archived or not. The UI asks first, naming the task. */
     deleteTask: (id: string) => repository.deleteTask(id),
 
-    listProjects: repository.listProjects,
+    // Folders. The records are Projects (schema.ts); "folder" is the word the UI uses.
+    listProjects,
     getProject: repository.getProject,
-    async createProject(title: string, description = ''): Promise<Project> {
+    /** A new folder, in the next colour no folder wears yet unless one is given. */
+    async createProject(title: string, color?: string): Promise<Project> {
       const clean = title.trim()
-      if (!clean) throw new Error('a project needs a title')
-      return repository.createProject({ title: clean, description: description.trim(), status: 'active', tags: [] })
+      if (!clean) throw new Error('a folder needs a name')
+      const worn = (await repository.listProjects(false)).map((folder) => folder.color)
+      return repository.createProject({
+        title: clean,
+        description: '',
+        status: 'active',
+        tags: [],
+        color: color ?? nextFolderColor(worn),
+      })
     },
-    updateProject: repository.updateProject,
-    archiveProject: (id: string) => repository.archiveProject(id, true),
+    /** Rename or recolour. */
+    async updateProject(id: string, patch: Partial<Pick<Project, 'title' | 'color'>>): Promise<Project> {
+      const clean = { ...patch }
+      if (clean.title !== undefined) {
+        clean.title = clean.title.trim()
+        if (!clean.title) throw new Error('a folder needs a name')
+      }
+      return repository.updateProject(id, clean)
+    },
+    /** Back onto the folder lists — for a folder an older client archived. */
     restoreProject: (id: string) => repository.archiveProject(id, false),
 
-    async projectSummaries(): Promise<ProjectSummary[]> {
-      const [projects, tasks] = await Promise.all([repository.listProjects(false), repository.listTasks(false)])
-      return projects.map((project) => {
-        const own = tasks.filter((task) => task.projectId === project.id)
-        return {
-          project,
-          openCount: own.filter((task) => task.status !== 'completed').length,
-          doneCount: own.filter((task) => task.status === 'completed').length,
-        }
+    /** Every task a folder holds — open, done and archived: what deleting it keeps or takes. */
+    async countInProject(id: string): Promise<number> {
+      return (await repository.listTasks(true)).filter((task) => task.projectId === id).length
+    },
+
+    /**
+     * A folder, for good. `withTasks`: every task in it goes too, done and
+     * archived ones included; otherwise they stay, without a folder. The
+     * tasks are seen to first, so a delete cut short leaves the folder,
+     * never tasks filed in nothing.
+     */
+    async deleteProject(id: string, { withTasks }: { withTasks: boolean }): Promise<void> {
+      await inTurn(storage, TASKS_COLLECTION, async () => {
+        const own = (await repository.listTasks(true)).filter((task) => task.projectId === id)
+        await Promise.all(
+          own.map((task) =>
+            withTasks ? repository.deleteTask(task.id) : repository.updateTask(task.id, { projectId: undefined }),
+          ),
+        )
       })
+      await repository.deleteProject(id)
     },
 
     /** Distinct tags for filter dropdowns. */
@@ -329,6 +438,26 @@ export function createTasksService(storage: StorageInterface) {
     async todayProgress(): Promise<TodayProgress> {
       const { today, doneToday } = await this.getWidgetOverview()
       return { done: doneToday, total: doneToday + today }
+    },
+
+    /** The dashboard's numbers: done per day over the last `days`, what is open, due and overdue, the streak. */
+    async getInsight({ days = 14 }: { days?: number } = {}): Promise<TasksInsight> {
+      const today = todayKey()
+      const all = await repository.listTasks(true)
+      const insight: TasksInsight = {
+        donePerDay: donePerDay(all, days, today),
+        open: 0,
+        dueToday: 0,
+        overdue: 0,
+        streak: doneStreak(all, today),
+      }
+      for (const task of all) {
+        if (task.archived || task.status === 'completed') continue
+        insight.open += 1
+        if (isOverdue(task, today)) insight.overdue += 1
+        else if (whenOf(task, today) === 'today') insight.dueToday += 1
+      }
+      return insight
     },
   }
 }

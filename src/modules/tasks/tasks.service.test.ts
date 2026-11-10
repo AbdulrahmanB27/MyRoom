@@ -1,8 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
 import { addDays, parseDateKey, todayKey } from '@/core/utils/dates'
-import { TASKS_COLLECTION, type Task, type TaskPriority } from './schema'
-import { createTasksService, isOverdue, whenOf, type TasksService } from './services/tasks.service'
+import { FOLDER_COLORS, TASKS_COLLECTION, type Task, type TaskPriority } from './schema'
+import {
+  createTasksService,
+  donePerDay,
+  doneStreak,
+  isOverdue,
+  nextFolderColor,
+  whenOf,
+  type TasksService,
+} from './services/tasks.service'
+import { splitFolderToken } from './utils/folderToken'
 
 function service() {
   return createTasksService(createMemoryStorage())
@@ -400,22 +409,156 @@ describe('My order', () => {
   })
 })
 
-describe('projects', () => {
-  it('summarizes open and done counts per project', async () => {
+describe('folders', () => {
+  it('names them trimmed, lists them by name, and rejects a blank name', async () => {
     const tasks = service()
-    const project = await tasks.createProject('  Garage  ')
-    expect(project.title).toBe('Garage')
-    const one = await tasks.captureTask({ title: 'one', projectId: project.id })
-    await tasks.captureTask({ title: 'two', projectId: project.id })
-    await tasks.captureTask({ title: 'unrelated' })
-    await tasks.toggleComplete(one.id)
-    const [summary] = await tasks.projectSummaries()
-    expect(summary.openCount).toBe(1)
-    expect(summary.doneCount).toBe(1)
+    expect((await tasks.createProject('  Garage  ')).title).toBe('Garage')
+    await tasks.createProject('admin')
+    await tasks.createProject('Books')
+    expect((await tasks.listProjects()).map((folder) => folder.title)).toEqual(['admin', 'Books', 'Garage'])
+    await expect(tasks.createProject('  ')).rejects.toThrow('needs a name')
+    const [first] = await tasks.listProjects()
+    await expect(tasks.updateProject(first.id, { title: ' ' })).rejects.toThrow('needs a name')
   })
 
-  it('rejects unnamed projects', async () => {
-    await expect(service().createProject('  ')).rejects.toThrow('needs a title')
+  it('gives each new folder a colour no folder wears yet, then the least worn', async () => {
+    const tasks = service()
+    const colours = []
+    for (let i = 0; i < FOLDER_COLORS.length + 1; i += 1) colours.push((await tasks.createProject(`f${i}`)).color)
+    expect(colours.slice(0, -1)).toEqual(FOLDER_COLORS.map((color) => color.value))
+    expect(colours.at(-1)).toBe(FOLDER_COLORS[0].value)
+    expect(nextFolderColor(['#3D6CB4', undefined])).toBe(FOLDER_COLORS[1].value)
+    expect((await tasks.createProject('picked', '#123456')).color).toBe('#123456')
+  })
+
+  it('renames and recolours', async () => {
+    const tasks = service()
+    const folder = await tasks.createProject('Hmoe')
+    const updated = await tasks.updateProject(folder.id, { title: ' Home ', color: FOLDER_COLORS[3].value })
+    expect(updated).toMatchObject({ title: 'Home', color: FOLDER_COLORS[3].value })
+  })
+
+  it('deleting one keeps its tasks without a folder — or takes them all with it', async () => {
+    const tasks = service()
+    const work = await tasks.createProject('Work')
+    const home = await tasks.createProject('Home')
+    const open = await tasks.captureTask({ title: 'open', projectId: work.id })
+    const done = await tasks.captureTask({ title: 'done', projectId: work.id })
+    await tasks.toggleComplete(done.id)
+    const shelved = await tasks.captureTask({ title: 'shelved', projectId: work.id })
+    await tasks.archiveTask(shelved.id)
+    const elsewhere = await tasks.captureTask({ title: 'elsewhere', projectId: home.id })
+    expect(await tasks.countInProject(work.id)).toBe(3)
+
+    await tasks.deleteProject(work.id, { withTasks: false })
+    expect(await tasks.getProject(work.id)).toBeUndefined()
+    for (const id of [open.id, done.id, shelved.id]) expect((await tasks.getTask(id))?.projectId).toBeUndefined()
+    expect((await tasks.getTask(elsewhere.id))?.projectId).toBe(home.id)
+
+    const late = await tasks.captureTask({ title: 'late', projectId: home.id })
+    await tasks.deleteProject(home.id, { withTasks: true })
+    expect(await tasks.getTask(elsewhere.id)).toBeUndefined()
+    expect(await tasks.getTask(late.id)).toBeUndefined()
+    expect(await tasks.getTask(open.id)).toBeDefined()
+  })
+
+  it("files a capture by '#Folder name' and takes the token out of the title", async () => {
+    const tasks = service()
+    const side = await tasks.createProject('Side project')
+    const home = await tasks.createProject('Home')
+    expect(await tasks.captureTask({ title: 'Call the plumber #home' })).toMatchObject({
+      title: 'Call the plumber',
+      projectId: home.id,
+    })
+    expect(await tasks.captureTask({ title: '#Side project sketch the logo' })).toMatchObject({
+      title: 'sketch the logo',
+      projectId: side.id,
+    })
+    // Typed last, the token wins over the folder picked beside the field.
+    expect((await tasks.captureTask({ title: 'Fix the tap #Home', projectId: side.id })).projectId).toBe(home.id)
+    // No such folder: the title stays as typed.
+    expect(await tasks.captureTask({ title: 'Reply to issue #42' })).toMatchObject({ title: 'Reply to issue #42' })
+    expect((await tasks.captureTask({ title: 'Reply to issue #42' })).projectId).toBeUndefined()
+  })
+})
+
+describe('folder tokens', () => {
+  const folders = [
+    { id: 'side', name: 'Side' },
+    { id: 'side-project', name: 'Side project' },
+    { id: 'home', name: 'Home' },
+  ]
+  it('takes the longest folder name that fits, in any case, wherever it stands', () => {
+    expect(splitFolderToken('logo #side project', folders)).toEqual({ text: 'logo', folderId: 'side-project' })
+    expect(splitFolderToken('#SIDE logo', folders)).toEqual({ text: 'logo', folderId: 'side' })
+    expect(splitFolderToken('buy  milk #home  today', folders)).toEqual({ text: 'buy  milk today', folderId: 'home' })
+  })
+
+  it("needs a space or the line's ends around it, and a folder that exists", () => {
+    expect(splitFolderToken('C#home', folders)).toEqual({ text: 'C#home' })
+    expect(splitFolderToken('#homework', folders)).toEqual({ text: '#homework' })
+    expect(splitFolderToken('issue #42 #home', folders)).toEqual({ text: 'issue #42', folderId: 'home' })
+  })
+
+  it('leaves a line that is nothing but the token as it is', () => {
+    expect(splitFolderToken('  #Home ', folders)).toEqual({ text: '#Home' })
+  })
+})
+
+describe('dashboard insight', () => {
+  const at = (key: string, hour = 12) => {
+    const date = parseDateKey(key)
+    date.setHours(hour)
+    return date.toISOString()
+  }
+  const done = (id: string, key: string, extra: Partial<Task> = {}) =>
+    task({ id, status: 'completed', completedAt: at(key), ...extra })
+
+  it('counts tasks finished per local day, oldest first and today last, archived ones too', () => {
+    const today = '2026-11-10'
+    const list = [
+      done('a', today),
+      done('b', today, { archived: true }),
+      done('c', '2026-11-08'),
+      done('d', '2026-10-01'),
+      // Reopened since: no longer done.
+      task({ id: 'e', status: 'active', completedAt: undefined }),
+    ]
+    const days = donePerDay(list, 3, today)
+    expect(days).toEqual([
+      { key: '2026-11-08', count: 1 },
+      { key: '2026-11-09', count: 0 },
+      { key: '2026-11-10', count: 2 },
+    ])
+    expect(donePerDay(list, 14, today)).toHaveLength(14)
+  })
+
+  it("counts the streak back from today — or from yesterday while today has nothing yet", () => {
+    const today = '2026-11-10'
+    expect(doneStreak([done('a', today), done('b', '2026-11-09'), done('c', '2026-11-07')], today)).toBe(2)
+    expect(doneStreak([done('b', '2026-11-09'), done('c', '2026-11-08')], today)).toBe(2)
+    expect(doneStreak([done('c', '2026-11-08')], today)).toBe(0)
+    expect(doneStreak([], today)).toBe(0)
+  })
+
+  it("counts what is open, due today and overdue by the lists' own rules", async () => {
+    const { tasks } = withStorage()
+    const today = todayKey()
+    await tasks.captureTask({ title: 'today' })
+    await undatedToday(tasks, 'brought over undated')
+    await tasks.captureTask({ title: 'next week', when: 'later', dueDate: addDays(today, 7) })
+    await tasks.captureTask({ title: 'arrived from later', when: 'later', dueDate: today })
+    await tasks.captureTask({ title: 'late', dueDate: addDays(today, -2) })
+    await tasks.captureTask({ title: 'waiting', when: 'later' })
+    const finished = await tasks.captureTask({ title: 'finished' })
+    await tasks.toggleComplete(finished.id)
+    const shelved = await tasks.captureTask({ title: 'shelved' })
+    await tasks.archiveTask(shelved.id)
+
+    const insight = await tasks.getInsight()
+    expect(insight).toMatchObject({ open: 6, dueToday: 3, overdue: 1, streak: 1 })
+    expect(insight.donePerDay).toHaveLength(14)
+    expect(insight.donePerDay.at(-1)).toEqual({ key: today, count: 1 })
   })
 })
 

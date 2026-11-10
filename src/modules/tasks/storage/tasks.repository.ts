@@ -18,10 +18,12 @@ export function createTasksRepository(storage: StorageInterface) {
     listProjects: (includeArchived = false) =>
       projects.list({ includeArchived, sortBy: 'createdAt', sortDir: 'asc' }),
     getProject: (id: string) => projects.getById(id),
-    createProject: (input: Pick<Project, 'title' | 'description' | 'status' | 'tags'>) => projects.create(input),
+    createProject: (input: Pick<Project, 'title' | 'description' | 'status' | 'tags'> & Partial<Pick<Project, 'color'>>) =>
+      projects.create(input),
     updateProject: (id: string, patch: Partial<Omit<Project, 'id' | 'userId' | 'createdAt'>>) =>
       projects.update(id, patch),
     archiveProject: (id: string, archived = true) => projects.archive(id, archived),
+    deleteProject: (id: string) => projects.delete(id),
   }
 }
 
