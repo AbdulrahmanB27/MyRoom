@@ -25,6 +25,7 @@ export function createHabitsRepository(storage: StorageInterface) {
     archiveHabit: (id: string, archived = true) => habits.archive(id, archived),
     deleteHabit: (id: string) => habits.delete(id),
 
+    listEntries: () => entries.list(),
     listEntriesByDate: async (date: string) => entries.list({ filter: { date } }),
     listEntriesInRange: async (from: string, to: string) =>
       (await entries.list()).filter((entry) => entry.date >= from && entry.date <= to),
