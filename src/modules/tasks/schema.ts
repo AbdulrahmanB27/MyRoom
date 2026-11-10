@@ -40,12 +40,34 @@ export interface Task extends BaseEntity {
   orderIndex?: number
 }
 
+/**
+ * A folder of tasks. "Folder" is the word the UI uses; the record, its
+ * collection and `Task.projectId` keep the old name, so links, routes and
+ * settings stay as they were. `status` is legacy — folders don't finish:
+ * kept on the record, never shown. An archived one (only older clients
+ * archived folders) is off the folder lists, and its tasks read as having
+ * no folder until it is restored.
+ */
 export interface Project extends BaseEntity {
   title: string
   description: string
   status: 'active' | 'completed'
   tags: string[]
+  /** Hex from FOLDER_COLORS: the folder's dot. Absent on folders made before colours (2026-11-10). */
+  color?: string
 }
+
+/** A folder's colours: the dot beside its name, never text. The names label the swatches. */
+export const FOLDER_COLORS = [
+  { value: '#3d6cb4', name: 'Blue' },
+  { value: '#41845a', name: 'Green' },
+  { value: '#a8770e', name: 'Amber' },
+  { value: '#7a58b8', name: 'Violet' },
+  { value: '#bb5c52', name: 'Brick' },
+  { value: '#4f8f8b', name: 'Teal' },
+  { value: '#ae4976', name: 'Berry' },
+  { value: '#8a6d4f', name: 'Walnut' },
+] as const
 
 export const TASKS_COLLECTION = 'tasks.tasks'
 export const PROJECTS_COLLECTION = 'tasks.projects'

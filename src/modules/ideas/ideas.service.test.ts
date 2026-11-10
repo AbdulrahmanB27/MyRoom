@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
+import { parseDateKey } from '@/core/utils/dates'
 import { normalizeTags } from '@/core/utils/tags'
-import { createIdeasService } from './services/ideas.service'
+import { FOLDER_COLORS, type Idea } from './schema'
+import { capturedPerWeek, createIdeasService, nextFolderColor, weekOf } from './services/ideas.service'
 
 function service() {
   return createIdeasService(createMemoryStorage())
@@ -126,19 +128,140 @@ describe('views and filtering', () => {
   })
 })
 
-describe('collections', () => {
-  it('creates collections and counts their ideas', async () => {
+describe('folders', () => {
+  it('creates folders, files ideas in them, and lists them by name in any case', async () => {
     const ideas = service()
-    const collection = await ideas.createCollection('  Sweet Moment  ')
-    expect(collection.name).toBe('Sweet Moment')
+    const folder = await ideas.createCollection('  Sweet Moment  ')
+    expect(folder.name).toBe('Sweet Moment')
+    await ideas.createCollection('apps')
     const idea = await ideas.captureIdea({ text: 'belongs somewhere' })
-    await ideas.updateIdea(idea.id, { collectionId: collection.id })
-    expect(await ideas.collectionCounts()).toEqual({ [collection.id]: 1 })
-    expect((await ideas.listIdeas({ view: 'all', collectionId: collection.id }))).toHaveLength(1)
+    await ideas.updateIdea(idea.id, { collectionId: folder.id })
+    expect(await ideas.listIdeas({ view: 'all', collectionId: folder.id })).toHaveLength(1)
+    expect((await ideas.listCollections()).map((one) => one.name)).toEqual(['apps', 'Sweet Moment'])
   })
 
-  it('rejects unnamed collections', async () => {
-    await expect(service().createCollection('  ')).rejects.toThrow('needs a name')
+  it('rejects a blank name, on making one and on renaming', async () => {
+    const ideas = service()
+    await expect(ideas.createCollection('  ')).rejects.toThrow('needs a name')
+    const folder = await ideas.createCollection('Writing')
+    await expect(ideas.updateCollection(folder.id, { name: ' ' })).rejects.toThrow('needs a name')
+  })
+
+  it('gives each new folder a colour no folder wears yet, then the least worn; renames and recolours', async () => {
+    const ideas = service()
+    const colours = []
+    for (let i = 0; i < FOLDER_COLORS.length + 1; i += 1) colours.push((await ideas.createCollection(`f${i}`)).color)
+    expect(colours.slice(0, -1)).toEqual(FOLDER_COLORS.map((color) => color.value))
+    expect(colours.at(-1)).toBe(FOLDER_COLORS[0].value)
+    expect(nextFolderColor([FOLDER_COLORS[0].value.toUpperCase()])).toBe(FOLDER_COLORS[1].value)
+    const [first] = await ideas.listCollections()
+    expect(await ideas.updateCollection(first.id, { name: ' Recipes ', color: '#123456' })).toMatchObject({
+      name: 'Recipes',
+      color: '#123456',
+    })
+  })
+
+  it('deleting one keeps its ideas without a folder — or takes them all with it', async () => {
+    const ideas = service()
+    const writing = await ideas.createCollection('Writing')
+    const kitchen = await ideas.createCollection('Kitchen')
+    const open = await ideas.captureIdea({ text: 'open', collectionId: writing.id })
+    const done = await ideas.captureIdea({ text: 'done', collectionId: writing.id })
+    await ideas.setStatus(done.id, 'completed')
+    const shelved = await ideas.captureIdea({ text: 'shelved', collectionId: writing.id })
+    await ideas.archiveIdea(shelved.id)
+    const elsewhere = await ideas.captureIdea({ text: 'elsewhere', collectionId: kitchen.id })
+    expect(await ideas.countInCollection(writing.id)).toBe(3)
+
+    await ideas.deleteCollection(writing.id, { withIdeas: false })
+    expect(await ideas.getCollection(writing.id)).toBeUndefined()
+    for (const id of [open.id, done.id, shelved.id]) expect((await ideas.getIdea(id))?.collectionId).toBeUndefined()
+    expect((await ideas.getIdea(elsewhere.id))?.collectionId).toBe(kitchen.id)
+
+    await ideas.deleteCollection(kitchen.id, { withIdeas: true })
+    expect(await ideas.getIdea(elsewhere.id)).toBeUndefined()
+    expect(await ideas.getIdea(open.id)).toBeDefined()
+  })
+
+  it("files a capture by '#Folder name' and takes the token out of the title", async () => {
+    const ideas = service()
+    const kitchen = await ideas.createCollection('Kitchen experiments')
+    expect(await ideas.captureIdea({ text: 'Miso brownies #kitchen experiments' })).toMatchObject({
+      title: 'Miso brownies',
+      collectionId: kitchen.id,
+    })
+    const plain = await ideas.captureIdea({ text: 'Ticket #12 idea' })
+    expect(plain.title).toBe('Ticket #12 idea')
+    expect(plain.collectionId).toBeUndefined()
+  })
+
+  it('deletes any idea for good, archived or not', async () => {
+    const ideas = service()
+    const idea = await ideas.captureIdea({ text: 'gone' })
+    await ideas.deleteIdea(idea.id)
+    expect(await ideas.getIdea(idea.id)).toBeUndefined()
+  })
+})
+
+describe('dashboard insight', () => {
+  const at = (key: string, hour = 12) => {
+    const date = parseDateKey(key)
+    date.setHours(hour)
+    return date.toISOString()
+  }
+  const captured = (id: string, key: string, extra: Partial<Idea> = {}): Idea => ({
+    id,
+    userId: 'u',
+    createdAt: at(key),
+    updatedAt: at(key),
+    archived: false,
+    title: id,
+    quickNote: '',
+    details: '',
+    category: '',
+    tags: [],
+    status: 'inbox',
+    pinned: false,
+    ...extra,
+  })
+
+  it('weeks start on Monday (or Sunday when asked)', () => {
+    // 2026-11-10 is a Tuesday.
+    expect(weekOf('2026-11-10')).toBe('2026-11-09')
+    expect(weekOf('2026-11-09')).toBe('2026-11-09')
+    expect(weekOf('2026-11-15')).toBe('2026-11-09')
+    expect(weekOf('2026-11-10', 0)).toBe('2026-11-08')
+  })
+
+  it('counts captures per week, oldest first and this week last, completed and archived ones too', () => {
+    const today = '2026-11-10'
+    const list = [
+      captured('a', '2026-11-10'),
+      captured('b', '2026-11-09', { status: 'completed' }),
+      captured('c', '2026-11-08', { archived: true }),
+      captured('d', '2026-10-26'),
+      captured('e', '2025-01-01'),
+    ]
+    expect(capturedPerWeek(list, 3, today)).toEqual([
+      { key: '2026-10-26', count: 1 },
+      { key: '2026-11-02', count: 1 },
+      { key: '2026-11-09', count: 2 },
+    ])
+    expect(capturedPerWeek(list, 12, today)).toHaveLength(12)
+  })
+
+  it('counts the inbox to sort and the active ideas, leaving archived ones out', async () => {
+    const ideas = service()
+    await ideas.captureIdea({ text: 'one' })
+    await ideas.captureIdea({ text: 'two' })
+    const active = await ideas.captureIdea({ text: 'three' })
+    await ideas.setStatus(active.id, 'active')
+    const shelved = await ideas.captureIdea({ text: 'four' })
+    await ideas.archiveIdea(shelved.id)
+    const insight = await ideas.getInsight()
+    expect(insight).toMatchObject({ inbox: 2, active: 1 })
+    expect(insight.perWeek).toHaveLength(12)
+    expect(insight.perWeek.at(-1)?.count).toBe(4)
   })
 })
 

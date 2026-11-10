@@ -1,183 +1,284 @@
-import { Archive, Check, FolderKanban, Plus, RotateCcw } from 'lucide-react'
+import { ArchiveRestore, ArrowUpRight, FolderPlus, Folders, Pencil, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { hasDraft } from '@/core/drafts/draftStore'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
-import { useDraftState } from '@/core/drafts/useDraft'
-import { Button, DetailToolbar, EmptyState, Input, LoadingState, SectionHeader, Tag } from '@/design/components'
+import { Button, DetailToolbar, EmptyState, FolderGroup, IconButton, LoadingState } from '@/design/components'
+import { useDeleteFolder } from '../components/DeleteFolder'
+import { FolderEditor } from '../components/FolderEditor'
+import { FolderMark } from '../components/FolderMenu'
+import { folderColor } from '../components/menu'
 import { TaskList } from '../components/TaskList'
-import { showToast } from '@/design/toasts'
-import { touchTasks, useCapturedAt, useTasksList, useTasksRevision, useTasksService } from '../hooks/useTasks'
+import { touchTasks, useFolders, useTasksList, useTasksRevision, useTasksService } from '../hooks/useTasks'
+import { nextFolderColor } from '../services/tasks.service'
+import type { Project } from '../schema'
 
-function ProjectsIndex() {
+const NEW_FOLDER_DRAFT = 'tasks.new-folder'
+
+/** The Folders tab: every folder as a group of its open tasks, with its name, colour and delete at hand. */
+function FoldersIndex() {
   const service = useTasksService()
   const base = useModuleBasePath('tasks')
-  const [title, setTitle, clearTitle] = useDraftState('tasks.new-project', '')
-  const [version, setVersion] = useState(0)
-  const capturedAt = useCapturedAt()
-  const touched = useTasksRevision()
-  // Re-read in place: a new project must not blink the others out.
-  const summaries = useAsyncValue(() => service.projectSummaries(), [service, version, capturedAt, touched], {
-    keepPrevious: true,
-  })
+  const navigate = useNavigate()
+  const folders = useFolders()
+  const { tasks, refresh } = useTasksList({ view: 'all', sort: 'priority' })
+  // A name half-typed last time opens the field again.
+  const [creating, setCreating] = useState(() => hasDraft(NEW_FOLDER_DRAFT))
+  const [editing, setEditing] = useState<string | null>(null)
+  const [askDelete, deleteDialog] = useDeleteFolder(refresh)
 
-  async function create() {
-    if (!title.trim()) return
-    clearTitle()
-    await service.createProject(title).catch((error: unknown) => {
-      setTitle((current) => (current.trim() ? current : title))
-      throw error
-    })
-    setVersion((v) => v + 1)
-  }
+  if (folders === undefined || tasks === undefined) return <LoadingState />
 
+  const newFolder = (
+    <Button size="sm" onClick={() => setCreating(true)} aria-expanded={creating}>
+      <FolderPlus className="size-4" /> New folder
+    </Button>
+  )
   return (
     <div className="space-y-4">
-      <form
-        className="flex items-center gap-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          void create()
-        }}
-      >
-        <Input
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-          placeholder="New project name"
-          aria-label="New project name"
-        />
-        <Button type="submit" disabled={!title.trim()} className="shrink-0">
-          <Plus className="size-4" /> Create
-        </Button>
-      </form>
-      {summaries !== undefined && summaries.length === 0 ? (
-        <EmptyState
-          icon={FolderKanban}
-          accent="var(--color-tasks)"
-          title="No projects yet"
-          description="Projects group related tasks without turning this into project management."
-        />
-      ) : (
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {(summaries ?? []).map(({ project, openCount, doneCount }) => (
-            <Link
-              key={project.id}
-              to={`${base}/projects/${project.id}`}
-              // The list row every module shares: flat, the edge darkening under the pointer.
-              className="flex items-center gap-3 rounded-panel border border-line bg-surface px-4 py-3 transition-colors duration-150 hover:border-line-strong"
-            >
-              <FolderKanban className="size-4 shrink-0" style={{ color: 'var(--color-tasks)' }} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{project.title}</span>
-                <span className="block text-xs text-ink-faint">
-                  {openCount} open · {doneCount} done
-                </span>
-              </span>
-              {project.status === 'completed' && <Tag accent="var(--color-success)">Completed</Tag>}
-            </Link>
-          ))}
+      {folders.length > 0 && (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm text-ink-soft">
+            {folders.length} {folders.length === 1 ? 'folder' : 'folders'}
+          </p>
+          {!creating && newFolder}
         </div>
       )}
+      {creating && (
+        <FolderEditor
+          draftKey={NEW_FOLDER_DRAFT}
+          color={nextFolderColor(folders.map((folder) => folder.color))}
+          submitLabel="Create"
+          onSubmit={async (name, color) => {
+            await service.createProject(name, color)
+            touchTasks()
+            setCreating(false)
+          }}
+          onCancel={() => setCreating(false)}
+        />
+      )}
+      {folders.length === 0 && !creating ? (
+        <EmptyState
+          icon={Folders}
+          accent="var(--color-tasks)"
+          title="No folders yet"
+          description="Folders keep related tasks together — work, home, a trip. Any list can show its tasks in them."
+          action={newFolder}
+        />
+      ) : (
+        <div className="space-y-2">
+          {folders.map((folder) => {
+            const own = tasks.filter((task) => task.projectId === folder.id)
+            if (editing === folder.id) {
+              return (
+                <FolderEditor
+                  key={folder.id}
+                  draftKey={`tasks.folder-name.${folder.id}`}
+                  name={folder.title}
+                  color={folder.color}
+                  submitLabel="Save"
+                  onSubmit={async (title, color) => {
+                    await service.updateProject(folder.id, { title, color })
+                    touchTasks()
+                    setEditing(null)
+                  }}
+                  onCancel={() => setEditing(null)}
+                />
+              )
+            }
+            return (
+              <FolderGroup
+                key={folder.id}
+                name={folder.title}
+                color={folderColor(folder.color)}
+                count={own.length}
+                storageKey={`tasks.folder.folders.${folder.id}`}
+                actions={
+                  <>
+                    <IconButton
+                      size="sm"
+                      label="Open the folder — its done tasks too"
+                      aria-label={`Open ${folder.title}`}
+                      onClick={() => navigate(`${base}/projects/${folder.id}`)}
+                    >
+                      <ArrowUpRight className="size-4" />
+                    </IconButton>
+                    <IconButton
+                      size="sm"
+                      label="Rename or recolour"
+                      aria-label={`Rename or recolour ${folder.title}`}
+                      onClick={() => setEditing(folder.id)}
+                    >
+                      <Pencil className="size-4" />
+                    </IconButton>
+                    <IconButton
+                      size="sm"
+                      tone="danger"
+                      label="Delete the folder — asks about its tasks"
+                      aria-label={`Delete ${folder.title}`}
+                      tipAlign="end"
+                      onClick={() => void askDelete({ id: folder.id, name: folder.title })}
+                    >
+                      <Trash2 className="size-4" />
+                    </IconButton>
+                  </>
+                }
+              >
+                <div className="pt-1 pb-3">
+                  {own.length > 0 ? (
+                    <TaskList
+                      tasks={own}
+                      onChanged={refresh}
+                      showLater
+                      inFolder
+                      emptyTitle=""
+                      emptyDescription=""
+                    />
+                  ) : (
+                    <p className="px-2 py-1 text-sm text-ink-faint">Nothing open in here.</p>
+                  )}
+                </div>
+              </FolderGroup>
+            )
+          })}
+        </div>
+      )}
+      {deleteDialog}
     </div>
   )
 }
 
-function ProjectDetail({ projectId }: { projectId: string }) {
+/** One folder's page: its open tasks, its done ones a click away, and the folder itself to rename or delete. */
+function FolderPage({ projectId }: { projectId: string }) {
   const service = useTasksService()
   const base = useModuleBasePath('tasks')
   const navigate = useNavigate()
-  const [version, setVersion] = useState(0)
-  const refreshProject = () => setVersion((v) => v + 1)
-  // In place: marking it completed must not blink the page to Loading.
-  const project = useAsyncValue(() => service.getProject(projectId), [service, projectId, version], {
+  const touched = useTasksRevision()
+  // In place: a rename must not blink the page to Loading.
+  const folder = useAsyncValue(() => service.getProject(projectId).then((found) => found ?? null), [service, projectId, touched], {
     keepPrevious: true,
   })
   const open = useTasksList({ view: 'all', projectId, sort: 'priority' })
   const done = useTasksList({ view: 'completed', projectId, sort: 'updated' })
   const [showDone, setShowDone] = useState(false)
+  const [editing, setEditing] = useState(() => hasDraft(`tasks.folder-name.${projectId}`))
+  const [askDelete, deleteDialog] = useDeleteFolder(() => navigate(`${base}/projects`))
 
-  if (project === undefined) return <LoadingState />
-  if (!project) {
+  if (folder === undefined) return <LoadingState />
+  if (folder === null) {
     return (
       <div className="space-y-4 py-10 text-center text-sm text-ink-soft">
-        <p>This project doesn't exist (anymore).</p>
+        <p>This folder doesn't exist (anymore).</p>
         <Link to={`${base}/projects`} className="underline underline-offset-4">
-          All projects
+          All folders
         </Link>
       </div>
     )
   }
 
+  const count = open.tasks?.length ?? 0
   return (
     <div className="space-y-4">
       <DetailToolbar
         backTo={`${base}/projects`}
-        backLabel="Projects"
+        backLabel="Folders"
         actions={
           <>
+            {folder.archived && (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="Restore"
+                data-tip="Back onto the folder lists"
+                data-tip-align="end"
+                onClick={async () => {
+                  await service.restoreProject(folder.id)
+                  touchTasks()
+                }}
+              >
+                <ArchiveRestore className="size-4" /> <span className="hidden sm:inline">Restore</span>
+              </Button>
+            )}
             <Button
               size="sm"
               variant="ghost"
-              aria-label={project.status === 'completed' ? 'Reactivate' : 'Mark completed'}
-              data-tip={project.status === 'completed' ? 'Back to an active project' : 'Done with this project'}
-              data-tip-align="end"
-              onClick={async () => {
-                await service.updateProject(project.id, {
-                  status: project.status === 'completed' ? 'active' : 'completed',
-                })
-                refreshProject()
-              }}
+              aria-label="Rename or recolour"
+              data-tip="Rename or recolour"
+              aria-expanded={editing}
+              onClick={() => setEditing(true)}
             >
-              {project.status === 'completed' ? <RotateCcw className="size-4" /> : <Check className="size-4" />}
-              <span className="hidden sm:inline">{project.status === 'completed' ? 'Reactivate' : 'Mark completed'}</span>
+              <Pencil className="size-4" /> <span className="hidden sm:inline">Edit</span>
             </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label="Archive"
-              data-tip="Off the project list, never deleted"
-              data-tip-align="end"
-              onClick={async () => {
-                await service.archiveProject(project.id)
-                // Off the list it came from, so back there — with the way back.
-                navigate(`${base}/projects`)
-                showToast({
-                  message: `Archived “${project.title}”`,
-                  action: { label: 'Undo', run: () => service.restoreProject(project.id).then(touchTasks) },
-                })
-              }}
+            <IconButton
+              tone="danger"
+              label="Delete the folder — asks about its tasks"
+              aria-label="Delete folder"
+              tipAlign="end"
+              onClick={() => void askDelete({ id: folder.id, name: folder.title })}
             >
-              <Archive className="size-4" /> <span className="hidden sm:inline">Archive</span>
-            </Button>
+              <Trash2 className="size-4" />
+            </IconButton>
           </>
         }
       />
-      <SectionHeader
-        title={project.title}
-        description={project.status === 'completed' ? 'Completed project' : `${open.tasks?.length ?? 0} open tasks`}
-      />
+      {editing ? (
+        <FolderEditor
+          draftKey={`tasks.folder-name.${folder.id}`}
+          name={folder.title}
+          color={folder.color}
+          submitLabel="Save"
+          onSubmit={async (title, color) => {
+            await service.updateProject(folder.id, { title, color })
+            touchTasks()
+            setEditing(false)
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      ) : (
+        <FolderHeading folder={folder} count={count} />
+      )}
       <TaskList
         tasks={open.tasks}
         onChanged={open.refresh}
         showLater
+        inFolder
         emptyTitle="Nothing open here"
-        emptyDescription="Assign tasks to this project from their detail view, or add one above with the project selected."
+        emptyDescription="Add a task above — it lands in this folder — or move one here from its ⋯ menu."
       />
       {(done.tasks?.length ?? 0) > 0 && (
         <div className="space-y-3">
-          <Button size="sm" variant="ghost" onClick={() => setShowDone((v) => !v)}>
-            {showDone ? 'Hide completed' : `Completed (${done.tasks!.length})`}
+          <Button size="sm" variant="ghost" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}>
+            {showDone ? 'Hide done' : `Done (${done.tasks!.length})`}
           </Button>
           {showDone && (
-            <TaskList tasks={done.tasks} onChanged={done.refresh} emptyTitle="" emptyDescription="" />
+            <TaskList tasks={done.tasks} onChanged={done.refresh} inFolder emptyTitle="" emptyDescription="" />
           )}
         </div>
       )}
+      {deleteDialog}
     </div>
   )
 }
 
+/** The folder's name with its colour, and what it holds. */
+function FolderHeading({ folder, count }: { folder: Project; count: number }) {
+  return (
+    <div className="min-w-0">
+      <h2 className="flex min-w-0 items-center gap-2 text-base font-semibold">
+        <FolderMark color={folder.color} />
+        <span className="min-w-0 truncate">{folder.title}</span>
+      </h2>
+      <p className="mt-0.5 text-xs text-ink-soft">
+        {folder.archived ? 'Archived — its tasks show without a folder until you restore it' : `${count} open`}
+      </p>
+    </div>
+  )
+}
+
+/** Folders keep the old 'projects' route, so links and the "Opens on" setting keep working. */
 export function TasksProjectsView() {
   const { projectId } = useParams()
-  return projectId ? <ProjectDetail projectId={projectId} /> : <ProjectsIndex />
+  // Keyed, so another folder never shows the last one's tasks while its own load.
+  return projectId ? <FolderPage key={projectId} projectId={projectId} /> : <FoldersIndex />
 }

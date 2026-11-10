@@ -1,33 +1,42 @@
 import { Check, Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { useLocation } from 'react-router-dom'
-import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useDraftState } from '@/core/drafts/useDraft'
 import { Button, Input, Select } from '@/design/components'
 import { cn } from '@/design/cn'
 import { comboAria, useShortcut } from '@/design/keyboard'
-import { useTasksRevision, useTasksService } from '../hooks/useTasks'
+import { useFolders, useTasksService } from '../hooks/useTasks'
 import { PRIORITY_LABELS, type TaskPriority } from '../schema'
 import type { TaskWhen } from '../services/tasks.service'
+import { FolderPicker } from './FolderPicker'
 
 const listNames: Record<TaskWhen, string> = { today: 'Today', later: 'Later' }
 
-/** Add a task in seconds: title, optional priority and project. Lands on `when`; nothing navigates. */
-export function QuickAddTask({ when, onCaptured }: { when: TaskWhen; onCaptured: () => void }) {
+/**
+ * Add a task in seconds: title, optional priority and folder ('#Folder name' in the title works too). Lands
+ * on `when`, in `folderId` when on a folder's page; nothing navigates.
+ */
+export function QuickAddTask({ when, folderId, onCaptured }: {
+  when: TaskWhen
+  folderId?: string
+  onCaptured: () => void
+}) {
   const service = useTasksService()
   // Typed and not added yet: kept if you leave.
   const [title, setTitle, clearTitle] = useDraftState('tasks.quick-add', '')
   const [priority, setPriority] = useState<TaskPriority>(3)
-  const [projectId, setProjectId] = useState('')
+  const [projectId, setProjectId] = useState(folderId ?? '')
+  // A folder's page picks its folder; leaving it goes back to none.
+  const [shownFolder, setShownFolder] = useState(folderId)
+  if (shownFolder !== folderId) {
+    setShownFolder(folderId)
+    setProjectId(folderId ?? '')
+  }
   const [addedTo, setAddedTo] = useState<TaskWhen | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   useShortcut('n', () => inputRef.current?.focus(), { label: 'New task', scope: 'view' })
-  // Re-read on every route change, so a project created on the Projects tab is offered at once (and one
-  // brought back by an Undo).
-  const { pathname } = useLocation()
-  const touched = useTasksRevision()
-  const projects = useAsyncValue(() => service.listProjects(), [service, pathname, touched]) ?? []
+  // Re-read on every change of the folders (touchTasks), so one made anywhere is offered at once.
+  const folders = (useFolders() ?? []).map((folder) => ({ id: folder.id, name: folder.title, color: folder.color }))
 
   async function capture() {
     if (!title.trim()) return
@@ -45,9 +54,9 @@ export function QuickAddTask({ when, onCaptured }: { when: TaskWhen; onCaptured:
   }
 
   // One row from sm up. On a phone the field and its button keep the first row (the button is its icon there;
-  // Enter adds too) and, when there are projects, the two menus share a second row — three menus beside the
+  // Enter adds too) and, when there are folders, the two menus share a second row — three menus beside the
   // field would leave it a few letters wide.
-  const twoRows = projects.length > 0
+  const twoRows = folders.length > 0
   return (
     <form
       className={cn('flex items-center gap-2', twoRows && 'max-sm:flex-wrap')}
@@ -80,19 +89,7 @@ export function QuickAddTask({ when, onCaptured }: { when: TaskWhen; onCaptured:
           ))}
         </Select>
         {twoRows && (
-          <Select
-            value={projectId}
-            onChange={(event) => setProjectId(event.target.value)}
-            aria-label="Project"
-            className="w-full min-w-0 sm:w-auto sm:max-w-48"
-          >
-            <option value="">No project</option>
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.title}
-              </option>
-            ))}
-          </Select>
+          <FolderPicker value={projectId} onChange={setProjectId} folders={folders} className="w-full sm:w-40" />
         )}
       </div>
       {/* The same width whichever it says, so the field beside it never jumps. */}

@@ -3,10 +3,12 @@ import { useOutletContext } from 'react-router-dom'
 import { create } from 'zustand'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
+import { useWidgetValue } from '@/core/hooks/useWidgetValue'
 import { createSettingsService } from '@/core/settings/settingsService'
 import { useModuleSettings } from '@/core/settings/useModuleSettings'
-import { createTasksService, type TaskListOptions, type TaskWhen } from '../services/tasks.service'
-import { tasksSettingsDefaults, type ListOrder, type TasksSettings } from '../settings'
+import type { Project } from '../schema'
+import { createTasksService, type TaskListOptions, type TasksInsight, type TaskWhen } from '../services/tasks.service'
+import { tasksSettingsDefaults, type GroupedList, type ListOrder, type TasksSettings } from '../settings'
 
 export function useTasksService() {
   const storage = useStorage()
@@ -80,4 +82,44 @@ export function useListOrder(list: TaskWhen): [ListOrder | undefined, (order: Li
     [storage, list],
   )
   return [chosen ?? stored, choose]
+}
+
+const groupKey = {
+  today: 'todayGroups',
+  later: 'laterGroups',
+  all: 'allGroups',
+} as const satisfies Record<GroupedList, keyof TasksSettings>
+
+/**
+ * Whether a list shows in its folders, and the button to change it —
+ * remembered per list in the module's settings, like its order, so the
+ * window and the wallpaper agree. undefined while the setting loads.
+ */
+export function useFolderGrouping(list: GroupedList): [boolean | undefined, (grouped: boolean) => void] {
+  const storage = useStorage()
+  const settings = useModuleSettings<TasksSettings>('tasks', tasksSettingsDefaults)
+  const [chosen, setChosen] = useState<boolean>()
+  const stored = settings && settings[groupKey[list]] === true
+  const choose = useCallback(
+    (grouped: boolean) => {
+      setChosen(grouped)
+      void createSettingsService(storage).updateModuleSettings('tasks', { [groupKey[list]]: grouped })
+    },
+    [storage, list],
+  )
+  return [chosen ?? stored, choose]
+}
+
+/** The folders on offer, by name. Re-read after every touchTasks() — one made from a row's menu shows everywhere. */
+export function useFolders(): Project[] | undefined {
+  const service = useTasksService()
+  const touched = useTasksRevision()
+  return useAsyncValue(() => service.listProjects(), [service, touched], { keepPrevious: true })
+}
+
+/** The dashboard's numbers, read again whenever the dashboard refreshes its widgets. */
+export function useTasksInsight(): TasksInsight | undefined {
+  const service = useTasksService()
+  const touched = useTasksRevision()
+  return useWidgetValue(() => service.getInsight(), [service, touched])
 }

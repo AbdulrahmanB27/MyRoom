@@ -2,21 +2,29 @@ import { Clock } from 'lucide-react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { formatDayLabel, todayKey } from '@/core/utils/dates'
 import { ProgressBar, SectionHeader } from '@/design/components'
+import { GroupToggle } from '../components/GroupToggle'
 import { ListOrderSwitch } from '../components/ListOrderSwitch'
 import { MoveButton } from '../components/MoveButton'
 import { TaskList } from '../components/TaskList'
-import { useListOrder, useTasksList } from '../hooks/useTasks'
+import { useFolderGrouping, useListOrder, useTasksList } from '../hooks/useTasks'
 import { isOverdue } from '../services/tasks.service'
 import type { ListOrder } from '../settings'
 
-/** What to do today: everything on Today, overdue first — or in your own order. The module's home. */
+/** What to do today: everything on Today, overdue first — or in your own order, in folders or not. The module's home. */
 export function TasksTodayView() {
   const [order, setOrder] = useListOrder('today')
-  // The list waits for its order, so it is never shown sorted one way and then the other.
-  return order ? <TodayList order={order} onOrder={setOrder} /> : null
+  const [grouped, setGrouped] = useFolderGrouping('today')
+  // The list waits for its order and its folders, so it is never shown one way and then the other.
+  if (!order || grouped === undefined) return null
+  return <TodayList order={order} onOrder={setOrder} grouped={grouped} onGrouped={setGrouped} />
 }
 
-function TodayList({ order, onOrder }: { order: ListOrder; onOrder: (order: ListOrder) => void }) {
+function TodayList({ order, onOrder, grouped, onGrouped }: {
+  order: ListOrder
+  onOrder: (order: ListOrder) => void
+  grouped: boolean
+  onGrouped: (grouped: boolean) => void
+}) {
   const today = todayKey()
   const manual = order === 'manual'
   const { tasks, refresh, service } = useTasksList({ view: 'today', sort: manual ? 'manual' : undefined })
@@ -49,7 +57,12 @@ function TodayList({ order, onOrder }: { order: ListOrder; onOrder: (order: List
         <SectionHeader
           title={formatDayLabel(today)}
           description={summary}
-          actions={<ListOrderSwitch value={order} onChange={onOrder} natural="Overdue first" list="Today" />}
+          actions={
+            <>
+              <GroupToggle value={grouped} onChange={onGrouped} />
+              <ListOrderSwitch value={order} onChange={onOrder} natural="Overdue first" list="Today" />
+            </>
+          }
         />
         {counted && (
           <div className="flex items-center gap-3">
@@ -70,6 +83,7 @@ function TodayList({ order, onOrder }: { order: ListOrder; onOrder: (order: List
         tasks={tasks}
         onChanged={refreshBoth}
         reorderable={manual}
+        groupedAs={grouped ? 'today' : undefined}
         // Everything ticked off is a different empty from a day with nothing on it.
         emptyTitle={counted ? 'All done for today' : 'Nothing on today'}
         emptyDescription={

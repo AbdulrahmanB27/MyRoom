@@ -5,11 +5,12 @@ import { HOME_STATE } from '@/core/settings/DefaultViewRoute'
 import { Tabs } from '@/design/components'
 import { QuickCapture } from '../components/QuickCapture'
 
-// The starred view keeps its old 'favorites' id and path, so links and the 'Opens on' setting still work.
+// The starred view keeps its old 'favorites' id and path, and Folders the old 'collections' ones, so links
+// and the 'Opens on' setting still work.
 const tabs = [
   { id: 'inbox', label: 'Inbox', segment: '' },
   { id: 'all', label: 'All', segment: 'all' },
-  { id: 'collections', label: 'Collections', segment: 'collections' },
+  { id: 'collections', label: 'Folders', segment: 'collections' },
   { id: 'favorites', label: 'Starred', segment: 'favorites' },
   { id: 'completed', label: 'Completed', segment: 'completed' },
   { id: 'archived', label: 'Archived', segment: 'archived' },
@@ -31,17 +32,19 @@ export function IdeasLayout() {
   const { pathname } = useLocation()
   const [capturedAt, setCapturedAt] = useState(0)
 
-  const segment = pathname.slice(base.length).split('/').filter(Boolean)[0] ?? ''
+  const [segment = '', folderId] = pathname.slice(base.length).split('/').filter(Boolean)
   const activeId = tabs.find((tab) => tab.segment === segment)?.id ?? 'inbox'
+  // On a folder's page a capture files into that folder, and stays there to show it.
+  const inFolder = segment === 'collections' ? folderId : undefined
 
   function handleCaptured() {
     setCapturedAt(Date.now())
-    if (activeId !== 'inbox') navigate(base, { state: HOME_STATE })
+    if (activeId !== 'inbox' && !inFolder) navigate(base, { state: HOME_STATE })
   }
 
   return (
     <div className="space-y-6">
-      <QuickCapture onCaptured={handleCaptured} />
+      <QuickCapture collectionId={inFolder} onCaptured={handleCaptured} />
       <Tabs
         items={tabs}
         activeId={activeId}

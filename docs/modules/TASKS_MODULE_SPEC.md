@@ -238,6 +238,18 @@ export interface TaskProject {
 }
 ```
 
+> **As built (2026-11-10) — Folders.** The owner wanted his tasks grouped
+> "into categories that can be compacted into folders", so a Project is
+> called a **Folder** everywhere the UI speaks; the record, its collection
+> (`tasks.projects`), `Task.projectId` and the `projects` route keep their
+> names, so links, settings and older clients carry on. A folder gained an
+> optional `color` (a hex from `FOLDER_COLORS` in schema.ts, its dot
+> beside the name — never text); a new one takes the first colour no
+> folder wears yet (`nextFolderColor`), and one from before colours shows
+> a quiet grey. Deleting a folder asks what becomes of its tasks
+> (`deleteProject(id, { withTasks })`): kept without a folder, or deleted
+> with it — done and archived ones included. See *Folders* under Views.
+
 ---
 
 ## Priority System
@@ -339,8 +351,10 @@ The Tasks module should have these V1 views.
 > **Cards (2026-10-22).** A task is the list row every module shares:
 > flat (no shadow), the edge darkening under the pointer, the title
 > (up to two lines) with its chips beside it from `sm` up and under it
-> on a phone. Overdue and Critical use the danger colour, never a
-> module's accent. The **Later** / **Today** move button shows on hover
+> on a phone — there the chips (and the description) run the card's
+> width under the row's actions, so a folder group's narrower rows never
+> break a chip (2026-11-10). Overdue and Critical use the danger colour,
+> never a module's accent. The **Later** / **Today** move button shows on hover
 > or focus with a mouse and always on touch. Quick add is one row from
 > `sm` up; on a phone the field and its button (the icon there) keep the
 > first row and, once there are projects, the priority and project menus
@@ -380,6 +394,26 @@ The Tasks module should have these V1 views.
 > — a shelf, not a snooze (the owner's call, 2026-10-14; until then it
 > pushed the date to tomorrow). A future date stays, and brings the task
 > back to Today that day.
+>
+> **Folders (2026-11-10).** The tabs are **Today · Later · Folders · All ·
+> Done** (Folders is the old Projects tab, still at `projects`). Today,
+> Later and All each have a **Group by folder** button beside their order
+> switch (All: beside its search), remembered per list in the module's
+> settings (`todayGroups`, `laterGroups`, `allGroups`; no settings field)
+> so the window and the wallpaper agree. Grouped, the list shows each
+> folder as the shared `FolderGroup` — its dot, name and count, folders by
+> name and **No folder** last — and keeps its own order inside each (My
+> order drags within a folder); each folder's folded state is remembered
+> per list on this device. A search or filter on All opens every folder,
+> so nothing found is folded away. Ungrouped, a task in a folder carries
+> the folder's chip. Every open row has a **⋯** menu: **Move to folder**
+> (each folder, No folder, and **New folder…**, which names one in place
+> and moves the task into it — with an Undo toast), then **Delete…**. The
+> Folders tab lists every folder as a group of its open tasks, with open,
+> rename/recolour and delete in its header and **New folder** above them;
+> a folder's own page (`projects/:id`) has its open tasks, its done ones a
+> click away, and Edit and Delete in its toolbar. On a folder's page quick
+> add files into that folder.
 
 ### 1. Inbox
 
@@ -462,6 +496,17 @@ Purpose:
 > `DetailToolbar` (back to Tasks, Archive or Restore, the draft notice
 > in flow, Save), the title is the shared `TitleField`, and Status is a
 > `SegmentedControl` (Today | Later | Done) tinted in the Tasks accent.
+>
+> **As built (2026-11-10):** **Delete** sits beside Archive (or Restore)
+> in the toolbar for any task, archived or not — it asks once, naming the
+> task, then goes back to the lists. The date is the shared `DateField`
+> in the Tasks accent (typed 'fri', '+3', 'Nov 12' or picked from its
+> month grid; clearable), never the native date input, so it works in the
+> wallpaper layer. The folder is a picker that opens the folder menu,
+> where **New folder…** makes one and picks it. Priority, folder and date
+> sit three across when the page is wide and, as narrow as a room
+> overlay, priority and folder share a line with the date the full width
+> under them — sized by the panel (a container query), not the screen.
 
 Opening a task should show:
 
@@ -566,6 +611,14 @@ Default behavior:
 > and the MCP `add_task` tool add to Today too (`add_task` takes
 > `later: true`). A task added for Today is dated today (see *Today's
 > date* under Views); it lands last in My order.
+>
+> **Folders in quick add (2026-11-10):** once there are folders, quick add
+> has a folder picker beside priority, preset on a folder's page. Typing
+> `#Folder name` anywhere in the title files the task there and leaves the
+> title without it (`splitFolderToken`): only an existing folder's name
+> counts, in any case, the longest that fits, after a space and before a
+> space or the end — so `#3` or `C#` stay as typed. `captureTask` reads
+> it, so the hub's quick add and the MCP `add_task` do too.
 
 Quick add should be available in:
 
@@ -620,6 +673,12 @@ When archived:
 
 Archiving should be reversible.
 
+> **As built (2026-11-10):** delete is its own action, never archive
+> first (the owner: "I don't want to have to archive to delete"). A row's
+> ⋯ menu and the detail toolbar both offer **Delete…**, which asks once
+> with the danger tone, naming the task. Archived rows keep their own
+> Restore and Delete buttons.
+
 ---
 
 ## Export and Import
@@ -670,6 +729,19 @@ The Tasks widget should show:
 > the Today tab is set to (`getWidgetOverview({ order })` → `next`), an
 > overdue one marked with a danger dot. No high-priority count and no
 > quick add of its own — the hub's quick add covers that.
+
+### Dashboard insight
+
+> **As built (2026-11-10):** the manifest's `insight` ("Tasks, last two
+> weeks") gives simple mode's dashboard four numbers — **Open** (Today and
+> Later), **Due today**, **Overdue** (the danger colour) and the
+> **Streak** (days in a row up to today, or yesterday while today has
+> none yet, each with a task done) — over a bar chart of tasks done each
+> day for the last 14 days, today picked out. Its `Stat` for the key-number
+> row is **Due today**, with what is overdue under it. The service counts
+> it all (`getInsight`, with `donePerDay` and `doneStreak` as pure, tested
+> functions); a task done counts on the local day it was finished, wherever
+> it now is.
 
 ### Room object
 

@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Check, Star } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, Star, Trash2 } from 'lucide-react'
 import { useId, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
@@ -11,11 +11,11 @@ import {
   Button,
   DetailToolbar,
   DraftNotice,
+  IconButton,
   Input,
   LoadingState,
   Panel,
   SegmentedControl,
-  Select,
   TagInput,
   Textarea,
   TitleField,
@@ -25,8 +25,10 @@ import { fieldFocus } from '@/design/components/field'
 import { cn } from '@/design/cn'
 import { useUnsavedEscape } from '@/design/keyboard'
 import { showToast } from '@/design/toasts'
+import { FolderPicker } from '../components/FolderPicker'
+import { confirmDeleteIdea } from '../components/menu'
 import { PromptHelperPanel } from '../components/PromptHelperPanel'
-import { ideasChanged, useIdeasService } from '../hooks/useIdeas'
+import { ideasChanged, useFolders, useIdeasService } from '../hooks/useIdeas'
 import { ideasSettingsDefaults } from '../settings'
 import { toastTitle } from '../utils/toastTitle'
 import type { IdeaStatus } from '../schema'
@@ -78,7 +80,7 @@ export function IdeaDetailView() {
     [service, ideaId, version],
     { keepPrevious: true },
   )
-  const collections = useAsyncValue(() => service.listCollections(), [service]) ?? []
+  const folders = (useFolders() ?? []).map((folder) => ({ id: folder.id, name: folder.name, color: folder.color }))
   const categories = useAsyncValue(() => service.listCategories(), [service]) ?? []
 
   // The stored idea in the form's shape; unsaved edits stay a draft if you leave.
@@ -168,6 +170,15 @@ export function IdeaDetailView() {
     })
   }
 
+  // Delete is its own action, archived or not: asked once, then back to the lists.
+  async function remove() {
+    if (!idea || !(await confirmDeleteIdea(idea.title))) return
+    discard()
+    await service.deleteIdea(idea.id)
+    ideasChanged()
+    navigate(base)
+  }
+
   return (
     <div className="space-y-6">
       <DetailToolbar
@@ -216,6 +227,9 @@ export function IdeaDetailView() {
                 <Archive className="size-4" /> <span className="hidden sm:inline">Archive</span>
               </Button>
             )}
+            <IconButton tone="danger" label="Delete for good — asks first" aria-label="Delete" tipAlign="end" onClick={remove}>
+              <Trash2 className="size-4" />
+            </IconButton>
           </>
         }
         notice={<DraftNotice show={dirty} restored={restored} onDiscard={discard} />}
@@ -291,21 +305,14 @@ export function IdeaDetailView() {
               </datalist>
             </div>
             <div>
-              {/* The shared Select is a custom listbox with no id to point a label at: it names itself. */}
-              <span className={labelClass}>Collection</span>
-              <Select
+              {/* The picker names itself ("Folder: Kitchen"): no label to point at it. */}
+              <span className={labelClass}>Folder</span>
+              <FolderPicker
                 value={draft.collectionId}
-                onChange={(event) => setDraft({ ...draft, collectionId: event.target.value })}
-                aria-label="Collection"
+                onChange={(collectionId) => setDraft({ ...draft, collectionId })}
+                folders={folders}
                 className="w-full"
-              >
-                <option value="">No collection</option>
-                {collections.map((collection) => (
-                  <option key={collection.id} value={collection.id}>
-                    {collection.name}
-                  </option>
-                ))}
-              </Select>
+              />
             </div>
           </div>
           <div>
