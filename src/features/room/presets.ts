@@ -125,8 +125,83 @@ export interface ResolvedWallpaper {
 }
 
 /**
- * Pick the artwork for right now. Pass `phase` only when the room
- * follows daylight; without it the base art is used untinted.
+ * The hour the room shows: the clock's while it follows daylight, else the
+ * one it was set to — undefined for a room set to none (its base art).
+ */
+export function roomPhase(config: RoomConfig, clockPhase: DayPhase): DayPhase | undefined {
+  return config.followDaylight ? clockPhase : config.fixedPhase
+}
+
+/**
+ * The hour a room that doesn't follow the clock is shown at, for the
+ * editor's Set time of day: the one it was set to, or — set to none, as an
+ * older room may be — the hour its base art is (the loft's is dusk; a
+ * custom picture untinted reads as day).
+ */
+export function heldPhase(config: RoomConfig): DayPhase {
+  if (config.fixedPhase) return config.fixedPhase
+  const preset = config.wallpaperId === 'custom' ? undefined : (getPreset(config.wallpaperId) ?? wallpaperPresets[0])
+  const base = preset && Object.entries(preset.srcByPhase ?? {}).find(([, src]) => src === preset.src)
+  return base ? (base[0] as DayPhase) : 'day'
+}
+
+/** A custom picture's kind, from its data URL's own MIME type. */
+export function artKind(dataUrl: string): 'image' | 'video' {
+  return dataUrl.startsWith('data:video/') ? 'video' : 'image'
+}
+
+export const DAY_PHASES: DayPhase[] = ['day', 'dusk', 'night']
+
+// Checked in this order, so a "midnight" is night and a "twilight" dusk.
+const PHASE_WORDS: [DayPhase, RegExp][] = [
+  ['night', /night|moon|dark/],
+  ['dusk', /dusk|sunset|evening|golden|twilight/],
+  ['day', /day|morning|noon|dawn|sunrise|afternoon|light/],
+]
+
+/** The hour a file's name says it is for (day, morning, noon · dusk, sunset, evening · night), if any. */
+export function phaseFromName(name: string): DayPhase | undefined {
+  const stem = name.toLowerCase().replace(/\.[a-z0-9]+$/, '')
+  return PHASE_WORDS.find(([, words]) => words.test(stem))?.[0]
+}
+
+/** Several pictures chosen at once, as one room at its hours: indexes into the files. */
+export interface ArtAssignment {
+  /** The main picture: the day one (or, with none, the first used). */
+  main: number
+  /** Each hour's own version — the day's left out when it is the main picture. */
+  phases: Partial<Record<DayPhase, number>>
+  /** Files with no hour left for them. */
+  unused: number[]
+}
+
+/**
+ * Assign pictures to the hours by their names; the ones whose names say
+ * no hour fill the hours still empty, in the day's order.
+ */
+export function assignArt(names: string[]): ArtAssignment {
+  const byPhase: Partial<Record<DayPhase, number>> = {}
+  const unnamed: number[] = []
+  const unused: number[] = []
+  names.forEach((name, index) => {
+    const phase = phaseFromName(name)
+    if (!phase) unnamed.push(index)
+    else if (byPhase[phase] === undefined) byPhase[phase] = index
+    else unused.push(index)
+  })
+  for (const phase of DAY_PHASES) {
+    if (byPhase[phase] === undefined && unnamed.length > 0) byPhase[phase] = unnamed.shift()
+  }
+  unused.push(...unnamed)
+  const main = byPhase.day ?? Math.min(...Object.values(byPhase))
+  const phases = { ...byPhase }
+  if (phases.day === main) delete phases.day
+  return { main, phases, unused: unused.sort((a, b) => a - b) }
+}
+
+/**
+ * Pick the artwork for an hour (roomPhase); without one the base art is
+ * used untinted.
  */
 export function resolveWallpaper(config: RoomConfig, phase?: DayPhase): ResolvedWallpaper {
   if (config.wallpaperId === 'custom' && config.customWallpaper) {
@@ -134,7 +209,8 @@ export function resolveWallpaper(config: RoomConfig, phase?: DayPhase): Resolved
     return {
       src: phaseSrc ?? config.customWallpaper,
       aspect: config.customAspect ?? 16 / 9,
-      kind: config.customKind ?? 'image',
+      // A version for an hour may be a video over a still picture, or the other way round.
+      kind: phaseSrc ? artKind(phaseSrc) : (config.customKind ?? 'image'),
       phaseArt: Boolean(phaseSrc),
     }
   }

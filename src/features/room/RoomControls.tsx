@@ -1,7 +1,7 @@
 import { Eye, EyeOff, LayoutList, Pencil, Plus, Settings } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { cn } from '@/design/cn'
-import { comboAria, comboText } from '@/design/keyboard'
+import { comboAria } from '@/design/keyboard'
 import { useQuickAdd } from '@/features/quickadd/quickAddStore'
 
 type TipSide = 'top' | 'left' | 'right'
@@ -26,8 +26,9 @@ export interface RoomControlsProps {
  * The room's global controls — quick add, edit room, settings, simple
  * mode — outside the fiction of the room: quiet until hovered, but always
  * findable (the only pointer route to settings, the editor and simple
- * mode). Their tips name the key as a key — "Simple mode — key M" — so a
- * digit never reads as a count.
+ * mode). Their tips say only what they do: the keys are listed in Settings
+ * → Keyboard shortcuts (and the `?` sheet), and assistive tech still hears
+ * them through `aria-keyshortcuts`.
  */
 export function RoomControls({
   tone,
@@ -65,7 +66,7 @@ export function RoomControls({
     >
       <button
         type="button"
-        data-tip={`Quick add — key ${comboText('n')}`}
+        data-tip="Quick add"
         data-tip-side={side}
         aria-label="Quick add"
         aria-keyshortcuts={comboAria('n')}
@@ -99,7 +100,7 @@ export function RoomControls({
       )}
       <button
         type="button"
-        data-tip={`Settings — key ${comboText(',')}`}
+        data-tip="Settings"
         data-tip-align={endAlign}
         data-tip-side={side}
         aria-label="Open settings"
@@ -111,7 +112,7 @@ export function RoomControls({
       </button>
       <button
         type="button"
-        data-tip={`Simple mode — key ${comboText('m')}`}
+        data-tip="Simple mode"
         data-tip-align={endAlign}
         data-tip-side={side}
         aria-label="Open simple mode"

@@ -18,7 +18,7 @@ import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { dateKey } from '@/core/utils/dates'
 import { ErrorBoundary, WidgetShell } from '@/design/components'
 import { cn } from '@/design/cn'
-import { comboAria, comboText } from '@/design/keyboard'
+import { comboAria } from '@/design/keyboard'
 import { DRAG_THRESHOLD_PX, useDragReorder } from '@/design/useDragReorder'
 import { useQuickAdd } from '@/features/quickadd/quickAddStore'
 import { ClockFace } from '../RoomClock'
@@ -305,7 +305,7 @@ export function ClearCards({ layout, modules, glows, showClock, onOpen, edit }: 
             type="button"
             aria-label="Open the dashboard"
             aria-keyshortcuts={comboAria('0')}
-            data-tip={`Dashboard — key ${comboText('0')}`}
+            data-tip="Dashboard"
             onClick={(event) => onOpen?.(DASHBOARD_TARGET, event.currentTarget)}
             className={cn(
               // Glass draws the keyboard focus ring itself, two-tone so it reads on any photo.

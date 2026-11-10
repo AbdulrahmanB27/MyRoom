@@ -1,7 +1,7 @@
 import { LayoutGrid } from 'lucide-react'
 import { useEffect, useRef, useState, type FocusEvent } from 'react'
 import { cn } from '@/design/cn'
-import { comboAria, comboText } from '@/design/keyboard'
+import { comboAria } from '@/design/keyboard'
 import { ClockFace } from '../RoomClock'
 import { RoomControls } from '../RoomControls'
 import { DASHBOARD_TARGET, type DockEdge } from '../roomConfig'
@@ -145,7 +145,7 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
           aria-label="Open the dashboard"
           aria-keyshortcuts={comboAria('0')}
           aria-current={active === DASHBOARD_TARGET ? 'true' : undefined}
-          data-tip={`Dashboard — key ${comboText('0')}`}
+          data-tip="Dashboard"
           data-tip-side={tipSide}
           onClick={(event) => onOpen?.(DASHBOARD_TARGET, event.currentTarget)}
           className={cn(itemClass, 'shrink-0', fit.item, showClock ? (vertical ? 'w-16' : 'w-24') : 'w-16')}
@@ -179,7 +179,7 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
               aria-label={`Open ${module.name}${today}`}
               aria-keyshortcuts={digit ? comboAria(digit) : undefined}
               aria-current={active === module.id ? 'true' : undefined}
-              data-tip={`${module.name}${today}${digit ? ` — key ${comboText(digit)}` : ''}`}
+              data-tip={`${module.name}${today}`}
               data-tip-side={tipSide}
               onClick={(event) => onOpen?.(module.id, event.currentTarget)}
               className={cn(itemClass, fit.item, fit.module)}

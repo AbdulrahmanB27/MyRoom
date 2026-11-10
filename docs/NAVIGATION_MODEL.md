@@ -137,9 +137,11 @@ Every shown module gets a tile, dock button or card — registry-driven,
 so a module no hotspot maps (Schedule, Calendar) still appears. A
 module lit for today (Habits, Calendar, Schedule — the hotspot glow of
 the illustrated room) shows a dot on its tile or dock button and says
-why in its tooltip and accessible name (*Calendar — something on today
-— key 6*). Tiles and the dock
-follow the order the digits open them (`1`–`9`; the clock, or
+why in its tooltip and accessible name (*Calendar — something on today*).
+Tooltips name what a tile, dock button or room control does, never its
+key — the keys are listed under Settings → Keyboard shortcuts and the `?`
+sheet, and assistive tech hears them through `aria-keyshortcuts`. Tiles
+and the dock follow the order the digits open them (`1`–`9`; the clock, or
 *Dashboard* with the clock off, is `0` and opens the dashboard like the
 monitor does); reordered cards don't renumber the digits, which stay in
 module order — the same in every layout, in simple mode and on every
@@ -337,8 +339,17 @@ leave the view (Ctrl+K and /, the digits, `,`, `M`) wait the same way.
 `Esc` cancels (with the unsaved guard), `Ctrl+S` or `Ctrl+Enter` saves
 the room. The global keys are off while editing; `?` still works. On
 the illustrated room a hotspot takes focus (Tab, or a click selects it
-and shows its chips — what it opens, delete): the arrow keys move it
-(Shift for bigger steps) and `Alt` with the arrows resizes it. In clear
+and shows its chips — what it opens, its shape, delete): the arrow keys
+move it (Shift for bigger steps) and `Alt` with the arrows resizes it.
+A hotspot can be any shape of three or more points: pointing at an edge
+of the selected one shows a **+** in its middle — click it for a new
+point there, or drag it to place one; points drag, and a point goes
+with `Delete`, `Backspace` or a double-click (never below three); *Free
+shape* in the chips turns a rectangle's corners into points,
+*Rectangle* takes a shape back to its bounding box. From a focused
+hotspot, Tab goes on round its points and the **+** on each edge: the
+arrows nudge a point (Shift for bigger steps), `Delete` removes it, and
+`Enter` on a **+** adds one and moves to it. In clear
 mode the arrow keys move a focused tile or free card (Shift for bigger
 steps); down a side they move a focused card one place.
 
