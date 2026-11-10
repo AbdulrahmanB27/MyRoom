@@ -1,6 +1,7 @@
 import { CalendarDays } from 'lucide-react'
 import { todayKey } from '@/core/utils/dates'
 import type { ModuleManifest } from '@/core/types'
+import { CalendarInsight, CalendarStat } from './insight/CalendarInsight'
 import { createCalendarService } from './services/calendar.service'
 import { calendarSettings } from './settings'
 import { CALENDAR_EVENTS_COLLECTION, type CalendarEvent } from './schema'
@@ -49,6 +50,11 @@ export const calendarManifest: ModuleManifest = {
     size: 'medium',
     roomSlot: 'desk-calendar',
     Component: CalendarWidget,
+  },
+  insight: {
+    title: 'Calendar ahead',
+    Component: CalendarInsight,
+    Stat: CalendarStat,
   },
   settings: calendarSettings,
   capabilities: {
