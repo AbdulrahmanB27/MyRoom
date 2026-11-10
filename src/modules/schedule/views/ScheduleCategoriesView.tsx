@@ -1,15 +1,17 @@
-import { Archive, ArchiveRestore, Check, Plus } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useDraftState } from '@/core/drafts/useDraft'
 import { Button, ColorSwatches, IconButton, Input, LoadingState, Panel } from '@/design/components'
 import { cn } from '@/design/cn'
+import { confirmAction } from '@/design/dialogs'
 import { showToast } from '@/design/toasts'
 import { useScheduleService } from '../hooks/useSchedule'
 import { SCHEDULE_COLORS, SCHEDULE_COLOR_NAMES, type ScheduleCategory } from '../schema'
 
 const palette = [...SCHEDULE_COLORS]
 const colorName = (color: string) => SCHEDULE_COLOR_NAMES[color.toLowerCase()] ?? 'This colour'
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onChanged: () => void }) {
   const service = useScheduleService()
@@ -27,6 +29,26 @@ function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onCh
     }
     await service.updateCategory(category.id, { name })
     clearName()
+    onChanged()
+  }
+
+  // Gone for good, asked once and saying which hours it empties; Archive is the way to keep them coloured.
+  async function remove() {
+    const { hours, days, idealHours } = await service.categoryUsage(category.id)
+    const held = [
+      hours > 0 && `${count(hours, 'hour', 'hours')} on ${count(days, 'day', 'days')}`,
+      idealHours > 0 && `${count(idealHours, 'hour', 'hours')} in your ideal days`,
+    ].filter(Boolean)
+    const go = hours + idealHours === 1 ? 'goes' : 'go'
+    const emptied = held.length > 0 ? `Its ${held.join(' and ')} ${go} back to empty — Archive keeps them in its colour. ` : ''
+    const yes = await confirmAction({
+      title: `Delete “${category.name}”?`,
+      message: `${emptied}This can't be undone.`,
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    })
+    if (!yes) return
+    await service.deleteCategory(category.id)
     onChanged()
   }
 
@@ -116,6 +138,11 @@ function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onCh
           <Archive className="size-4" />
         </IconButton>
       )}
+      {!isSleep && (
+        <IconButton size="sm" tone="danger" label={`Delete ${category.name}`} tipAlign="end" onClick={() => void remove()}>
+          <Trash2 className="size-4" />
+        </IconButton>
+      )}
       {picking && (
         <div id={swatchesId} className="w-full pb-1 pl-10 pointer-coarse:pl-12">
           <ColorSwatches
@@ -134,7 +161,7 @@ function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onCh
   )
 }
 
-/** Manage the palette: rename, recolor, archive; history keeps its paint. */
+/** Manage the palette: rename, recolor, archive (history keeps its paint) or delete (its hours empty). */
 export function ScheduleCategoriesView() {
   const service = useScheduleService()
   const [version, setVersion] = useState(0)

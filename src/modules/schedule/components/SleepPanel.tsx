@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react'
-import { Input, Select } from '@/design/components'
+import { useEffect, useId, useState } from 'react'
+import { Select, TimeField } from '@/design/components'
 import { formatHours, sleepMinutes } from '../utils/time'
 
 /**
- * Last night's sleep: bedtime, wake time, optional quality. Saving also
- * auto-paints the sleep category into the day's empty hour cells.
+ * Last night's sleep: bedtime, wake time, optional quality. Each saves as
+ * it is chosen — a time from the list, or typed and read on Enter, Tab or
+ * leaving the field ('11pm', '2330', '7') — and also auto-paints the sleep
+ * category into the day's empty hour cells. TimeFields, not native time
+ * inputs: their spinners don't answer on the desktop wallpaper.
  */
 export function SleepPanel({ sleepStart, sleepEnd, sleepQuality, onSave }: {
   sleepStart?: string
@@ -15,6 +18,7 @@ export function SleepPanel({ sleepStart, sleepEnd, sleepQuality, onSave }: {
   const [start, setStart] = useState(sleepStart ?? '')
   const [end, setEnd] = useState(sleepEnd ?? '')
   const [quality, setQuality] = useState(sleepQuality ?? 0)
+  const ids = useId()
 
   useEffect(() => {
     setStart(sleepStart ?? '')
@@ -34,28 +38,42 @@ export function SleepPanel({ sleepStart, sleepEnd, sleepQuality, onSave }: {
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <label className="flex items-center gap-1.5 text-xs text-ink-soft">
-        Bed
-        <Input
-          type="time"
+      <span className="flex items-center gap-1.5">
+        <label htmlFor={`${ids}-bed`} className="text-xs text-ink-soft">
+          Bed
+        </label>
+        <TimeField
+          id={`${ids}-bed`}
           value={start}
-          onChange={(event) => setStart(event.target.value)}
-          onBlur={() => save()}
-          className="w-28"
+          onChange={(next) => {
+            setStart(next)
+            save(next, end, quality)
+          }}
+          clearable
+          placeholder="—"
+          accent="var(--color-schedule)"
           aria-label="Bedtime"
+          className="w-32"
         />
-      </label>
-      <label className="flex items-center gap-1.5 text-xs text-ink-soft">
-        Wake
-        <Input
-          type="time"
+      </span>
+      <span className="flex items-center gap-1.5">
+        <label htmlFor={`${ids}-wake`} className="text-xs text-ink-soft">
+          Wake
+        </label>
+        <TimeField
+          id={`${ids}-wake`}
           value={end}
-          onChange={(event) => setEnd(event.target.value)}
-          onBlur={() => save()}
-          className="w-28"
+          onChange={(next) => {
+            setEnd(next)
+            save(start, next, quality)
+          }}
+          clearable
+          placeholder="—"
+          accent="var(--color-schedule)"
           aria-label="Wake time"
+          className="w-32"
         />
-      </label>
+      </span>
       <Select
         value={quality}
         onChange={(event) => {

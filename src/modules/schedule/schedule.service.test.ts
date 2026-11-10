@@ -70,6 +70,27 @@ describe('categories', () => {
     await expect(schedule.archiveCategory(sleep.id)).rejects.toThrow(/built in/)
     await expect(schedule.createCategory({ name: '   ' })).rejects.toThrow(/name/)
   })
+
+  it('deleting a category empties the hours it held, on days and in the ideal — never sleep', async () => {
+    const schedule = service()
+    const gym = await schedule.createCategory({ name: 'Gym' })
+    const [sleep, deep] = await schedule.listCategories()
+    const day = someWeekday()
+    await schedule.paintSlots(day, [7, 8], gym.id)
+    await schedule.paintSlots(day, [9], deep.id)
+    await schedule.paintSlots(addDays(day, -1), [18], gym.id)
+    await schedule.paintTemplateSlots('weekday', [7], gym.id)
+    expect(await schedule.categoryUsage(gym.id)).toEqual({ hours: 3, days: 2, idealHours: 1 })
+
+    await schedule.deleteCategory(gym.id)
+    expect((await schedule.listCategories(true)).some((c) => c.id === gym.id)).toBe(false)
+    const after = await schedule.getDay(day)
+    expect(after.slots.slice(7, 10)).toEqual([null, null, deep.id])
+    expect((await schedule.getDay(addDays(day, -1))).slots[18]).toBeNull()
+    expect((await schedule.getTemplates()).weekday.slots[7]).toBeNull()
+    expect(await schedule.categoryUsage(gym.id)).toEqual({ hours: 0, days: 0, idealHours: 0 })
+    await expect(schedule.deleteCategory(sleep.id)).rejects.toThrow(/built in/)
+  })
 })
 
 describe('painting', () => {

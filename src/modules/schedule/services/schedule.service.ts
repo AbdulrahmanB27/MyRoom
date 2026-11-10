@@ -171,6 +171,41 @@ export function createScheduleService(storage: StorageInterface) {
     },
     restoreCategory: (id: string) => repository.archiveCategory(id, false),
 
+    /** The hours a category holds — on logged days and in the ideal days: what deleting it would clear. */
+    async categoryUsage(id: string): Promise<{ hours: number; days: number; idealHours: number }> {
+      const [days, templates] = await Promise.all([repository.listDays(), repository.listTemplates()])
+      const held = (slots: (string | null)[] | undefined) => normalizeSlots(slots).filter((slot) => slot === id).length
+      const painted = days.map((day) => held(day.slots)).filter((hours) => hours > 0)
+      return {
+        hours: painted.reduce((sum, hours) => sum + hours, 0),
+        days: painted.length,
+        idealHours: templates.reduce((sum, template) => sum + held(template.slots), 0),
+      }
+    },
+
+    /**
+     * Permanent: the category and its paint — every hour it holds, on the
+     * days and in the ideal days, goes back to empty (archive keeps them in
+     * its colour instead). Sleep is built in and stays.
+     */
+    async deleteCategory(id: string): Promise<void> {
+      const all = await repository.listCategories(true)
+      if (all.find((category) => category.id === id)?.system === 'sleep') {
+        throw new Error('the sleep category is built in')
+      }
+      const clear = (slots: (string | null)[] | undefined) => normalizeSlots(slots).map((slot) => (slot === id ? null : slot))
+      const [days, templates] = await Promise.all([repository.listDays(), repository.listTemplates()])
+      await Promise.all([
+        ...days
+          .filter((day) => day.slots?.includes(id))
+          .map((day) => repository.updateDay(day.id, { slots: clear(day.slots) })),
+        ...templates
+          .filter((template) => template.slots?.includes(id))
+          .map((template) => repository.updateTemplate(template.id, { slots: clear(template.slots) })),
+      ])
+      await repository.deleteCategory(id)
+    },
+
     async getDay(date: string): Promise<DayLog> {
       return toDayLog(await getDayRecord(date), date)
     },
