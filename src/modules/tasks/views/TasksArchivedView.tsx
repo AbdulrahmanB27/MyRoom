@@ -1,8 +1,8 @@
 import { ArchiveRestore, Trash2 } from 'lucide-react'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { DetailToolbar, IconButton } from '@/design/components'
-import { confirmAction } from '@/design/dialogs'
 import { TaskList } from '../components/TaskList'
+import { confirmDeleteTask } from '../components/menu'
 import { useTasksList } from '../hooks/useTasks'
 
 /** Reached from Done (the Done tab stays lit here). */
@@ -15,6 +15,8 @@ export function TasksArchivedView() {
       <TaskList
         tasks={tasks}
         onChanged={refresh}
+        // Its own two actions say it all: restore, or delete for good.
+        menu={false}
         emptyTitle="Nothing archived"
         emptyDescription="Archived tasks stay preserved here, out of your working views."
         cardActions={(task) => (
@@ -36,16 +38,9 @@ export function TasksArchivedView() {
               label="Delete for good"
               tipAlign="end"
               onClick={async () => {
-                const yes = await confirmAction({
-                  title: `Delete "${task.title}" for good?`,
-                  message: "This can't be undone.",
-                  confirmLabel: 'Delete',
-                  tone: 'danger',
-                })
-                if (yes) {
-                  await service.deleteTask(task.id)
-                  refresh()
-                }
+                if (!(await confirmDeleteTask(task.title))) return
+                await service.deleteTask(task.id)
+                refresh()
               }}
             >
               <Trash2 className="size-4" />

@@ -1,5 +1,6 @@
 import { ListTodo } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
+import { TasksInsight, TasksStat } from './insight/TasksInsight'
 import { createTasksService } from './services/tasks.service'
 import { tasksSettings } from './settings'
 import { PRIORITY_LABELS, PROJECTS_COLLECTION, TASKS_COLLECTION, type Task } from './schema'
@@ -17,7 +18,7 @@ const toItemRef = (task: Task) => ({
 export const tasksManifest: ModuleManifest = {
   id: 'tasks',
   name: 'Tasks',
-  version: '0.3.0',
+  version: '0.4.0',
   description: 'Today, and everything later.',
   icon: ListTodo,
   accentColor: 'var(--color-tasks)',
@@ -29,7 +30,8 @@ export const tasksManifest: ModuleManifest = {
   navItems: [
     { id: 'today', label: 'Today', path: 'today' },
     { id: 'later', label: 'Later', path: 'later' },
-    { id: 'projects', label: 'Projects', path: 'projects' },
+    // Folders keep the old 'projects' id and path: links and settings still reach them.
+    { id: 'projects', label: 'Folders', path: 'projects' },
     { id: 'all', label: 'All', path: 'all' },
     { id: 'completed', label: 'Done', path: 'completed' },
     { id: 'archived', label: 'Archived', path: 'archived' },
@@ -40,6 +42,11 @@ export const tasksManifest: ModuleManifest = {
     size: 'medium',
     roomSlot: 'planner',
     Component: TasksWidget,
+  },
+  insight: {
+    title: 'Tasks, last two weeks',
+    Component: TasksInsight,
+    Stat: TasksStat,
   },
   settings: tasksSettings,
   capabilities: {

@@ -60,11 +60,11 @@ export function TaskFilters({ projects, tags, value, onChange }: {
       {projects.length > 0 && (
         <Select
           className={field}
-          aria-label="Filter by project"
+          aria-label="Filter by folder"
           value={value.projectId}
           onChange={(event) => onChange({ ...value, projectId: event.target.value })}
         >
-          <option value="">Any project</option>
+          <option value="">Any folder</option>
           {projects.map((project) => (
             <option key={project.id} value={project.id}>
               {project.title}

@@ -1,5 +1,5 @@
-import { Archive, ArchiveRestore, Check } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { Archive, ArchiveRestore, Check, Trash2 } from 'lucide-react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
@@ -10,9 +10,10 @@ import { formatDate } from '@/core/utils/formatDate'
 import { useDraftedForm } from '@/core/drafts/useDraft'
 import {
   Button,
+  DateField,
   DetailToolbar,
   DraftNotice,
-  Input,
+  IconButton,
   LoadingState,
   Panel,
   SegmentedControl,
@@ -23,7 +24,9 @@ import {
   type SegmentedOption,
 } from '@/design/components'
 import { useUnsavedEscape } from '@/design/keyboard'
-import { useTasksService } from '../hooks/useTasks'
+import { FolderPicker } from '../components/FolderPicker'
+import { confirmDeleteTask } from '../components/menu'
+import { touchTasks, useFolders, useTasksService } from '../hooks/useTasks'
 import { PRIORITY_LABELS, type TaskPriority } from '../schema'
 import { whenOf } from '../services/tasks.service'
 
@@ -59,7 +62,8 @@ export function TaskDetailView() {
     [service, taskId, version],
     { keepPrevious: true },
   )
-  const projects = useAsyncValue(() => service.listProjects(), [service]) ?? []
+  const folders = (useFolders() ?? []).map((folder) => ({ id: folder.id, name: folder.title, color: folder.color }))
+  const ids = useId()
 
   // The stored task in the form's shape; unsaved edits stay a draft if you leave.
   const stored = useMemo<Draft | null>(
@@ -126,6 +130,15 @@ export function TaskDetailView() {
   const place = whenOf(task, todayKey())
   const shownId = task.id
 
+  // Delete is its own action, archived or not: asked once, then back to the lists.
+  async function remove() {
+    if (!(await confirmDeleteTask(task!.title))) return
+    discard()
+    await service.deleteTask(shownId)
+    touchTasks()
+    navigate(base)
+  }
+
   async function moveTo(target: Place) {
     if (target === place || moving.current) return
     moving.current = true
@@ -152,35 +165,40 @@ export function TaskDetailView() {
         backTo={base}
         backLabel="Tasks"
         actions={
-          task.archived ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label="Restore"
-              data-tip="Back onto the lists"
-              data-tip-align="end"
-              onClick={async () => {
-                await service.restoreTask(task.id)
-                refresh()
-              }}
-            >
-              <ArchiveRestore className="size-4" /> <span className="hidden sm:inline">Restore</span>
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label="Archive"
-              data-tip="Off the lists, never deleted — Archived has it if you want it back"
-              data-tip-align="end"
-              onClick={async () => {
-                await service.archiveTask(task.id)
-                refresh()
-              }}
-            >
-              <Archive className="size-4" /> <span className="hidden sm:inline">Archive</span>
-            </Button>
-          )
+          <>
+            {task.archived ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="Restore"
+                data-tip="Back onto the lists"
+                data-tip-align="end"
+                onClick={async () => {
+                  await service.restoreTask(task.id)
+                  refresh()
+                }}
+              >
+                <ArchiveRestore className="size-4" /> <span className="hidden sm:inline">Restore</span>
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="Archive"
+                data-tip="Off the lists, never deleted — Archived has it if you want it back"
+                data-tip-align="end"
+                onClick={async () => {
+                  await service.archiveTask(task.id)
+                  refresh()
+                }}
+              >
+                <Archive className="size-4" /> <span className="hidden sm:inline">Archive</span>
+              </Button>
+            )}
+            <IconButton tone="danger" label="Delete for good — asks first" aria-label="Delete" tipAlign="end" onClick={remove}>
+              <Trash2 className="size-4" />
+            </IconButton>
+          </>
         }
         notice={<DraftNotice show={dirty} restored={restored} onDiscard={discard} />}
         primary={
@@ -234,34 +252,32 @@ export function TaskDetailView() {
               ))}
             </Select>
           </label>
-          <label className="block text-sm">
-            <span className="mb-1 block text-xs font-medium text-ink-soft">Date</span>
-            <Input
-              type="date"
+          <div className="text-sm">
+            <label htmlFor={`${ids}-date`} className="mb-1 block text-xs font-medium text-ink-soft">
+              Date
+            </label>
+            <DateField
+              id={`${ids}-date`}
               value={draft.dueDate}
-              onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })}
-              aria-label="Date"
+              onChange={(dueDate) => setDraft({ ...draft, dueDate })}
+              clearable
+              placeholder="No date"
+              accent="var(--color-tasks)"
             />
             <span className="mt-1 block text-xs text-ink-faint">
               A Later task comes back to Today on this day. Past dates show as overdue.
             </span>
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1 block text-xs font-medium text-ink-soft">Project</span>
-            <Select
+          </div>
+          <div className="text-sm">
+            {/* The picker names itself ("Folder: Home"): no label to point at it. */}
+            <span className="mb-1 block text-xs font-medium text-ink-soft">Folder</span>
+            <FolderPicker
               value={draft.projectId}
-              onChange={(event) => setDraft({ ...draft, projectId: event.target.value })}
-              aria-label="Project"
+              onChange={(projectId) => setDraft({ ...draft, projectId })}
+              folders={folders}
               className="w-full"
-            >
-              <option value="">No project</option>
-              {projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.title}
-                </option>
-              ))}
-            </Select>
-          </label>
+            />
+          </div>
         </div>
         <div>
           <span className="mb-1 block text-xs font-medium text-ink-soft">Tags</span>

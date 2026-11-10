@@ -1,6 +1,6 @@
 import { CalendarClock, Check } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { ReactNode } from 'react'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { celebrate } from '@/core/settings/celebrations'
 import { addDays, formatShortDate, todayKey } from '@/core/utils/dates'
@@ -9,15 +9,21 @@ import { cn } from '@/design/cn'
 import { showToast } from '@/design/toasts'
 import { touchTasks, useTasksService } from '../hooks/useTasks'
 import { isOverdue, whenOf } from '../services/tasks.service'
+import { quoted } from '../utils/quoted'
+import { FolderMark, type FolderChoice } from './FolderMenu'
 import { PriorityBadge } from './PriorityBadge'
+import { TaskRowMenu } from './TaskRowMenu'
 import type { Task } from '../schema'
 
 export interface TaskCardProps {
   task: Task
   onChanged: () => void
-  projectTitle?: string
+  /** The folder's chip — left off where the list already says the folder (in its group, on its page). */
+  folder?: FolderChoice
+  /** The folders its "⋯" menu offers; without them the row has no menu (Archived has its own actions). */
+  folders?: FolderChoice[]
   /**
-   * A list that mixes Today and Later (All, a project): Later tasks get a chip and a due-today date shows.
+   * A list that mixes Today and Later (All, a folder): Later tasks get a chip and a due-today date shows.
    * Elsewhere both are left off — Today tasks carry no chip, and on Today every task added there is due today.
    */
   showLater?: boolean
@@ -35,21 +41,17 @@ function dueLabel(dueDate: string, today: string, overdue: boolean): string {
   return overdue ? `Overdue · ${day}` : day
 }
 
-/** A title as a toast quotes it: short enough to keep the pill on one line. */
-function quoted(title: string): string {
-  return `“${title.length > 36 ? `${title.slice(0, 35).trimEnd()}…` : title}”`
-}
-
-export function TaskCard({ task, onChanged, projectTitle, showLater = false, actions, item, grip }: TaskCardProps) {
+export function TaskCard({ task, onChanged, folder, folders, showLater = false, actions, item, grip }: TaskCardProps) {
   const navigate = useNavigate()
   const base = useModuleBasePath('tasks')
   const service = useTasksService()
+  const [menuOpen, setMenuOpen] = useState(false)
   const today = todayKey()
   const done = task.status === 'completed'
   const overdue = isOverdue(task, today)
   const later = showLater && whenOf(task, today) === 'later'
   const due = task.dueDate && (task.dueDate !== today || showLater) ? task.dueDate : undefined
-  const hasMeta = later || task.priority !== 3 || Boolean(due || projectTitle) || task.tags.length > 0
+  const hasMeta = later || task.priority !== 3 || Boolean(due || folder) || task.tags.length > 0
 
   async function toggle(checkbox: HTMLElement) {
     const was = task.status
@@ -127,7 +129,13 @@ export function TaskCard({ task, onChanged, projectTitle, showLater = false, act
                 {dueLabel(due, today, overdue)}
               </Tag>
             )}
-            {projectTitle && <Tag accent="var(--color-tasks)">{projectTitle}</Tag>}
+            {folder && (
+              <Tag>
+                <FolderMark color={folder.color} small />
+                <span className="sr-only">Folder: </span>
+                {folder.name}
+              </Tag>
+            )}
             {task.tags.slice(0, 2).map((tag) => (
               <Tag key={tag}>{tag}</Tag>
             ))}
@@ -136,15 +144,21 @@ export function TaskCard({ task, onChanged, projectTitle, showLater = false, act
         )}
         {task.description.trim() && <p className="line-clamp-1 w-full text-xs text-ink-soft">{task.description}</p>}
       </div>
-      {actions && (
+      {(actions || folders) && (
         <div
           className={cn(
             '-my-1 flex shrink-0 items-center gap-1 transition-opacity duration-150',
-            'pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100',
+            // Its menu is drawn outside the row: while it is up, the row's actions stay in view.
+            !menuOpen &&
+              'pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100',
           )}
+          // The menu's clicks come up through here too (a portal bubbles to its React parent): none may open the task.
           onClick={(event) => event.stopPropagation()}
         >
           {actions}
+          {folders && (
+            <TaskRowMenu task={task} folders={folders} open={menuOpen} onOpenChange={setMenuOpen} onChanged={onChanged} />
+          )}
         </div>
       )}
     </div>

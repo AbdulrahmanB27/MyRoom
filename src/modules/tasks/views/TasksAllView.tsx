@@ -2,11 +2,12 @@ import { useRef, useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { SearchInput } from '@/design/components'
 import { comboAria, useShortcut } from '@/design/keyboard'
+import { GroupToggle } from '../components/GroupToggle'
 import { TaskFilters, type TaskFilterValue } from '../components/TaskFilters'
 import { TaskList } from '../components/TaskList'
-import { useTasksList, useTasksService } from '../hooks/useTasks'
+import { useFolderGrouping, useFolders, useTasksList, useTasksService } from '../hooks/useTasks'
 
-/** Every open task, Today and Later together: the place to search and filter. */
+/** Every open task, Today and Later together: the place to search and filter — in folders, if you like. */
 export function TasksAllView() {
   const service = useTasksService()
   const [search, setSearch] = useState('')
@@ -19,8 +20,9 @@ export function TasksAllView() {
     tag: '',
     sort: 'priority',
   })
+  const [grouped, setGrouped] = useFolderGrouping('all')
 
-  const projects = useAsyncValue(() => service.listProjects(), [service]) ?? []
+  const projects = useFolders() ?? []
   const tags = useAsyncValue(() => service.listTags(), [service]) ?? []
 
   const { tasks, refresh } = useTasksList({
@@ -37,25 +39,33 @@ export function TasksAllView() {
 
   return (
     <div className="space-y-4">
-      <SearchInput
-        ref={searchRef}
-        aria-keyshortcuts={comboAria('/')}
-        placeholder="Search tasks — title, description, tags"
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-      />
+      <div className="flex items-center gap-2">
+        <SearchInput
+          ref={searchRef}
+          aria-keyshortcuts={comboAria('/')}
+          placeholder="Search tasks — title, description, tags"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          className="min-w-0 flex-1"
+        />
+        {grouped !== undefined && <GroupToggle value={grouped} onChange={setGrouped} />}
+      </div>
       <TaskFilters projects={projects} tags={tags} value={filters} onChange={setFilters} />
-      <TaskList
-        tasks={tasks}
-        onChanged={refresh}
-        showLater
-        // Only "My order" can be dragged — a filtered few trade places among themselves.
-        reorderable={filters.sort === 'manual'}
-        emptyTitle={filtering ? 'No tasks match' : 'No open tasks'}
-        emptyDescription={
-          filtering ? 'Try a different search or clear the filters.' : 'Tasks on Today and Later show up here.'
-        }
-      />
+      {grouped !== undefined && (
+        <TaskList
+          tasks={tasks}
+          onChanged={refresh}
+          showLater
+          // Only "My order" can be dragged — a filtered few trade places among themselves.
+          reorderable={filters.sort === 'manual'}
+          groupedAs={grouped ? 'all' : undefined}
+          expandAll={filtering}
+          emptyTitle={filtering ? 'No tasks match' : 'No open tasks'}
+          emptyDescription={
+            filtering ? 'Try a different search or clear the filters.' : 'Tasks on Today and Later show up here.'
+          }
+        />
+      )}
     </div>
   )
 }
