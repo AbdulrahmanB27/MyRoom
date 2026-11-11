@@ -59,7 +59,12 @@ export function ColorSwatches({
   }
 
   return (
-    <div role="radiogroup" aria-label={label} onKeyDown={onKeyDown} className={cn('flex flex-wrap items-center gap-2', className)}>
+    <div
+      role="radiogroup"
+      aria-label={label}
+      onKeyDown={onKeyDown}
+      className={cn('flex flex-wrap items-center gap-2 pointer-coarse:gap-3', className)}
+    >
       {palette.map((color, index) => {
         const selected = index === selectedIndex
         const name = nameOf?.(color) ?? color
@@ -81,6 +86,8 @@ export function ColorSwatches({
             className={cn(
               // A faint inner edge keeps pale swatches visible on paper.
               'size-6 shrink-0 rounded-full inset-ring inset-ring-ink/15 transition-transform duration-150 pointer-coarse:size-8',
+              // To a finger the 32px dot answers over 44px, reaching into the wider gap, never a neighbour's.
+              'relative pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5',
               'focus-visible:outline-offset-4',
               selected ? 'ring-2 ring-offset-2 ring-offset-surface' : 'hover:scale-110',
             )}

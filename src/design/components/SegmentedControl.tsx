@@ -83,7 +83,8 @@ export function SegmentedControl<T extends string = string>({
             tabIndex={selected || (selectedIndex < 0 && index === 0) ? 0 : -1}
             onClick={() => !selected && onChange(option.value)}
             className={cn(
-              'inline-flex items-center justify-center gap-1.5 rounded-[calc(var(--radius-control)-3px)] px-3 py-1',
+              // 44px tall to a finger (the touch rule), compact to a mouse.
+              'inline-flex items-center justify-center gap-1.5 rounded-[calc(var(--radius-control)-3px)] px-3 py-1 pointer-coarse:min-h-11',
               'text-sm whitespace-nowrap transition-colors duration-150 focus-visible:relative focus-visible:z-10',
               fill && 'flex-1',
               selected ? 'font-medium text-ink' : 'text-ink-soft hover:text-ink',
