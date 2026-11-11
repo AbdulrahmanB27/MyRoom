@@ -12,12 +12,12 @@ import { showToast } from '@/design/toasts'
 import { DeleteEvent } from '../components/DeleteEvent'
 import { EventFields } from '../components/EventFields'
 import { EventProgress } from '../components/EventProgress'
-import { backLink, backState, useBackTo, useCalendarService, useWeekStart } from '../hooks/useCalendar'
+import { backLink, backState, useBackTo, useCalendarService } from '../hooks/useCalendar'
 import { eventProblem } from '../services/calendar.service'
 import { countdownLabel } from '../utils/countdown'
 import { eventFormOf, eventInputOf } from '../utils/eventForm'
 import { formatEventDate } from '../utils/format'
-import { occurrencesOf } from '../utils/occurrences'
+import { startsOn } from '../utils/occurrences'
 
 /**
  * One event, editable. Unsaved edits stay a draft if you leave; it goes
@@ -34,7 +34,6 @@ export function EventEditorView() {
   const base = useModuleBasePath('calendar')
   const back = useBackTo(base)
   const service = useCalendarService()
-  const weekStartsOn = useWeekStart()
 
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
@@ -57,7 +56,8 @@ export function EventEditorView() {
     event?.id,
     stored,
   )
-  const problem = draft ? eventProblem(eventInputOf(draft)) : undefined
+  // Checked with the occurrences deleted one at a time, which the form doesn't hold but the save keeps.
+  const problem = draft ? eventProblem({ ...eventInputOf(draft), skipDates: event?.skipDates }) : undefined
   const savable = dirty && !problem
   const [saved, setSaved] = useState(false)
 
@@ -91,13 +91,12 @@ export function EventEditorView() {
   const nextLine = shown
     ? `${event.repeat === 'none' ? '' : 'Next: '}${formatEventDate(countdown.date, today)} · ${countdownLabel(countdown)} · `
     : ''
-  // "This one": the occurrence the row it was opened from showed, else the next (or the first).
+  // "This one": the occurrence the row it was opened from showed, else the next (or, once over, the last) — only
+  // ever a day the series still has. An archived one is off the calendar: only the whole of it can be deleted.
   const opened = (state as { date?: unknown } | null)?.date
-  const openedDate =
-    isDateKey(opened) && occurrencesOf(event, opened, opened, { weekStartsOn }).some((o) => o.date === opened)
-      ? opened
-      : undefined
-  const thisOne = openedDate ?? (countdown && !countdown.passed ? countdown.date : event.date)
+  const thisOne = event.archived
+    ? undefined
+    : [opened, countdown?.date].find((date): date is string => isDateKey(date) && startsOn(event, date))
 
   const archive = async () => {
     await service.archiveEvent(event.id)

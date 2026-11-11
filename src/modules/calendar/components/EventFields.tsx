@@ -20,6 +20,7 @@ import { useWeekStart, weekStartIndex } from '../hooks/useCalendar'
 import { eventInputOf, type EventForm, type RepeatEnds } from '../utils/eventForm'
 import { durationLabel, repeatLabel, timeSpanLabel, weekOrder, weekdayName } from '../utils/format'
 import { isLastOfMonth, nthOfMonth, weekdayOf } from '../utils/occurrences'
+import { MINUTES_A_DAY, minutesBetween } from '../utils/progress'
 
 const repeatOptions: { value: EventRepeat; label: string }[] = [
   { value: 'none', label: "Doesn't repeat" },
@@ -45,6 +46,9 @@ const units: Record<EventRepeat, [string, string]> = {
 }
 
 const ordinals = ['1st', '2nd', '3rd', '4th']
+
+/** The weekdays with one more among them, in order. */
+const withDay = (days: number[], day: number) => (days.includes(day) ? days : [...days, day].sort((a, b) => a - b))
 
 const colors = CALENDAR_COLORS.map((color) => color.value)
 const colorName = (value: string) =>
@@ -72,29 +76,40 @@ function Row({ label, htmlFor, children, hint }: { label: string; htmlFor?: stri
   )
 }
 
-/** The weekdays a weekly event comes on: seven toggles in the reader's week order, several allowed. */
-function WeekdayPicker({ days, onChange, weekStartsOn, labelledBy }: {
+/**
+ * The weekdays a weekly event comes on: seven toggles in the reader's week
+ * order, several allowed. The first date's weekday stays on — the series
+ * starts there, so it can't skip its own first day.
+ */
+function WeekdayPicker({ days, onChange, weekStartsOn, labelledBy, startDay }: {
   days: number[]
   onChange: (days: number[]) => void
   weekStartsOn: 'monday' | 'sunday'
   labelledBy: string
+  /** The first date's weekday, when it is a date. */
+  startDay?: number
 }) {
   const fill = accentFill(accent)
   return (
     <div role="group" aria-labelledby={labelledBy} className="grid max-w-80 grid-cols-7 gap-1">
       {weekOrder(weekStartsOn).map((day) => {
         const on = days.includes(day)
+        const fixed = on && day === startDay
         return (
           <button
             key={day}
             type="button"
             aria-pressed={on}
+            aria-disabled={fixed || undefined}
             aria-label={weekdayName(day)}
-            data-tip={weekdayName(day)}
-            onClick={() => onChange(on ? days.filter((d) => d !== day) : [...days, day].sort((a, b) => a - b))}
+            data-tip={fixed ? `${weekdayName(day)} — the day it starts` : weekdayName(day)}
+            onClick={() => {
+              if (!fixed) onChange(on ? days.filter((d) => d !== day) : [...days, day].sort((a, b) => a - b))
+            }}
             className={cn(
               'flex h-9 items-center justify-center rounded-control border text-xs font-medium transition-colors duration-150 pointer-coarse:h-11',
               on ? 'border-transparent text-surface' : 'border-line bg-surface text-ink-soft hover:border-line-strong hover:text-ink',
+              fixed && 'cursor-default',
             )}
             style={on ? { backgroundColor: fill } : undefined}
           >
@@ -127,32 +142,35 @@ export function EventFields({ form, onChange, problem, autoFocus = false, onEnte
     const patch: Partial<EventForm> = { date }
     // A long event keeps its length when its first day moves.
     if (form.endDate && isDateKey(form.date)) patch.endDate = addDays(date, daysBetween(form.date, form.endDate))
-    // The weekly rule's own day goes with the date; days chosen by hand stay.
+    // The weekly rule's own day goes with the date; days chosen by hand stay, the new start's weekday joining them.
     if (isDateKey(form.date) && form.repeatDays.length === 1 && form.repeatDays[0] === weekdayOf(form.date)) {
       patch.repeatDays = [weekdayOf(date)]
+    } else if (form.repeatDays.length > 0) {
+      patch.repeatDays = withDay(form.repeatDays, weekdayOf(date))
     }
-    // A 5th weekday isn't in every month: the last is what that can mean.
+    // A 5th weekday isn't in every month: the last is what that can mean — and the last fits only a last.
     if (form.repeatMonthly === 'nth' && nthOfMonth(date) > 4) patch.repeatMonthly = 'last'
+    if (form.repeatMonthly === 'last' && !isLastOfMonth(date)) patch.repeatMonthly = 'nth'
     edit(patch)
   }
 
   function setRepeat(repeat: EventRepeat) {
     const patch: Partial<EventForm> = { repeat }
-    if (repeat === 'weekly' && form.repeatDays.length === 0 && isDateKey(form.date)) {
-      patch.repeatDays = [weekdayOf(form.date)]
-    }
+    if (repeat === 'weekly' && isDateKey(form.date)) patch.repeatDays = withDay(form.repeatDays, weekdayOf(form.date))
     edit(patch)
   }
 
   const valid = isDateKey(form.date)
   const repeating = form.repeat !== 'none'
   const rule = repeating && valid ? repeatLabel({ ...eventInputOf(form), repeat: form.repeat }, { weekStartsOn }) : undefined
-  const long = valid && isDateKey(form.endDate) && form.endDate > form.date
-  const duration = long
-    ? durationLabel(form.date, form.endDate)
-    : !form.allDay && form.startTime && form.endTime
-      ? timeSpanLabel(form.startTime, form.endTime)
-      : undefined
+  const days = valid && isDateKey(form.endDate) && form.endDate > form.date ? daysBetween(form.date, form.endDate) : 0
+  // Timed and under a day — a night flight over midnight too — it lasts hours; else days.
+  const duration =
+    !form.allDay && form.startTime && form.endTime && minutesBetween(form.startTime, form.endTime, days) < MINUTES_A_DAY
+      ? timeSpanLabel(form.startTime, form.endTime, days)
+      : days > 0
+        ? durationLabel(form.date, form.endDate)
+        : undefined
 
   const weekday = valid ? weekdayName(weekdayOf(form.date)) : ''
   const nth = valid ? nthOfMonth(form.date) : 1
@@ -282,6 +300,7 @@ export function EventFields({ form, onChange, problem, autoFocus = false, onEnte
                   onChange={(repeatDays) => edit({ repeatDays })}
                   weekStartsOn={weekStartsOn}
                   labelledBy={`${id}-days`}
+                  startDay={valid ? weekdayOf(form.date) : undefined}
                 />
               </Row>
             )}

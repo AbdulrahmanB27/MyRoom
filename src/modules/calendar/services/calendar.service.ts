@@ -2,19 +2,21 @@ import { createSettingsService } from '@/core/settings/settingsService'
 import { addDays, isDateKey, todayKey } from '@/core/utils/dates'
 import type { CreateInput, StorageInterface } from '@/core/types'
 import { createCalendarRepository } from '../storage/calendar.repository'
-import { calendarSettingsDefaults, type CalendarSettings } from '../settings'
+import { calendarSettingsDefaults, type CalendarSettings, type WeekStart } from '../settings'
 import { compareCountdowns, countdownFor, featuredCountdown, type Countdown } from '../utils/countdown'
 import {
   compareOccurrences,
+  hasAnyOccurrence,
   hasOtherOccurrence,
+  isLastOfMonth,
   nthOfMonth,
   occurrencesInRange,
+  startsOn,
   weekStartOf,
   weekdayOf,
   type Occurrence,
-  type OccurrenceOptions,
 } from '../utils/occurrences'
-import { isLong, progressOf, type Progress } from '../utils/progress'
+import { hasEnded, isLong, progressOf, type Progress } from '../utils/progress'
 import { parseQuickEvent } from '../utils/quickAdd'
 import {
   DEFAULT_EVENT_COLOR,
@@ -94,7 +96,7 @@ export interface CalendarInsight {
   featured?: Countdown
   /** Long events under way now, the fewest days left first. */
   underWay: UnderWay[]
-  /** The next occurrence still to start, from today on. */
+  /** The next occurrence from today on — one today whose time is already over left out. */
   next?: Occurrence
   hasEvents: boolean
 }
@@ -129,9 +131,14 @@ export function eventProblem(input: EventInput): string | undefined {
       return 'unknown weekday'
     }
     if (input.repeatDays.length === 0) return 'a weekly event needs at least one day'
+    // The first day is the first occurrence: a series never misses its own start.
+    if (!input.repeatDays.includes(weekdayOf(input.date))) return 'it must repeat on the weekday it starts'
   }
   if (repeat === 'monthly' && input.repeatMonthly !== undefined && !MONTHLY_RULES.includes(input.repeatMonthly)) {
     return 'unknown monthly rule'
+  }
+  if (repeat === 'monthly' && input.repeatMonthly === 'last' && !isLastOfMonth(input.date)) {
+    return 'it starts on a day that is not the last of its weekday in the month'
   }
   if (input.repeatUntil !== undefined && input.repeatCount !== undefined) {
     return 'a repeat ends on a day or after a number of times, not both'
@@ -141,6 +148,7 @@ export function eventProblem(input: EventInput): string | undefined {
   if (input.repeatCount !== undefined && !isWhole(input.repeatCount, MAX_REPEAT_COUNT)) {
     return `it can repeat 1 to ${MAX_REPEAT_COUNT} times`
   }
+  if (!hasAnyOccurrence({ ...input, repeat })) return 'every time it comes has been deleted'
   return undefined
 }
 
@@ -163,7 +171,7 @@ export function cleanEventInput(input: EventInput): EventFields {
   let monthly = repeat === 'monthly' && input.repeatMonthly !== 'day' ? input.repeatMonthly : undefined
   // A 5th Tuesday isn't in every month: the last Tuesday is what it can mean.
   if (monthly === 'nth' && nthOfMonth(input.date) > 4) monthly = 'last'
-  const skips = repeating && input.skipDates ? [...new Set(input.skipDates.filter(isDateKey))].sort() : []
+  const skips = repeating && input.skipDates ? [...new Set(input.skipDates.filter(isDateKey))].sort() : undefined
   return {
     title: input.title.trim(),
     date: input.date,
@@ -179,7 +187,8 @@ export function cleanEventInput(input: EventInput): EventFields {
     repeatMonthly: monthly,
     repeatUntil: repeating ? input.repeatUntil : undefined,
     repeatCount: repeating ? input.repeatCount : undefined,
-    skipDates: skips.length > 0 ? skips : undefined,
+    // Once a series has had one, an emptied list stays a list: two PCs' deletions and Undos then merge as sets.
+    skipDates: skips,
     countdown: Boolean(input.countdown),
   }
 }
@@ -214,8 +223,6 @@ export function createCalendarService(storage: StorageInterface) {
   const activeEvents = () => repository.listEvents(false)
   const readSettings = async () =>
     (await settings.getModuleSettings('calendar', calendarSettingsDefaults)) as CalendarSettings
-  /** Where weeks start, for 'every 2 weeks on…' (utils/occurrences). */
-  const optionsOf = (prefs: CalendarSettings): OccurrenceOptions => ({ weekStartsOn: prefs.weekStartsOn })
 
   async function createEvent(input: EventInput): Promise<CalendarEvent> {
     return repository.createEvent(cleanEventInput(input))
@@ -265,11 +272,14 @@ export function createCalendarService(storage: StorageInterface) {
     /**
      * Deletes one occurrence of a series — the one starting on `date` — by
      * keeping its day in `skipDates`; the rest of the series stays. Undone
-     * by `restoreOccurrence`.
+     * by `restoreOccurrence`. Refused for a day with no occurrence (one
+     * already deleted, or never in the series), so an Undo only ever takes
+     * back the day this added.
      */
     async skipOccurrence(id: string, date: string): Promise<CalendarEvent> {
       const event = await mustGet(id)
       if (event.repeat === 'none') throw new Error('only a repeating event has occurrences to delete one at a time')
+      if (!startsOn(event, date)) throw new Error(`no occurrence starts on ${date}`)
       return updateEvent(id, { skipDates: [...(event.skipDates ?? []), date] })
     },
     async restoreOccurrence(id: string, date: string): Promise<CalendarEvent> {
@@ -279,7 +289,7 @@ export function createCalendarService(storage: StorageInterface) {
 
     /** Whether deleting the occurrence on `date` would leave the series anything — else it is the whole event. */
     async hasOtherOccurrence(event: CalendarEvent, date: string): Promise<boolean> {
-      return hasOtherOccurrence(event, date, optionsOf(await readSettings()))
+      return hasOtherOccurrence(event, date)
     },
 
     /**
@@ -299,20 +309,19 @@ export function createCalendarService(storage: StorageInterface) {
       })
     },
 
-    /** Where the owner's weeks start: what the occurrences of an every-other-week rule count from. */
-    async occurrenceOptions(): Promise<OccurrenceOptions> {
-      return optionsOf(await readSettings())
+    /** Where the owner's weeks start: the order a repeat rule names its weekdays in (repeatLabel). */
+    async weekStartsOn(): Promise<WeekStart> {
+      return (await readSettings()).weekStartsOn
     },
 
     /** Every occurrence of the active events overlapping [from, to]. */
     async occurrences(from: string, to: string): Promise<Occurrence[]> {
-      const [events, prefs] = await Promise.all([activeEvents(), readSettings()])
-      return occurrencesInRange(events, from, to, optionsOf(prefs))
+      return occurrencesInRange(await activeEvents(), from, to)
     },
 
     /** The next occurrence of one event from today (one under way counts), and how far through it is now. */
     async nextOf(event: CalendarEvent, today = todayKey(), now = new Date()) {
-      const countdown = countdownFor(event, today, optionsOf(await readSettings()))
+      const countdown = countdownFor(event, today)
       const occurrence: Occurrence = { event, date: countdown.date, endDate: countdown.endDate }
       return { countdown, progress: countdown.passed ? undefined : progressOf(occurrence, now) }
     },
@@ -321,7 +330,7 @@ export function createCalendarService(storage: StorageInterface) {
       const [events, prefs] = await Promise.all([activeEvents(), readSettings()])
       const list = events
         .filter((event) => event.countdown)
-        .map((event) => countdownFor(event, today, optionsOf(prefs)))
+        .map((event) => countdownFor(event, today))
         .sort(compareCountdowns)
       return {
         countdowns: list,
@@ -340,10 +349,9 @@ export function createCalendarService(storage: StorageInterface) {
 
     async getCardOverview(today = todayKey(), now = new Date()): Promise<CardOverview> {
       const [events, prefs] = await Promise.all([activeEvents(), readSettings()])
-      const options = optionsOf(prefs)
-      const list = events.filter((event) => event.countdown).map((event) => countdownFor(event, today, options))
+      const list = events.filter((event) => event.countdown).map((event) => countdownFor(event, today))
       const featured = featuredCountdown(list, prefs.cardShows, prefs.pinnedCountdown)
-      const ahead = occurrencesInRange(events, today, addDays(today, CARD_DAYS - 1), options)
+      const ahead = occurrencesInRange(events, today, addDays(today, CARD_DAYS - 1))
       const underWay = underWayOf(ahead, now)[0]
       const upcoming = ahead
         .filter((occurrence) => occurrence.event.id !== featured?.event.id)
@@ -355,28 +363,28 @@ export function createCalendarService(storage: StorageInterface) {
     /** The dashboard's Calendar panel: this week's count, the month ahead day by day, the countdown, what's under way. */
     async getInsight(today = todayKey(), now = new Date()): Promise<CalendarInsight> {
       const [events, prefs] = await Promise.all([activeEvents(), readSettings()])
-      const options = optionsOf(prefs)
       const weekFrom = weekStartOf(today, prefs.weekStartsOn)
       const weekTo = addDays(weekFrom, 6)
       const last = addDays(today, INSIGHT_DAYS - 1)
-      const ahead = occurrencesInRange(events, today, last, options)
+      const ahead = occurrencesInRange(events, today, last)
       const days = Array.from({ length: INSIGHT_DAYS }, (_, index) => addDays(today, index))
-      const countdowns = events.filter((event) => event.countdown).map((event) => countdownFor(event, today, options))
-      const thisWeek = occurrencesInRange(events, weekFrom, weekTo, options)
+      const countdowns = events.filter((event) => event.countdown).map((event) => countdownFor(event, today))
+      const thisWeek = occurrencesInRange(events, weekFrom, weekTo)
       return {
         week: { from: weekFrom, to: weekTo, count: thisWeek.filter((occurrence) => occurrence.date >= weekFrom).length },
         ahead: days.map((date) => ({ date, count: ahead.filter((occurrence) => occurrence.date === date).length })),
         featured: featuredCountdown(countdowns, prefs.cardShows, prefs.pinnedCountdown),
         underWay: underWayOf(ahead, now),
-        next: ahead.filter((occurrence) => occurrence.date >= today).sort(compareOccurrences)[0],
+        next: ahead
+          .filter((occurrence) => occurrence.date >= today && !hasEnded(occurrence, now))
+          .sort(compareOccurrences)[0],
         hasEvents: events.length > 0,
       }
     },
 
     /** The colour of today's first event, for the room's glow; undefined on a free day. */
     async todayColor(today = todayKey()): Promise<string | undefined> {
-      const [events, prefs] = await Promise.all([activeEvents(), readSettings()])
-      return occurrencesInRange(events, today, today, optionsOf(prefs))[0]?.event.color
+      return occurrencesInRange(await activeEvents(), today, today)[0]?.event.color
     },
   }
 }

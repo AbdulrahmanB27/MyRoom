@@ -2,7 +2,7 @@ import { addDays, daysBetween, parseDateKey, todayKey } from '@/core/utils/dates
 import { usesTwelveHourClock } from '@/design/dateInput'
 import type { WeekStart } from '../settings'
 import { monthsAfter, nthOfMonth, repeatRuleOf, type Occurrence, type RepeatFields } from './occurrences'
-import type { Progress } from './progress'
+import { minutesBetween, type Progress } from './progress'
 
 /** "Fri, Oct 17" — with the year when it isn't today's. */
 export function formatEventDate(date: string, today: string): string {
@@ -83,10 +83,12 @@ export function durationLabel(date: string, endDate: string): string {
   return `About ${Math.round(days / 365.25)} years`
 }
 
-/** Minutes from one 'HH:MM' to another, in words: '45 min', '1 h', '2 h 30 min'. Undefined when it isn't after. */
-export function timeSpanLabel(start: string, end: string): string | undefined {
-  const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5))
-  const total = minutes(end) - minutes(start)
+/**
+ * Minutes from one 'HH:MM' to another `days` days later, in words: '45 min',
+ * '1 h', '7 h' (23:00 to 06:00 the next day). Undefined when it isn't after.
+ */
+export function timeSpanLabel(start: string, end: string, days = 0): string | undefined {
+  const total = minutesBetween(start, end, days)
   if (total <= 0) return undefined
   const hours = Math.floor(total / 60)
   const rest = total % 60
