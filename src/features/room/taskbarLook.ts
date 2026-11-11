@@ -298,9 +298,9 @@ type Palette = Omit<TaskbarLookEntry, 'from' | 'phase'>
  * The Study Loft at its three hours (scripts/study-loft.mjs). Day: warm
  * paper in the window's white daylight, dark ink, the terracotta of the
  * pot. Dusk: the desk's shadowed walnut, the low gold sun on the edge.
- * Night: the deep blue under the window, the lamp's amber, moonlight on
- * the hairline. Each tint holds its ink at 7:1 or more, over the art's
- * dark floor as much as on its own.
+ * Night: the plum dark under the desk once the lamps are on, the lamp's
+ * amber, moonlight on the hairline. Each tint holds its ink at 7:1 or
+ * more, over the art's dark floor as much as on its own.
  */
 const STUDY_LOFT: Record<DayPhase, Palette> = {
   day: {
@@ -327,9 +327,9 @@ const STUDY_LOFT: Record<DayPhase, Palette> = {
   },
   night: {
     dark: true,
-    tint: '#17182A',
+    tint: '#1E1721',
     tintOpacity: 0.7,
-    fallback: '#14141F',
+    fallback: '#1A141C',
     ink: '#F3E7D3',
     accent: '#FFC47A',
     edge: toArgb(parseHex('#a8bcf0'), 0.18),
