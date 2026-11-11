@@ -6,10 +6,12 @@ import { registry, type RegisteredInsight } from '@/core/registry/registry'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { useRemoteChanges } from '@/core/storage/changeFeed'
 import type { ModuleManifest } from '@/core/types'
+import { dateKey } from '@/core/utils/dates'
 import { Button, EmptyState, SectionHeader } from '@/design/components'
 import { cn } from '@/design/cn'
 import { comboText } from '@/design/keyboard'
 import { useQuickAdd } from '@/features/quickadd/quickAddStore'
+import { useMinuteNow } from '@/features/room/useMinuteNow'
 import { GlobalSearch } from '@/features/search/GlobalSearchResults'
 import { useSearchFocusRequest } from '@/features/search/searchFocus'
 import { AtAGlance } from './dashboard/AtAGlance'
@@ -58,16 +60,17 @@ export function Dashboard() {
     insight.Stat ? [{ module, Stat: insight.Stat }] : [],
   )
   // Each quick add refreshes the widgets in place so counts reflect it — and so
-  // does data changed in another window, or an Undo pressed here (the change feed).
+  // does data changed in another window, an Undo pressed here (the change feed),
+  // and midnight: a Home left open overnight wakes on the new day's "today".
   const added = useQuickAdd((state) => state.added)
   const data = useRemoteChanges((state) => state.data)
-  const refreshKey = `${added}:${data}`
+  const now = useMinuteNow()
+  const refreshKey = `${added}:${data}:${dateKey(now)}`
   const searchRef = useRef<HTMLInputElement>(null)
   useSearchFocusRequest(searchRef)
   const rootRef = useRef<HTMLDivElement>(null)
   const wide = useWidth(rootRef) >= WIDE_FROM
   const rail = wide && insights.length > 0 && insightRows(insights) * 2 >= widgets.length
-  const now = new Date()
   // A key to press means nothing on a touch screen.
   const touch = window.matchMedia('(pointer: coarse)').matches
 
