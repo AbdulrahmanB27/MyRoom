@@ -740,7 +740,10 @@ The Tasks widget should show:
 > **Streak** (days in a row up to today, or yesterday while today has
 > none yet, each with a task done) — over a bar chart of tasks done each
 > day for the last 14 days, today picked out. Its `Stat` for the key-number
-> row is **Due today**, with what is overdue under it. The service counts
+> row is **Due today**, with what is overdue beside it ("+1 overdue" — the
+> widget's "to do today" counts Today's whole list, "1 of them overdue").
+> With nothing open and nothing done in the two weeks, the panel says so
+> in a line instead of drawing zeros. The service counts
 > it all (`getInsight`, with `donePerDay` and `doneStreak` as pure, tested
 > functions); a task done counts on the local day it was finished, wherever
 > it now is.

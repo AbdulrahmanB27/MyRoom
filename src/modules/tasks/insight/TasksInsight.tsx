@@ -18,6 +18,13 @@ export function TasksInsight() {
   if (!insight) return <LoadingState />
   const today = insight.donePerDay.at(-1)?.key
   const total = insight.donePerDay.reduce((sum, day) => sum + day.count, 0)
+  if (insight.open === 0 && total === 0) {
+    return (
+      <p className="text-sm text-ink-soft">
+        Nothing on your lists yet. Add a task and the days you get things done fill in here.
+      </p>
+    )
+  }
   return (
     <div className="@container space-y-5">
       <div className="grid grid-cols-2 gap-x-4 gap-y-3 @md:grid-cols-4">
@@ -70,7 +77,7 @@ export function TasksStat() {
       hint={
         insight &&
         (insight.overdue > 0 ? (
-          <span className="text-danger">{insight.overdue} overdue</span>
+          <span className="text-danger">+{insight.overdue} overdue</span>
         ) : insight.open > 0 ? (
           `${insight.open} open in all`
         ) : (

@@ -559,8 +559,9 @@ The manifest's `insight` ("Ideas, last twelve weeks") gives simple mode's dashbo
 over a bar chart of ideas captured each week for the last twelve weeks, this week picked out and each
 month named under its first week. Every capture counts on the week it was made (Monday first),
 completed and archived ones too. Its `Stat` for the key-number row is **Inbox to triage**, with the
-active count under it. The service counts it all (`getInsight`; `capturedPerWeek` and `weekOf` are
-pure, tested functions).
+active count under it. With nothing waiting, active or captured in the twelve weeks, the panel says
+so in a line instead of drawing zeros. The service counts it all (`getInsight`; `capturedPerWeek` and
+`weekOf` are pure, tested functions).
 
 ### Default room slot
 `file-cabinet`

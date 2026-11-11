@@ -416,7 +416,7 @@ V1 requirements:
 > per-habit list.
 
 > **Dashboard insight (2026-11-10):** the manifest's `insight`
-> ("Habits, last 12 weeks", two columns wide) is a compact Trends for
+> ("Habits, last twelve weeks", two columns wide) is a compact Trends for
 > the simple-mode dashboard: a heatmap of habits done each day over the
 > last twelve weeks (a cell is full when every habit was done; weeks
 > follow the week-start setting), this week's ring ("8 of 12", "67%

@@ -21,6 +21,13 @@ export function IdeasInsight() {
   const now = weeks.at(-1)
   const before = weeks.at(-2)?.count ?? 0
   const total = weeks.reduce((sum, week) => sum + week.count, 0)
+  if (total === 0 && insight.inbox === 0 && insight.active === 0) {
+    return (
+      <p className="text-sm text-ink-soft">
+        No ideas waiting or captured lately. Jot one down and its week fills in here.
+      </p>
+    )
+  }
   return (
     <div className="@container space-y-5">
       <div className="grid grid-cols-2 gap-x-4 gap-y-3 @md:grid-cols-3">
