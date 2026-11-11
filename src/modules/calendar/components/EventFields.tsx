@@ -56,6 +56,22 @@ const colorName = (value: string) =>
 
 const accent = 'var(--color-calendar)'
 
+/*
+ * 44px to a finger (DESIGN_SYSTEM.md, tap targets) for the controls the
+ * shared components don't size on touch yet: the Stops segments grow, the
+ * swatches and the weekday toggles get a wider invisible hit area (::before
+ * — ::after is the tooltip) — the toggles keep seven to a phone's row.
+ */
+const COARSE_SEGMENTS = 'pointer-coarse:[&>button]:min-h-11'
+const COARSE_SWATCHES = [
+  'py-1 pointer-coarse:gap-3 pointer-coarse:[&>button]:relative pointer-coarse:[&>button]:before:absolute',
+  "pointer-coarse:[&>button]:before:-inset-1.5 pointer-coarse:[&>button]:before:content-['']",
+].join(' ')
+const COARSE_TOGGLE = [
+  'pointer-coarse:relative pointer-coarse:before:absolute pointer-coarse:before:inset-y-0 pointer-coarse:before:left-1/2',
+  "pointer-coarse:before:w-11 pointer-coarse:before:-translate-x-1/2 pointer-coarse:before:content-['']",
+].join(' ')
+
 /**
  * One line of the form: its name, then the controls — beside it where the
  * form is wide enough (a page, a room overlay), above them on a phone.
@@ -108,6 +124,7 @@ function WeekdayPicker({ days, onChange, weekStartsOn, labelledBy, startDay }: {
             }}
             className={cn(
               'flex h-9 items-center justify-center rounded-control border text-xs font-medium transition-colors duration-150 pointer-coarse:h-11',
+              COARSE_TOGGLE,
               on ? 'border-transparent text-surface' : 'border-line bg-surface text-ink-soft hover:border-line-strong hover:text-ink',
               fixed && 'cursor-default',
             )}
@@ -329,6 +346,7 @@ export function EventFields({ form, onChange, problem, autoFocus = false, onEnte
                   accent={accent}
                   activation="auto"
                   aria-label="When the repeat stops"
+                  className={COARSE_SEGMENTS}
                 />
                 {form.repeatEnds === 'on' && (
                   <DateField
@@ -370,7 +388,7 @@ export function EventFields({ form, onChange, problem, autoFocus = false, onEnte
             onChange={(color) => edit({ color })}
             label="Colour"
             nameOf={colorName}
-            className="py-1"
+            className={COARSE_SWATCHES}
           />
         </Row>
       </div>
