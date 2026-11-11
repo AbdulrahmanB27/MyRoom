@@ -46,7 +46,8 @@ function ShortcutSheet({ wallpaperNote }: { wallpaperNote: boolean }) {
       ))}
       {wallpaperNote && (
         <p className="text-xs text-ink-faint">
-          On the desktop wallpaper, click the room first — its keys are the room's until you click something else.
+          On the desktop wallpaper the room has the keys whenever the desktop is in front — after minimizing your
+          windows or Win+D, or a click on the room — until another window comes to the front.
         </p>
       )}
     </div>

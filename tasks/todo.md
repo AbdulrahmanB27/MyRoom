@@ -947,6 +947,24 @@ Fixed; `npm run check:lock` before every tag.
   LoadingState, undo toasts), then every module, shell, Settings and the
   room/clear mode on top of it; one sans face (Plus Jakarta Sans, bundled)
   and no serif anywhere; tooltips on glass are glass
+- [x] (0.1.14) In-page date and time pickers (DateField, TimeField,
+  Popover) replace every native input — the native popup is a separate
+  window that fails in the wallpaper layer
+- [x] (0.1.14) Calendar: long events with a progress bar (detail, Under
+  way, day panel, widget); repeats on several weekdays, every N weeks or
+  months, the Nth or last weekday, until a day or N times; Delete this
+  one / the whole series
+- [x] (0.1.14) Folders for tasks and ideas (projects and collections
+  under one user-facing name): group by folder, fold, colour, move,
+  '#Folder' in quick add; Delete is its own action in every module
+- [x] (0.1.14) Home is a dashboard: each module's key number (insight
+  Stat) and insight panel from the shared charts, widgets at a glance
+- [x] (0.1.14) Room: Set time of day (follows the clock / day / dusk /
+  night), a version of your own wallpaper for each hour, hotspots of any
+  shape, no key text in tooltips or the sidebar
+- [x] (0.1.14) Desktop: a wholly black wallpaper re-attaches at once, no
+  window shows before its page has painted (the brown), and the room
+  takes the keys when the desktop comes to the front
 
 ## Completed: Boot-time writes converge across surfaces (2026-10-08)
 

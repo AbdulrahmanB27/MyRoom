@@ -346,7 +346,7 @@ soon as PC 1 answers again (since 0.1.10; until then it answered 502).
     changed on both ends up the later one.
   - **Fields that belong together move as one** — a task's (goal's,
     idea's) status and completion date, a step's done-ness and its date,
-    archived and when, an event's days and times, the room's wallpaper
+    archived and when, an event's days, times and repeat rule, the room's wallpaper
     picture, shape and kind with its versions for each time of day, the
     room's time of day (following the clock, or the hour it is set to),
     a hotspot's outline (its points) and box. If each side
