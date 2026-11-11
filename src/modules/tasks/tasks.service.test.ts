@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
+import { createLinkService } from '@/core/links/linkService'
 import { addDays, parseDateKey, todayKey } from '@/core/utils/dates'
 import { FOLDER_COLORS, TASKS_COLLECTION, type Task, type TaskPriority } from './schema'
 import {
@@ -460,6 +461,23 @@ describe('folders', () => {
     expect(await tasks.getTask(elsewhere.id)).toBeUndefined()
     expect(await tasks.getTask(late.id)).toBeUndefined()
     expect(await tasks.getTask(open.id)).toBeDefined()
+  })
+
+  it('a deleted task takes its links with it, alone or with its folder', async () => {
+    const storage = createMemoryStorage()
+    const tasks = createTasksService(storage)
+    const links = createLinkService(storage)
+    const goal = { module: 'goals', type: 'goal', id: 'g1' }
+    const ref = (id: string) => ({ module: 'tasks', type: 'task', id })
+    const folder = await tasks.createProject('Trip')
+    const alone = await tasks.captureTask({ title: 'Book flights' })
+    const filed = await tasks.captureTask({ title: 'Pack', projectId: folder.id })
+    const kept = await tasks.captureTask({ title: 'Renew passport' })
+    for (const task of [alone, filed, kept]) await links.create(ref(task.id), goal)
+
+    await tasks.deleteTask(alone.id)
+    await tasks.deleteProject(folder.id, { withTasks: true })
+    expect((await links.listFor(goal)).map((link) => link.fromId)).toEqual([kept.id])
   })
 
   it("files a capture by '#Folder name' and takes the token out of the title", async () => {

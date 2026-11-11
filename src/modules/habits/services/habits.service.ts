@@ -1,3 +1,4 @@
+import { removeLinksFor } from '@/core/links/linkService'
 import { inTurn } from '@/core/storage/writeQueue'
 import { addDays, daysBetween, parseDateKey, todayKey } from '@/core/utils/dates'
 import { byManualOrder, reorderPlan } from '@/core/utils/manualOrder'
@@ -196,7 +197,7 @@ export function createHabitsService(storage: StorageInterface) {
       return (await repository.listEntriesOfHabit(id)).length
     },
     /**
-     * Permanent: the habit and its check-ins. The days themselves — their
+     * Permanent: the habit, its check-ins and its links. The days — their
      * colour and note — belong to no habit and stay. Archive is the way to
      * set a habit aside and keep its history. The UI asks first.
      */
@@ -204,6 +205,7 @@ export function createHabitsService(storage: StorageInterface) {
       const entries = await repository.listEntriesOfHabit(id)
       await Promise.all(entries.map((entry) => repository.deleteEntry(entry.id)))
       await repository.deleteHabit(id)
+      await removeLinksFor(storage, 'habits', [id])
     },
 
     /**

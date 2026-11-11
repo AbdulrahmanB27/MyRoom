@@ -1,3 +1,4 @@
+import { removeLinksFor } from '@/core/links/linkService'
 import { inTurn } from '@/core/storage/writeQueue'
 import { addDays, dateKey, parseDateKey, todayKey } from '@/core/utils/dates'
 import { byManualOrder, reorderPlan } from '@/core/utils/manualOrder'
@@ -201,11 +202,12 @@ export function createGoalsService(storage: StorageInterface) {
         await Promise.all(plan.map(({ id, orderIndex }) => repository.updateGoal(id, { orderIndex })))
       })
     },
-    /** Permanent; also removes the goal's milestones. Confirm in UI first. */
+    /** Permanent; also removes the goal's milestones and its links. Confirm in UI first. */
     async deleteGoal(id: string): Promise<void> {
       const milestones = await repository.listMilestones(id)
       await Promise.all(milestones.map((milestone) => repository.deleteMilestone(milestone.id)))
       await repository.deleteGoal(id)
+      await removeLinksFor(storage, 'goals', [id])
     },
 
     /** A step at the end of the goal's roadmap — or, with `parentId`, at the end of that step's sub-steps. */

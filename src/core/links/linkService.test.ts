@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
-import { createLinkService } from './linkService'
+import { createLinkService, removeLinksFor } from './linkService'
 
 const idea = { module: 'ideas', type: 'idea', id: 'idea-1' }
 const task = { module: 'tasks', type: 'task', id: 'task-1' }
@@ -34,5 +34,23 @@ describe('link service', () => {
     await links.remove(link.id)
     expect(await links.listFor(idea)).toHaveLength(0)
     expect(await links.listFor(goal)).toHaveLength(0)
+  })
+
+  it('removes every link to deleted items, from either end, and nothing else', async () => {
+    const storage = createMemoryStorage()
+    const links = createLinkService(storage)
+    const otherTask = { module: 'tasks', type: 'task', id: 'task-2' }
+    const sameIdElsewhere = { module: 'ideas', type: 'idea', id: 'task-2' }
+    await links.create(idea, task)
+    await links.create(task, goal)
+    await links.create(idea, otherTask)
+    await links.create(goal, sameIdElsewhere)
+    await removeLinksFor(storage, 'tasks', ['task-1', 'task-2'])
+    expect(await links.listFor(task)).toHaveLength(0)
+    expect(await links.listFor(otherTask)).toHaveLength(0)
+    expect(await links.listFor(idea)).toHaveLength(0)
+    expect(await links.listFor(sameIdElsewhere)).toHaveLength(1)
+    await removeLinksFor(storage, 'goals', [])
+    expect(await links.listFor(goal)).toHaveLength(1)
   })
 })

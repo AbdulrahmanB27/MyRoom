@@ -1,3 +1,5 @@
+import { removeLinksFor } from '@/core/links/linkService'
+import { inTurn } from '@/core/storage/writeQueue'
 import { addDays, parseDateKey, todayKey } from '@/core/utils/dates'
 import { createSettingsService } from '@/core/settings/settingsService'
 import type { StorageInterface } from '@/core/types'
@@ -7,6 +9,7 @@ import { sleepHoursOnDate, sleepMinutes } from '../utils/time'
 import {
   HOURS_PER_DAY,
   SCHEDULE_COLORS,
+  SCHEDULE_DAYS_COLLECTION,
   SEEDED_CATEGORIES,
   SEEDED_SLEEP,
   emptySlots,
@@ -116,12 +119,21 @@ export function createScheduleService(storage: StorageInterface) {
     return repository.getDay(date)
   }
 
-  async function upsertSlots(date: string, mutate: (slots: (string | null)[]) => void): Promise<DayLog> {
-    const existing = await getDayRecord(date)
-    const slots = normalizeSlots(existing?.slots)
-    mutate(slots)
-    if (existing) return toDayLog(await repository.updateDay(existing.id, { slots }))
-    return toDayLog(await repository.createDay({ date, slots }))
+  /**
+   * Writes to the days' hours take turns in this window, so a category
+   * delete clearing its hours and a paint landing meanwhile never write
+   * back each other's stale copy of a day.
+   */
+  const onDays = <T>(change: () => Promise<T>) => inTurn(storage, SCHEDULE_DAYS_COLLECTION, change)
+
+  function upsertSlots(date: string, mutate: (slots: (string | null)[]) => void): Promise<DayLog> {
+    return onDays(async () => {
+      const existing = await getDayRecord(date)
+      const slots = normalizeSlots(existing?.slots)
+      mutate(slots)
+      if (existing) return toDayLog(await repository.updateDay(existing.id, { slots }))
+      return toDayLog(await repository.createDay({ date, slots }))
+    })
   }
 
   const toDayLog = (day: ScheduleDay | undefined, date?: string): DayLog =>
@@ -216,16 +228,18 @@ export function createScheduleService(storage: StorageInterface) {
       }
       const clear = (slots: (string | null)[] | undefined) =>
         normalizeSlots(slots).map((slot) => (slot === id ? null : slot))
-      const [days, templates] = await Promise.all([repository.listDays(), repository.listTemplates()])
-      await Promise.all([
-        ...days
-          .filter((day) => day.slots?.includes(id))
-          .map((day) => repository.updateDay(day.id, { slots: clear(day.slots) })),
-        ...templates
-          .filter((template) => template.slots?.includes(id))
-          .map((template) => repository.updateTemplate(template.id, { slots: clear(template.slots) })),
-      ])
+      // One pass, a write at a time: a write that fails stops it there and
+      // throws, with the category still listed so Delete can finish the job.
+      await onDays(async () => {
+        for (const day of await repository.listDays()) {
+          if (day.slots?.includes(id)) await repository.updateDay(day.id, { slots: clear(day.slots) })
+        }
+      })
+      for (const template of await repository.listTemplates()) {
+        if (template.slots?.includes(id)) await repository.updateTemplate(template.id, { slots: clear(template.slots) })
+      }
       await repository.deleteCategory(id)
+      await removeLinksFor(storage, 'schedule', [id])
     },
 
     async getDay(date: string): Promise<DayLog> {
@@ -255,19 +269,21 @@ export function createScheduleService(storage: StorageInterface) {
       sleep: { sleepStart?: string; sleepEnd?: string; sleepQuality?: number },
     ): Promise<DayLog> {
       const sleepCat = await sleepCategory()
-      const existing = await getDayRecord(date)
-      const slots = normalizeSlots(existing?.slots)
-      for (let h = 0; h < HOURS_PER_DAY; h++) {
-        if (slots[h] === sleepCat.id) slots[h] = null
-      }
-      if (sleep.sleepStart && sleep.sleepEnd) {
-        for (const hour of sleepHoursOnDate(sleep.sleepStart, sleep.sleepEnd)) {
-          if (slots[hour] === null) slots[hour] = sleepCat.id
+      return onDays(async () => {
+        const existing = await getDayRecord(date)
+        const slots = normalizeSlots(existing?.slots)
+        for (let h = 0; h < HOURS_PER_DAY; h++) {
+          if (slots[h] === sleepCat.id) slots[h] = null
         }
-      }
-      const patch = { ...sleep, slots }
-      if (existing) return toDayLog(await repository.updateDay(existing.id, patch))
-      return toDayLog(await repository.createDay({ date, ...patch }))
+        if (sleep.sleepStart && sleep.sleepEnd) {
+          for (const hour of sleepHoursOnDate(sleep.sleepStart, sleep.sleepEnd)) {
+            if (slots[hour] === null) slots[hour] = sleepCat.id
+          }
+        }
+        const patch = { ...sleep, slots }
+        if (existing) return toDayLog(await repository.updateDay(existing.id, patch))
+        return toDayLog(await repository.createDay({ date, ...patch }))
+      })
     },
 
     /** Copy the previous day's paint into this date's empty cells. */

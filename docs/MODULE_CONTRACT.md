@@ -37,7 +37,7 @@ The hub may enhance a module, but must not redefine it.
 Storage must be accessed through the shared storage interface.
 
 ### Rule 5
-Cross-module relationships must use the shared linking system.
+Cross-module relationships must use the shared linking system. Deleting an item for good also removes its links: the module's service calls `removeLinksFor(storage, moduleId, ids)` (`src/core/links/linkService.ts`) after the delete — for the item itself and for every item a folder or parent delete takes with it — so no link outlives what it points at, standalone or in the hub.
 
 ### Rule 6
 If a capability is unavailable in the current mode, the module must degrade gracefully.

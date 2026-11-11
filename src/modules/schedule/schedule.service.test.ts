@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
+import { createLinkService } from '@/core/links/linkService'
 import { runBootMigrations } from '@/core/storage/migrations'
 import { addDays, parseDateKey, todayKey } from '@/core/utils/dates'
 import type { BaseEntity } from '@/core/types'
@@ -95,6 +96,24 @@ describe('categories', () => {
     expect((await schedule.getTemplates()).weekday.slots[7]).toBeNull()
     expect(await schedule.categoryUsage(gym.id)).toEqual({ hours: 0, days: 0, idealHours: 0 })
     await expect(schedule.deleteCategory(sleep.id)).rejects.toThrow(/built in/)
+  })
+
+  it('a paint landing during a category delete keeps its hours, and the category takes its links', async () => {
+    const storage = createMemoryStorage()
+    const schedule = createScheduleService(storage)
+    const links = createLinkService(storage)
+    const gym = await schedule.createCategory({ name: 'Gym' })
+    const [, deep] = await schedule.listCategories()
+    const ref = { module: 'schedule', type: 'schedule-category', id: gym.id }
+    await links.create(ref, { module: 'goals', type: 'goal', id: 'g1' })
+    const day = someWeekday()
+    await schedule.paintSlots(day, [7, 8], gym.id)
+
+    await Promise.all([schedule.deleteCategory(gym.id), schedule.paintSlots(day, [12], deep.id)])
+    const after = await schedule.getDay(day)
+    expect(after.slots[7]).toBeNull()
+    expect(after.slots[12]).toBe(deep.id)
+    expect(await links.listFor(ref)).toHaveLength(0)
   })
 })
 

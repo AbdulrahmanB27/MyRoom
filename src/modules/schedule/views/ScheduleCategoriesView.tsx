@@ -4,7 +4,7 @@ import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useDraftState } from '@/core/drafts/useDraft'
 import { Button, ColorSwatches, IconButton, Input, LoadingState, Panel } from '@/design/components'
 import { cn } from '@/design/cn'
-import { confirmAction } from '@/design/dialogs'
+import { confirmAction, showNotice } from '@/design/dialogs'
 import { showToast } from '@/design/toasts'
 import { useScheduleService } from '../hooks/useSchedule'
 import { SCHEDULE_COLORS, SCHEDULE_COLOR_NAMES, type ScheduleCategory } from '../schema'
@@ -49,7 +49,17 @@ function CategoryRow({ category, onChanged }: { category: ScheduleCategory; onCh
       tone: 'danger',
     })
     if (!yes) return
-    await service.deleteCategory(category.id)
+    try {
+      await service.deleteCategory(category.id)
+    } catch {
+      // Cut short (the companion away, a write refused): the category stays, some hours may be cleared.
+      onChanged()
+      await showNotice(
+        `Couldn't delete “${category.name}”`,
+        'Some of its hours may already be empty. Try Delete again to finish.',
+      )
+      return
+    }
     clearName() // a rename left unsaved goes with it
     onChanged()
   }
