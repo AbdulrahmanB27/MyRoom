@@ -69,7 +69,7 @@ export const calendarManifest: ModuleManifest = {
       return event && !event.archived ? toItemRef(event, weekStartsOn) : undefined
     },
     quickAdd: {
-      placeholder: `An event — "Dentist fri 3pm", "Mum's birthday Nov 3"…`,
+      placeholder: `An event — "Dentist fri 3pm", "Mum's birthday Nov 3", "Trip Dec 20–27"…`,
       async add(storage, text) {
         await createCalendarService(storage).quickAdd(text)
       },

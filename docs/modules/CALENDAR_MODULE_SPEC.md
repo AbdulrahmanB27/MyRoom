@@ -96,11 +96,19 @@ a handful of days kept in view.
   "Dentist fri 3pm", "Mum's birthday Nov 3", "Flight 2026-12-20 7am",
   "Call the bank tomorrow" (`utils/quickAdd.ts`): weekdays are the next
   one (today included), a month and day rolls to next year once passed,
-  the rest is the title. With a day open on the month, a line without a
-  date lands on that day. The field's placeholder stays short ("Add an
-  event…", whole on a phone); the syntax is a hint under it while it has
-  focus, and "✓ Added" confirms in the success colour. Everything else
-  is in the full editor.
+  the rest is the title. A run of days makes a long event —
+  "Conference Dec 3 to Dec 5", "Ski week Dec 12 - Dec 19", "Holiday Dec
+  20-27", "Trip Dec 20–Jan 3", "Weekend away fri to sun" (to, until,
+  through or a dash): the end is the first such day on or after the
+  start, so it rolls into the next year, and a run still under way is
+  this year's, not next. One that names a day there isn't ("Nov 28 -
+  Nov 31") is refused with the reason — never filed on today. With a day
+  open on the month, a line without a date lands on that day. The
+  field's placeholder stays short ("Add an event…", whole on a phone);
+  the syntax is a hint under it while it has focus — replaced, once the
+  line names a run of days, by the run it read ("Dec 20 – Jan 3, 2027 ·
+  15 days") — and "✓ Added" confirms in the success colour. Everything
+  else is in the full editor.
 - **Delete is its own action; Archive is the gentler one.** Every event
   offers Delete directly — in its editor's toolbar and on every row
   (Upcoming, the open day) — never "archive first". A one-off asks once,

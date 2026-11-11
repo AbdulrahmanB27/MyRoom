@@ -122,6 +122,18 @@ describe('events', () => {
     expect((await calendar.quickAdd('Dentist fri 3pm', { today: TODAY, day: '2026-10-24' })).date).toBe('2026-10-16')
     expect((await calendar.quickAdd('Swim', { today: TODAY, day: 'not a day' })).date).toBe(TODAY)
   })
+
+  it('quick add makes a run of days one long event, and refuses days there are not', async () => {
+    const calendar = service()
+    expect(await calendar.quickAdd('Holiday Dec 20-27', { today: TODAY, day: '2026-10-24' })).toMatchObject({
+      title: 'Holiday',
+      date: '2026-12-20',
+      endDate: '2026-12-27',
+      allDay: true,
+    })
+    await expect(calendar.quickAdd('Trip Nov 28 - Nov 31', { today: TODAY })).rejects.toThrow('Nov 28 - Nov 31')
+    expect(await calendar.listEvents()).toHaveLength(1)
+  })
 })
 
 describe('countdowns and the card', () => {

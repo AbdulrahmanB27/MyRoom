@@ -302,6 +302,61 @@ describe('quick add', () => {
     expect(parseQuickEvent('Nov 3', TODAY).title).toBe('')
   })
 
+  it('reads a run of days into a first and last day, the end rolling into the next year', () => {
+    // Said on Saturday, Oct 10 2026.
+    expect(parseQuickEvent('Conference Dec 3 to Dec 5', TODAY)).toEqual({
+      title: 'Conference',
+      date: '2026-12-03',
+      endDate: '2026-12-05',
+    })
+    expect(parseQuickEvent('Ski week Dec 12 - Dec 19', TODAY)).toEqual({
+      title: 'Ski week',
+      date: '2026-12-12',
+      endDate: '2026-12-19',
+    })
+    expect(parseQuickEvent('Holiday Dec 20-27', TODAY)).toEqual({
+      title: 'Holiday',
+      date: '2026-12-20',
+      endDate: '2026-12-27',
+    })
+    expect(parseQuickEvent('Trip Dec 20–Jan 3', TODAY)).toEqual({ title: 'Trip', date: '2026-12-20', endDate: '2027-01-03' })
+    expect(parseQuickEvent('Retreat 28 Dec - 3', TODAY)).toMatchObject({ date: '2026-12-28', endDate: '2027-01-03' })
+    expect(parseQuickEvent('Camp from 2026-10-16 until 2026-10-18 at 9am', TODAY)).toEqual({
+      title: 'Camp',
+      date: '2026-10-16',
+      endDate: '2026-10-18',
+      startTime: '09:00',
+    })
+    expect(parseQuickEvent('Weekend away fri to sun', TODAY)).toMatchObject({ date: '2026-10-16', endDate: '2026-10-18' })
+    expect(parseQuickEvent('Party Dec 31, 2027 – Jan 1', TODAY)).toMatchObject({
+      date: '2027-12-31',
+      endDate: '2028-01-01',
+    })
+    expect(parseQuickEvent('Same day Nov 3 to Nov 3', TODAY)).toEqual({ title: 'Same day', date: '2026-11-03' })
+  })
+
+  it('keeps a run of days under way this year, and names one that is not', () => {
+    // Under way on Oct 10: this year's, not next.
+    expect(parseQuickEvent('Course Oct 5 to Oct 20', TODAY)).toMatchObject({ date: '2026-10-05', endDate: '2026-10-20' })
+    // Over: next year's.
+    expect(parseQuickEvent('Fair Oct 1-3', TODAY)).toMatchObject({ date: '2027-10-01', endDate: '2027-10-03' })
+    // Over New Year, said on Jan 1: the one that began last December.
+    expect(parseQuickEvent('Trip Dec 20–Jan 3', '2027-01-01')).toMatchObject({
+      date: '2026-12-20',
+      endDate: '2027-01-03',
+    })
+    // Never filed on today for a day there isn't.
+    expect(parseQuickEvent('Holiday Nov 28 - Nov 31', TODAY)).toMatchObject({ date: TODAY, unreadable: 'Nov 28 - Nov 31' })
+    expect(parseQuickEvent('Holiday Feb 30-Mar 2', TODAY).unreadable).toBe('Feb 30-Mar 2')
+    // A dash that only joins words is no run of days.
+    expect(parseQuickEvent('Call mum Nov 3 - 45 minutes', TODAY)).toEqual({
+      title: 'Call mum - 45 minutes',
+      date: '2026-11-03',
+    })
+    expect(parseQuickEvent('Talk to Sam fri', TODAY)).toEqual({ title: 'Talk to Sam', date: '2026-10-16' })
+    expect(parseQuickEvent('Pizza fri - 7pm', TODAY)).toEqual({ title: 'Pizza', date: '2026-10-16', startTime: '19:00' })
+  })
+
   it('never takes a time written without a colon for the year', () => {
     // Before: 1430-11-03, and "Dec 20 0745" lost its date altogether.
     expect(parseQuickEvent('Standup Nov 3 1430', TODAY)).toEqual({ title: 'Standup 1430', date: '2026-11-03' })

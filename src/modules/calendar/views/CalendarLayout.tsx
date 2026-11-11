@@ -9,7 +9,8 @@ import { Button, IconButton, Input, Tabs } from '@/design/components'
 import { cn } from '@/design/cn'
 import { comboAria, useShortcut } from '@/design/keyboard'
 import { useCalendarService } from '../hooks/useCalendar'
-import { formatEventDate } from '../utils/format'
+import { durationLabel, formatEventDate, formatShortDay } from '../utils/format'
+import { parseQuickEvent } from '../utils/quickAdd'
 
 const tabs = [
   { id: 'month', label: 'Month', segment: '' },
@@ -35,7 +36,8 @@ export function useCalendarOutletContext(): CalendarOutletContext {
  * tabs. With a day open on the month, a line without a date lands on that
  * day — the placeholder says so. The field stays short ("Add an event…",
  * whole on a phone); the syntax it understands is a hint under it while
- * it has focus.
+ * it has focus — and once the line names a run of days, the run it read
+ * ("Dec 20 – Jan 3, 2027 · 15 days"), so a trip is checked before Enter.
  */
 export function CalendarLayout() {
   const base = useModuleBasePath('calendar')
@@ -58,6 +60,12 @@ export function CalendarLayout() {
     : (tabs.find((tab) => tab.segment === segment)?.id ?? 'month')
   const today = todayKey()
   const openDay = segment === 'day' && isDateKey(param) ? param : undefined
+  const typed = text.trim() ? parseQuickEvent(text, today) : undefined
+  const span = typed?.unreadable
+    ? `Can't read the days in "${typed.unreadable}"`
+    : typed?.endDate
+      ? `${formatShortDay(typed.date, today)} – ${formatShortDay(typed.endDate, today)} · ${durationLabel(typed.date, typed.endDate)}`
+      : undefined
 
   async function add() {
     if (!text.trim()) return
@@ -135,9 +143,10 @@ export function CalendarLayout() {
               focused ? 'opacity-100' : 'opacity-0',
             )}
           >
-            {openDay && openDay !== today
-              ? 'Try "Dentist 3pm" — or name another day: "Lunch sat 1pm"'
-              : `Try "Dentist fri 3pm" or "Mum's birthday Nov 3"`}
+            {span ??
+              (openDay && openDay !== today
+                ? 'Try "Dentist 3pm" — or name another day: "Lunch sat 1pm"'
+                : `Try "Dentist fri 3pm" or "Trip Dec 20–27"`)}
           </p>
         )}
       </div>
