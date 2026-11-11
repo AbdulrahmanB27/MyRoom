@@ -154,7 +154,7 @@ describe('month grid', () => {
         : line.occurrence.event.title + (line.kind === 'band' ? `×${line.days}` : line.kind === 'under' ? '~' : '')
     const draw = (events: CalendarEvent[]) => {
       const byDay = occurrencesByDay(occurrencesInRange(events, week[0], week[6]), week[0], week[6])
-      return weekLines(week, byDay).map((lines) => lines.map(name))
+      return weekLines(week, byDay).lines.map((lines) => lines.map(name))
     }
 
     it('keeps a multi-day event on one line all week, drawn once', () => {
@@ -185,8 +185,39 @@ describe('month grid', () => {
     it('says when a band runs on past the row', () => {
       const trip = event({ date: '2026-10-08', endDate: '2026-10-20', title: 'Trip' })
       const byDay = occurrencesByDay(occurrencesInRange([trip], week[0], week[6]), week[0], week[6])
-      const [line] = weekLines(week, byDay)[0]
+      const [line] = weekLines(week, byDay, { firstRow: true }).lines[0]
       expect(line).toMatchObject({ kind: 'band', days: 7, continuesBefore: true, continuesAfter: true })
+    })
+
+    it('titles a long event where it starts and on the first row, a thin stripe after', () => {
+      const course = event({ date: '2026-09-07', endDate: '2026-12-18', title: 'Course' })
+      const trip = event({ date: '2026-10-05', endDate: '2026-10-30', title: 'Trip' })
+      const sabbatical = event({ date: '2026-10-14', endDate: '2026-12-08', title: 'Sabbatical' })
+      const gym = event({ date: '2026-10-13', allDay: false, startTime: '07:00', title: 'Gym' })
+      const dentist = event({ date: '2026-10-15', allDay: false, startTime: '15:00', title: 'Dentist' })
+      const all = [course, trip, sabbatical, gym, dentist]
+      const byDay = occurrencesByDay(occurrencesInRange(all, week[0], week[6]), week[0], week[6])
+      // Mid-month: the course and the trip run on as stripes; the sabbatical starts here, titled.
+      const row = weekLines(week, byDay, { titled: 2 })
+      expect(row.stripes[0].map(name)).toEqual(['Course×7', 'Trip×7'])
+      expect(row.stripes[3].map(name)).toEqual(['Course~', 'Trip~'])
+      expect(row.lines.map((lines) => lines.map(name))).toEqual([
+        [],
+        ['Gym'],
+        ['Sabbatical×5'],
+        ['Sabbatical~', 'Dentist'],
+        ['Sabbatical~'],
+        ['Sabbatical~'],
+        ['Sabbatical~'],
+      ])
+      // The grid's first row names them all, news first, up to `titled` lines; the rest are stripes.
+      const top = weekLines(week, byDay, { firstRow: true, titled: 2 })
+      expect(top.lines[2].map(name)).toEqual(['Sabbatical×5', 'Course~'])
+      expect(top.lines[0].map(name)).toEqual(['·', 'Course×7'])
+      expect(top.stripes[0].map(name)).toEqual(['Trip×7'])
+      // A row without long events running on has no stripes at all.
+      const quiet = occurrencesByDay(occurrencesInRange([gym], week[0], week[6]), week[0], week[6])
+      expect(weekLines(week, quiet).stripes).toEqual(Array(7).fill([]))
     })
   })
 })
