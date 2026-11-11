@@ -121,6 +121,7 @@ The app runs in more places than a browser tab; each has its own guide:
 - `docs/DEVELOPING.md` — building from source, what each command gives you, the companion script explained, publishing a release (the README is user-facing only).
 - `docs/COMPANION.md` — the local companion server: one on-disk dataset for every surface, Wi-Fi sharing with a sync password, the Tauri desktop app and its wallpaper mode (the room behind the desktop icons).
 - `docs/BROWSER_EXTENSION.md` — the new-tab extension build.
+- `docs/WINDHAWK.md` — the taskbar and Start menu in the room's colours: the two Windhawk mods in `windhawk/` and the theme file the desktop app writes for them.
 - `docs/AGENT_ACCESS.md` — the MCP server that exposes the modules to AI agents.
 
 ---

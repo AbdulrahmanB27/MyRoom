@@ -460,7 +460,7 @@ npm run desktop:dev     # dev window against the repo's dist
 
 The installer lands in `desktop/src-tauri/target/release/bundle/nsis/`.
 Tray menu: Open MyRoom / Run as wallpaper / Wallpaper on / Performance /
-Start with Windows / Quit.
+Match the taskbar to the room / Start with Windows / Quit.
 Closing the window hides to the tray — the server keeps running.
 **Run one autostart, not both**: if you install the desktop app, run
 `npm run companion:uninstall` to retire the script launcher.
@@ -685,6 +685,19 @@ unlike a web wallpaper in those, you can type into it. `desktop/src-tauri/src/wa
   show), and by the uninstaller (`windows/hooks.nsh`). The Run entry
   stays: it is what those switches act on, and its later start is turned
   away by the single-instance guard.
+- **The taskbar's look.** Tray → **Match the taskbar to the room** (per
+  PC, `taskbarTheme` in `companion.json`, off by default). The room's
+  layer works out its look in the page (src/features/room/taskbarLook.ts:
+  the Study Loft's own palette for each hour, colours sampled from a
+  custom wallpaper's versions, clear mode's glass) and tells the app
+  through the `myroomHost` binding (`{ myroom: 'look' }`); the app
+  (src/taskbar.rs) checks it, drops repeats, and writes
+  `%APPDATA%\MyRoom\taskbar-theme.json` (temp file, then rename) — the
+  whole day's schedule, so the taskbar changes at dusk even while the
+  wallpaper sleeps behind a maximized window. Off writes
+  `{"enabled":false}` and the mods put the stock look back. The file is
+  read by the two Windhawk mods in `windhawk/` (docs/WINDHAWK.md has the
+  contract field by field); without them it does nothing.
 - **Power.** Tray → **Performance** holds the live-wallpaper knobs
   that matter for a web page, each remembered in `companion.json`
   (`wallpaperPower`):

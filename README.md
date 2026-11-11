@@ -38,7 +38,11 @@ to GitHub.
    room instead, see below.
 
 The tray icon's menu has the rest: open MyRoom in a window, choose which
-monitors get the wallpaper, turn the wallpaper off, performance options.
+monitors get the wallpaper, turn the wallpaper off, performance options,
+and **Match the taskbar to the room** — the taskbar and Start menu take
+the room's colours, changing with its hour. That one needs
+[Windhawk](https://windhawk.net) and the two MyRoom mods from the
+`windhawk/` folder; [docs/WINDHAWK.md](docs/WINDHAWK.md) has the steps.
 **To update**, run a newer installer over the old one — your data stays.
 
 ### New-tab extension
