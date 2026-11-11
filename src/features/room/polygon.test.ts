@@ -35,8 +35,23 @@ describe('shaped hotspots', () => {
       { x: 2, y: 9 },
     ]
     expect(quadToPoints(quad)).toEqual(quad)
-    expect(shapeOf({ ...rect, quad })).toEqual(quad)
+    expect(shapeOf({ ...rect, ...boundsOf(quad), quad })).toEqual(quad)
     expect(shapeOf({ ...rect, quad, points: triangle })).toEqual(triangle)
+  })
+
+  it('fits the shape to its box, which an older version moved or resized alone', () => {
+    // Moved 5 right and 10 down by its box; the points stayed behind.
+    expect(shapeOf({ ...rect, x: 15, y: 30, points: triangle })).toEqual([
+      { x: 15, y: 70 },
+      { x: 30, y: 30 },
+      { x: 45, y: 70 },
+    ])
+    // Resized to half its width.
+    expect(shapeOf({ ...rect, w: 15, points: triangle })).toEqual([
+      { x: 10, y: 60 },
+      { x: 17.5, y: 20 },
+      { x: 25, y: 60 },
+    ])
   })
 
   it('draws a plain rectangle by its corners, with no shape of its own', () => {
