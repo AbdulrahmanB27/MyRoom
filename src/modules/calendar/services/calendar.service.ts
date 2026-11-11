@@ -293,17 +293,20 @@ export function createCalendarService(storage: StorageInterface) {
     },
 
     /**
-     * Quick add: one line, a date and time read out of it (utils/quickAdd).
-     * A line without a date lands on `day` — the day the month has open —
-     * or today.
+     * Quick add: one line, a date (or a run of days) and a time read out of
+     * it (utils/quickAdd). A line without a date lands on `day` — the day the
+     * month has open — or today; one naming a run of days that isn't one
+     * ("Nov 28 - Nov 31") is refused rather than filed there.
      */
     async quickAdd(text: string, at: { today?: string; day?: string } = {}): Promise<CalendarEvent> {
       const today = at.today ?? todayKey()
       const parsed = parseQuickEvent(text, today, at.day && isDateKey(at.day) ? at.day : today)
+      if (parsed.unreadable) throw new Error(`can't read the days in "${parsed.unreadable}"`)
       return createEvent({
         // A line that is all date ("tomorrow 3pm") keeps its words as the title rather than being refused.
         title: parsed.title || text,
         date: parsed.date,
+        endDate: parsed.endDate,
         allDay: !parsed.startTime,
         startTime: parsed.startTime,
       })

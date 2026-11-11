@@ -49,8 +49,14 @@ a handful of days kept in view.
   event, by the clock — real elapsed time — for a timed one
   (`utils/progress.ts`). The bar is in the event's editor, in an
   *Under way* group at the top of Upcoming, on the open day's list beside
-  the month, on the Calendar card and on the dashboard. The month grid
-  keeps drawing it as one band across each week row.
+  the month, on the Countdowns tab (where its big figure is the days it
+  has left), on the Calendar card and on the dashboard. The month grid
+  draws it as one band titled in the week row it starts in (the month's
+  first row also names up to two already running, on lines of its own
+  that make the row taller), then as a thin stripe in its colour under
+  the day numbers — so a trip and a course running all month leave every
+  day its own lines, and a third band that would leave a day no line of
+  its own is a stripe too.
 - **Repeats are anchored, never chained** (`utils/occurrences.ts`, pure
   functions on date keys, so no clock change ever shifts one).
   *Daily*, every N days. *Weekly* on one weekday or several ("every Tue
@@ -96,11 +102,20 @@ a handful of days kept in view.
   "Dentist fri 3pm", "Mum's birthday Nov 3", "Flight 2026-12-20 7am",
   "Call the bank tomorrow" (`utils/quickAdd.ts`): weekdays are the next
   one (today included), a month and day rolls to next year once passed,
-  the rest is the title. With a day open on the month, a line without a
-  date lands on that day. The field's placeholder stays short ("Add an
-  event…", whole on a phone); the syntax is a hint under it while it has
-  focus, and "✓ Added" confirms in the success colour. Everything else
-  is in the full editor.
+  the rest is the title. A run of days makes a long event —
+  "Conference Dec 3 to Dec 5", "Ski week Dec 12 - Dec 19", "Holiday Dec
+  20-27", "Trip Dec 20–Jan 3", "Trip 3-5 Dec", "Weekend away fri to sun"
+  (to, until, through or a dash; a first day alone takes the last one's
+  month, two bare numbers are no run of days): the end is the first such
+  day on or after the start, so it rolls into the next year, and a run
+  still under way is this year's, not next. One that names a day there isn't ("Nov 28 -
+  Nov 31") is refused with the reason — never filed on today. With a day
+  open on the month, a line without a date lands on that day. The
+  field's placeholder stays short ("Add an event…", whole on a phone);
+  the syntax is a hint under it while it has focus — replaced, once the
+  line names a run of days, by the run it read ("Dec 20 – Jan 3, 2027 ·
+  15 days") — and "✓ Added" confirms in the success colour. Everything
+  else is in the full editor.
 - **Delete is its own action; Archive is the gentler one.** Every event
   offers Delete directly — in its editor's toolbar and on every row
   (Upcoming, the open day) — never "archive first". A one-off asks once,
@@ -121,9 +136,9 @@ a handful of days kept in view.
 
 | View | Path | What it does |
 | --- | --- | --- |
-| Month | `''`, `month/:month`, `day/:date` | Month grid (weeks start on the setting), today marked, events as chips in their colours — a timed one led by a compact time ("3p", "9:30a"), an event over several days as one band across the days it covers in each week row, titled where it starts in that row. All-day and multi-day events take lines first so a band keeps its line; 3 lines a day, else 2 and "+N more" (the whole row folds together); dots when narrow. Prev / next / Today. Picking a day lists its events beside the grid when the page is wide (sticky, scrolling itself), under it when narrow, with "Add on this day" — a long one under way with its bar, Delete on each. The month and the open day live in the address, so an editor comes back to exactly that page. |
+| Month | `''`, `month/:month`, `day/:date` | Month grid (weeks start on the setting), today marked, events as chips in their colours — a timed one led by a compact time ("3p", "9:30a"), an event over several days as one band across the days it covers, titled in the row it starts in (at most 2 a row; the month's first row also names up to 2 already running, on extra lines of its own), a 3px stripe in its colour under the day numbers in the rows after. All-day and multi-day events take lines first so a band keeps its line; 3 lines a day, else 2 and "+N more" (the whole row folds together; stripes and the first row's extra lines don't count); dots when narrow. Prev / next / Today. Picking a day lists its events beside the grid when the page is wide (sticky, scrolling itself), under it when narrow, with "Add on this day" — a long one under way with its bar, Delete on each. The month and the open day live in the address, so an editor comes back to exactly that page. |
 | Upcoming | `upcoming` | Long events under way first, in an *Under way* group, each with its bar (fewest days left first); then the agenda grouped by day — Today, Tomorrow, then dates — for 8 weeks, "Look 8 weeks further" for more. Each occurrence once; Delete on every row. |
-| Countdowns | `countdowns` | Every countdown, nearest first, days left as a big figure; passed one-offs last with an Archive button; a pin per countdown for the card. |
+| Countdowns | `countdowns` | Every countdown, nearest first, days left as a big figure — a long one under way counts the days it has left, its bar and "Day 15 of 29" under its title; passed one-offs last with an Archive button; a pin per countdown for the card. |
 | Archived | `archived` | Newest archived first: restore, or delete for good. |
 | New event | `new` | The full editor (starts and ends, times, repeat, colour, countdown, notes). Opened with the day the month had open, or switched to a countdown from Countdowns. |
 | Event | `event/:eventId` | The editor for one event, plus when it next happens and its countdown, and its bar while under way. Archive / Restore / Delete (for a series: the occurrence the row it was opened from showed — else the next — or the whole series). |

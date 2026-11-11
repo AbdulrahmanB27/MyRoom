@@ -154,7 +154,7 @@ describe('month grid', () => {
         : line.occurrence.event.title + (line.kind === 'band' ? `×${line.days}` : line.kind === 'under' ? '~' : '')
     const draw = (events: CalendarEvent[]) => {
       const byDay = occurrencesByDay(occurrencesInRange(events, week[0], week[6]), week[0], week[6])
-      return weekLines(week, byDay).map((lines) => lines.map(name))
+      return weekLines(week, byDay).lines.map((lines) => lines.map(name))
     }
 
     it('keeps a multi-day event on one line all week, drawn once', () => {
@@ -185,8 +185,55 @@ describe('month grid', () => {
     it('says when a band runs on past the row', () => {
       const trip = event({ date: '2026-10-08', endDate: '2026-10-20', title: 'Trip' })
       const byDay = occurrencesByDay(occurrencesInRange([trip], week[0], week[6]), week[0], week[6])
-      const [line] = weekLines(week, byDay)[0]
+      const [line] = weekLines(week, byDay, { firstRow: true }).lines[0]
       expect(line).toMatchObject({ kind: 'band', days: 7, continuesBefore: true, continuesAfter: true })
+    })
+
+    it('titles a long event where it starts and on the first row, a thin stripe after', () => {
+      const course = event({ date: '2026-09-07', endDate: '2026-12-18', title: 'Course' })
+      const trip = event({ date: '2026-10-05', endDate: '2026-10-30', title: 'Trip' })
+      const sabbatical = event({ date: '2026-10-14', endDate: '2026-12-08', title: 'Sabbatical' })
+      const gym = event({ date: '2026-10-13', allDay: false, startTime: '07:00', title: 'Gym' })
+      const dentist = event({ date: '2026-10-15', allDay: false, startTime: '15:00', title: 'Dentist' })
+      const all = [course, trip, sabbatical, gym, dentist]
+      const byDay = occurrencesByDay(occurrencesInRange(all, week[0], week[6]), week[0], week[6])
+      // Mid-month: the course and the trip run on as stripes; the sabbatical starts here, titled.
+      const row = weekLines(week, byDay, { titled: 2 })
+      expect(row.stripes[0].map(name)).toEqual(['Course×7', 'Trip×7'])
+      expect(row.stripes[3].map(name)).toEqual(['Course~', 'Trip~'])
+      expect(row.lines.map((lines) => lines.map(name))).toEqual([
+        [],
+        ['Gym'],
+        ['Sabbatical×5'],
+        ['Sabbatical~', 'Dentist'],
+        ['Sabbatical~'],
+        ['Sabbatical~'],
+        ['Sabbatical~'],
+      ])
+      // The grid's first row names what is running on top lines of its own, then is a row like any other.
+      const top = weekLines(week, byDay, { firstRow: true, titled: 2 })
+      expect([top.named, top.stripes[0]]).toEqual([2, []])
+      expect(top.lines.map((lines) => lines.map(name))).toEqual([
+        ['Course×7', 'Trip×7'],
+        ['Course~', 'Trip~', 'Gym'],
+        ['Course~', 'Trip~', 'Sabbatical×5'],
+        ['Course~', 'Trip~', 'Sabbatical~', 'Dentist'],
+        ['Course~', 'Trip~', 'Sabbatical~'],
+        ['Course~', 'Trip~', 'Sabbatical~'],
+        ['Course~', 'Trip~', 'Sabbatical~'],
+      ])
+      // Up to `titled` of them, the earliest: a third running is a stripe.
+      const retreat = event({ date: '2026-10-01', endDate: '2026-10-13', title: 'Retreat' })
+      const three = occurrencesByDay(occurrencesInRange([...all, retreat], week[0], week[6]), week[0], week[6])
+      const crowded = weekLines(week, three, { firstRow: true, titled: 2 })
+      expect([crowded.named, crowded.lines[0].map(name), crowded.stripes[0].map(name)]).toEqual([
+        2,
+        ['Course×7', 'Retreat×2'],
+        ['Trip×7'],
+      ])
+      // A row without long events running on has no stripes at all.
+      const quiet = occurrencesByDay(occurrencesInRange([gym], week[0], week[6]), week[0], week[6])
+      expect(weekLines(week, quiet).stripes).toEqual(Array(7).fill([]))
     })
   })
 })
@@ -300,6 +347,79 @@ describe('quick add', () => {
     expect(parseQuickEvent('Meeting at 25:00', TODAY)).toEqual({ title: 'Meeting at 25:00', date: TODAY })
     expect(parseQuickEvent('Pay Feb 30', TODAY)).toEqual({ title: 'Pay Feb 30', date: TODAY })
     expect(parseQuickEvent('Nov 3', TODAY).title).toBe('')
+  })
+
+  it('reads a run of days into a first and last day, the end rolling into the next year', () => {
+    // Said on Saturday, Oct 10 2026.
+    expect(parseQuickEvent('Conference Dec 3 to Dec 5', TODAY)).toEqual({
+      title: 'Conference',
+      date: '2026-12-03',
+      endDate: '2026-12-05',
+    })
+    expect(parseQuickEvent('Ski week Dec 12 - Dec 19', TODAY)).toEqual({
+      title: 'Ski week',
+      date: '2026-12-12',
+      endDate: '2026-12-19',
+    })
+    expect(parseQuickEvent('Holiday Dec 20-27', TODAY)).toEqual({
+      title: 'Holiday',
+      date: '2026-12-20',
+      endDate: '2026-12-27',
+    })
+    expect(parseQuickEvent('Trip Dec 20–Jan 3', TODAY)).toEqual({
+      title: 'Trip',
+      date: '2026-12-20',
+      endDate: '2027-01-03',
+    })
+    expect(parseQuickEvent('Retreat 28 Dec - 3', TODAY)).toMatchObject({ date: '2026-12-28', endDate: '2027-01-03' })
+    expect(parseQuickEvent('Camp from 2026-10-16 until 2026-10-18 at 9am', TODAY)).toEqual({
+      title: 'Camp',
+      date: '2026-10-16',
+      endDate: '2026-10-18',
+      startTime: '09:00',
+    })
+    const weekend = parseQuickEvent('Weekend away fri to sun', TODAY)
+    expect(weekend).toMatchObject({ date: '2026-10-16', endDate: '2026-10-18' })
+    expect(parseQuickEvent('Party Dec 31, 2027 – Jan 1', TODAY)).toMatchObject({
+      date: '2027-12-31',
+      endDate: '2028-01-01',
+    })
+    expect(parseQuickEvent('Same day Nov 3 to Nov 3', TODAY)).toEqual({ title: 'Same day', date: '2026-11-03' })
+    // The first day alone takes the last one's month — the month before when it is later.
+    expect(parseQuickEvent('Trip 3-5 Dec', TODAY)).toEqual({ title: 'Trip', date: '2026-12-03', endDate: '2026-12-05' })
+    expect(parseQuickEvent('Holiday 20 to 27 Dec', TODAY)).toMatchObject({ date: '2026-12-20', endDate: '2026-12-27' })
+    expect(parseQuickEvent('New Year 28-3 Jan', TODAY)).toMatchObject({ date: '2026-12-28', endDate: '2027-01-03' })
+    expect(parseQuickEvent('Holiday Dec 20 - 27', TODAY)).toMatchObject({ date: '2026-12-20', endDate: '2026-12-27' })
+    // Two numbers name no month: no run of days, and nothing refused.
+    expect(parseQuickEvent('Kids party 3-5', TODAY)).toEqual({ title: 'Kids party 3-5', date: TODAY })
+  })
+
+  it('keeps a run of days under way this year, and names one that is not', () => {
+    // Under way on Oct 10: this year's, not next.
+    const course = parseQuickEvent('Course Oct 5 to Oct 20', TODAY)
+    expect(course).toMatchObject({ date: '2026-10-05', endDate: '2026-10-20' })
+    // Over: next year's.
+    expect(parseQuickEvent('Fair Oct 1-3', TODAY)).toMatchObject({ date: '2027-10-01', endDate: '2027-10-03' })
+    // Over New Year, said on Jan 1: the one that began last December.
+    expect(parseQuickEvent('Trip Dec 20–Jan 3', '2027-01-01')).toMatchObject({
+      date: '2026-12-20',
+      endDate: '2027-01-03',
+    })
+    // Never filed on today for a day there isn't.
+    const nov31 = parseQuickEvent('Holiday Nov 28 - Nov 31', TODAY)
+    expect(nov31).toMatchObject({ date: TODAY, unreadable: 'Nov 28 - Nov 31' })
+    expect(parseQuickEvent('Holiday Feb 30-Mar 2', TODAY).unreadable).toBe('Feb 30-Mar 2')
+    // A dash that only joins words is no run of days.
+    expect(parseQuickEvent('Call mum Nov 3 - 45 minutes', TODAY)).toEqual({
+      title: 'Call mum - 45 minutes',
+      date: '2026-11-03',
+    })
+    expect(parseQuickEvent('Talk to Sam fri', TODAY)).toEqual({ title: 'Talk to Sam', date: '2026-10-16' })
+    expect(parseQuickEvent('Pizza fri - 7pm', TODAY)).toEqual({
+      title: 'Pizza',
+      date: '2026-10-16',
+      startTime: '19:00',
+    })
   })
 
   it('never takes a time written without a colon for the year', () => {

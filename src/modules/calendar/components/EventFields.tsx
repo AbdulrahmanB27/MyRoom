@@ -56,6 +56,16 @@ const colorName = (value: string) =>
 
 const accent = 'var(--color-calendar)'
 
+/*
+ * 44px to a finger (DESIGN_SYSTEM.md, tap targets): a weekday toggle answers
+ * over 44px, wider than it looks (::before — ::after is its tooltip), so
+ * seven still fit a phone's row.
+ */
+const COARSE_TOGGLE = [
+  'pointer-coarse:relative pointer-coarse:before:absolute pointer-coarse:before:inset-y-0 pointer-coarse:before:left-1/2',
+  "pointer-coarse:before:w-11 pointer-coarse:before:-translate-x-1/2 pointer-coarse:before:content-['']",
+].join(' ')
+
 /**
  * One line of the form: its name, then the controls — beside it where the
  * form is wide enough (a page, a room overlay), above them on a phone.
@@ -108,6 +118,7 @@ function WeekdayPicker({ days, onChange, weekStartsOn, labelledBy, startDay }: {
             }}
             className={cn(
               'flex h-9 items-center justify-center rounded-control border text-xs font-medium transition-colors duration-150 pointer-coarse:h-11',
+              COARSE_TOGGLE,
               on ? 'border-transparent text-surface' : 'border-line bg-surface text-ink-soft hover:border-line-strong hover:text-ink',
               fixed && 'cursor-default',
             )}

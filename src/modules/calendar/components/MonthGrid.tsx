@@ -21,25 +21,48 @@ const GAP = 4
 /** An event's colour as a quiet opaque tint, so a band crossing a cell's edge hides the line beneath it. */
 const tint = (color: string) => `color-mix(in srgb, ${color} 16%, var(--color-surface))`
 
+/** A band's width and reach: drawn once, from its first day in the row, across the days it covers. */
+function bandStyle(line: Extract<MonthLine, { kind: 'band' }>, inset: number): CSSProperties {
+  // Out to the cell's edge where it runs on into the next row (or came from the last one).
+  const before = line.continuesBefore ? REACH : 0
+  const after = line.continuesAfter ? REACH : 0
+  const style: CSSProperties = {
+    width: `calc(${line.days * 100}% + ${(line.days - 1) * (2 * REACH + GAP) + before + after}px)`,
+  }
+  if (before) {
+    style.marginLeft = -before
+    style.paddingLeft = before + inset
+  }
+  return style
+}
+
+/** A long event running on from an earlier row: a thin untitled stripe in its colour, or room kept for one. */
+function Stripe({ line }: { line: MonthLine }) {
+  if (line?.kind !== 'band') return <span aria-hidden className="h-[3px] shrink-0" />
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'pointer-events-none relative block h-[3px] shrink-0',
+        !line.continuesBefore && 'rounded-l-full',
+        !line.continuesAfter && 'rounded-r-full',
+      )}
+      style={{ ...bandStyle(line, 0), backgroundColor: line.occurrence.event.color }}
+    />
+  )
+}
+
 /** One line of a day: a chip, a band across the days it covers, or room kept for one. */
 function Line({ line }: { line: MonthLine }) {
   if (line === null || line.kind === 'under') return <span aria-hidden className="h-4 shrink-0" />
   const { event } = line.occurrence
   const startsHere = line.kind === 'chip' || !line.continuesBefore
   const time = startsHere && !event.allDay && event.startTime ? compactTime(event.startTime) : undefined
-  const style: CSSProperties = { backgroundColor: tint(event.color) }
-  if (startsHere) style.boxShadow = `inset 2px 0 0 ${event.color}`
-  if (line.kind === 'band') {
-    // Drawn once, from its first day in the row, as wide as the days it covers — out
-    // to the cell's edge where it runs on into the next row (or came from the last one).
-    const before = line.continuesBefore ? REACH : 0
-    const after = line.continuesAfter ? REACH : 0
-    style.width = `calc(${line.days * 100}% + ${(line.days - 1) * (2 * REACH + GAP) + before + after}px)`
-    if (before) {
-      style.marginLeft = -before
-      style.paddingLeft = before + 4
-    }
+  const style: CSSProperties = {
+    backgroundColor: tint(event.color),
+    ...(line.kind === 'band' ? bandStyle(line, 4) : {}),
   }
+  if (startsHere) style.boxShadow = `inset 2px 0 0 ${event.color}`
   return (
     <span
       className={cn(
@@ -61,9 +84,13 @@ function Line({ line }: { line: MonthLine }) {
  * A month on the wall: whole weeks, today circled, each day's events as
  * small chips in their colours — a timed one with its time, an event over
  * several days as one band across them (all day and multi-day first, so a
- * band keeps its line). A day is one button — picking it lists its events
- * beside or under the grid, where they open and where one is added.
- * Narrow (a phone, a slim overlay) the chips shrink to dots.
+ * band keeps its line), titled in the row it starts in (the month's first
+ * row names what is already running, on lines of its own), a thin stripe
+ * in its colour over the weeks after — so a trip and a course running all
+ * month leave each day its own lines. A day is
+ * one button — picking it lists its events beside or under the grid,
+ * where they open and where one is added. Narrow (a phone, a slim
+ * overlay) the chips shrink to dots.
  */
 export function MonthGrid({ month, days, byDay, today, selected, weekStartsOn, onSelect }: {
   /** 'YYYY-MM' being shown; the days of the weeks around it are dimmed. */
@@ -76,14 +103,17 @@ export function MonthGrid({ month, days, byDay, today, selected, weekStartsOn, o
   onSelect: (day: string) => void
 }) {
   const weekdays = weekStartsOn === 'sunday' ? WEEKDAYS_SUNDAY : WEEKDAYS_MONDAY
-  // Each day's lines, and how many of them its week row shows: when any day of the row
-  // overflows, every day folds at the same line, so a band never runs over a "+N more".
-  const linesOf = new Map<string, { lines: MonthLine[]; visible: number }>()
+  // Each day's stripes and lines, and how many lines its week row shows: CHIPS, plus the
+  // first row's lines naming what was already running. When any day of the row overflows,
+  // every day folds at the same line, so a band never runs over a "+N more"; titled bands
+  // keep a line free for one, so they are never folded away.
+  const linesOf = new Map<string, { stripes: MonthLine[]; lines: MonthLine[]; visible: number }>()
   for (let start = 0; start < days.length; start += 7) {
     const week = days.slice(start, start + 7)
-    const rows = weekLines(week, byDay)
-    const visible = rows.some((lines) => lines.length > CHIPS) ? CHIPS - 1 : CHIPS
-    rows.forEach((lines, index) => linesOf.set(week[index], { lines, visible }))
+    const row = weekLines(week, byDay, { firstRow: start === 0, titled: CHIPS - 1 })
+    const room = CHIPS + row.named
+    const visible = row.lines.some((lines) => lines.length > room) ? room - 1 : room
+    row.lines.forEach((lines, index) => linesOf.set(week[index], { stripes: row.stripes[index], lines, visible }))
   }
 
   return (
@@ -96,7 +126,7 @@ export function MonthGrid({ month, days, byDay, today, selected, weekStartsOn, o
         ))}
         {days.map((day) => {
           const occurrences = byDay.get(day) ?? []
-          const { lines, visible } = linesOf.get(day) ?? { lines: [], visible: CHIPS }
+          const { stripes, lines, visible } = linesOf.get(day) ?? { stripes: [], lines: [], visible: CHIPS }
           const inMonth = day.startsWith(month)
           const shown = lines.slice(0, visible)
           const more = lines.slice(visible).filter(Boolean).length
@@ -125,8 +155,15 @@ export function MonthGrid({ month, days, byDay, today, selected, weekStartsOn, o
               >
                 {Number(day.slice(8))}
               </span>
-              {/* Wide enough: titled chips and bands. */}
+              {/* Wide enough: stripes, then titled chips and bands. */}
               <span className="hidden min-w-0 flex-col gap-0.5 @md:flex">
+                {stripes.length > 0 && (
+                  <span className="flex flex-col gap-px">
+                    {stripes.map((line, index) => (
+                      <Stripe key={index} line={line} />
+                    ))}
+                  </span>
+                )}
                 {shown.map((line, index) => (
                   <Line key={line && line.kind !== 'under' ? `${line.occurrence.event.id}:${line.occurrence.date}` : index} line={line} />
                 ))}
