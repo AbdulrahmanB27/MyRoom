@@ -354,6 +354,8 @@ export function createScheduleService(storage: StorageInterface) {
       ])
       const weekendDays = weekendDaysOf(weekend)
       const byDate = new Map(records.map((day) => [day.date, day]))
+      // Paint whose category is gone (deleted on another device) draws as empty, so it counts as empty.
+      const known = new Set(categories.map((category) => category.id))
 
       const actual = new Map<string, number>()
       const ideal = new Map<string, number>()
@@ -363,7 +365,7 @@ export function createScheduleService(storage: StorageInterface) {
         const date = addDays(today, -i)
         const record = byDate.get(date)
         for (const slot of normalizeSlots(record?.slots)) {
-          if (slot !== null) {
+          if (slot !== null && known.has(slot)) {
             painted++
             actual.set(slot, (actual.get(slot) ?? 0) + 1)
           }
@@ -460,7 +462,8 @@ export function createScheduleService(storage: StorageInterface) {
       return {
         slots: day.slots,
         colors: day.slots.map((slot) => (slot === null ? null : (colorById.get(slot) ?? null))),
-        loggedHours: day.slots.filter((slot) => slot !== null).length,
+        // Paint whose category is gone draws as empty, so it isn't logged.
+        loggedHours: day.slots.filter((slot) => slot !== null && colorById.has(slot)).length,
         sleepMinutes:
           day.sleepStart && day.sleepEnd ? sleepMinutes(day.sleepStart, day.sleepEnd) : undefined,
         dominantColor: dominant ? colorById.get(dominant) : undefined,

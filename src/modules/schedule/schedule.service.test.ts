@@ -285,6 +285,19 @@ describe('widget overview', () => {
     expect(overview.sleepMinutes).toBe(480)
     expect(overview.dominantColor).toBe(work.color) // sleep never dominates
   })
+
+  it('leaves out paint whose category is gone, as it draws: empty', async () => {
+    const storage = createMemoryStorage()
+    const schedule = createScheduleService(storage)
+    const [, work] = await schedule.listCategories()
+    const today = todayKey()
+    await schedule.paintSlots(today, [9, 10], work.id)
+    // A delete on another device merged with a paint here: an id no category has.
+    const slots = (await schedule.getDay(today)).slots.map((slot, hour) => (hour === 14 ? 'deleted-elsewhere' : slot))
+    await storage.store<ScheduleDay>(SCHEDULE_DAYS_COLLECTION).update(today, { slots })
+    expect((await schedule.getWidgetOverview()).loggedHours).toBe(2)
+    expect((await schedule.getBalance(1)).coveragePct).toBe(Math.round((2 / 24) * 100))
+  })
 })
 
 describe('time math', () => {
