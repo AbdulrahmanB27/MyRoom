@@ -1,8 +1,8 @@
 import { ArrowUpRight } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
 import type { RegisteredInsight } from '@/core/registry/registry'
 import { ErrorBoundary, IconButton, Panel, SectionHeader } from '@/design/components'
 import { cn } from '@/design/cn'
+import { useOpenModule, type OpenModule } from './openModule'
 
 /**
  * The modules' own stats panels (their manifest's `insight`), in
@@ -13,15 +13,17 @@ import { cn } from '@/design/cn'
  * module's icon and the insight's title, a way into the module — and the
  * module draws what is inside it from its own data.
  */
-export function Insights({ insights, pathPrefix, refreshKey, className }: {
+export function Insights({ insights, pathPrefix, onOpen, refreshKey, className }: {
   insights: RegisteredInsight[]
-  /** '/simple' (or '/room'): where a panel's module opens. */
+  /** '/simple' or '/room': where a panel's module opens. */
   pathPrefix: string
+  /** Opens it the shell's own way instead (the room's overlays). */
+  onOpen?: OpenModule
   /** Lets a panel that failed on half-written data try again at the next refresh. */
   refreshKey: string
   className?: string
 }) {
-  const navigate = useNavigate()
+  const open = useOpenModule(pathPrefix, onOpen)
   const singles = insights.filter(({ insight }) => insight.span !== 2)
   const odd = singles.length % 2 === 1 ? singles[singles.length - 1] : undefined
 
@@ -42,7 +44,7 @@ export function Insights({ insights, pathPrefix, refreshKey, className }: {
                       size="sm"
                       label={`Open ${module.name}`}
                       tipAlign="end"
-                      onClick={() => navigate(`${pathPrefix}/${module.basePath}`)}
+                      onClick={(event) => open(module, event)}
                       className="-my-1.5 -mr-2"
                     >
                       <ArrowUpRight className="size-4" />

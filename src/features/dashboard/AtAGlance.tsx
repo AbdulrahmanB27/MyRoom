@@ -1,7 +1,7 @@
-import { useNavigate } from 'react-router-dom'
 import type { RegisteredWidget } from '@/core/registry/registry'
 import { ErrorBoundary, SectionHeader, WidgetShell } from '@/design/components'
 import { cn } from '@/design/cn'
+import { useOpenModule, type OpenModule } from './openModule'
 
 /**
  * Each shown module's widget — its live preview, one click into it. The
@@ -9,15 +9,17 @@ import { cn } from '@/design/cn'
  * and then three as their own width allows, where a large widget spans
  * two.
  */
-export function AtAGlance({ widgets, pathPrefix, refreshKey, className }: {
+export function AtAGlance({ widgets, pathPrefix, onOpen, refreshKey, className }: {
   widgets: RegisteredWidget[]
-  /** '/simple' (or '/room'): where a card's module opens. */
+  /** '/simple' or '/room': where a card's module opens. */
   pathPrefix: string
+  /** Opens it the shell's own way instead (the room's overlays). */
+  onOpen?: OpenModule
   /** Lets a card that failed on half-written data try again at the next refresh. */
   refreshKey: string
   className?: string
 }) {
-  const navigate = useNavigate()
+  const open = useOpenModule(pathPrefix, onOpen)
   return (
     <section className={cn('@container min-w-0 space-y-3', className)}>
       <SectionHeader title="At a glance" />
@@ -30,7 +32,7 @@ export function AtAGlance({ widgets, pathPrefix, refreshKey, className }: {
                 icon={module.icon}
                 accent={module.accentColor}
                 label={`Open ${module.name}`}
-                onOpen={() => navigate(`${pathPrefix}/${module.basePath}`)}
+                onOpen={(event) => open(module, event)}
                 className="h-full"
               >
                 <widget.Component />

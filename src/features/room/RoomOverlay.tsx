@@ -1,17 +1,13 @@
 import { LayoutGrid, Maximize2, Minimize2, Plus, Settings as SettingsIcon, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { WidgetRefreshProvider } from '@/core/hooks/useWidgetValue'
-import { registry } from '@/core/registry/registry'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
-import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { useThemeStore } from '@/core/theme/themeStore'
 import { cn } from '@/design/cn'
-import { Button, ErrorBoundary, IconButton, SearchInput, WidgetShell } from '@/design/components'
-import { comboAria, comboText, useEscapeLayer } from '@/design/keyboard'
+import { Button, ErrorBoundary, IconButton } from '@/design/components'
+import { comboAria, useEscapeLayer } from '@/design/keyboard'
+import { HubDashboard } from '@/features/dashboard/HubDashboard'
 import { useQuickAdd } from '@/features/quickadd/quickAddStore'
-import { GlobalSearchResults } from '@/features/search/GlobalSearchResults'
-import { useSearchFocusRequest } from '@/features/search/searchFocus'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { getOverlayTheme, hasMaterial } from './overlayThemes'
 import { DASHBOARD_TARGET } from './roomConfig'
@@ -31,11 +27,14 @@ export function overlayOriginFrom(element: Element): OverlayOrigin {
 
 /**
  * The panel's width: 600px, growing with a big screen past about 1760px
- * (a third of it), never wider than the window. Mirrored by the panel's
- * width class below — the grow-from-hotspot origin is worked out from it.
+ * (a third of it), never wider than the window. The dashboard's is `wide`:
+ * 1000px — its six key numbers in one row, its insights beside a rail of
+ * widgets — growing past 2000px (half of it). Mirrored by the panel's
+ * width classes below — the grow-from-hotspot origin is worked out from it.
  */
-function panelWidth(): number {
-  return Math.min(Math.max(600, window.innerWidth * 0.34), window.innerWidth * 0.94)
+function panelWidth(wide: boolean): number {
+  const screen = window.innerWidth
+  return Math.min(wide ? Math.max(1000, screen * 0.5) : Math.max(600, screen * 0.34), screen * 0.94)
 }
 
 /** The overlays' common props: `glass` in clear mode, where no room object has a material to open onto. */
@@ -43,13 +42,15 @@ export interface RoomOverlayProps {
   glass?: boolean
 }
 
-function OverlayFrame({ targetId, title, icon, accent, glass = false, children }: {
+function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = false, children }: {
   targetId: string
   title: string
   icon: ReactNode
   /** The module's colour, for its icon on a plain or glass header (a material's header draws it in its own ink). */
   accent: string
   glass?: boolean
+  /** A wider panel, and a wider column at full screen: the dashboard's. */
+  wide?: boolean
   children: ReactNode
 }) {
   const navigate = useNavigate()
@@ -75,7 +76,7 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, children }
   // origin for deep links. Computed once per mount.
   const transformOrigin = useMemo(() => {
     const origin = (location.state as { origin?: OverlayOrigin } | null)?.origin
-    const width = panelWidth()
+    const width = panelWidth(wide)
     const left = window.innerWidth - width
     const x = origin ? origin.cx - left : width
     const y = origin ? origin.cy : window.innerHeight / 2
@@ -92,7 +93,12 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, children }
         data-paper={theme.paper ? '' : undefined}
         className={cn(
           'room-overlay-panel absolute flex flex-col text-ink outline-none',
-          expanded ? 'inset-0' : 'top-0 right-0 bottom-0 w-[min(max(600px,34vw),94vw)] rounded-l-2xl',
+          expanded
+            ? 'inset-0'
+            : cn(
+                'top-0 right-0 bottom-0 rounded-l-2xl',
+                wide ? 'w-[min(max(1000px,50vw),94vw)]' : 'w-[min(max(600px,34vw),94vw)]',
+              ),
           // Clear mode: the same glass as the dock, tiles and cards, not a room material over the picture.
           glass ? 'room-overlay-glass glass' : cn('bg-canvas shadow-lift', expanded ? 'border-line' : 'border-l border-line'),
         )}
@@ -129,9 +135,10 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, children }
           </div>
         </header>
         <div className="room-overlay-body min-h-0 flex-1 overflow-y-auto" style={theme.body}>
-          {/* Full screen reads like simple mode: a centered column, not
-              a 600px layout stretched across the monitor. */}
-          <div className={expanded ? 'mx-auto max-w-4xl p-5 md:p-8' : 'p-5'}>
+          {/* Full screen reads like simple mode: a centered column (Home's
+              wider one for the dashboard), not a panel's layout stretched
+              across the monitor. */}
+          <div className={expanded ? cn('mx-auto p-5 md:p-8', wide ? 'max-w-7xl' : 'max-w-4xl') : 'p-5'}>
             <ErrorBoundary label={title}>{children}</ErrorBoundary>
           </div>
         </div>
@@ -171,21 +178,17 @@ export function RoomModuleOverlay({ module, glass }: RoomOverlayProps & { module
 }
 
 /**
- * The widget dashboard as an overlay; widgets open their module overlay.
- * Same powers as the simple-mode home: global search and quick add.
+ * The hub's dashboard (src/features/dashboard — simple mode's Home) as an
+ * overlay, in a wider panel: the key numbers, the modules' insights and
+ * their widgets, laid out for the panel's width, with search and Quick
+ * add. A key number, an insight or a widget opens its module's overlay,
+ * growing out of what was clicked.
  */
 export function RoomDashboardOverlay({ glass }: RoomOverlayProps) {
   const navigate = useNavigate()
   const appHidden = useModuleVisibility((state) => state.hiddenModules)
-  const widgets = registry.getWidgets().filter(({ module }) => !appHidden.includes(module.id))
-  const [query, setQuery] = useState('')
+  const shown = (module: ModuleManifest) => !appHidden.includes(module.id)
   const showQuickAdd = useQuickAdd((state) => state.show)
-  // Each quick add refreshes the widgets in place so counts reflect it — and so
-  // does data changed in another window, or an Undo pressed here (the change feed).
-  const added = useQuickAdd((state) => state.added)
-  const data = useRemoteChanges((state) => state.data)
-  const searchRef = useRef<HTMLInputElement>(null)
-  useSearchFocusRequest(searchRef)
   return (
     <OverlayFrame
       targetId={DASHBOARD_TARGET}
@@ -193,39 +196,20 @@ export function RoomDashboardOverlay({ glass }: RoomOverlayProps) {
       icon={<LayoutGrid className="size-5" />}
       accent="var(--color-ideas)"
       glass={glass}
+      wide
     >
-      <div className="space-y-4">
-        <div className="flex items-center gap-2">
-          <SearchInput
-            ref={searchRef}
-            placeholder={`Search everything — ${comboText('mod+k')}`}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            className="flex-1"
-          />
+      <HubDashboard
+        pathPrefix="/room"
+        shown={shown}
+        onOpen={(module, event) =>
+          navigate(`/room/${module.basePath}`, { state: { origin: overlayOriginFrom(event.currentTarget) } })
+        }
+        actions={
           <Button onClick={showQuickAdd} aria-keyshortcuts={comboAria('n')} className="shrink-0">
             <Plus className="size-4" /> Quick add
           </Button>
-        </div>
-        <GlobalSearchResults query={query} pathPrefix="/room" onNavigate={() => setQuery('')} />
-        <WidgetRefreshProvider value={`${added}:${data}`}>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {widgets.map(({ module, widget }) => (
-              <WidgetShell
-                key={module.id}
-                title={widget.title}
-                icon={module.icon}
-                accent={module.accentColor}
-                onOpen={(event) =>
-                  navigate(`/room/${module.basePath}`, { state: { origin: overlayOriginFrom(event.currentTarget) } })
-                }
-              >
-                <widget.Component />
-              </WidgetShell>
-            ))}
-          </div>
-        </WidgetRefreshProvider>
-      </div>
+        }
+      />
     </OverlayFrame>
   )
 }
