@@ -10,8 +10,8 @@
 // @compilerOptions -lcomctl32 -lgdi32 -lole32 -loleaut32 -lruntimeobject -lshlwapi
 // ==/WindhawkMod==
 
-// @github is left for the owner to add above (the windhawk-mods catalog needs it
-// to match the GitHub account that submits the mod).
+// The github metadata key is left for the owner to add above: the windhawk-mods
+// catalog needs it to match the GitHub account that submits the mod.
 
 // Source code is published under The GNU General Public License v3.0.
 //
@@ -9294,6 +9294,13 @@ DWORD WINAPI ThemeWatcherThread(LPVOID) {
 
             if (wasParent) {
                 // The folder may exist now: watch it instead.
+                watch.Close();
+            } else if (GetFileAttributes(
+                           FolderOf(g_themeSettings.themeFile).c_str()) ==
+                       INVALID_FILE_ATTRIBUTES) {
+                // The folder was deleted. Let go of it (a handle kept open
+                // would stop a new folder of the same name from being made)
+                // and wait for it to come back.
                 watch.Close();
             }
 
