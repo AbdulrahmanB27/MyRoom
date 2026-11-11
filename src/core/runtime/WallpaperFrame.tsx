@@ -1,24 +1,24 @@
 import { useEffect, type ReactNode } from 'react'
+import { useHostProperties } from '../desktop/hostProperties'
 import { useWallpaperMargins } from '../settings/wallpaperMargins'
-import { useWeOverrides } from '../we/weOverrides'
 import type { ShellKind } from '../types'
 
 /**
  * The band around every shell when the app is a wallpaper: the host's
- * insets (Wallpaper Engine properties, or the desktop app's work-area
- * strips for the taskbar and app bars) plus the user's own margins keep
- * the interface out from under whatever covers the screen edges. Only a
- * hosted page (one a wallpaper host has pushed properties to) gets the
+ * insets (the desktop app's work-area strips for the taskbar and app
+ * bars) plus the user's own margins keep the interface out from under
+ * whatever covers the screen edges. Only a hosted page (one the desktop
+ * app's wallpaper layer has pushed properties to) gets the
  * margins, so browser tabs, the extension and the desktop app's window
  * never shrink. The band is also published as CSS variables for fixed
  * layers (dialogs) that don't inherit padding.
  */
 export function WallpaperFrame({ shell, children }: { shell: ShellKind; children: ReactNode }) {
-  const hosted = useWeOverrides((state) => state.hosted)
-  const insetTop = useWeOverrides((state) => state.insetTop)
-  const insetRight = useWeOverrides((state) => state.insetRight)
-  const insetBottom = useWeOverrides((state) => state.insetBottom)
-  const insetLeft = useWeOverrides((state) => state.insetLeft)
+  const hosted = useHostProperties((state) => state.hosted)
+  const insetTop = useHostProperties((state) => state.insetTop)
+  const insetRight = useHostProperties((state) => state.insetRight)
+  const insetBottom = useHostProperties((state) => state.insetBottom)
+  const insetLeft = useHostProperties((state) => state.insetLeft)
   const margins = useWallpaperMargins((state) => state.margins)
   const top = insetTop + (hosted ? margins.top : 0)
   const right = insetRight + (hosted ? margins.right : 0)

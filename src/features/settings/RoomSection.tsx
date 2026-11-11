@@ -1,8 +1,8 @@
 import { Image as ImageIcon } from 'lucide-react'
 import { useEffect } from 'react'
+import { useHostProperties } from '@/core/desktop/hostProperties'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useRemoteChanges } from '@/core/storage/changeFeed'
-import { useWeOverrides } from '@/core/we/weOverrides'
 import { cardsPatch, readClearSettings, screenCards, withCardsSide } from '@/features/room/clear/clearLayout'
 import { useClearBackdrop, type ClearBackdropState } from '@/features/room/clear/useClearBackdrop'
 import { loadRoomConfig, updateRoomConfig, useRoomConfig } from '@/features/room/roomConfigStore'
@@ -47,8 +47,7 @@ function BackdropStatus() {
 export function RoomSection({ id }: { id: string }) {
   const storage = useStorage()
   const config = useRoomConfig((state) => state.config)
-  const weBackground = useWeOverrides((state) => state.background)
-  const monitorKey = useWeOverrides((state) => state.monitorKey)
+  const monitorKey = useHostProperties((state) => state.monitorKey)
 
   // In simple mode no room keeps the store fresh: read it here, and again
   // when another window saves it.
@@ -71,12 +70,6 @@ export function RoomSection({ id }: { id: string }) {
         }
       />
       {settings.background === 'clear' && <BackdropStatus />}
-      {weBackground && (
-        <p className="py-2.5 text-xs text-ink-soft">
-          Wallpaper Engine shows the {weBackground === 'clear' ? 'clear' : 'illustrated'} room here (its Room style
-          property); this setting is for everywhere else.
-        </p>
-      )}
     </SettingsSection>
   )
 }

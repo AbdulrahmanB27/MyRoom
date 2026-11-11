@@ -1,5 +1,5 @@
 //! Live-wallpaper mode: the room rendered behind the desktop icons, the
-//! way Wallpaper Engine and Lively do it on Windows.
+//! way live-wallpaper apps do it on Windows.
 //!
 //! Explorer's desktop is `Progman` → `SHELLDLL_DefView` → `SysListView32`
 //! (the icons). Asking Progman for a second `WorkerW` (message 0x052C)
@@ -9,8 +9,8 @@
 //! reaches the layers — a low-level mouse hook forwards pointer events
 //! that land on bare desktop (not on an icon), and a keyboard hook
 //! forwards keystrokes while the room has the keyboard, so text fields
-//! and shortcuts on the wallpaper work — the thing Wallpaper Engine
-//! refuses.
+//! and shortcuts on the wallpaper work — the thing other wallpaper hosts
+//! refuse web wallpapers.
 //!
 //! The room has the keyboard the way a clicked app does: from a left
 //! click on it until a press anywhere else (an icon, another window, a
@@ -69,7 +69,7 @@
 //! touchpad scrolling, and a right-click that lands on one opens the
 //! desktop menu all the same.
 //!
-//! Power: like Wallpaper Engine, the room pauses when nobody can see it —
+//! Power: like other live wallpapers, the room pauses when nobody can see it —
 //! a fullscreen app or a maximized window over that monitor, the lock
 //! screen. The page is frozen in place: its script parked at a debugger
 //! breakpoint and its animations stopped, the last frame stays, so it is
@@ -1210,7 +1210,7 @@ impl std::fmt::Display for AttachError {
 
 /// Put the room behind the desktop icons of the chosen monitors —
 /// `None` means all of them; a list names them by `Monitor::name`, so
-/// the rest can stay with Wallpaper Engine or a plain picture. A failure
+/// the rest can keep another wallpaper or a plain picture. A failure
 /// leaves nothing behind: windows already made for other monitors are
 /// destroyed again (main.rs keeps the wish and tries again) — and nothing
 /// in the log but the error, which main.rs says once a minute at most:
@@ -1400,8 +1400,7 @@ fn make_layer(
     let work = monitor.work_area();
     let scale = monitor.scale_factor();
     // Strips covered by the taskbar and app bars on each edge, in CSS
-    // pixels, so the app letterboxes into the visible band the way the
-    // Wallpaper Engine inset properties do.
+    // pixels, so the app letterboxes into the visible band.
     let monitor_rect = RECT {
         left: position.x,
         top: position.y,
@@ -3476,8 +3475,8 @@ unsafe fn monitor_of(hwnd: isize) -> Option<(RECT, RECT)> {
     (GetMonitorInfoW(monitor, &mut info) != 0).then_some((info.rcMonitor, info.rcWork))
 }
 
-/// What the page is told about its layer, through the Wallpaper Engine
-/// property bridge: the strips the taskbar and app bars cover on each
+/// What the page is told about its layer, through its desktop-host bridge
+/// (`host_push`): the strips the taskbar and app bars cover on each
 /// side (CSS pixels), that the layer is see-through — Windows' own
 /// wallpaper shows wherever the page paints nothing (see `make_layer`), so
 /// clear mode draws no backdrop of its own — and which monitor it is on
@@ -3489,14 +3488,27 @@ fn layer_push(rect: &RECT, work: &RECT, scale: f64, screen: Option<&Screen>) -> 
     let screen = screen.map_or(String::new(), |screen| {
         format!(", monitorkey: {{ value: {} }}, monitorname: {{ value: {} }}", json!(screen.key), json!(screen.name))
     });
-    format!(
-        "window.wallpaperPropertyListener && window.wallpaperPropertyListener.applyUserProperties({{ \
-         insettop: {{ value: {} }}, insetright: {{ value: {} }}, insetbottom: {{ value: {} }}, insetleft: {{ value: {} }}, \
-         seethrough: {{ value: true }}{screen} }})",
+    host_push(&format!(
+        "{{ insettop: {{ value: {} }}, insetright: {{ value: {} }}, insetbottom: {{ value: {} }}, insetleft: {{ value: {} }}, \
+         seethrough: {{ value: true }}{screen} }}",
         css(work.top - rect.top),
         css(rect.right - work.right),
         css(rect.bottom - work.bottom),
         css(work.left - rect.left)
+    ))
+}
+
+/// A push through the page's desktop-host bridge (public/boot.js,
+/// `myroomHostProperties`, heard by src/core/desktop/hostProperties.ts):
+/// `properties` is a script object, each property a `{ value }`, and a
+/// push carries only what it names. A page from before 0.1.15 knows the
+/// bridge only by its old name, `wallpaperPropertyListener` — a page the
+/// service worker still holds, or an older companion serving it — so that
+/// stays the fallback through 0.1.15; drop it in 0.1.16.
+fn host_push(properties: &str) -> String {
+    format!(
+        "(function (p) {{ if (window.myroomHostProperties) window.myroomHostProperties(p); \
+         else if (window.wallpaperPropertyListener) window.wallpaperPropertyListener.applyUserProperties(p) }})({properties})"
     )
 }
 
@@ -3571,12 +3583,9 @@ unsafe fn find_worker_w() -> Result<isize, &'static str> {
     Ok(found)
 }
 
-/// The page-side switch for reduced motion (the same bridge Wallpaper Engine's panel uses).
+/// The page-side switch for reduced motion (through the same bridge as `layer_push`).
 fn performance_push(reduced: bool) -> String {
-    format!(
-        "window.wallpaperPropertyListener && window.wallpaperPropertyListener.applyUserProperties({{ performance: {{ value: '{}' }} }})",
-        if reduced { "reduced" } else { "full" }
-    )
+    host_push(&format!("{{ performance: {{ value: '{}' }} }}", if reduced { "reduced" } else { "full" }))
 }
 
 /// Protocol `buttons` bitmask straight from the system, so a release the
@@ -6440,10 +6449,23 @@ mod tests {
         let pushed = layer_push(&rect(0, 0, 2880, 1800), &rect(0, 76, 2880, 1704), 2.0, None);
         assert_eq!(
             pushed,
-            "window.wallpaperPropertyListener && window.wallpaperPropertyListener.applyUserProperties({ \
-             insettop: { value: 38 }, insetright: { value: 0 }, insetbottom: { value: 48 }, insetleft: { value: 0 }, \
-             seethrough: { value: true } })"
+            host_push(
+                "{ insettop: { value: 38 }, insetright: { value: 0 }, insetbottom: { value: 48 }, insetleft: { value: 0 }, \
+                 seethrough: { value: true } }"
+            )
         );
+    }
+
+    #[test]
+    fn a_push_reaches_the_page_by_its_bridge_or_by_the_old_name() {
+        // public/boot.js since 0.1.15, and the name a page from before it knows.
+        assert_eq!(
+            host_push("{ performance: { value: 'full' } }"),
+            "(function (p) { if (window.myroomHostProperties) window.myroomHostProperties(p); \
+             else if (window.wallpaperPropertyListener) window.wallpaperPropertyListener.applyUserProperties(p) })\
+             ({ performance: { value: 'full' } })"
+        );
+        assert_eq!(performance_push(true), host_push("{ performance: { value: 'reduced' } }"));
     }
 
     #[test]
@@ -6455,7 +6477,9 @@ mod tests {
         let pushed = layer_push(&rect(2880, 0, 5440, 1440), &rect(2880, 0, 5440, 1392), 1.0, Some(&screen));
         assert_eq!(
             pushed,
-            r#"window.wallpaperPropertyListener && window.wallpaperPropertyListener.applyUserProperties({ insettop: { value: 0 }, insetright: { value: 0 }, insetbottom: { value: 48 }, insetleft: { value: 0 }, seethrough: { value: true }, monitorkey: { value: "\\\\?\\DISPLAY#DEL41A8#5&2b3c4d&0&UID4357#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}" }, monitorname: { value: "Monitor 2 · 2560×1440" } })"#
+            host_push(
+                r#"{ insettop: { value: 0 }, insetright: { value: 0 }, insetbottom: { value: 48 }, insetleft: { value: 0 }, seethrough: { value: true }, monitorkey: { value: "\\\\?\\DISPLAY#DEL41A8#5&2b3c4d&0&UID4357#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}" }, monitorname: { value: "Monitor 2 · 2560×1440" } }"#
+            )
         );
         // A name with a quote in it still makes one string, not broken script.
         let odd = Screen { key: "DISPLAY\"1".into(), name: "x".into() };

@@ -269,7 +269,7 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
                   </>
                 }
               >
-                {/* By mouse too: Wallpaper Engine gives the room no keyboard. */}
+                {/* By mouse too, for a pointer-only moment (a touch screen, the room before a click). */}
                 <Button size="sm" onClick={() => useShortcutSheet.getState().show()}>
                   <Keyboard className="size-4" /> Show
                 </Button>

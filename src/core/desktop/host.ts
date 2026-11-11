@@ -3,8 +3,9 @@
  * `myroomHost`, that it adds to every page a wallpaper layer loads
  * (desktop/src-tauri/src/wallpaper.rs, `HOST_BINDING`) — never
  * `postMessage`, whose channel is Tauri's own. Anywhere else (a browser,
- * the extension, Wallpaper Engine, the app's own window) there is none,
- * and nothing here does anything.
+ * the extension, the app's own window) there is none, and nothing here
+ * does anything. The other way round, the app telling the page about its
+ * layer, is hostProperties.ts.
  */
 interface DesktopHostWindow {
   /** The desktop app's binding; absent anywhere else. */

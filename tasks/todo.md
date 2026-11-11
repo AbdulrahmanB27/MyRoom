@@ -983,6 +983,25 @@ migrations folding existing copies. See tasks/lessons.md (2026-10-08).
   companion dataset → 3 categories, 2 templates, 1 marker; a copy of
   the owner's data.json → only the inert July marker copy removed
 
+## Completed: Wallpaper Engine support dropped (0.1.15, 2026-11-11)
+
+The owner's call: Wallpaper Engine never gives a web wallpaper the
+keyboard, and MyRoom's own desktop app is the wallpaper now.
+
+- [x] Gone: `build:wallpaper`, scripts/make-wallpaper.mjs, vite's
+  single-file mode (vite-plugin-singlefile), the release's WE zip,
+  docs/WALLPAPER_ENGINE.md (its room-setup guide moved to
+  docs/NAVIGATION_MODEL.md → "Setting up the room"), and the WE panel's
+  overrides (theme, artwork, room style, module toggles, clock, weather,
+  UI scale) — `src/core/we` is no more
+- [x] The desktop app's push path renamed for what it is: the page's
+  desktop-host bridge, `window.myroomHostProperties` (public/boot.js →
+  src/core/desktop/hostProperties.ts; wallpaper.rs `host_push`)
+- [x] Hash routing and the relative base kept (the extension needs them)
+- [ ] 0.1.16: drop the bridge's old name, `wallpaperPropertyListener`,
+  on both sides — boot.js's alias and `host_push`'s fallback (kept one
+  release so a 0.1.14 app and a 0.1.15 page still reach each other)
+
 ## Active Task Template
 
 ### Task

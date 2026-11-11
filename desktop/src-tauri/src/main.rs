@@ -3,7 +3,7 @@
 // for when you want it in front (made on demand, closed for real — a
 // hidden window would keep a whole extra browser process warm), and the
 // embedded record-store server (src/server.rs) that every other surface
-// - browser, extension, WE wallpaper - syncs through. Quitting is a tray
+// - browser, extension, other devices - syncs through. Quitting is a tray
 // action; closing the window keeps everything alive.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -538,7 +538,7 @@ fn main() {
             // isn't even created until asked for from the tray. Without the
             // wallpaper, opening the app shows it — but not when Windows
             // starts the app at login: kept only to hold the data (for the
-            // extension or Wallpaper Engine), it should wait in the tray.
+            // extension, a browser, other devices), it should wait in the tray.
             if !wallpaper_on && !started_quietly() {
                 show_main(app.handle());
             }
@@ -592,14 +592,14 @@ fn main() {
             let open = MenuItem::with_id(app, "open", "Open MyRoom", true, None::<&str>)?;
             let as_wallpaper =
                 CheckMenuItem::with_id(app, "wallpaper", "Run as wallpaper", true, wallpaper_on, None::<&str>)?;
-            // One check per monitor: leave the others to Wallpaper Engine or a picture.
+            // One check per monitor: leave the others to another wallpaper or a picture.
             let chosen = app.try_state::<Arc<server::Store>>().and_then(|store| chosen_monitors(&store));
             let mut monitors = SubmenuBuilder::with_id(app, "monitors", "Wallpaper on");
             for item in monitor_items(app.handle(), chosen.as_deref())? {
                 monitors = monitors.item(&item);
             }
             let monitors = monitors.build()?;
-            // Wallpaper Engine's performance knobs, the ones that matter for a web page.
+            // When to pause and what to quiet: the live-wallpaper knobs that matter for a web page.
             let policy = app.try_state::<Arc<server::Store>>().map(|store| power_policy(&store)).unwrap_or_default();
             let performance = SubmenuBuilder::with_id(app, "performance", "Performance")
                 .item(&CheckMenuItem::with_id(app, "power:fullscreen", "Pause behind fullscreen apps", true, policy.pause_fullscreen, None::<&str>)?)

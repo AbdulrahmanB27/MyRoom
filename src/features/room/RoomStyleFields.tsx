@@ -30,11 +30,6 @@ export interface RoomStyleFieldsProps {
   /** 'light': Settings rows with explanations. 'dark': compact selects in the room editor's toolbar. */
   tone: 'light' | 'dark'
   disabled?: boolean
-  /**
-   * The room editor where Wallpaper Engine's Room style decides the look:
-   * `value.background` is that, shown as this note instead of a choice.
-   */
-  backgroundNote?: string
 }
 
 /**
@@ -42,18 +37,9 @@ export interface RoomStyleFieldsProps {
  * side — as one set of choices, shared by Settings → Room and the room
  * editor's toolbar so the two never drift apart.
  */
-export function RoomStyleFields({
-  value,
-  onChange,
-  onCardsSide,
-  tone,
-  disabled,
-  backgroundNote,
-}: RoomStyleFieldsProps) {
+export function RoomStyleFields({ value, onChange, onCardsSide, tone, disabled }: RoomStyleFieldsProps) {
   const clear = value.background === 'clear'
-  const background = backgroundNote ? (
-    <span className="text-xs text-room-ink-soft">{backgroundNote}</span>
-  ) : (
+  const background = (
     <Select
       value={value.background}
       onChange={(event) => onChange({ background: event.target.value as RoomConfig['background'] })}

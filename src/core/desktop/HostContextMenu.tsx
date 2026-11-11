@@ -81,7 +81,7 @@ function menuItems(host: HostItem[], spelling?: Spelling | null): MenuItem[] {
  * hands both over (`window.__myroomMenu.open`). A suggestion is typed in
  * here, over the selected word (Ctrl+Z undoes it); an editing entry goes
  * back for WebView2 to carry out. Anywhere else — a browser, the
- * extension, Wallpaper Engine, the app's own window — nothing calls it,
+ * extension, the app's own window — nothing calls it,
  * and the browser's menu is the one that shows.
  */
 export function HostContextMenu() {

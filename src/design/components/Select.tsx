@@ -6,9 +6,9 @@ import { fieldFocus } from './field'
 /**
  * Custom dropdown with the native-select API surface (value, onChange
  * with event.target.value, <option> children) but NO native <select>
- * element. Native selects hard-crash Wallpaper Engine's embedded
- * Chromium (off-screen rendering) the moment they attach — see
- * tasks/lessons.md. Never reintroduce a raw <select> anywhere.
+ * element: a native select's open list is the browser's own, which can't
+ * be styled to match, and it once hard-crashed an embedded Chromium the
+ * room ran in (tasks/lessons.md). Never reintroduce a raw <select>.
  */
 
 export interface SelectChangeEvent {

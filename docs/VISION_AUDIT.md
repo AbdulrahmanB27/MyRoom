@@ -13,7 +13,7 @@ Marks use the document's own vocabulary:
 **Verdict up front:** the shipped product matches or exceeds the vision in
 every core area. All five modules are deeper than specced in places (pinned
 quotes, month matrix, day-phase artwork), and the platform grew surfaces the
-plan never had (browser extension, WE remote-control panel, the Companion).
+plan never had (browser extension, the Companion and its desktop app).
 The honest gaps are listed at the end — most are small, none are structural.
 
 ---
@@ -22,10 +22,9 @@ The honest gaps are listed at the end — most are small, none are structural.
 
 - [x] The app feels like one coherent personal workspace.
 - [x] Each major feature is deep enough to feel like its own app.
-- [-] Users can use only the modules they need. — *Standalone routes deliver
-  this fully; but in the hub there is no enable/disable-modules setting (the
-  wallpaper has per-module toggles via WE properties; hub/simple always show
-  all five).*
+- [x] Users can use only the modules they need. — *Standalone routes deliver
+  this fully; and since 2026-07-16 Settings → Modules hides any module from
+  the hub (§13).*
 - [x] The product is useful for personal use even before commercialization.
 - [x] The app avoids feeling like a shallow collection of mini-tools.
 
@@ -76,24 +75,29 @@ The honest gaps are listed at the end — most are small, none are structural.
 
 ## §3.4 Wallpaper Mode
 
-- [x] A dedicated wallpaper entry point or build exists. — *`npm run
-  build:wallpaper` → single-file file:// build + WE project.json.*
-- [x] Wallpaper Engine can load the scene without broken asset paths.
+- [Changed] A dedicated wallpaper entry point or build exists. — *First a
+  single-file Wallpaper Engine build; since 0.1.15 the desktop app is the only
+  wallpaper host — it loads the room route (`#/room`) behind the desktop icons
+  (docs/COMPANION.md → "Wallpaper mode"). Wallpaper Engine support was dropped:
+  it never gives a web wallpaper the keyboard.*
+- [Changed] Wallpaper Engine can load the scene without broken asset paths. —
+  *Superseded with the above: the desktop app serves the same `dist/`.*
 - [x] Wallpaper mode limits expensive rendering. — *No canvas/render loops at
-  all; static DOM + CSS. WE itself pauses the wallpaper under fullscreen apps.*
-- [x] Personal information can be hidden from the wallpaper. — *Per-module
-  show/hide toggles in WE's properties panel.*
+  all; static DOM + CSS. The desktop app freezes the room under fullscreen
+  apps and maximized windows, and quiets it on battery.*
+- [x] Personal information can be hidden from the wallpaper. — *Settings →
+  Modules hides a module from the hub, wallpaper included.*
 - [Changed] Clicking a wallpaper element can open or focus the main app. —
   *Clicking opens the module overlay in place: the wallpaper IS the full app,
-  and with the Companion it shares live data with every other surface. Typing
-  needs the Open-from-URL variant (WE blocks keyboard on imported wallpapers).*
+  and with the Companion it shares live data with every other surface. The
+  desktop app forwards the keyboard too, so typing works on the wallpaper.*
 - [x] Wallpaper mode is treated as an ambient dashboard, not the only
   interface.
 
-Compatibility goals not covered above: local assets [x], file:// routing (hash
-router, relative base) [x], lower-FPS tolerance [x], WE properties panel [x]
-(UI scale, theme, artwork, module toggles, screen insets), works without cloud
-[x] (local-first; Companion optional).
+Compatibility goals not covered above: local assets [x], serverless routing
+(hash router, relative base — the extension needs it) [x], lower-FPS tolerance
+[x], screen insets [x] (the desktop app's taskbar strips plus Settings → App →
+Wallpaper margins), works without cloud [x] (local-first; Companion optional).
 
 ## §4 Reactive Office Theme
 
@@ -101,7 +105,7 @@ router, relative base) [x], lower-FPS tolerance [x], WE properties panel [x]
   artwork; customs get per-phase slots or ambient tint; `daylight` theme mode
   follows the clock.*
 - [x] Monitor clock is live. — *Added 2026-07-16: minute clock centered in the
-  dashboard hotspot; editor toggle + WE panel property.*
+  dashboard hotspot; editor toggle.*
 - [Changed] Module objects show useful live state. — *Built for all five
   (roomCard chips), then retired by the owner 2026-07-17: text chips never
   sat right over arbitrary artwork. What remains live on the wallpaper:
@@ -249,8 +253,7 @@ router, relative base) [x], lower-FPS tolerance [x], WE properties panel [x]
 
 - [x] Modules can be enabled or disabled. — *Settings → Modules (2026-07-16):
   per-module hub visibility. Hidden modules leave nav, hotspots, widgets,
-  search, and quick add; data and standalone pages stay. WE panel toggles
-  remain as transient wallpaper-side overrides.*
+  search, and quick add; data and standalone pages stay.*
 - [x] Standalone modules and hub modules use the same core implementation.
 - [x] Module installation state is saved. — *`AppSettings.hiddenModules`.*
 

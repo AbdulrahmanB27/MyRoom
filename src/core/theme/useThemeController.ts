@@ -29,8 +29,8 @@ export function useThemeController(storage: StorageInterface): void {
       .then((settings) => useThemeStore.getState().setMode(settings.theme))
   }, [storage])
   // Follow a theme picked in a sibling window (the desktop app's window
-  // while this is the wallpaper). Changes only: a Wallpaper Engine
-  // property push may already own the mode at boot.
+  // while this is the wallpaper). Changes only: the read above (or an
+  // earlier shell's) already set the mode at boot.
   useAppSettingsMirror(storage, applyTheme, { changesOnly: true })
 
   useEffect(() => {

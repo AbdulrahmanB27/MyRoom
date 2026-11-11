@@ -471,8 +471,8 @@
     display: none;
   }
 }
-/* Reduced motion asked for by the host (the desktop app on battery, a
-   Wallpaper Engine property): the same quiet room as the OS preference. */
+/* Reduced motion asked for by the host (the desktop app on battery): the
+   same quiet room as the OS preference. */
 :root[data-motion='reduced'] .room-weather {
   display: none;
 }

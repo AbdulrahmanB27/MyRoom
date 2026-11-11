@@ -6,12 +6,12 @@ one solved problem, with **no accounts and no cloud**:
 1. **Durability** — data lives in a real file on disk
    (`%APPDATA%\MyRoom\data.json`), not in browser storage that "clear
    browsing data" can wipe.
-2. **One dataset everywhere** — the browser tab, the new-tab extension,
-   and the Wallpaper Engine wallpaper all talk to the same companion, so
+2. **One dataset everywhere** — the browser tab, the new-tab extension
+   and the desktop app's wallpaper all talk to the same companion, so
    they finally *sync* (they are reading and writing the same file).
-3. **Typing on the wallpaper** — Wallpaper Engine's "Open from URL"
-   wallpapers accept keyboard input (with desktop icons hidden); point
-   it at `http://localhost:13180` and the wallpaper is fully usable.
+3. **Typing on the wallpaper** — the desktop app draws the room behind
+   the desktop icons and forwards mouse *and* keyboard to it
+   ("Wallpaper mode", below), so the wallpaper is fully usable.
 
 ## How it works
 
@@ -35,9 +35,9 @@ PWA        ───┘                  └────────────
   a short timeout. Found → every shell uses the companion; not found →
   IndexedDB exactly as before. No configuration. A page that booted
   without one keeps asking `127.0.0.1` every ten seconds and reloads
-  onto the companion when it appears — at login Wallpaper Engine often
-  loads the room before the desktop app is up, and would otherwise keep
-  a separate room all session. The reload waits while someone is typing
+  onto the companion when it appears — at login a browser restoring its
+  tabs (or opening the new tab) can load the room before the desktop app
+  is up, and would otherwise keep a separate room all session. The reload waits while someone is typing
   in the page.
 
 ## Running it
@@ -77,9 +77,8 @@ Devices that open the address and enter the password work against this
 same dataset live; devices that don't share nothing.
 Every surface can ride on it: a phone or laptop opens the address in a
 browser (add it to the home screen as a shortcut — a real PWA install
-with offline caching needs https, which the companion doesn't speak),
-and a second PC's Wallpaper Engine can be pointed at it with **Open from
-URL**. The new-tab extension only ever looks for a companion on its own
+with offline caching needs https, which the companion doesn't speak).
+The new-tab extension only ever looks for a companion on its own
 PC. Note this is live sharing, not replication — the data lives on the
 PC running the companion, so the other devices need that PC awake and
 on the network.
@@ -107,8 +106,7 @@ this room. It is a pairing code, and it works like this:
   once.
 - **Same PC never needs it.** Callers on loopback — the wallpaper, the
   new-tab extension, a local browser tab, the MCP server — are trusted
-  as-is. The Wallpaper Engine wallpaper cannot type, and same PC means
-  same person. Everything else on the network must present it.
+  as-is: same PC means same person. Everything else on the network must present it.
 - **Other devices type it once.** Opening the address lands on an
   unlock screen; a correct password is remembered by that device (in
   its own browser storage for that origin) and never asked again. A
@@ -167,13 +165,13 @@ confirmation is declined, 500 `reason: failed`. `cmd.exe` and
 `netsh.exe` are run by their full System32 path (a bare name is looked
 up in folders the user can write to, and whatever answered would be
 what gets elevated), and a request from `Origin: null` — a sandboxed
-iframe as much as the `file://` wallpaper — gets 403: only MyRoom's own
+iframe as much as a page opened from a file — gets 403: only MyRoom's own
 window may raise that prompt. Unparseable JSON bodies
 get 400.
 
 **The desktop picture** (clear mode — the modules over the desktop's
 own wallpaper; docs/NAVIGATION_MODEL.md). Pages that can't see through
-to the desktop — the new tab, Wallpaper Engine, a browser tab, the
+to the desktop — the new tab, a browser tab, the
 desktop app's window — borrow the picture from here. The source is
 Windows' own copy of whatever the desktop shows,
 `%APPDATA%\Microsoft\Windows\Themes\TranscodedWallpaper`, which Windows
@@ -471,9 +469,8 @@ Closing the window hides to the tray — the server keeps running.
 
 On by default (tray → **Run as wallpaper**, remembered in
 `companion.json` as `wallpaper`): the room is drawn *behind the desktop
-icons* on every monitor, the way Wallpaper Engine does it, with no
-Wallpaper Engine involved — and, unlike Wallpaper Engine, you can type
-into it. `desktop/src-tauri/src/wallpaper.rs`:
+icons* on every monitor, the way live-wallpaper apps do it — and,
+unlike a web wallpaper in those, you can type into it. `desktop/src-tauri/src/wallpaper.rs`:
 
 - **Behind the icons.** Explorer's desktop is `Progman` →
   `SHELLDLL_DefView` → the icon list. Asking Progman for a second
@@ -481,7 +478,7 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   each chosen monitor gets a borderless window parented into that layer
   and sized to the monitor, loading `http://127.0.0.1:13180/#/room`.
 - **Which monitors.** Tray → **Wallpaper on** lists every monitor with a
-  check; untick one to leave it to Wallpaper Engine or a plain picture
+  check; untick one to leave it to another wallpaper app or a plain picture
   (remembered in `companion.json` as `wallpaperMonitors`; absent = all).
   A monitor is remembered by identity, not by the slot name Windows
   happens to be using: `\.\DISPLAY2` is a slot: turn a monitor off and
@@ -492,16 +489,26 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   versions are slot names and still work; ticking that monitor again
   writes its identity.)
 - **Screen edges.** The strips Windows reports as taken — taskbar, app
-  bars — on all four sides are passed to the app as insets, the same
-  mechanism as the Wallpaper Engine top/bottom properties, and the app
+  bars — on all four sides are passed to the page as insets, and the app
   letterboxes *every* shell (room, simple, standalone) inside them via
   the frame in `src/core/runtime/WallpaperFrame.tsx`. Anything Windows
   doesn't know about — a floating dock, an info strip — gets **Settings
   → App → Wallpaper margins**, pixels per edge added on top. Saved with
-  the app settings, so it applies in Wallpaper Engine too, and a change
-  made in the desktop window reaches the wallpaper at once (windows of
+  the app settings, so a change made in the desktop window reaches the
+  wallpaper at once (windows of
   one origin nudge each other through a `storage` event when app
   settings are saved).
+- **The host bridge.** Everything a layer tells its page — the insets,
+  see-through, which monitor, reduced motion on battery — is one call,
+  `window.myroomHostProperties({ name: { value } })` (wallpaper.rs
+  `host_push`), defined before the app in `public/boot.js`, which keeps
+  every push for the app to catch up on, and heard by
+  `src/core/desktop/hostProperties.ts`. Its name until 0.1.14 was
+  `wallpaperPropertyListener.applyUserProperties`; through 0.1.15 the
+  app falls back to that name and the page answers to it, so an app and
+  a page one version apart (a page the service worker kept, an older
+  companion serving it) still reach each other. 0.1.16 drops the old
+  name on both sides.
 - **Clear mode.** With the room set to clear (Settings → Room →
   Background), the layers are see-through: the WebView2 background is
   transparent (alpha 0) and the page paints nothing behind its glass, so
@@ -520,8 +527,8 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   (its device id, as in *Which monitors* — it survives Windows handing
   out its slots again) and `monitorname`, what the tray's *Wallpaper on*
   calls it (`Monitor 2 · 2560×1440`, numbered among all the monitors).
-  The page keeps them in `core/we/weOverrides` (no other host sends
-  them), and the room keeps a screen's own widget cards under the key
+  The page keeps them in `core/desktop/hostProperties` (no other host
+  sends them), and the room keeps a screen's own widget cards under the key
   (docs/NAVIGATION_MODEL.md → "Clear mode").
 - **Mouse.** The room lives inside the desktop, under Explorer's icon
   view, so real input never reaches it — and raising it above the icon
@@ -678,7 +685,7 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   show), and by the uninstaller (`windows/hooks.nsh`). The Run entry
   stays: it is what those switches act on, and its later start is turned
   away by the single-instance guard.
-- **Power.** Tray → **Performance** holds the Wallpaper Engine knobs
+- **Power.** Tray → **Performance** holds the live-wallpaper knobs
   that matter for a web page, each remembered in `companion.json`
   (`wallpaperPower`):
   - *Pause behind fullscreen apps* (on) and *Pause behind maximized
@@ -911,17 +918,10 @@ one that routes out), the Node script lists every interface.
 - **Clear mode** (Settings → Room → Background → Clear) shows the
   desktop's own wallpaper behind the modules on every surface of this
   PC: the desktop app's wallpaper layer lets Windows draw it, and the
-  window, browser tabs, the new tab and Wallpaper Engine borrow the
-  picture from `/api/desktop-picture`. A device on the Wi-Fi (or a page
+  window, browser tabs and the new tab borrow the picture from
+  `/api/desktop-picture`. A device on the Wi-Fi (or a page
   with no companion at all) gets a quiet gradient instead — the picture
   stays on its own PC — and Settings → Room says which it is.
-- **Wallpaper Engine** (if you prefer it): use **Open from URL** →
-  `http://localhost:13180` for the full experience including keyboard
-  (with desktop icons hidden). The imported `dist` wallpaper also
-  detects the companion for live data — it just still can't type (WE
-  policy). A second PC's wallpaper can point at the first PC's Wi-Fi
-  address instead; it types the sync password once (Open-from-URL
-  wallpapers accept keyboard with icons hidden).
 - **AI agents**: the MCP server turns the same dataset into typed agent
   tools through the real module services — see docs/AGENT_ACCESS.md.
 
