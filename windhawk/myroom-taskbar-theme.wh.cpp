@@ -9025,7 +9025,15 @@ bool UpdateActiveRules() {
         bool same = rules ? (g_activeRules && g_activeRules->key == rules->key)
                           : !g_activeRules;
         if (same) {
-            MYROOM_VERBOSE_LOG(L"The look in force hasn't changed");
+            // Styled the same, though perhaps named differently (another
+            // phase with the same colours): keep the name true, don't restyle.
+            if (rules && rules->summary != g_activeRules->summary) {
+                Wh_Log(L"Look in force: %s (styled as before)",
+                       rules->summary.c_str());
+                g_activeRules = rules;
+            } else {
+                MYROOM_VERBOSE_LOG(L"The look in force hasn't changed");
+            }
             return false;
         }
         g_activeRules = rules;

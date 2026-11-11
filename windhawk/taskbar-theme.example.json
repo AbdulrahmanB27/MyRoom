@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "enabled": true,
+  "looks": [
+    {
+      "from": 420,
+      "phase": "day",
+      "dark": false,
+      "tint": "#FFFDF8",
+      "tintOpacity": 0.7,
+      "fallback": "#F6F1E8",
+      "ink": "#32291E",
+      "accent": "#9A6A10",
+      "edge": "#8CFFFFFF",
+      "blur": 18,
+      "radius": 8
+    },
+    {
+      "from": 1020,
+      "phase": "dusk",
+      "dark": true,
+      "tint": "#362A1E",
+      "tintOpacity": 0.6,
+      "fallback": "#221C15",
+      "ink": "#F3E7D3",
+      "accent": "#FFB95E",
+      "edge": "#1FFFFFFF",
+      "blur": 18,
+      "radius": 8
+    },
+    {
+      "from": 1200,
+      "phase": "night",
+      "dark": true,
+      "tint": "#1E1710",
+      "tintOpacity": 0.72,
+      "fallback": "#18140F",
+      "ink": "#F3E7D3",
+      "accent": "#E0B257",
+      "edge": "#1FFFFFFF",
+      "blur": 18,
+      "radius": 8
+    }
+  ]
+}
