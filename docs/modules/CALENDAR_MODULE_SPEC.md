@@ -49,7 +49,8 @@ a handful of days kept in view.
   event, by the clock — real elapsed time — for a timed one
   (`utils/progress.ts`). The bar is in the event's editor, in an
   *Under way* group at the top of Upcoming, on the open day's list beside
-  the month, on the Calendar card and on the dashboard. The month grid
+  the month, on the Countdowns tab (where its big figure is the days it
+  has left), on the Calendar card and on the dashboard. The month grid
   draws it as one band titled in the week row it starts in (and in the
   month's first row, which names what is already running), then as a
   thin stripe in its colour under the day numbers — so a trip and a
@@ -135,7 +136,7 @@ a handful of days kept in view.
 | --- | --- | --- |
 | Month | `''`, `month/:month`, `day/:date` | Month grid (weeks start on the setting), today marked, events as chips in their colours — a timed one led by a compact time ("3p", "9:30a"), an event over several days as one band across the days it covers, titled in the row it starts in and the month's first row (at most 2 titled bands a row, the ones starting there first), a 3px stripe in its colour under the day numbers in the rows after. All-day and multi-day events take lines first so a band keeps its line; 3 lines a day, else 2 and "+N more" (the whole row folds together; stripes don't count); dots when narrow. Prev / next / Today. Picking a day lists its events beside the grid when the page is wide (sticky, scrolling itself), under it when narrow, with "Add on this day" — a long one under way with its bar, Delete on each. The month and the open day live in the address, so an editor comes back to exactly that page. |
 | Upcoming | `upcoming` | Long events under way first, in an *Under way* group, each with its bar (fewest days left first); then the agenda grouped by day — Today, Tomorrow, then dates — for 8 weeks, "Look 8 weeks further" for more. Each occurrence once; Delete on every row. |
-| Countdowns | `countdowns` | Every countdown, nearest first, days left as a big figure; passed one-offs last with an Archive button; a pin per countdown for the card. |
+| Countdowns | `countdowns` | Every countdown, nearest first, days left as a big figure — a long one under way counts the days it has left, its bar and "Day 15 of 29" under its title; passed one-offs last with an Archive button; a pin per countdown for the card. |
 | Archived | `archived` | Newest archived first: restore, or delete for good. |
 | New event | `new` | The full editor (starts and ends, times, repeat, colour, countdown, notes). Opened with the day the month had open, or switched to a countdown from Countdowns. |
 | Event | `event/:eventId` | The editor for one event, plus when it next happens and its countdown, and its bar while under way. Archive / Restore / Delete (for a series: the occurrence the row it was opened from showed — else the next — or the whole series). |

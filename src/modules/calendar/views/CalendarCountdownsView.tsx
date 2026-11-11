@@ -7,9 +7,11 @@ import { todayKey } from '@/core/utils/dates'
 import { Button, EmptyState, IconButton, LoadingState, Tag } from '@/design/components'
 import { cn } from '@/design/cn'
 import { showToast } from '@/design/toasts'
+import { EventProgress } from '../components/EventProgress'
 import { useCalendarService, useDataRevision, useWeekStart } from '../hooks/useCalendar'
 import { countdownFigure, type Countdown } from '../utils/countdown'
 import { formatEventDate, repeatLabel } from '../utils/format'
+import { progressOf, type Progress } from '../utils/progress'
 import { useCalendarOutletContext } from './CalendarLayout'
 
 /** "Mon, Nov 2", or "Fri, Oct 9 – Mon, Oct 12" for a stay. */
@@ -18,11 +20,20 @@ function spanLabel(countdown: Countdown, today: string): string {
   return countdown.endDate === countdown.date ? first : `${first} – ${formatEventDate(countdown.endDate, today)}`
 }
 
+/** The big figure: days to go — or, for a long event under way, days left of it. */
+function figureOf(countdown: Countdown, progress: Progress | undefined): { figure: string; caption: string } {
+  if (countdown.ongoing && progress && progress.daysLeft > 0) {
+    return { figure: String(progress.daysLeft), caption: progress.daysLeft === 1 ? 'day left' : 'days left' }
+  }
+  return countdownFigure(countdown)
+}
+
 /**
  * Every countdown, nearest first: days left in big figures, a repeating
- * one counting to its next time round. One is on the Calendar card — the
- * nearest, or the one pinned here. A one-off that has passed says so and
- * offers to be archived.
+ * one counting to its next time round. A long one under way counts the
+ * days it has left, its bar under its title. One is on the Calendar card
+ * — the nearest, or the one pinned here. A one-off that has passed says
+ * so and offers to be archived.
  */
 export function CalendarCountdownsView() {
   const base = useModuleBasePath('calendar')
@@ -61,6 +72,7 @@ export function CalendarCountdownsView() {
   }
 
   const featured = overview.countdowns.find((countdown) => countdown.event.id === overview.featuredId)
+  const now = new Date()
   // The row's tag says which one is on the card; its tip says why.
   const why =
     featured && overview.pinnedId === featured.event.id
@@ -82,7 +94,9 @@ export function CalendarCountdownsView() {
       <ul className="space-y-2">
         {overview.countdowns.map((countdown) => {
           const { event } = countdown
-          const { figure, caption } = countdownFigure(countdown)
+          const occurrence = { event, date: countdown.date, endDate: countdown.endDate }
+          const progress = countdown.passed ? undefined : progressOf(occurrence, now)
+          const { figure, caption } = figureOf(countdown, progress)
           const pinned = overview.pinnedId === event.id
           const rule = repeatLabel(event, { weekStartsOn, today })
           return (
@@ -116,6 +130,7 @@ export function CalendarCountdownsView() {
                     {countdown.passed ? `Was ${spanLabel(countdown, today)}` : spanLabel(countdown, today)}
                     {rule && ` · ${rule}`}
                   </span>
+                  {progress && <EventProgress occurrence={occurrence} progress={progress} className="mt-1.5 max-w-80" />}
                 </span>
               </Link>
               {countdown.passed ? (
