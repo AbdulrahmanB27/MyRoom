@@ -4317,6 +4317,9 @@ fn page_said(index: usize, json: &str, reveal: &Reveal) {
                 });
             }
         }
+        // The room's look, for the taskbar and Start menu (src/taskbar.rs):
+        // every layer says the same, and it is written once.
+        Some("look") => crate::taskbar::heard(&said),
         _ => {}
     }
 }
