@@ -69,6 +69,14 @@
 //! touchpad scrolling, and a right-click that lands on one opens the
 //! desktop menu all the same.
 //!
+//! One thing the page cannot see at all: the pointer over another app's
+//! window. An app bar holding a screen edge (PowerToys' dock, the taskbar)
+//! keeps a pointer pushed against that edge from the room, so an
+//! auto-hiding dock there would never come out. The hook tells the page
+//! instead — once per arrival at an outer edge, never between two monitors
+//! (`pushed_against`, `tell_edges`) — and nothing more: no input for the
+//! other window, no change to what is in front.
+//!
 //! Power: like other live wallpapers, the room pauses when nobody can see it —
 //! a fullscreen app or a maximized window over that monitor, the lock
 //! screen. The page is frozen in place: its script parked at a debugger
@@ -792,6 +800,12 @@ struct State {
     /// The last left press was on bare desktop with the icons shown: it and
     /// its release are Explorer's alone.
     press_to_desktop: bool,
+    /// Every monitor's rectangle, with a layer or not: which screen edges
+    /// are outer ones (`pushed_against`). A monitor change re-attaches.
+    monitors: Vec<RECT>,
+    /// Where the pointer was pushed against the screen's edge at the last
+    /// move, if it was (see `tell_edges`).
+    at_edge: Option<AtEdge>,
 }
 
 // The hook callbacks are plain C functions, so the state they need is global.
@@ -1078,6 +1092,91 @@ fn catchers_aside_over(under: Under, over_icon: bool) -> bool {
     over_icon || under == Under::Desktop
 }
 
+/// A side of a monitor, as its page names it (`edge_push`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Edge {
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
+
+impl Edge {
+    const ALL: [Edge; 4] = [Edge::Top, Edge::Right, Edge::Bottom, Edge::Left];
+
+    fn bit(self) -> u8 {
+        1 << self as u8
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Edge::Top => "top",
+            Edge::Right => "right",
+            Edge::Bottom => "bottom",
+            Edge::Left => "left",
+        }
+    }
+}
+
+/// The pointer pushed against the screen's edge: the monitor it is on (an
+/// index into `State::monitors`) and which of its edges, as `Edge` bits —
+/// two in a corner.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct AtEdge {
+    monitor: usize,
+    edges: u8,
+}
+
+/// How far in from a screen edge (physical pixels) the pointer still
+/// counts as pushed against it: its last row of pixels, or the one before.
+const EDGE_REACH: i32 = 1;
+
+/// Where the pointer is pushed against the screen's edge, if it is. Only
+/// an outer edge counts — one the pointer cannot cross: where another
+/// monitor carries on past it, the pointer just goes on to that monitor.
+/// A low-level hook's point is not clamped to the screen yet, so one past
+/// every monitor counts as on the nearest, at its edge.
+fn pushed_against(pt: POINT, monitors: &[RECT]) -> Option<AtEdge> {
+    let on_a_monitor = |point: POINT| monitors.iter().any(|monitor| contains(monitor, point));
+    // How far outside a monitor the point is (0 on it).
+    let off = |monitor: &RECT| {
+        let dx = (monitor.left - pt.x).max(pt.x - (monitor.right - 1)).max(0);
+        let dy = (monitor.top - pt.y).max(pt.y - (monitor.bottom - 1)).max(0);
+        dx + dy
+    };
+    let (index, monitor) = monitors
+        .iter()
+        .enumerate()
+        .filter(|(_, monitor)| monitor.right > monitor.left && monitor.bottom > monitor.top)
+        .min_by_key(|(_, monitor)| off(monitor))?;
+    let POINT { x, y } = clamp_onto(monitor, pt);
+    let mut edges = 0;
+    if y - monitor.top <= EDGE_REACH && !on_a_monitor(POINT { x, y: monitor.top - 1 }) {
+        edges |= Edge::Top.bit();
+    }
+    if monitor.right - 1 - x <= EDGE_REACH && !on_a_monitor(POINT { x: monitor.right, y }) {
+        edges |= Edge::Right.bit();
+    }
+    if monitor.bottom - 1 - y <= EDGE_REACH && !on_a_monitor(POINT { x, y: monitor.bottom }) {
+        edges |= Edge::Bottom.bit();
+    }
+    if x - monitor.left <= EDGE_REACH && !on_a_monitor(POINT { x: monitor.left - 1, y }) {
+        edges |= Edge::Left.bit();
+    }
+    (edges != 0).then_some(AtEdge { monitor: index, edges })
+}
+
+/// The edges the pointer has just arrived at (`Edge` bits): pushed against
+/// now and not at the move before, on the same monitor. Staying there is
+/// no news, however long it is pushed; leaving and coming back is.
+fn edges_arrived(before: Option<AtEdge>, now: Option<AtEdge>) -> u8 {
+    match (before, now) {
+        (_, None) => 0,
+        (Some(before), Some(now)) if before.monitor == now.monitor => now.edges & !before.edges,
+        (_, Some(now)) => now.edges,
+    }
+}
+
 /// Whether Explorer shows the desktop icons. Hiding them (View → Show
 /// desktop icons) hides only the list view; `SHELLDLL_DefView` stays.
 unsafe fn icons_shown() -> bool {
@@ -1221,6 +1320,7 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
     }
     let worker = desktop_worker().map_err(AttachError::Desktop)?;
     let monitors = app.available_monitors().map_err(|error| AttachError::Desktop(error.to_string()))?;
+    let every_monitor: Vec<RECT> = monitors.iter().map(monitor_rect).collect();
     let primary = app.primary_monitor().ok().flatten().and_then(|monitor| monitor.name().cloned());
     let wanted = |monitor: &tauri::Monitor| match chosen {
         None => true,
@@ -1314,6 +1414,8 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
         last_press: None,
         explorer: None,
         press_to_desktop: false,
+        monitors: every_monitor,
+        at_edge: None,
     });
 
     LIVE_GEN.store(generation, Ordering::SeqCst);
@@ -1384,6 +1486,17 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
     Ok(())
 }
 
+/// A monitor's screen rectangle, in physical pixels.
+fn monitor_rect(monitor: &tauri::Monitor) -> RECT {
+    let (position, size) = (*monitor.position(), *monitor.size());
+    RECT {
+        left: position.x,
+        top: position.y,
+        right: position.x + size.width as i32,
+        bottom: position.y + size.height as i32,
+    }
+}
+
 /// One monitor's layer: its window made, parented into `worker` over the
 /// monitor, and watched for WebView2's processes failing. A window that
 /// cannot be placed is destroyed again rather than left about.
@@ -1401,12 +1514,7 @@ fn make_layer(
     let scale = monitor.scale_factor();
     // Strips covered by the taskbar and app bars on each edge, in CSS
     // pixels, so the app letterboxes into the visible band.
-    let monitor_rect = RECT {
-        left: position.x,
-        top: position.y,
-        right: position.x + size.width as i32,
-        bottom: position.y + size.height as i32,
-    };
+    let monitor_rect = monitor_rect(monitor);
     let work_rect = RECT {
         left: work.position.x,
         top: work.position.y,
@@ -3512,6 +3620,14 @@ fn host_push(properties: &str) -> String {
     )
 }
 
+/// The window event a page hears when the pointer has just been pushed
+/// against its screen's `edge` where the page cannot see it (`tell_edges`):
+/// src/core/desktop/screenEdge.ts. An older page has no listener, and the
+/// event goes by unheard.
+fn edge_push(edge: Edge) -> String {
+    format!("window.dispatchEvent(new CustomEvent('myroom-edge', {{ detail: {{ edge: '{}' }} }}))", edge.name())
+}
+
 /// Size and position a layer inside the WorkerW (child coordinates are
 /// relative to its client area), and `show` it — or leave it as it is.
 unsafe fn place(hwnd: isize, worker: isize, x: i32, y: i32, width: i32, height: i32, show: bool) {
@@ -3634,6 +3750,11 @@ fn buttons_held() -> u32 {
 
 fn contains(rect: &RECT, pt: POINT) -> bool {
     pt.x >= rect.left && pt.x < rect.right && pt.y >= rect.top && pt.y < rect.bottom
+}
+
+/// The point of `rect` nearest `pt`.
+fn clamp_onto(rect: &RECT, pt: POINT) -> POINT {
+    POINT { x: pt.x.clamp(rect.left, rect.right - 1), y: pt.y.clamp(rect.top, rect.bottom - 1) }
 }
 
 fn encloses(outer: &RECT, inner: &RECT) -> bool {
@@ -4824,6 +4945,39 @@ fn named_key(vk: u32) -> Option<String> {
 }
 
 impl State {
+    /// The pointer moved. Just pushed against a screen edge where the room
+    /// cannot see it — over another app's window, such as an app bar on
+    /// that edge (PowerToys' dock) or the taskbar — that monitor's page is
+    /// told (`edge_push`): an auto-hiding dock on that edge comes out all
+    /// the same, the way the taskbar's does. Once per arrival, not per move.
+    /// Over the room itself (bare desktop) the page hears the pointer and
+    /// its own strip on the edge does that. Only a page on show and running
+    /// hears it — not one paused behind a maximized window, hidden waiting
+    /// for its first paint, or behind the lock screen. Nothing is sent to
+    /// the other window, and the foreground stays where it is.
+    unsafe fn tell_edges(&mut self, pt: POINT) {
+        let now = pushed_against(pt, &self.monitors);
+        let arrived = edges_arrived(self.at_edge, now);
+        self.at_edge = now;
+        let Some(at) = now.filter(|_| arrived != 0) else { return };
+        let monitor = self.monitors[at.monitor];
+        let Some(index) = self.layers.iter().position(|layer| same_rect(&layer.rect, &monitor)) else { return };
+        if self.layers[index].unseen() || SESSION_LOCKED.load(Ordering::SeqCst) {
+            return;
+        }
+        // On the screen: the hook's point may be past its edge.
+        if self.desk_spot(clamp_onto(&monitor, pt)) == DeskSpot::Bare {
+            return;
+        }
+        let layer = &self.layers[index];
+        for edge in Edge::ALL.into_iter().filter(|edge| arrived & edge.bit() != 0) {
+            let _ = layer.window.eval(edge_push(edge));
+            if DEBUG_INPUT.load(Ordering::SeqCst) {
+                log(&format!("pointer at the {} edge over another window -> {}", edge.name(), layer.window.label()));
+            }
+        }
+    }
+
     /// True when the pointer is over bare desktop. With icons shown that is
     /// the icon list minus the icons themselves; with icons hidden Explorer
     /// hides only the list, and its host `SHELLDLL_DefView` keeps covering
@@ -5041,6 +5195,8 @@ unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) -> bool {
         let layer = state.layers.iter().position(|layer| contains(&layer.rect, info.pt));
         POINTER_LAYER.store(layer.map_or(NO_LAYER, |index| index as u32), Ordering::SeqCst);
         catchers_follow_pointer();
+        // Unthrottled too: a pointer flicked at an edge may only touch it.
+        state.tell_edges(info.pt);
     }
     // The left button, moves and the wheel go through. A right press goes
     // to the page only on one of its text fields — for the field's menu,
@@ -5695,6 +5851,95 @@ mod tests {
         // An icon is Explorer's wherever it sits, and the page is not told of it.
         assert!(catchers_aside_over(Under::Room, true));
         assert!(catchers_aside_over(Under::Unknown, true));
+    }
+
+    /// The owner's laptop: one 2880×1800 monitor.
+    const LAPTOP: RECT = RECT { left: 0, top: 0, right: 2880, bottom: 1800 };
+
+    fn at(x: i32, y: i32) -> POINT {
+        POINT { x, y }
+    }
+
+    fn edges_on(monitor: usize, edges: &[Edge]) -> Option<AtEdge> {
+        Some(AtEdge { monitor, edges: edges.iter().fold(0, |bits, edge| bits | edge.bit()) })
+    }
+
+    #[test]
+    fn the_pointer_pushed_against_a_screen_edge_is_at_that_edge() {
+        let one = [LAPTOP];
+        assert_eq!(pushed_against(at(1440, 0), &one), edges_on(0, &[Edge::Top]));
+        assert_eq!(pushed_against(at(1440, 1), &one), edges_on(0, &[Edge::Top]), "a pixel in");
+        assert_eq!(pushed_against(at(1440, 2), &one), None, "two pixels in is off the edge");
+        assert_eq!(pushed_against(at(1440, 1799), &one), edges_on(0, &[Edge::Bottom]));
+        assert_eq!(pushed_against(at(0, 900), &one), edges_on(0, &[Edge::Left]));
+        assert_eq!(pushed_against(at(2879, 900), &one), edges_on(0, &[Edge::Right]));
+        assert_eq!(pushed_against(at(1440, 900), &one), None);
+        assert_eq!(pushed_against(at(0, 0), &one), edges_on(0, &[Edge::Top, Edge::Left]), "a corner is both");
+    }
+
+    #[test]
+    fn a_hook_point_past_the_screen_is_at_the_nearest_edge() {
+        // A low-level hook's point is not clamped to the screen yet.
+        let one = [LAPTOP];
+        assert_eq!(pushed_against(at(1440, -3), &one), edges_on(0, &[Edge::Top]));
+        assert_eq!(pushed_against(at(3000, 900), &one), edges_on(0, &[Edge::Right]));
+        assert_eq!(pushed_against(at(1440, 0), &[]), None, "no monitors, no edges");
+    }
+
+    #[test]
+    fn the_edge_between_two_monitors_is_no_edge() {
+        // The laptop with a 2560×1440 monitor to its right, their tops level.
+        let side_by_side = [LAPTOP, rect(2880, 0, 5440, 1440)];
+        assert_eq!(pushed_against(at(2879, 700), &side_by_side), None, "the pointer goes on to the next monitor");
+        assert_eq!(pushed_against(at(2880, 700), &side_by_side), None, "and back");
+        // Below the other monitor the laptop's right edge stops the pointer again.
+        assert_eq!(pushed_against(at(2879, 1600), &side_by_side), edges_on(0, &[Edge::Right]));
+        // Both tops are the screen's.
+        assert_eq!(pushed_against(at(4000, 0), &side_by_side), edges_on(1, &[Edge::Top]));
+        assert_eq!(pushed_against(at(2880, 0), &side_by_side), edges_on(1, &[Edge::Top]), "the corner between them is only a top");
+        // Past the shorter monitor's bottom: its own edge, not the laptop's.
+        assert_eq!(pushed_against(at(4000, 1442), &side_by_side), edges_on(1, &[Edge::Bottom]));
+        // One above the other: where they meet is no edge.
+        let stacked = [rect(0, -1080, 1920, 0), rect(0, 0, 1920, 1080)];
+        assert_eq!(pushed_against(at(960, -1), &stacked), None);
+        assert_eq!(pushed_against(at(960, 0), &stacked), None);
+        assert_eq!(pushed_against(at(960, -1080), &stacked), edges_on(0, &[Edge::Top]));
+        assert_eq!(pushed_against(at(960, 1079), &stacked), edges_on(1, &[Edge::Bottom]));
+    }
+
+    #[test]
+    fn an_edge_is_news_once_per_arrival() {
+        let top = edges_on(0, &[Edge::Top]);
+        assert_eq!(edges_arrived(None, top), Edge::Top.bit(), "arriving");
+        assert_eq!(edges_arrived(top, top), 0, "staying, however long it is pushed");
+        assert_eq!(edges_arrived(top, None), 0, "leaving");
+        assert_eq!(edges_arrived(top, edges_on(0, &[Edge::Top, Edge::Left])), Edge::Left.bit(), "along it into a corner");
+        assert_eq!(edges_arrived(top, edges_on(1, &[Edge::Top])), Edge::Top.bit(), "another monitor's top");
+    }
+
+    #[test]
+    fn a_pointer_pushed_up_and_held_there_is_heard_once_and_again_after_leaving() {
+        // The owner's case: up against the top over PowerToys' dock, held
+        // there (the hook's point past the edge, then on it), down and back up.
+        let one = [LAPTOP];
+        let mut before = None;
+        let mut heard = Vec::new();
+        for y in [300, 40, 0, -2, 0, 1, 0, 120, 0] {
+            let now = pushed_against(at(1440, y), &one);
+            heard.push(edges_arrived(before, now));
+            before = now;
+        }
+        let top = Edge::Top.bit();
+        assert_eq!(heard, [0, 0, top, 0, 0, 0, 0, 0, top]);
+    }
+
+    #[test]
+    fn the_page_hears_the_edge_by_name() {
+        assert_eq!(
+            edge_push(Edge::Top),
+            "window.dispatchEvent(new CustomEvent('myroom-edge', { detail: { edge: 'top' } }))"
+        );
+        assert_eq!(Edge::ALL.map(Edge::name), ["top", "right", "bottom", "left"]);
     }
 
     #[test]

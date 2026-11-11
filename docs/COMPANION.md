@@ -562,6 +562,21 @@ unlike a web wallpaper in those, you can type into it. `desktop/src-tauri/src/wa
   over a card, no icon selection dropped). With the icons hidden every
   left press is the room's, as before. A right-click on the room's
   content (a card, not a field) opens the desktop menu too.
+  **Screen edges.** Over another app's window the page hears nothing —
+  and an app bar holding a screen edge (PowerToys' dock, the taskbar)
+  holds the very pixels a pointer pushed against that edge sits on, so an
+  auto-hiding dock there would never come out. So the hook watches for
+  the pointer arriving at an outer edge of a monitor (within a pixel of
+  it — never the edge between two monitors, which the pointer just
+  crosses) and, where that is not bare desktop, tells that monitor's page
+  once per arrival: a `myroom-edge` window event naming the edge
+  (`tell_edges` in wallpaper.rs, heard by `src/core/desktop/screenEdge.ts`).
+  Only a layer on show and running hears it — not one paused behind a
+  maximized window, hidden waiting for its first paint, or behind the lock
+  screen — and nothing else happens: no input for the other window, no
+  change to what is in front. Over bare desktop the page sees the pointer
+  itself, and its strip on that edge reaches out through any reserved band
+  to the screen's real edge (docs/NAVIGATION_MODEL.md → "Clear mode").
 - **Scrolling**, including two fingers on a precision touchpad. Windows
   hands those gestures to the window under the pointer instead of
   injecting them into the input stream, so no hook can see them — which

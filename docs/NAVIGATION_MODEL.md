@@ -141,10 +141,18 @@ on glass in one of three layouts:
   modules and the controls stay on screen down to a window about 530px
   tall. **Auto-hide** (Settings → Room → Dock, or the editor's toolbar)
   slides it out past its edge like an auto-hiding taskbar: the pointer
-  reaching that edge (an 8px strip — bare desktop to the desktop app, so
-  a click there is still the desktop's) or Tab reaching its buttons
-  brings it back, and it goes again 0.7s after the pointer and focus
-  have left.
+  reaching that edge of the screen (an 8px strip — bare desktop to the
+  desktop app, so a click there is still the desktop's) or Tab reaching
+  its buttons brings it back, and it goes again 0.7s after the pointer
+  and focus have left. On the desktop app's wallpaper the strip starts at
+  the screen's real edge, not the room's: where a bar reserves a band on
+  that edge (the room is inset by it) the strip spans the band too. And
+  where another app's bar is actually drawn on that edge — PowerToys'
+  dock, the taskbar — the pointer pushed against it is over that bar,
+  where the page never sees it; the desktop app notices and tells the
+  page (the `myroom-edge` event, `src/core/desktop/screenEdge.ts`;
+  docs/COMPANION.md → "Wallpaper mode"), and the dock comes out all the
+  same, going again 0.7s later unless the pointer comes onto it.
 - **Widget cards** — each module's live widget on a glass card, stacked
   down the chosen side (left or right) and wrapping inward when the
   screen runs out, or **Free**: each card wherever it was dragged. In the
