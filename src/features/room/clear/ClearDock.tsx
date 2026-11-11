@@ -1,5 +1,5 @@
 import { LayoutGrid } from 'lucide-react'
-import { useEffect, useRef, useState, type FocusEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type FocusEvent } from 'react'
 import { cn } from '@/design/cn'
 import { comboAria } from '@/design/keyboard'
 import { ClockFace } from '../RoomClock'
@@ -22,12 +22,19 @@ const HIDDEN: Record<DockEdge, string> = {
   top: '-translate-y-[calc(100%+1rem)] opacity-0',
   bottom: 'translate-y-[calc(100%+1rem)] opacity-0',
 }
-/** Auto-hide: the strip along the edge that brings the dock back, like the taskbar's. */
-const REVEAL: Record<DockEdge, string> = {
-  left: 'inset-y-0 left-0 w-2',
-  right: 'inset-y-0 right-0 w-2',
-  top: 'inset-x-0 top-0 h-2',
-  bottom: 'inset-x-0 bottom-0 h-2',
+/**
+ * Auto-hide: the strip along the edge that brings the dock back, like the
+ * taskbar's. It runs from the screen's own edge, not the room box's: on
+ * the desktop app's wallpaper the room box is inset by the band a bar
+ * reserves on that edge (WallpaperFrame's `--frame-*`), and a pointer
+ * pushed against the screen edge sits in that band — so the strip is
+ * fixed to the viewport and spans the band plus its 8px.
+ */
+const REVEAL: Record<DockEdge, CSSProperties> = {
+  left: { top: 0, bottom: 0, left: 0, width: 'calc(var(--frame-left, 0px) + 0.5rem)' },
+  right: { top: 0, bottom: 0, right: 0, width: 'calc(var(--frame-right, 0px) + 0.5rem)' },
+  top: { top: 0, left: 0, right: 0, height: 'calc(var(--frame-top, 0px) + 0.5rem)' },
+  bottom: { bottom: 0, left: 0, right: 0, height: 'calc(var(--frame-bottom, 0px) + 0.5rem)' },
 }
 /** Hidden again this long after the pointer leaves (and focus has gone). */
 const HIDE_AFTER_MS = 700
@@ -119,98 +126,102 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
   const divider = <span aria-hidden className={cn('shrink-0 bg-glass-line', vertical ? 'my-0.5 h-px w-10' : 'mx-0.5 h-10 w-px')} />
 
   return (
-    // The room box as a size container, so the dock can tell how much room its edge has.
-    <div className="pointer-events-none absolute inset-0 [container-name:clear-dock] [container-type:size]">
+    <>
       {autoHide && (
         // Bare desktop to the desktop app (a click here is the desktop's), but
         // the pointer arriving at the edge still reaches the page and reveals.
-        <div aria-hidden data-desktop="" onPointerEnter={reveal} className={cn('pointer-events-auto absolute', REVEAL[edge])} />
+        // Outside the size container below: its containment would make it the
+        // strip's containing block, and the room box's clip would cut the band off.
+        <div aria-hidden data-desktop="" onPointerEnter={reveal} className="fixed" style={REVEAL[edge]} />
       )}
-      <nav
-        aria-label="Modules"
-        onPointerEnter={autoHide ? reveal : undefined}
-        onPointerLeave={autoHide ? hideSoon : undefined}
-        onFocus={autoHide ? reveal : undefined}
-        onBlur={autoHide ? focusLeft : undefined}
-        className={cn(
-          'glass group pointer-events-auto absolute z-10 flex items-center gap-1 rounded-[1.25rem] p-1.5',
-          PLACE[edge],
-          fit.nav,
-          autoHide && 'transition-[translate,opacity] duration-300 ease-out motion-reduce:transition-none',
-          !shown && HIDDEN[edge],
-        )}
-      >
-        <button
-          type="button"
-          aria-label="Open the dashboard"
-          aria-keyshortcuts={comboAria('0')}
-          aria-current={active === DASHBOARD_TARGET ? 'true' : undefined}
-          data-tip="Dashboard"
-          data-tip-side={tipSide}
-          onClick={(event) => onOpen?.(DASHBOARD_TARGET, event.currentTarget)}
-          className={cn(itemClass, 'shrink-0', fit.item, showClock ? (vertical ? 'w-16' : 'w-24') : 'w-16')}
+      {/* The room box as a size container, so the dock can tell how much room its edge has. */}
+      <div className="pointer-events-none absolute inset-0 [container-name:clear-dock] [container-type:size]">
+        <nav
+          aria-label="Modules"
+          onPointerEnter={autoHide ? reveal : undefined}
+          onPointerLeave={autoHide ? hideSoon : undefined}
+          onFocus={autoHide ? reveal : undefined}
+          onBlur={autoHide ? focusLeft : undefined}
+          className={cn(
+            'glass group pointer-events-auto absolute z-10 flex items-center gap-1 rounded-[1.25rem] p-1.5',
+            PLACE[edge],
+            fit.nav,
+            autoHide && 'transition-[translate,opacity] duration-300 ease-out motion-reduce:transition-none',
+            !shown && HIDDEN[edge],
+          )}
         >
-          {showClock ? (
-            <ClockFace variant="dock" />
-          ) : (
+          <button
+            type="button"
+            aria-label="Open the dashboard"
+            aria-keyshortcuts={comboAria('0')}
+            aria-current={active === DASHBOARD_TARGET ? 'true' : undefined}
+            data-tip="Dashboard"
+            data-tip-side={tipSide}
+            onClick={(event) => onOpen?.(DASHBOARD_TARGET, event.currentTarget)}
+            className={cn(itemClass, 'shrink-0', fit.item, showClock ? (vertical ? 'w-16' : 'w-24') : 'w-16')}
+          >
+            {showClock ? (
+              <ClockFace variant="dock" />
+            ) : (
+              <>
+                <LayoutGrid className="size-5" style={{ color: 'var(--color-ideas)' }} />
+                <span className={cn('text-2xs font-medium', fit.label)}>Dashboard</span>
+              </>
+            )}
+            {active === DASHBOARD_TARGET && (
+              <span
+                aria-hidden
+                className={cn('absolute rounded-full', ACTIVE_BAR[edge])}
+                style={{ backgroundColor: 'var(--color-room-glow)' }}
+              />
+            )}
+          </button>
+          {divider}
+          {modules.map((module, index) => {
+            const digit = index < 9 ? String(index + 1) : ''
+            const glow = glows[module.id]
+            // A lit module says why, in the tip and its name, beside its badge.
+            const today = glow ? ` — ${GLOW_REASON}` : ''
+            return (
+              <button
+                key={module.id}
+                type="button"
+                aria-label={`Open ${module.name}${today}`}
+                aria-keyshortcuts={digit ? comboAria(digit) : undefined}
+                aria-current={active === module.id ? 'true' : undefined}
+                data-tip={`${module.name}${today}`}
+                data-tip-side={tipSide}
+                onClick={(event) => onOpen?.(module.id, event.currentTarget)}
+                className={cn(itemClass, fit.item, fit.module)}
+              >
+                <module.icon className="size-5 shrink-0" style={{ color: module.accentColor }} />
+                <span className={cn('max-w-full truncate px-1 text-2xs font-medium', fit.label)}>{module.name}</span>
+                {glow && <GlowDot color={glow} className="top-1.5 right-2" />}
+                {active === module.id && (
+                  <span
+                    aria-hidden
+                    className={cn('absolute rounded-full', ACTIVE_BAR[edge])}
+                    style={{ backgroundColor: module.accentColor }}
+                  />
+                )}
+              </button>
+            )
+          })}
+          {onEdit && (
             <>
-              <LayoutGrid className="size-5" style={{ color: 'var(--color-ideas)' }} />
-              <span className={cn('text-2xs font-medium', fit.label)}>Dashboard</span>
+              {divider}
+              <div
+                className={cn(
+                  'shrink-0 opacity-60 transition-opacity duration-300',
+                  'group-focus-within:opacity-100 group-hover:opacity-100',
+                )}
+              >
+                <RoomControls tone="glass" placement="inline" vertical={vertical} tipSide={tipSide} onEdit={onEdit} />
+              </div>
             </>
           )}
-          {active === DASHBOARD_TARGET && (
-            <span
-              aria-hidden
-              className={cn('absolute rounded-full', ACTIVE_BAR[edge])}
-              style={{ backgroundColor: 'var(--color-room-glow)' }}
-            />
-          )}
-        </button>
-        {divider}
-        {modules.map((module, index) => {
-          const digit = index < 9 ? String(index + 1) : ''
-          const glow = glows[module.id]
-          // A lit module says why, in the tip and its name, beside its badge.
-          const today = glow ? ` — ${GLOW_REASON}` : ''
-          return (
-            <button
-              key={module.id}
-              type="button"
-              aria-label={`Open ${module.name}${today}`}
-              aria-keyshortcuts={digit ? comboAria(digit) : undefined}
-              aria-current={active === module.id ? 'true' : undefined}
-              data-tip={`${module.name}${today}`}
-              data-tip-side={tipSide}
-              onClick={(event) => onOpen?.(module.id, event.currentTarget)}
-              className={cn(itemClass, fit.item, fit.module)}
-            >
-              <module.icon className="size-5 shrink-0" style={{ color: module.accentColor }} />
-              <span className={cn('max-w-full truncate px-1 text-2xs font-medium', fit.label)}>{module.name}</span>
-              {glow && <GlowDot color={glow} className="top-1.5 right-2" />}
-              {active === module.id && (
-                <span
-                  aria-hidden
-                  className={cn('absolute rounded-full', ACTIVE_BAR[edge])}
-                  style={{ backgroundColor: module.accentColor }}
-                />
-              )}
-            </button>
-          )
-        })}
-        {onEdit && (
-          <>
-            {divider}
-            <div
-              className={cn(
-                'shrink-0 opacity-60 transition-opacity duration-300',
-                'group-focus-within:opacity-100 group-hover:opacity-100',
-              )}
-            >
-              <RoomControls tone="glass" placement="inline" vertical={vertical} tipSide={tipSide} onEdit={onEdit} />
-            </div>
-          </>
-        )}
-      </nav>
-    </div>
+        </nav>
+      </div>
+    </>
   )
 }
