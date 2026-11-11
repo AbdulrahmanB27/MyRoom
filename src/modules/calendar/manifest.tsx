@@ -3,19 +3,19 @@ import { todayKey } from '@/core/utils/dates'
 import type { ModuleManifest } from '@/core/types'
 import { CalendarInsight, CalendarStat } from './insight/CalendarInsight'
 import { createCalendarService } from './services/calendar.service'
-import { calendarSettings } from './settings'
+import { calendarSettings, type WeekStart } from './settings'
 import { CALENDAR_EVENTS_COLLECTION, type CalendarEvent } from './schema'
 import { countdownLabel } from './utils/countdown'
 import { formatEventDate, repeatLabel } from './utils/format'
-import { nextOccurrence, type OccurrenceOptions } from './utils/occurrences'
+import { nextOccurrence } from './utils/occurrences'
 import { CalendarModule } from './views/CalendarModule'
 import { CalendarWidget } from './widget/CalendarWidget'
 
 /** A search hit or link end: dated by its next time round (a 1990 birthday says this year's), else its own day. */
-const toItemRef = (event: CalendarEvent, options: OccurrenceOptions) => {
+const toItemRef = (event: CalendarEvent, weekStartsOn: WeekStart) => {
   const today = todayKey()
-  const date = formatEventDate(nextOccurrence(event, today, options)?.date ?? event.date, today)
-  const rule = repeatLabel(event, { ...options, today })
+  const date = formatEventDate(nextOccurrence(event, today)?.date ?? event.date, today)
+  const rule = repeatLabel(event, { weekStartsOn, today })
   return {
     id: event.id,
     type: 'event',
@@ -60,13 +60,13 @@ export const calendarManifest: ModuleManifest = {
   capabilities: {
     async search(storage, text) {
       const service = createCalendarService(storage)
-      const [events, options] = await Promise.all([service.searchEvents(text), service.occurrenceOptions()])
-      return events.map((event) => toItemRef(event, options))
+      const [events, weekStartsOn] = await Promise.all([service.searchEvents(text), service.weekStartsOn()])
+      return events.map((event) => toItemRef(event, weekStartsOn))
     },
     async resolveItem(storage, _type, id) {
       const service = createCalendarService(storage)
-      const [event, options] = await Promise.all([service.getEvent(id), service.occurrenceOptions()])
-      return event && !event.archived ? toItemRef(event, options) : undefined
+      const [event, weekStartsOn] = await Promise.all([service.getEvent(id), service.weekStartsOn()])
+      return event && !event.archived ? toItemRef(event, weekStartsOn) : undefined
     },
     quickAdd: {
       placeholder: `An event — "Dentist fri 3pm", "Mum's birthday Nov 3"…`,

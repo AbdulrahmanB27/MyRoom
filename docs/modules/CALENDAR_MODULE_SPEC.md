@@ -39,8 +39,11 @@ a handful of days kept in view.
   a course, a sabbatical) is a start and an end — the editor says
   *Starts* and *Ends*, each a shared `DateField` with an optional
   `TimeField`, and says how long it lasts ("Lasts 5 weeks, 5 days",
-  "3 months"; a timed one-day event "1 h 30 min"). Moving the start keeps
-  the length. While one is under way it shows a bar of the share of its
+  "3 months"; a timed one-day event "1 h 30 min"). Long means a day or
+  more: a timed event shorter than 24 hours is not long even when it ends
+  the next day — a night flight from 23:00 to 06:00 "Lasts 7 h" and never
+  shows "Day 1 of 2" (`isLong`). Moving the start keeps the length.
+  While one is under way it shows a bar of the share of its
   span gone by, in its own colour, over "Day 12 of 40 · 28 days left"
   ("last day", or "ends 5:00 PM", on its last): by days for an all-day
   event, by the clock — real elapsed time — for a timed one
@@ -52,14 +55,22 @@ a handful of days kept in view.
   functions on date keys, so no clock change ever shifts one).
   *Daily*, every N days. *Weekly* on one weekday or several ("every Tue
   and Thu"), every N weeks — the weeks counted from the one holding the
-  first date, by the week-start setting, so "every 2 weeks on Sat and
-  Sun" keeps a weekend together. *Monthly* on the first date's day (the
-  month's last day when it is shorter: Jan 31 → Feb 28 → Mar 31, counted
+  first date, always Monday to Sunday (ISO weeks, the iCalendar default)
+  whatever the week-start setting, which only orders the toggles and the
+  words: a display preference never moves a saved series, and "every 2
+  weeks on Sat and Sun" is a weekend for everyone. *Monthly* on the
+  first date's day (the month's last day when it is shorter: Jan 31 →
+  Feb 28 → Mar 31, counted
   from the anchor so a 31st comes back after February), on the Nth
   weekday ("the 2nd Tuesday") or the last one ("the last Friday" — a 5th
   weekday isn't in every month, so it is offered as the last), every N
   months. *Yearly* on the same day, Feb 29 falling on Feb 28 in other
-  years. A series ends never, on a day (the last an occurrence may start
+  years. The first date is always the first occurrence: its weekday stays
+  ticked (moving the start ticks the new one too), "the last Friday" is
+  only offered from a last Friday (moving off one turns it into "the Nth"),
+  and the service refuses a weekly rule without the start's weekday, a
+  "last" rule from a day that isn't one, and a series with every time
+  deleted. A series ends never, on a day (the last an occurrence may start
   on) or after N times (deleted ones counted). The editor sums the rule
   up in one line — "Every Tue and Thu until Dec 18", "Every month on the
   last Friday, 10 times", "Every month on the 31st — the last day in
@@ -73,7 +84,8 @@ a handful of days kept in view.
   `src/core/utils/dates.ts`): a clock change never makes a day go
   missing. A repeating countdown counts to its next time round; one
   under way says "Happening now"; a one-off that has passed says so
-  ("Passed 3 days ago") and offers to be archived.
+  ("Passed 3 days ago", counted from the series' last day not deleted)
+  and offers to be archived — "Over" for a series that never happened.
 - **The Calendar card is the countdown on the wallpaper.** It features
   one countdown big — "23 days", "Tomorrow", "Today!" — with its title
   and date, then the next few events. Which one: the nearest still
@@ -97,8 +109,11 @@ a handful of days kept in view.
   the desktop wallpaper). A repeating event opens a small menu: *Delete
   this one* takes just that occurrence off at once (its first day goes
   into `skipDates`) with an Undo toast that puts it back; *Delete the
-  whole series* asks once. A series with no other occurrence left is
-  simply deleted. Archiving takes an event off the month, the agenda,
+  whole series* asks once. "This one" is only ever a day the series still
+  has — the row's occurrence, else the next, else the last one held — and
+  the service refuses any other, so an Undo never brings back an older
+  deletion; an archived series offers only the whole of it. A series with
+  no other occurrence left is simply deleted. Archiving takes an event off the month, the agenda,
   the countdowns and the card without deleting it; Archived restores it
   or deletes it for good. Archiving or restoring offers an undo.
 
@@ -122,7 +137,7 @@ starting on the week-start setting — an in-page popover, never the
 browser's native picker (whose popup closed without picking on the
 desktop wallpaper); typed text works too ("fri", "+2w", "9:30pm").
 The repeat rule is a select, then *Every N*, the weekday toggles
-(weekly, in the reader's week order) or which day of the month
+(weekly, in the reader's week order, the start's own day held on) or which day of the month
 (monthly), and *Stops* — never, on a day, after N times — as a segmented
 control. "All day" and "Count down to this" are switches; the colour is
 the shared swatches. What was typed is kept as
@@ -143,7 +158,7 @@ are plain.
 | Field | Type | Notes |
 | --- | --- | --- |
 | `title` | string | Required, trimmed. |
-| `date` | `'YYYY-MM-DD'` | The (first) day; for a repeating event its first occurrence. |
+| `date` | `'YYYY-MM-DD'` | The (first) day; for a repeating event its first occurrence — always one of the rule's days. |
 | `endDate` | `'YYYY-MM-DD'`? | Last day of a multi-day event; absent for one day. Not before `date`. |
 | `allDay` | boolean | |
 | `startTime` | `'HH:MM'`? | Exactly when not all day. |
@@ -156,7 +171,7 @@ are plain.
 | `repeatMonthly` | `'nth' \| 'last'`? | Monthly: the Nth or the last of `date`'s weekday. Absent = on `date`'s day of the month. |
 | `repeatUntil` | `'YYYY-MM-DD'`? | The last day an occurrence may start on. Not with `repeatCount`. |
 | `repeatCount` | number? | Times in all, the first and deleted ones included (1–999). |
-| `skipDates` | `'YYYY-MM-DD'[]`? | First days of occurrences deleted one at a time. |
+| `skipDates` | `'YYYY-MM-DD'[]`? | First days of occurrences deleted one at a time. Absent until the first; then a list, `[]` once every one is undone. |
 | `countdown` | boolean | Counted down to on Countdowns, offered to the card. |
 
 The service validates every write as a whole (`eventProblem` says what
@@ -164,10 +179,18 @@ is wrong in words; the editors show it as you type) and tidies it: no
 times on an all-day event, no `endDate` equal to `date`, and only the
 repeat fields the rule uses — each left out where it says what the rule
 means anyway (every 1, the first date's weekday, the date's day), so a
-plain weekly event is stored exactly as before and an older version
-reads every record. Every new field is optional; nothing was migrated.
-The repeat fields move as one in the follow merge
-(`companion/coupled-fields.json`); `skipDates` merges on its own.
+plain weekly event is stored exactly as before. Every new field is
+optional; nothing was migrated. An older version (0.1.13) still opens
+every record, but not every one rightly: it reads `'daily'` as no repeat
+and refuses to save an edit to it ("Unknown repeat rule"), runs every
+series forever (no `repeatUntil` / `repeatCount`), shows deleted
+occurrences again and ignores the extra weekdays, every-N and monthly
+rules. Its saves keep the new fields (it never names them), so nothing is
+lost — but PCs that follow each other should update together. The
+repeat fields move as one with the days and times in the follow merge
+(`companion/coupled-fields.json`): `repeatDays`, `nth`/`last` and
+`repeatUntil` are read against `date`, so a series is never one PC's
+date with the other's rule. `skipDates` merges on its own, as a set.
 
 ## Settings
 
@@ -193,12 +216,12 @@ The repeat fields move as one in the follow merge
   inviting a first one. Home and the clear-mode cards draw this widget.
 - Insight (manifest `insight`, "Calendar ahead", on simple mode's
   dashboard): how many events start this week and the countdown (or
-  what's next) as two `StatTile`s, up to two long events under way with
+  what's next — one today whose time is over left out) as two `StatTile`s, up to two long events under way with
   their bars, and the month ahead (today and 30 more) as a `BarChart` of
   what starts on each day, today picked out — a long event counts once,
   on its first day, so a month away doesn't fill the strip. Its
   `Stat` for the key-numbers row: "This week · 5 events", the countdown
-  or the next event under it. Both read through the service's
+  or the next event under it ("Nothing ahead" with neither). Both read through the service's
   `getInsight`. Room slot: `desk-calendar`
   — no bundled preset maps it (their calendars are Habits'), so it shows
   as a tile, dock button or card in clear mode, in the hub, and on a

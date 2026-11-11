@@ -29,7 +29,7 @@ export const MAX_REPEAT_EVERY = 99
 
 export interface CalendarEvent extends BaseEntity {
   title: string
-  /** Local 'YYYY-MM-DD': the (first) day — for a repeating event, the day its series starts. */
+  /** Local 'YYYY-MM-DD': the (first) day — for a repeating event, its first occurrence, always one of its days. */
   date: string
   /** Local 'YYYY-MM-DD': the last day of a multi-day event. Absent for a one-day event. */
   endDate?: string
@@ -49,7 +49,9 @@ export interface CalendarEvent extends BaseEntity {
    * day (Feb 29 falls on Feb 28 in other years). The fields below shape
    * it; each is optional, so a record from before them reads as it did —
    * 'weekly' alone is every week on the first date's weekday. They move
-   * as one in the follow merge (companion/coupled-fields.json).
+   * as one with `date` (they are read against it) in the follow merge
+   * (companion/coupled-fields.json). Every N weeks counts Monday-to-Sunday
+   * weeks, whatever the week-start setting.
    */
   repeat: EventRepeat
   /** Every how many days, weeks, months or years (1–99). Absent: every one. */
@@ -62,7 +64,11 @@ export interface CalendarEvent extends BaseEntity {
   repeatUntil?: string
   /** How many times in all, the first included — deleted ones count too. */
   repeatCount?: number
-  /** First days of the occurrences deleted one at a time ("Delete this one"); the series skips them. */
+  /**
+   * First days of the occurrences deleted one at a time ("Delete this one");
+   * the series skips them. Absent until the first; then a list, `[]` once
+   * every one is undone, so two PCs' deletions merge as a set.
+   */
   skipDates?: string[]
   /** Counted down to on the Countdowns tab and offered to the Calendar card. */
   countdown: boolean

@@ -221,7 +221,7 @@ describe('repeats', () => {
     expect([plain.repeatDays, plain.repeatEvery, plain.repeatMonthly]).toEqual([undefined, undefined, undefined])
     const club = await calendar.createEvent({
       title: 'Club',
-      date: TODAY,
+      date: '2026-10-06',
       repeat: 'weekly',
       repeatDays: [4, 2, 2],
       repeatEvery: 2,
@@ -247,6 +247,12 @@ describe('repeats', () => {
     expect(eventProblem({ ...base, repeat: 'daily', repeatUntil: '2026-12-01', repeatCount: 3 })).toContain('not both')
     // A one-off ignores whatever repeat parts came with it.
     expect(eventProblem({ ...base, repeat: 'none', repeatDays: [] })).toBeUndefined()
+    // The first day is the first occurrence: its weekday is ticked, a 'last' rule starts on a last.
+    expect(eventProblem({ ...base, date: '2026-11-09', repeat: 'weekly', repeatDays: [2, 4] })).toContain('weekday it starts')
+    expect(eventProblem({ ...base, repeat: 'monthly', repeatMonthly: 'last' })).toContain('not the last')
+    expect(eventProblem({ ...base, date: '2026-11-27', repeat: 'monthly', repeatMonthly: 'last' })).toBeUndefined()
+    // A series with every time deleted never happens.
+    expect(eventProblem({ ...base, repeat: 'weekly', repeatCount: 1, skipDates: [TODAY] })).toContain('deleted')
   })
 
   it('deletes one occurrence of a series, and puts it back', async () => {
@@ -257,19 +263,30 @@ describe('repeats', () => {
     expect(await days()).toEqual(['2026-10-05', '2026-10-19', '2026-10-26'])
     await calendar.restoreOccurrence(swim.id, '2026-10-12')
     expect(await days()).toEqual(['2026-10-05', '2026-10-12', '2026-10-19', '2026-10-26'])
-    expect((await calendar.getEvent(swim.id))?.skipDates).toBeUndefined()
+    // Emptied, the list stays a list: another PC's deletions and Undos merge with it as a set.
+    expect((await calendar.getEvent(swim.id))?.skipDates).toEqual([])
     const party = await calendar.createEvent({ title: 'Party', date: TODAY })
     await expect(calendar.skipOccurrence(party.id, TODAY)).rejects.toThrow('only a repeating event')
   })
 
-  it('weeks start where the setting says, for every-other-week rules', async () => {
+  it('refuses to delete a day the series no longer has, so an Undo never brings back an older deletion', async () => {
+    const calendar = service()
+    const course = await calendar.createEvent({ title: 'Course', date: '2026-10-06', repeat: 'weekly', repeatCount: 3 })
+    await calendar.skipOccurrence(course.id, '2026-10-06')
+    await expect(calendar.skipOccurrence(course.id, '2026-10-06')).rejects.toThrow('no occurrence')
+    await expect(calendar.skipOccurrence(course.id, '2026-10-27')).rejects.toThrow('no occurrence')
+    await expect(calendar.skipOccurrence(course.id, '2026-10-07')).rejects.toThrow('no occurrence')
+    expect((await calendar.getEvent(course.id))?.skipDates).toEqual(['2026-10-06'])
+  })
+
+  it('the week-start setting never moves a series: every other weekend stays a weekend', async () => {
     const storage = createMemoryStorage()
     const calendar = createCalendarService(storage)
     await calendar.createEvent({ title: 'Weekend', date: '2026-11-14', repeat: 'weekly', repeatDays: [0, 6], repeatEvery: 2 })
     const days = async () => (await calendar.occurrences('2026-11-01', '2026-11-30')).map((o) => o.date)
     expect(await days()).toEqual(['2026-11-14', '2026-11-15', '2026-11-28', '2026-11-29'])
     await createSettingsService(storage).updateModuleSettings('calendar', { weekStartsOn: 'sunday' })
-    expect(await days()).toEqual(['2026-11-14', '2026-11-22', '2026-11-28'])
+    expect(await days()).toEqual(['2026-11-14', '2026-11-15', '2026-11-28', '2026-11-29'])
   })
 })
 
@@ -289,5 +306,14 @@ describe('the dashboard insight', () => {
     expect(insight.featured?.event.title).toBe('Lisbon')
     expect(insight.underWay.map((u) => [u.occurrence.event.title, u.progress.daysLeft])).toEqual([['Course', 4]])
     expect(insight.next?.event.title).toBe('Trip')
+  })
+
+  it('next up leaves out what is already over today', async () => {
+    const calendar = service()
+    await calendar.createEvent({ title: 'Standup', date: TODAY, allDay: false, startTime: '09:00', endTime: '09:15' })
+    await calendar.createEvent({ title: 'Review', date: TODAY, allDay: false, startTime: '16:00' })
+    expect((await calendar.getInsight(TODAY, new Date(2026, 9, 10, 8)))?.next?.event.title).toBe('Standup')
+    expect((await calendar.getInsight(TODAY, new Date(2026, 9, 10, 15)))?.next?.event.title).toBe('Review')
+    expect((await calendar.getInsight(TODAY, new Date(2026, 9, 10, 17)))?.next).toBeUndefined()
   })
 })

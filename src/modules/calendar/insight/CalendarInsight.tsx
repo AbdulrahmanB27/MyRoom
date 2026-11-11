@@ -141,6 +141,6 @@ export function CalendarStat() {
     ? `${featured.event.title} · ${countdownLabel(featured)}`
     : next
       ? `Next: ${next.event.title}, ${whenShort(next, today)}`
-      : 'A free week'
+      : 'Nothing ahead'
   return <StatTile label="This week" value={events(week.count)} hint={hint} icon={CalendarDays} accent={accent} />
 }

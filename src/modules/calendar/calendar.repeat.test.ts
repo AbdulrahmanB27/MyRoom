@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { CalendarEvent } from './schema'
-import { countdownFor } from './utils/countdown'
+import { countdownFigure, countdownFor, countdownLabel } from './utils/countdown'
 import { durationLabel, progressLabel, repeatLabel, timeSpanLabel } from './utils/format'
 import {
+  hasAnyOccurrence,
   hasOtherOccurrence,
+  lastHeldStartOf,
   lastStartOf,
   nextOccurrence,
   occurrencesOf,
   repeatRuleOf,
-  type OccurrenceOptions,
+  startsOn,
 } from './utils/occurrences'
-import { progressOf } from './utils/progress'
+import { hasEnded, isLong, progressOf } from './utils/progress'
 
 // A Tuesday: the 2nd Tuesday of November 2026.
 const TODAY = '2026-11-10'
@@ -34,8 +36,8 @@ function event(fields: Partial<CalendarEvent> & Pick<CalendarEvent, 'date'>): Ca
   }
 }
 
-const starts = (item: CalendarEvent, from: string, to: string, options?: OccurrenceOptions) =>
-  occurrencesOf(item, from, to, options).map((occurrence) => occurrence.date)
+const starts = (item: CalendarEvent, from: string, to: string) =>
+  occurrencesOf(item, from, to).map((occurrence) => occurrence.date)
 
 const TUE = 2
 const THU = 4
@@ -73,22 +75,13 @@ describe('weekly', () => {
     expect(starts(club, '2030-01-01', '2030-01-14')).toEqual(['2030-01-01', '2030-01-03'])
   })
 
-  it('every other weekend depends on where a week starts', () => {
-    // Sat Nov 14: with Monday weeks the Saturday and the Sunday after are one week, kept together.
+  it('every other weekend is a weekend: weeks run Monday to Sunday, whatever the week-start setting', () => {
+    // Sat Nov 14: the Saturday and the Sunday after are one week, kept together.
     const weekend = event({ date: '2026-11-14', repeat: 'weekly', repeatDays: [SAT, SUN], repeatEvery: 2 })
-    expect(starts(weekend, '2026-11-01', '2026-12-06', { weekStartsOn: 'monday' })).toEqual([
-      '2026-11-14',
-      '2026-11-15',
-      '2026-11-28',
-      '2026-11-29',
-    ])
-    // With Sunday weeks a Sunday starts the week, so the pair is a Sunday and the Saturday after it.
-    expect(starts(weekend, '2026-11-01', '2026-12-06', { weekStartsOn: 'sunday' })).toEqual([
-      '2026-11-14',
-      '2026-11-22',
-      '2026-11-28',
-      '2026-12-06',
-    ])
+    expect(starts(weekend, '2026-11-01', '2026-12-06')).toEqual(['2026-11-14', '2026-11-15', '2026-11-28', '2026-11-29'])
+    // From the Sunday: that week's Saturday is before it, so the first pair is the Sunday alone.
+    const fromSunday = event({ date: '2026-11-15', repeat: 'weekly', repeatDays: [SAT, SUN], repeatEvery: 2 })
+    expect(starts(fromSunday, '2026-11-01', '2026-12-06')).toEqual(['2026-11-15', '2026-11-28', '2026-11-29'])
   })
 })
 
@@ -176,6 +169,29 @@ describe('how a series ends', () => {
     expect(countdownFor(standup, TODAY).days).toBe(2)
   })
 
+  it('a countdown to a series that is over counts from its last day still held, never a deleted one', () => {
+    const twice = event({ date: TODAY, repeat: 'weekly', repeatCount: 2, skipDates: ['2026-11-17'] })
+    expect(lastStartOf(twice)).toBe('2026-11-17')
+    expect(lastHeldStartOf(twice)).toBe(TODAY)
+    const over = countdownFor(twice, '2026-11-20')
+    expect([over.passed, over.date, over.days]).toEqual([true, TODAY, -10])
+    // Every time deleted: nothing ever happened, so no day to count from — never 'Passed -7 days ago'.
+    const none = event({ date: '2026-11-17', repeat: 'weekly', repeatCount: 1, skipDates: ['2026-11-17'] })
+    expect(hasAnyOccurrence(none)).toBe(false)
+    const never = countdownFor(none, TODAY)
+    expect([never.passed, never.days, countdownLabel(never)]).toEqual([true, 0, 'Over'])
+    expect(countdownFigure(never)).toEqual({ figure: 'Over', caption: '' })
+  })
+
+  it('knows which days still hold an occurrence: none deleted, none past the end', () => {
+    const course = event({ date: TODAY, repeat: 'weekly', repeatCount: 3, skipDates: ['2026-11-17'] })
+    expect(startsOn(course, TODAY)).toBe(true)
+    expect(startsOn(course, '2026-11-17')).toBe(false)
+    expect(startsOn(course, '2026-11-24')).toBe(true)
+    expect(startsOn(course, '2026-12-01')).toBe(false)
+    expect(startsOn(course, '2026-11-11')).toBe(false)
+  })
+
   it('knows when deleting "this one" would leave nothing', () => {
     const twice = event({ date: TODAY, repeat: 'weekly', repeatCount: 2 })
     expect(hasOtherOccurrence(twice, TODAY)).toBe(true)
@@ -229,6 +245,38 @@ describe('across clock changes in New York', () => {
     const progress = progressOf(occurrence, new Date(2026, 10, 1, 12, 0))
     expect(progress?.share).toBeCloseTo(25 / 49, 5)
     expect([progress?.day, progress?.days, progress?.daysLeft]).toEqual([2, 3, 1])
+  })
+})
+
+describe('long or not', () => {
+  const at = (fields: Partial<CalendarEvent>) => {
+    const item = event({ date: TODAY, ...fields })
+    return { event: item, date: TODAY, endDate: item.endDate ?? TODAY }
+  }
+
+  it('a timed event over midnight shorter than a day is not long: it reads by the clock', () => {
+    const flight = at({ endDate: '2026-11-11', allDay: false, startTime: '23:00', endTime: '06:00' })
+    expect(isLong(flight)).toBe(false)
+    expect(progressOf(flight, new Date(2026, 10, 10, 23, 30))).toBeUndefined()
+    expect(timeSpanLabel('23:00', '06:00', 1)).toBe('7 h')
+    expect(timeSpanLabel('22:00', '02:00', 1)).toBe('4 h')
+    // A day or more is long: 9:00 to 9:00 the next day, or a timed one with no end time.
+    expect(isLong(at({ endDate: '2026-11-11', allDay: false, startTime: '09:00', endTime: '09:00' }))).toBe(true)
+    expect(isLong(at({ endDate: '2026-11-11', allDay: false, startTime: '23:00' }))).toBe(true)
+    expect(isLong(at({ endDate: '2026-11-11' }))).toBe(true)
+    expect(isLong(at({}))).toBe(false)
+  })
+
+  it('knows when an occurrence is over: a timed one past its end, or its start without one', () => {
+    const standup = at({ allDay: false, startTime: '09:00', endTime: '09:15' })
+    expect(hasEnded(standup, new Date(2026, 10, 10, 9, 10))).toBe(false)
+    expect(hasEnded(standup, new Date(2026, 10, 10, 15))).toBe(true)
+    const call = at({ allDay: false, startTime: '14:00' })
+    expect(hasEnded(call, new Date(2026, 10, 10, 13, 59))).toBe(false)
+    expect(hasEnded(call, new Date(2026, 10, 10, 14, 1))).toBe(true)
+    const day = at({})
+    expect(hasEnded(day, new Date(2026, 10, 10, 23, 59))).toBe(false)
+    expect(hasEnded(day, new Date(2026, 10, 11, 0, 0))).toBe(true)
   })
 })
 
