@@ -617,7 +617,8 @@ Default behavior:
 > `#Folder name` anywhere in the title files the task there and leaves the
 > title without it (`splitFolderToken`): only an existing folder's name
 > counts, in any case, the longest that fits, after a space and before a
-> space or the end — so `#3` or `C#` stay as typed. `captureTask` reads
+> space, a closing mark (`#home.` keeps its full stop) or the end — so
+> `#3` or `C#` stay as typed. `captureTask` reads
 > it, so the hub's quick add and the MCP `add_task` do too.
 
 Quick add should be available in:

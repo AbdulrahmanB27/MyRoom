@@ -406,7 +406,8 @@ Optional fields at creation:
 
 As built: one line, Enter. `#Folder name` anywhere in it files the idea in that folder and leaves the
 title without it (`splitFolderToken`): only an existing folder's name counts, in any case, the longest
-that fits, after a space and before a space or the end — so `#3` or `C#` stay as typed. The service
+that fits, after a space and before a space, a closing mark (`#home.` keeps its full stop) or the end — so
+`#3` or `C#` stay as typed. The service
 reads it (`captureIdea`), so the hub's quick add and the MCP `capture_idea` do too.
 
 Rules:

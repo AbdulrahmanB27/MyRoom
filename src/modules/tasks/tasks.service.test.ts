@@ -520,6 +520,21 @@ describe('folder tokens', () => {
 
   it('leaves a line that is nothing but the token as it is', () => {
     expect(splitFolderToken('  #Home ', folders)).toEqual({ text: '#Home' })
+    expect(splitFolderToken('#home.', folders)).toEqual({ text: '#home.' })
+  })
+
+  it('takes a token a closing mark follows, and keeps the mark', () => {
+    expect(splitFolderToken('Call the plumber #home.', folders)).toEqual({ text: 'Call the plumber.', folderId: 'home' })
+    expect(splitFolderToken('Fix the tap #home, then rest', folders)).toEqual({
+      text: 'Fix the tap, then rest',
+      folderId: 'home',
+    })
+  })
+
+  it("counts on the line's own letters, so one that lowercases longer shifts nothing", () => {
+    expect(splitFolderToken('İzmir trip #home', folders)).toEqual({ text: 'İzmir trip', folderId: 'home' })
+    const cities = [{ id: 'ist', name: 'İstanbul' }]
+    expect(splitFolderToken('ferry #İstanbul tickets', cities)).toEqual({ text: 'ferry tickets', folderId: 'ist' })
   })
 })
 
