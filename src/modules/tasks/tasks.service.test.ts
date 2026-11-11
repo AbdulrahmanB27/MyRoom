@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
+import { createLinkService } from '@/core/links/linkService'
 import { addDays, parseDateKey, todayKey } from '@/core/utils/dates'
 import { FOLDER_COLORS, TASKS_COLLECTION, type Task, type TaskPriority } from './schema'
 import {
@@ -462,6 +463,23 @@ describe('folders', () => {
     expect(await tasks.getTask(open.id)).toBeDefined()
   })
 
+  it('a deleted task takes its links with it, alone or with its folder', async () => {
+    const storage = createMemoryStorage()
+    const tasks = createTasksService(storage)
+    const links = createLinkService(storage)
+    const goal = { module: 'goals', type: 'goal', id: 'g1' }
+    const ref = (id: string) => ({ module: 'tasks', type: 'task', id })
+    const folder = await tasks.createProject('Trip')
+    const alone = await tasks.captureTask({ title: 'Book flights' })
+    const filed = await tasks.captureTask({ title: 'Pack', projectId: folder.id })
+    const kept = await tasks.captureTask({ title: 'Renew passport' })
+    for (const task of [alone, filed, kept]) await links.create(ref(task.id), goal)
+
+    await tasks.deleteTask(alone.id)
+    await tasks.deleteProject(folder.id, { withTasks: true })
+    expect((await links.listFor(goal)).map((link) => link.fromId)).toEqual([kept.id])
+  })
+
   it("files a capture by '#Folder name' and takes the token out of the title", async () => {
     const tasks = service()
     const side = await tasks.createProject('Side project')
@@ -502,6 +520,21 @@ describe('folder tokens', () => {
 
   it('leaves a line that is nothing but the token as it is', () => {
     expect(splitFolderToken('  #Home ', folders)).toEqual({ text: '#Home' })
+    expect(splitFolderToken('#home.', folders)).toEqual({ text: '#home.' })
+  })
+
+  it('takes a token a closing mark follows, and keeps the mark', () => {
+    expect(splitFolderToken('Call the plumber #home.', folders)).toEqual({ text: 'Call the plumber.', folderId: 'home' })
+    expect(splitFolderToken('Fix the tap #home, then rest', folders)).toEqual({
+      text: 'Fix the tap, then rest',
+      folderId: 'home',
+    })
+  })
+
+  it("counts on the line's own letters, so one that lowercases longer shifts nothing", () => {
+    expect(splitFolderToken('İzmir trip #home', folders)).toEqual({ text: 'İzmir trip', folderId: 'home' })
+    const cities = [{ id: 'ist', name: 'İstanbul' }]
+    expect(splitFolderToken('ferry #İstanbul tickets', cities)).toEqual({ text: 'ferry tickets', folderId: 'ist' })
   })
 })
 
@@ -554,9 +587,12 @@ describe('dashboard insight', () => {
     await tasks.toggleComplete(finished.id)
     const shelved = await tasks.captureTask({ title: 'shelved' })
     await tasks.archiveTask(shelved.id)
+    // On Today, but its deadline is next week: open, not due today.
+    const pulled = await tasks.captureTask({ title: 'pulled forward', when: 'later', dueDate: addDays(today, 5) })
+    await tasks.moveToToday(pulled.id)
 
     const insight = await tasks.getInsight()
-    expect(insight).toMatchObject({ open: 6, dueToday: 3, overdue: 1, streak: 1 })
+    expect(insight).toMatchObject({ open: 7, dueToday: 3, overdue: 1, streak: 1 })
     expect(insight.donePerDay).toHaveLength(14)
     expect(insight.donePerDay.at(-1)).toEqual({ key: today, count: 1 })
   })

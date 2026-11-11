@@ -1,3 +1,4 @@
+import { removeLinksFor } from '@/core/links/linkService'
 import { todayKey } from '@/core/utils/dates'
 import { normalizeTags } from '@/core/utils/tags'
 import type { StorageInterface } from '@/core/types'
@@ -135,8 +136,11 @@ export function createQuotesService(storage: StorageInterface) {
     /** `archivedAt` puts an undone restore back on the day it was first archived. */
     archiveQuote: (id: string, archivedAt?: string) => repository.archiveQuote(id, true, archivedAt),
     restoreQuote: (id: string) => repository.archiveQuote(id, false),
-    /** Permanent, archived or not. The UI asks first (deleteQuoteAsked). */
-    deleteQuote: (id: string) => repository.deleteQuote(id),
+    /** Permanent, archived or not, and its links with it. The UI asks first (deleteQuoteAsked). */
+    async deleteQuote(id: string): Promise<void> {
+      await repository.deleteQuote(id)
+      await removeLinksFor(storage, 'quotes', [id])
+    },
 
     /** Non-archived quotes grouped by theme; unthemed collected last. */
     async themeGroups(): Promise<ThemeGroup[]> {

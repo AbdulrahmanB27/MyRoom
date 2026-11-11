@@ -37,6 +37,19 @@ export function touchTasks(): void {
   useTasksTouched.setState((state) => ({ revision: state.revision + 1 }))
 }
 
+/** "New folder…" in a folder menu: makes the folder, tells the lists, hands back its id to pick. */
+export function useNewFolder(): (name: string) => Promise<string> {
+  const service = useTasksService()
+  return useCallback(
+    async (name: string) => {
+      const folder = await service.createProject(name)
+      touchTasks()
+      return folder.id
+    },
+    [service],
+  )
+}
+
 /** Changes with every touchTasks(): a dependency for reads outside useTasksList. */
 export function useTasksRevision(): number {
   return useTasksTouched((state) => state.revision)

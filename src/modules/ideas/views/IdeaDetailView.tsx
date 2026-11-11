@@ -20,15 +20,15 @@ import {
   Textarea,
   TitleField,
   type SegmentedOption,
+  FolderPicker,
 } from '@/design/components'
 import { fieldFocus } from '@/design/components/field'
 import { cn } from '@/design/cn'
 import { useUnsavedEscape } from '@/design/keyboard'
 import { showToast } from '@/design/toasts'
-import { FolderPicker } from '../components/FolderPicker'
 import { confirmDeleteIdea } from '../components/menu'
 import { PromptHelperPanel } from '../components/PromptHelperPanel'
-import { ideasChanged, useFolders, useIdeasService } from '../hooks/useIdeas'
+import { ideasChanged, useFolders, useIdeasService, useNewFolder } from '../hooks/useIdeas'
 import { ideasSettingsDefaults } from '../settings'
 import { toastTitle } from '../utils/toastTitle'
 import type { IdeaStatus } from '../schema'
@@ -65,6 +65,7 @@ export function IdeaDetailView() {
   const navigate = useNavigate()
   const base = useModuleBasePath('ideas')
   const service = useIdeasService()
+  const newFolder = useNewFolder()
   const prefs = useModuleSettings('ideas', ideasSettingsDefaults)
   const ids = useId()
   const noteRef = useRef<HTMLInputElement>(null)
@@ -311,6 +312,7 @@ export function IdeaDetailView() {
                 value={draft.collectionId}
                 onChange={(collectionId) => setDraft({ ...draft, collectionId })}
                 folders={folders}
+                onCreate={newFolder}
                 className="w-full"
               />
             </div>

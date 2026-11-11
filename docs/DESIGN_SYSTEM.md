@@ -337,13 +337,26 @@ margin, placement).
   caller's; `shape="list"` for a list of choices.
 - **`FolderGroup`** — items grouped into a category that folds away (tasks,
   ideas): a header button (chevron, colour dot or `icon`, name, `count`)
-  with `aria-expanded`, `actions` at the right outside the toggle, the
+  with `aria-expanded`, an `alert` after the count in the danger colour
+  (Tasks: "1 overdue", so folding never hides what slipped), `actions` at
+  the right outside the toggle, the
   contents indented under the name. It folds in 180ms (at once with
   reduced motion); folded contents are inert and hidden, open ones can
   overflow, so a menu in a row isn't clipped. `storageKey`
   ('tasks.folder.work') remembers open or folded on this device through
   `usePersistentToggle`; `open` + `onOpenChange` control it instead (a
-  search that opens every folder).
+  search that opens every folder). Its body is one column no wider than
+  the group, so a long row truncates rather than pushing past it.
+- **Folder controls** — one set for every module with folders, each
+  bringing only its words, accent and service: `FolderMenu` (No folder,
+  the folders, "New folder…" that turns into a name field in place, more
+  actions under a line; `onPick(id, name)` — the name too, since a folder
+  just made isn't in the caller's list yet), `FolderPicker` (that menu
+  behind a field-shaped button; `onCreate` makes the folder),
+  `FolderEditor` (name and colour in place, from the module's `colors`),
+  `GroupToggle` (show a list in its folders or as one, lit in `accent`),
+  `FolderMark` and `folderColor` (a folder's dot), and `menuItem` /
+  `focusAnchor` for any menu's rows.
 - **`TitleField`** — the title of a detail page: the display face, no
   box until hovered or focused, growing with its text so a long thought
   shows whole. `size`: `lg` (an item: an idea, a task) or `xl` (a

@@ -24,13 +24,14 @@ export function TasksWidget() {
       <span className="text-2xl font-semibold tabular-nums">{overview?.today ?? '–'}</span>
       <span className="mt-0.5 block text-xs text-ink-soft">
         to do today
-        {overview && ` · ${overview.later} later`}
+        {/* Overdue is counted in the number, so it reads as part of it: "1 of them overdue". */}
         {overview && overview.overdue > 0 && (
           <span className="text-danger">
             {' · '}
-            {overview.overdue} overdue
+            {overview.overdue} of them overdue
           </span>
         )}
+        {overview && ` · ${overview.later} later`}
       </span>
       {overview && planned > 0 && (
         <span className="mt-2 flex items-center gap-2">

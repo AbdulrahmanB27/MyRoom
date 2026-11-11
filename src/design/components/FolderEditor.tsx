@@ -1,14 +1,13 @@
 import { useState } from 'react'
 import { useDraftState } from '@/core/drafts/useDraft'
-import { Button, ColorSwatches, Input } from '@/design/components'
-import { FOLDER_COLORS } from '../schema'
-
-const palette = FOLDER_COLORS.map((color) => color.value)
-const colorName = (value: string) =>
-  FOLDER_COLORS.find((color) => color.value.toLowerCase() === value.toLowerCase())?.name ?? value
+import { Button } from './Button'
+import { ColorSwatches } from './ColorSwatches'
+import { Input } from './Input'
 
 export interface FolderEditorProps {
-  /** Kept as a draft while typed, so a half-typed name survives leaving ('ideas.new-folder'). */
+  /** The module's folder colours, in the order its swatches show them; the names label them. */
+  colors: readonly { value: string; name: string }[]
+  /** Kept as a draft while typed, so a half-typed name survives leaving ('tasks.new-folder'). */
   draftKey: string
   name?: string
   /** The colour it starts on; none shows no swatch chosen until one is. */
@@ -22,7 +21,7 @@ export interface FolderEditorProps {
  * A folder's name and colour, in place: making one ("New folder") or
  * changing one (Edit). Enter saves, Escape puts it away.
  */
-export function FolderEditor({ draftKey, name = '', color, submitLabel, onSubmit, onCancel }: FolderEditorProps) {
+export function FolderEditor({ colors, draftKey, name = '', color, submitLabel, onSubmit, onCancel }: FolderEditorProps) {
   const [text, setText, clearText] = useDraftState(draftKey, name)
   const [chosen, setChosen] = useState(color ?? '')
   const [busy, setBusy] = useState(false)
@@ -66,7 +65,13 @@ export function FolderEditor({ draftKey, name = '', color, submitLabel, onSubmit
         autoComplete="off"
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <ColorSwatches colors={palette} value={chosen} onChange={setChosen} label="Folder colour" nameOf={colorName} />
+        <ColorSwatches
+          colors={colors.map((option) => option.value)}
+          value={chosen}
+          onChange={setChosen}
+          label="Folder colour"
+          nameOf={(value) => colors.find((option) => option.value.toLowerCase() === value.toLowerCase())?.name ?? value}
+        />
         <div className="ml-auto flex gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={cancel}>
             Cancel

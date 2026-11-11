@@ -1,3 +1,4 @@
+import { inTurn } from '../storage/writeQueue'
 import type { Link, StorageInterface } from '../types'
 
 export const LINKS_COLLECTION = 'core.links'
@@ -39,4 +40,23 @@ export function createLinkService(storage: StorageInterface) {
       await links.delete(id)
     },
   }
+}
+
+/**
+ * Deleting items takes their links with them, from both ends, so a link
+ * never outlives what it points at. Every module's delete calls this with
+ * its own module id — the links live in shared storage, so it works the
+ * same standalone, with no hub mounted and no other module imported.
+ */
+export async function removeLinksFor(storage: StorageInterface, module: string, ids: string[]): Promise<void> {
+  if (ids.length === 0) return
+  const gone = new Set(ids)
+  const touches = (linkModule: string, linkId: string) => linkModule === module && gone.has(linkId)
+  await inTurn(storage, LINKS_COLLECTION, async () => {
+    const links = storage.store<Link>(LINKS_COLLECTION)
+    const stale = (await links.list()).filter(
+      (link) => touches(link.fromModule, link.fromId) || touches(link.toModule, link.toId),
+    )
+    await Promise.all(stale.map((link) => links.delete(link.id)))
+  })
 }

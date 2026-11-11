@@ -4,15 +4,22 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { hasDraft } from '@/core/drafts/draftStore'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
-import { Button, DetailToolbar, EmptyState, FolderGroup, IconButton, LoadingState } from '@/design/components'
+import {
+  Button,
+  DetailToolbar,
+  EmptyState,
+  FolderGroup,
+  IconButton,
+  LoadingState,
+  FolderEditor,
+  FolderMark,
+  folderColor,
+} from '@/design/components'
 import { useDeleteFolder } from '../components/DeleteFolder'
-import { FolderEditor } from '../components/FolderEditor'
-import { FolderMark } from '../components/FolderMenu'
-import { folderColor } from '../components/menu'
 import { TaskList } from '../components/TaskList'
 import { touchTasks, useFolders, useTasksList, useTasksRevision, useTasksService } from '../hooks/useTasks'
 import { nextFolderColor } from '../services/tasks.service'
-import type { Project } from '../schema'
+import { FOLDER_COLORS, type Project } from '../schema'
 
 const NEW_FOLDER_DRAFT = 'tasks.new-folder'
 
@@ -47,6 +54,7 @@ function FoldersIndex() {
       )}
       {creating && (
         <FolderEditor
+          colors={FOLDER_COLORS}
           draftKey={NEW_FOLDER_DRAFT}
           color={nextFolderColor(folders.map((folder) => folder.color))}
           submitLabel="Create"
@@ -73,6 +81,7 @@ function FoldersIndex() {
             if (editing === folder.id) {
               return (
                 <FolderEditor
+                  colors={FOLDER_COLORS}
                   key={folder.id}
                   draftKey={`tasks.folder-name.${folder.id}`}
                   name={folder.title}
@@ -224,6 +233,7 @@ function FolderPage({ projectId }: { projectId: string }) {
       />
       {editing ? (
         <FolderEditor
+          colors={FOLDER_COLORS}
           draftKey={`tasks.folder-name.${folder.id}`}
           name={folder.title}
           color={folder.color}

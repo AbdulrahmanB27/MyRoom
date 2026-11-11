@@ -22,11 +22,11 @@ import {
   Textarea,
   TitleField,
   type SegmentedOption,
+  FolderPicker,
 } from '@/design/components'
 import { useUnsavedEscape } from '@/design/keyboard'
-import { FolderPicker } from '../components/FolderPicker'
 import { confirmDeleteTask } from '../components/menu'
-import { touchTasks, useFolders, useTasksService } from '../hooks/useTasks'
+import { touchTasks, useFolders, useNewFolder, useTasksService } from '../hooks/useTasks'
 import { PRIORITY_LABELS, type TaskPriority } from '../schema'
 import { whenOf } from '../services/tasks.service'
 
@@ -53,6 +53,7 @@ export function TaskDetailView() {
   const navigate = useNavigate()
   const base = useModuleBasePath('tasks')
   const service = useTasksService()
+  const newFolder = useNewFolder()
 
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
@@ -263,6 +264,7 @@ export function TaskDetailView() {
                 value={draft.projectId}
                 onChange={(projectId) => setDraft({ ...draft, projectId })}
                 folders={folders}
+                onCreate={newFolder}
                 className="w-full"
               />
             </div>

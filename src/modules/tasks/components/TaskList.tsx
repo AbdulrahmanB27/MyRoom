@@ -1,11 +1,11 @@
 import { Folder, ListTodo } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
-import { EmptyState, FolderGroup, LoadingState, ReorderGrip } from '@/design/components'
+import { todayKey } from '@/core/utils/dates'
+import { EmptyState, FolderGroup, LoadingState, ReorderGrip, type FolderChoice, folderColor } from '@/design/components'
 import { useDragReorder } from '@/design/useDragReorder'
 import { useFolders, useTasksService } from '../hooks/useTasks'
+import { isOverdue } from '../services/tasks.service'
 import { TaskCard } from './TaskCard'
-import type { FolderChoice } from './FolderMenu'
-import { folderColor } from './menu'
 import type { Task } from '../schema'
 
 export interface TaskListProps {
@@ -80,11 +80,14 @@ export function TaskList({
     ...choices.filter((choice) => byFolder.has(choice.id)),
     ...(byFolder.has('') ? [{ id: '', name: 'No folder' }] : []),
   ]
+  const today = todayKey()
   return (
     <div className="space-y-2">
       {sections.map((section) => {
         const own = byFolder.get(section.id) ?? []
         const key = section.id || 'none'
+        // Said on the header, so a folded folder never hides work that slipped.
+        const overdue = own.filter((task) => isOverdue(task, today)).length
         return (
           <FolderGroup
             key={key}
@@ -92,6 +95,7 @@ export function TaskList({
             color={section.id ? folderColor(section.color) : undefined}
             icon={section.id ? undefined : Folder}
             count={own.length}
+            alert={overdue > 0 ? `${overdue} overdue` : undefined}
             storageKey={`tasks.folder.${groupedAs}.${key}`}
             {...(expandAll && {
               open: !shut.includes(key),

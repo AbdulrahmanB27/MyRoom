@@ -406,7 +406,8 @@ Optional fields at creation:
 
 As built: one line, Enter. `#Folder name` anywhere in it files the idea in that folder and leaves the
 title without it (`splitFolderToken`): only an existing folder's name counts, in any case, the longest
-that fits, after a space and before a space or the end — so `#3` or `C#` stay as typed. The service
+that fits, after a space and before a space, a closing mark (`#home.` keeps its full stop) or the end — so
+`#3` or `C#` stay as typed. The service
 reads it (`captureIdea`), so the hub's quick add and the MCP `capture_idea` do too.
 
 Rules:
@@ -558,8 +559,9 @@ The manifest's `insight` ("Ideas, last twelve weeks") gives simple mode's dashbo
 over a bar chart of ideas captured each week for the last twelve weeks, this week picked out and each
 month named under its first week. Every capture counts on the week it was made (Monday first),
 completed and archived ones too. Its `Stat` for the key-number row is **Inbox to triage**, with the
-active count under it. The service counts it all (`getInsight`; `capturedPerWeek` and `weekOf` are
-pure, tested functions).
+active count under it. With nothing waiting, active or captured in the twelve weeks, the panel says
+so in a line instead of drawing zeros. The service counts it all (`getInsight`; `capturedPerWeek` and
+`weekOf` are pure, tested functions).
 
 ### Default room slot
 `file-cabinet`

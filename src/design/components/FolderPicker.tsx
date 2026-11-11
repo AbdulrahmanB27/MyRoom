@@ -1,23 +1,23 @@
 import { ChevronDown } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { fieldSurface } from '@/design/components/field'
-import { cn } from '@/design/cn'
-import { touchTasks, useTasksService } from '../hooks/useTasks'
+import { cn } from '../cn'
+import { fieldSurface } from './field'
 import { FolderMark, FolderMenu, type FolderChoice } from './FolderMenu'
 
 /**
- * Which folder, in a form (the detail page, quick add): looks like the
+ * Which folder, in a form (a detail page, quick add): looks like the
  * other menus there, and opens the folder menu, where "New folder…" makes
  * one and picks it. `value` '' is no folder.
  */
-export function FolderPicker({ value, onChange, folders, className }: {
+export function FolderPicker({ value, onChange, folders, onCreate, className }: {
   value: string
   onChange: (id: string) => void
   folders: FolderChoice[]
+  /** A folder made from the menu: create it and return its id, which is then picked. */
+  onCreate: (name: string) => Promise<string>
   /** Layout only (width). */
   className?: string
 }) {
-  const service = useTasksService()
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const current = folders.find((folder) => folder.id === value)
@@ -50,12 +50,8 @@ export function FolderPicker({ value, onChange, folders, className }: {
         label="Folder"
         folders={folders}
         current={current ? value : ''}
-        onPick={onChange}
-        onCreate={async (folderName) => {
-          const folder = await service.createProject(folderName)
-          touchTasks()
-          return folder.id
-        }}
+        onPick={(id) => onChange(id)}
+        onCreate={onCreate}
         align="start"
         matchWidth
       />

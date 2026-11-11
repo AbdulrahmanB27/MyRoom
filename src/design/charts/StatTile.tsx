@@ -60,7 +60,8 @@ export function StatTile({
       <p className="mt-0.5 text-2xl leading-tight font-semibold tracking-tight text-ink">{figure}</p>
       {delta && <Delta delta={delta} />}
       {hint && <p className="text-xs text-ink-faint">{hint}</p>}
-      {trend && trend.length > 1 && (
+      {/* A flat line of zeros says nothing a "0" doesn't: drawn once there's something to trace. */}
+      {trend && trend.length > 1 && trend.some((value) => value !== 0) && (
         <Sparkline values={trend} accent={accent} tone="quiet" height={28} className="mt-1.5" />
       )}
     </div>

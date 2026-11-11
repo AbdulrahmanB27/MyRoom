@@ -106,7 +106,15 @@ export function BarChart({
               )}
             >
               {index === printed && (
-                <span aria-hidden className="mb-0.5 text-2xs leading-4 font-semibold whitespace-nowrap text-ink">
+                // Wider than its bar, it hangs inward at either end of the chart, never past its edge.
+                <span
+                  aria-hidden
+                  className={cn(
+                    'mb-0.5 text-2xs leading-4 font-semibold whitespace-nowrap text-ink',
+                    align === 'start' && 'self-start',
+                    align === 'end' && 'self-end',
+                  )}
+                >
                   {format(datum.value)}
                 </span>
               )}

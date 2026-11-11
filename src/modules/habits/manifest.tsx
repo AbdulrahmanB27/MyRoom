@@ -41,7 +41,7 @@ export const habitsManifest: ModuleManifest = {
     Component: HabitsWidget,
   },
   insight: {
-    title: 'Habits, last 12 weeks',
+    title: 'Habits, last twelve weeks',
     Component: HabitsInsight,
     span: 2,
     Stat: HabitsStat,

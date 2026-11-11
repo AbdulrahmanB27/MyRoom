@@ -1,3 +1,4 @@
+import { removeLinksFor } from '@/core/links/linkService'
 import { inTurn } from '@/core/storage/writeQueue'
 import { addDays, dateKey, parseDateKey, todayKey } from '@/core/utils/dates'
 import { byManualOrder, reorderPlan } from '@/core/utils/manualOrder'
@@ -339,8 +340,11 @@ export function createTasksService(storage: StorageInterface) {
 
     archiveTask: (id: string) => repository.archiveTask(id, true),
     restoreTask: (id: string) => repository.archiveTask(id, false),
-    /** For good, from anywhere — archived or not. The UI asks first, naming the task. */
-    deleteTask: (id: string) => repository.deleteTask(id),
+    /** For good, from anywhere — archived or not, and its links with it. The UI asks first, naming the task. */
+    async deleteTask(id: string): Promise<void> {
+      await repository.deleteTask(id)
+      await removeLinksFor(storage, 'tasks', [id])
+    },
 
     // Folders. The records are Projects (schema.ts); "folder" is the word the UI uses.
     listProjects,
@@ -389,6 +393,7 @@ export function createTasksService(storage: StorageInterface) {
             withTasks ? repository.deleteTask(task.id) : repository.updateTask(task.id, { projectId: undefined }),
           ),
         )
+        if (withTasks) await removeLinksFor(storage, 'tasks', own.map((task) => task.id))
       })
       await repository.deleteProject(id)
     },
@@ -455,7 +460,8 @@ export function createTasksService(storage: StorageInterface) {
         if (task.archived || task.status === 'completed') continue
         insight.open += 1
         if (isOverdue(task, today)) insight.overdue += 1
-        else if (whenOf(task, today) === 'today') insight.dueToday += 1
+        // On Today and due today or undated — one brought over with a later deadline isn't due yet.
+        else if (whenOf(task, today) === 'today' && (!task.dueDate || task.dueDate === today)) insight.dueToday += 1
       }
       return insight
     },

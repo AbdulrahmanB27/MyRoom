@@ -1,13 +1,12 @@
 import { Check, Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useDraftState } from '@/core/drafts/useDraft'
-import { Button, Input, Select } from '@/design/components'
+import { Button, Input, Select, FolderPicker } from '@/design/components'
 import { cn } from '@/design/cn'
 import { comboAria, useShortcut } from '@/design/keyboard'
-import { useFolders, useTasksService } from '../hooks/useTasks'
+import { useFolders, useNewFolder, useTasksService } from '../hooks/useTasks'
 import { PRIORITY_LABELS, type TaskPriority } from '../schema'
 import type { TaskWhen } from '../services/tasks.service'
-import { FolderPicker } from './FolderPicker'
 
 const listNames: Record<TaskWhen, string> = { today: 'Today', later: 'Later' }
 
@@ -21,6 +20,7 @@ export function QuickAddTask({ when, folderId, onCaptured }: {
   onCaptured: () => void
 }) {
   const service = useTasksService()
+  const newFolder = useNewFolder()
   // Typed and not added yet: kept if you leave.
   const [title, setTitle, clearTitle] = useDraftState('tasks.quick-add', '')
   const [priority, setPriority] = useState<TaskPriority>(3)
@@ -89,7 +89,13 @@ export function QuickAddTask({ when, folderId, onCaptured }: {
           ))}
         </Select>
         {twoRows && (
-          <FolderPicker value={projectId} onChange={setProjectId} folders={folders} className="w-full sm:w-40" />
+          <FolderPicker
+            value={projectId}
+            onChange={setProjectId}
+            folders={folders}
+            onCreate={newFolder}
+            className="w-full sm:w-40"
+          />
         )}
       </div>
       {/* The same width whichever it says, so the field beside it never jumps. */}

@@ -1,3 +1,4 @@
+import { removeLinksFor } from '@/core/links/linkService'
 import { addDays, dateKey, parseDateKey, todayKey } from '@/core/utils/dates'
 import { normalizeTags } from '@/core/utils/tags'
 import type { StorageInterface } from '@/core/types'
@@ -214,8 +215,11 @@ export function createIdeasService(storage: StorageInterface) {
     /** `archivedAt` puts an undone restore back on the day it was first archived. */
     archiveIdea: (id: string, archivedAt?: string) => repository.archiveIdea(id, true, archivedAt),
     restoreIdea: (id: string) => repository.archiveIdea(id, false),
-    /** For good, from anywhere — archived or not. The UI asks first, naming the idea. */
-    deleteIdea: (id: string) => repository.deleteIdea(id),
+    /** For good, from anywhere — archived or not, and its links with it. The UI asks first, naming the idea. */
+    async deleteIdea(id: string): Promise<void> {
+      await repository.deleteIdea(id)
+      await removeLinksFor(storage, 'ideas', [id])
+    },
 
     // Folders. The records are IdeaCollections (schema.ts); "folder" is the word the UI uses.
     listCollections,
@@ -255,6 +259,7 @@ export function createIdeasService(storage: StorageInterface) {
           withIdeas ? repository.deleteIdea(idea.id) : repository.updateIdea(idea.id, { collectionId: undefined }),
         ),
       )
+      if (withIdeas) await removeLinksFor(storage, 'ideas', own.map((idea) => idea.id))
       await repository.deleteCollection(id)
     },
 
