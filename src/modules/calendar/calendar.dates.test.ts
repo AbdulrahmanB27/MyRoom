@@ -210,11 +210,27 @@ describe('month grid', () => {
         ['Sabbatical~'],
         ['Sabbatical~'],
       ])
-      // The grid's first row names them all, news first, up to `titled` lines; the rest are stripes.
+      // The grid's first row names what is running on top lines of its own, then is a row like any other.
       const top = weekLines(week, byDay, { firstRow: true, titled: 2 })
-      expect(top.lines[2].map(name)).toEqual(['Sabbatical×5', 'Course~'])
-      expect(top.lines[0].map(name)).toEqual(['·', 'Course×7'])
-      expect(top.stripes[0].map(name)).toEqual(['Trip×7'])
+      expect([top.named, top.stripes[0]]).toEqual([2, []])
+      expect(top.lines.map((lines) => lines.map(name))).toEqual([
+        ['Course×7', 'Trip×7'],
+        ['Course~', 'Trip~', 'Gym'],
+        ['Course~', 'Trip~', 'Sabbatical×5'],
+        ['Course~', 'Trip~', 'Sabbatical~', 'Dentist'],
+        ['Course~', 'Trip~', 'Sabbatical~'],
+        ['Course~', 'Trip~', 'Sabbatical~'],
+        ['Course~', 'Trip~', 'Sabbatical~'],
+      ])
+      // Up to `titled` of them, the earliest: a third running is a stripe.
+      const retreat = event({ date: '2026-10-01', endDate: '2026-10-13', title: 'Retreat' })
+      const three = occurrencesByDay(occurrencesInRange([...all, retreat], week[0], week[6]), week[0], week[6])
+      const crowded = weekLines(week, three, { firstRow: true, titled: 2 })
+      expect([crowded.named, crowded.lines[0].map(name), crowded.stripes[0].map(name)]).toEqual([
+        2,
+        ['Course×7', 'Retreat×2'],
+        ['Trip×7'],
+      ])
       // A row without long events running on has no stripes at all.
       const quiet = occurrencesByDay(occurrencesInRange([gym], week[0], week[6]), week[0], week[6])
       expect(weekLines(week, quiet).stripes).toEqual(Array(7).fill([]))

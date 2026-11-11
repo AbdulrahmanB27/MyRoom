@@ -376,19 +376,25 @@ export interface WeekRow {
   stripes: MonthLine[][]
   /** Titled bands and one-day chips. */
   lines: MonthLine[][]
+  /**
+   * How many of the top lines name events already running when the grid
+   * begins (its first row only): the row grows by them, so the days below
+   * keep their own lines.
+   */
+  named: number
 }
 
 /**
  * The lines each day of one week row draws, so an event over several days
  * keeps one line across the row and reads as one band. A multi-day event
- * is titled in the row it starts in — and in the grid's first row, which
- * names what is already running — on at most `titled` lines, the ones that
- * start in the row first; elsewhere it is a thin stripe, so a trip and a
- * course running all month never push the days' own events into "+N more".
- * Bands and stripes take their lines first — earliest first, then longest
- * — each the first free on every day it covers; one-day occurrences then
- * fill the gaps the bands left, in their day's order (all day first, then
- * by time).
+ * is titled in the row it starts in, on at most `titled` lines; the grid's
+ * first row also names up to `titled` events already running, on top lines
+ * of their own (`named`). Elsewhere a multi-day event is a thin stripe, so
+ * a trip and a course running all month never push the days' own events
+ * into "+N more". Bands and stripes take their lines first — earliest
+ * first, then longest — each the first free on every day it covers;
+ * one-day occurrences then fill the gaps the bands left, in their day's
+ * order (all day first, then by time).
  */
 export function weekLines(
   week: string[],
@@ -408,9 +414,9 @@ export function weekLines(
   }
   const byStart = (a: Occurrence, b: Occurrence) =>
     a.date.localeCompare(b.date) || b.endDate.localeCompare(a.endDate) || compareOccurrences(a, b)
-  const runningOn = (occurrence: Occurrence) => Number(occurrence.date < first)
-  // What starts in the row is news: it is titled before what runs on.
-  const bands = [...multi.values()].sort((a, b) => runningOn(a) - runningOn(b) || byStart(a, b))
+  const bands = [...multi.values()].sort(byStart)
+  const running = bands.filter((occurrence) => occurrence.date < first)
+  const named = firstRow ? running.slice(0, titled) : []
 
   /** Its first and last day's place in the row. */
   const reach = (occurrence: Occurrence): [number, number] => {
@@ -441,11 +447,11 @@ export function weekLines(
     }
   }
 
-  const striped: Occurrence[] = []
-  for (const occurrence of bands) {
+  const striped = running.filter((occurrence) => !named.includes(occurrence))
+  for (const occurrence of [...named, ...bands.filter((band) => band.date >= first)]) {
     const days = reach(occurrence)
     const line = freeLine(lines, days)
-    if ((!runningOn(occurrence) || firstRow) && line < titled) place(lines, line, days, occurrence)
+    if (named.includes(occurrence) || line < named.length + titled) place(lines, line, days, occurrence)
     else striped.push(occurrence)
   }
   // In calendar order, so a stripe keeps its place from row to row.
@@ -465,7 +471,7 @@ export function weekLines(
       else lines[index].push({ kind: 'chip', occurrence })
     }
   })
-  return { stripes, lines }
+  return { stripes, lines, named: named.length }
 }
 
 export interface AgendaDay {

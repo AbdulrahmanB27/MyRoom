@@ -84,9 +84,10 @@ function Line({ line }: { line: MonthLine }) {
  * A month on the wall: whole weeks, today circled, each day's events as
  * small chips in their colours — a timed one with its time, an event over
  * several days as one band across them (all day and multi-day first, so a
- * band keeps its line), titled in the row it starts in and the month's
- * first row, a thin stripe in its colour over the weeks after — so a trip
- * and a course running all month leave each day its own lines. A day is
+ * band keeps its line), titled in the row it starts in (the month's first
+ * row names what is already running, on lines of its own), a thin stripe
+ * in its colour over the weeks after — so a trip and a course running all
+ * month leave each day its own lines. A day is
  * one button — picking it lists its events beside or under the grid,
  * where they open and where one is added. Narrow (a phone, a slim
  * overlay) the chips shrink to dots.
@@ -102,14 +103,16 @@ export function MonthGrid({ month, days, byDay, today, selected, weekStartsOn, o
   onSelect: (day: string) => void
 }) {
   const weekdays = weekStartsOn === 'sunday' ? WEEKDAYS_SUNDAY : WEEKDAYS_MONDAY
-  // Each day's stripes and lines, and how many lines its week row shows: when any day of
-  // the row overflows, every day folds at the same line, so a band never runs over a
-  // "+N more". Titled bands keep a line free for one, so they are never folded away.
+  // Each day's stripes and lines, and how many lines its week row shows: CHIPS, plus the
+  // first row's lines naming what was already running. When any day of the row overflows,
+  // every day folds at the same line, so a band never runs over a "+N more"; titled bands
+  // keep a line free for one, so they are never folded away.
   const linesOf = new Map<string, { stripes: MonthLine[]; lines: MonthLine[]; visible: number }>()
   for (let start = 0; start < days.length; start += 7) {
     const week = days.slice(start, start + 7)
     const row = weekLines(week, byDay, { firstRow: start === 0, titled: CHIPS - 1 })
-    const visible = row.lines.some((lines) => lines.length > CHIPS) ? CHIPS - 1 : CHIPS
+    const room = CHIPS + row.named
+    const visible = row.lines.some((lines) => lines.length > room) ? room - 1 : room
     row.lines.forEach((lines, index) => linesOf.set(week[index], { stripes: row.stripes[index], lines, visible }))
   }
 
