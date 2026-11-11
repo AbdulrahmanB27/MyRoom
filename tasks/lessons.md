@@ -1418,3 +1418,43 @@ what is now visible beneath. A navigation that differs only in the
 fragment is not a reload. Before muting a detector, check its own log
 for what a healthy case reads — a plausible theory about a capture API
 is not evidence.
+
+## The auto-hide dock never came out behind PowerToys' dock (2026-11-11)
+
+### Problem
+The owner's clear room has its dock on the top edge, auto-hiding. On the
+0.1.15 wallpaper, pushing the pointer against the top of the screen did
+not bring it back.
+
+### Root Cause
+PowerToys Command Palette's dock is an app bar holding the top 24 CSS px
+(48 physical at 200%; desktop.log `insets 48/0/96/0`). The desktop app
+pushes that band as the page's top inset, WallpaperFrame pads the room box
+by it, and the dock's reveal strip — `top-0 h-2` inside the room box —
+sat at y 24–32, below the bar. A pointer pushed against the top is over
+the bar's own window, and the wallpaper never hears a pointer over another
+app's window at all. In a tab (no insets) the strip was at 0–8 and worked,
+which is why nothing caught it.
+
+### Correct Solution
+- The strip is fixed to the viewport and spans the band on its edge plus
+  its 8px (`--frame-*`), rendered outside the dock's size container (its
+  layout containment would make it the strip's containing block, inside
+  the room box's clip). That covers a band that is reserved but bare.
+- For a bar that is drawn there, the mouse hook notices the pointer
+  arriving at an outer screen edge (never the edge between two monitors)
+  and, where that is not bare desktop, fires `myroom-edge` at that
+  monitor's page once per arrival — only to a layer on show and running,
+  with no input injected and the foreground left alone.
+  `src/core/desktop/screenEdge.ts` hears it; the dock reveals and hides
+  again unless the pointer comes onto it.
+
+### Rule
+Anything in the page that reacts to "the pointer at the screen edge"
+must be placed against the viewport, not the room box: the host's insets
+move the room box in from the edges. And on the wallpaper the page only
+ever sees the pointer over bare desktop — where another window can sit
+(app bars, the taskbar) the desktop app has to say what happened. Test
+edge behaviour with the host's insets pushed
+(`window.myroomHostProperties({ insettop: { value: 24 } })`), not only
+in a tab.
