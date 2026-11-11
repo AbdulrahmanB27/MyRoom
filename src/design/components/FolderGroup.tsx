@@ -98,8 +98,9 @@ export function FolderGroup({
         </button>
         {actions && <div className="flex shrink-0 items-center gap-0.5">{actions}</div>}
       </div>
-      <div id={bodyId} data-open={open ? '' : undefined} inert={!open} className="folder-body">
-        <div className={cn('min-h-0', indent && 'pl-6')}>{children}</div>
+      {/* One column no wider than the group, so a long row truncates instead of pushing past it. */}
+      <div id={bodyId} data-open={open ? '' : undefined} inert={!open} className="folder-body grid-cols-[minmax(0,1fr)]">
+        <div className={cn('min-h-0 min-w-0', indent && 'pl-6')}>{children}</div>
       </div>
     </div>
   )

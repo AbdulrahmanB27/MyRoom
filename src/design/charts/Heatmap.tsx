@@ -25,6 +25,8 @@ export interface HeatmapProps {
 
 const CELL = 12
 const GAP = 2
+/** Between the weekday labels and the grid (gap-1.5). */
+const LABEL_GAP = 6
 const LEVELS = [0, 1, 2, 3, 4] as const
 /** How much of the accent each level mixes into the surface: one hue, light to dark (dark to bright by night). */
 const MIX = [0, 30, 52, 76, 100]
@@ -58,21 +60,28 @@ export function Heatmap({
   max: fixedMax,
   className,
 }: HeatmapProps) {
-  const wrapRef = useRef<HTMLDivElement>(null)
+  const wrapRef = useRef<HTMLElement>(null)
+  const labelsRef = useRef<HTMLDivElement>(null)
   const [fit, setFit] = useState(wanted)
   const keyId = useId()
 
-  // As many whole weeks as the width holds, beside the weekday labels.
+  // As many whole weeks as the width holds, beside the weekday labels. The room is the parent's,
+  // never the figure's own: the figure is as wide as the weeks it shows, so measuring it could
+  // only ever keep (or lose) weeks, never win them back once a first layout had squeezed it.
   useLayoutEffect(() => {
     const wrap = wrapRef.current
-    if (!wrap) return
+    const host = wrap?.parentElement
+    if (!wrap || !host) return
     const measure = () => {
-      const room = wrap.clientWidth - 30
+      const style = getComputedStyle(host)
+      const width = host.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+      const room = width - (labelsRef.current?.offsetWidth ?? 24) - LABEL_GAP
       setFit(Math.max(4, Math.min(wanted, Math.floor((room + GAP) / (CELL + GAP)))))
     }
     measure()
     const observer = new ResizeObserver(measure)
-    observer.observe(wrap)
+    observer.observe(host)
+    observer.observe(wrap) // the labels' width settles when the font arrives
     return () => observer.disconnect()
   }, [wanted])
 
@@ -126,6 +135,7 @@ export function Heatmap({
       <div className="w-fit max-w-full">
         <div className="flex gap-1.5">
           <div
+            ref={labelsRef}
             aria-hidden
             className="grid shrink-0 pt-4"
             style={{ gridTemplateRows: `repeat(7, ${CELL}px)`, rowGap: GAP }}
