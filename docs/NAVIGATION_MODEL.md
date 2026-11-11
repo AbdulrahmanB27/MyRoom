@@ -157,6 +157,21 @@ desktop picture"): the desktop app's wallpaper layer lets Windows draw
 the real desktop; other surfaces on the same PC borrow the picture from
 the companion; anything else shows a quiet gradient.
 
+### The dashboard
+The monitor (or, on a clear room, the dock's *Open the dashboard*, the
+clock's tile or card) and key `0` open the dashboard over the wallpaper:
+the same dashboard as simple mode's Home (below, and
+src/features/dashboard) — the greeting and the date, search with
+**Quick add** beside it, the key numbers, the insights and the widgets
+at a glance. Its panel is wider than a module's (1000px, half the screen
+past 2000px), so the key numbers keep to one row and the insights stand
+beside a rail of widgets; it lays itself out by its own width, as Home
+does, and its full screen takes Home's wider column. It opens on the
+monitor's screen on the illustrated room and on glass on a clear one. A
+key number, an insight or a widget opens its module's overlay, growing
+out of what was clicked; a module switched off is left out of all of
+it.
+
 ## Suggested Room Objects
 
 - file cabinet -> Ideas
@@ -164,7 +179,7 @@ the companion; anything else shows a quiet gradient.
 - tracker wall or calendar -> Habits
 - goals poster -> Goals
 - quote board -> Quotes
-- monitor -> Simple mode dashboard
+- monitor -> the dashboard (simple mode's Home, over the wallpaper)
 
 ## Simple Mode Structure
 
@@ -191,7 +206,9 @@ the companion; anything else shows a quiet gradient.
 
 ### Home
 
-A dashboard, in a wider column than the other pages (up to 80rem):
+A dashboard, in a wider column than the other pages (up to 80rem) —
+the one the room opens over its wallpaper too (src/features/dashboard;
+Room Mode Rules → "The dashboard"):
 
 - a greeting for the time of day with the date beneath it, and search
   across every module beside them (under them on a narrow page); its
@@ -215,7 +232,7 @@ insights for every two widgets), and otherwise spread out under them.
 Narrower — a tablet, a phone (one column there) — the widgets come
 first and the insights after them. The order on screen is the order
 read and tabbed through. A module switched off is left out of all three;
-with every one off, Home says so and points to Settings. The hub only
+with every one off, the dashboard says so and points to Settings. The hub only
 lays these out: every number and chart is the module's own.
 
 ## Standalone Module Structure
@@ -278,7 +295,7 @@ A standalone module has:
 Home (simple) and the dashboard overlay (room) search every shown module
 at once, results flat with module badges. The last results stay up while
 the next load, so the list never blinks, and nothing found offers the
-text to Quick add. On Home the field and its results are one combobox:
+text to Quick add. On both the field and its results are one combobox:
 ↑/↓ highlight a result (the first is highlighted as you type), Enter
 opens it, Escape clears the query; the results float over the dashboard
 while the search has focus. Each module keeps its own search for its own
