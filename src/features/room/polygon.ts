@@ -17,10 +17,29 @@ export function quadToPoints(quad: Quad): QuadPoint[] {
   return quad.map((point) => ({ x: point.x, y: point.y }))
 }
 
-/** A hotspot's own shape: its points, an older room's corners, or none for a plain rectangle. */
+/**
+ * A hotspot's own shape: its points, an older room's corners, or none for
+ * a plain rectangle — fitted to its box. The box has the last word: a
+ * version that knew no shapes moved or resized the hotspot by its box
+ * alone and kept the points it didn't understand, which would otherwise
+ * be drawn off where the hotspot now is.
+ */
 export function shapeOf(hotspot: RoomHotspot): QuadPoint[] | undefined {
-  if (hotspot.points && hotspot.points.length >= MIN_POINTS) return hotspot.points
-  return hotspot.quad ? quadToPoints(hotspot.quad) : undefined
+  const points =
+    hotspot.points && hotspot.points.length >= MIN_POINTS
+      ? hotspot.points
+      : hotspot.quad
+        ? quadToPoints(hotspot.quad)
+        : undefined
+  if (!points) return undefined
+  const bounds = boundsOf(points)
+  return sameBox(bounds, hotspot) ? points : scalePoints(points, bounds, hotspot)
+}
+
+/** Two boxes alike, within rounding. */
+function sameBox(a: Box, b: Box): boolean {
+  const near = (p: number, q: number) => Math.abs(p - q) < 0.01
+  return near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w) && near(a.h, b.h)
 }
 
 /** A box's corners, clockwise from the top left. */

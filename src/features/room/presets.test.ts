@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { assignArt, defaultRoomConfig, heldPhase, phaseFromName, resolveWallpaper, roomPhase } from './presets'
+import {
+  assignArt,
+  defaultRoomConfig,
+  heldPhase,
+  phaseFromName,
+  resolveWallpaper,
+  roomArtBytes,
+  roomPhase,
+  sameShape,
+} from './presets'
 import type { RoomConfig } from './roomConfig'
 
 const custom: RoomConfig = {
@@ -52,11 +61,43 @@ describe('pictures chosen together, by their names', () => {
     expect(assignArt(['night.png', 'dusk.png'])).toEqual({ main: 0, phases: { dusk: 1, night: 0 }, unused: [] })
   })
 
+  it("fills the hours in the names' order, not the order the files arrived in", () => {
+    // Windows hands back a Shift-click selection of 1 to 3 starting with the last one clicked.
+    expect(assignArt(['room 3.jpg', 'room 1.jpg', 'room 2.jpg'])).toEqual({
+      main: 1,
+      phases: { dusk: 2, night: 0 },
+      unused: [],
+    })
+    expect(assignArt(['room 10.jpg', 'room 2.jpg', 'room 9.jpg'])).toEqual({
+      main: 1,
+      phases: { dusk: 2, night: 0 },
+      unused: [],
+    })
+  })
+
   it('leaves out a second picture for an hour, and any beyond three', () => {
     expect(assignArt(['day.png', 'day-2.png', 'a.png', 'b.png', 'c.png'])).toEqual({
       main: 0,
       phases: { dusk: 2, night: 3 },
       unused: [1, 4],
     })
+  })
+})
+
+describe("a custom room's art", () => {
+  it('weighs its main picture and every version, as files', () => {
+    expect(roomArtBytes({})).toBe(0)
+    // 8 base64 characters are 6 bytes.
+    const eight = 'data:image/png;base64,AAAAAAAA'
+    expect(roomArtBytes({ customWallpaper: eight })).toBe(6)
+    // A version that is the main picture again is stored again.
+    expect(roomArtBytes({ customWallpaper: eight, customByPhase: { dusk: eight, night: eight } })).toBe(18)
+  })
+
+  it("takes a version of the main picture's shape, give or take 2%", () => {
+    expect(sameShape(16 / 9, 16 / 9)).toBe(true)
+    expect(sameShape(1919 / 1080, 16 / 9)).toBe(true)
+    expect(sameShape(16 / 10, 16 / 9)).toBe(false)
+    expect(sameShape(9 / 16, 16 / 9)).toBe(false)
   })
 })

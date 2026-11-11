@@ -132,9 +132,16 @@ mouse-only. The shortcut list is still one click away — Settings →
   button; a slot can hold a picture or a video. An empty slot shows the
   main picture (tinted at dusk and night). Choose several files at once with
   **Upload** and they are sorted by their names (day, morning, noon ·
-  dusk, sunset, evening · night; a name that says none fills the next
-  empty hour): the day one becomes the main picture, and the set
-  replaces the slots. One file on its own replaces only the main picture.
+  dusk, sunset, evening · night; names that say none fill the empty
+  hours in their names' order — "room 1", "room 2", "room 3"): the day
+  one becomes the main picture, and the set replaces the slots. One file
+  on its own (uploaded, pasted or picked as *Custom*) is a new room: it
+  replaces the main picture and empties the slots. Each file is read as
+  the room will show it — one the browser can't show (a HEIC phone photo)
+  is refused, and an hour's version of another shape than the main
+  picture is kept but said to be stretched (hotspots may miss their
+  objects at that hour). A room's pictures and videos together can weigh
+  about 100 MB: they live in its settings record.
 - The **eye** toggles the always-on outlines — one quiet line round each
   object, its module's colour only while it is pointed at; without them,
   hotspots only reveal themselves on hover.

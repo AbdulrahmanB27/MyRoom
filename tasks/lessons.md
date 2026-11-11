@@ -1377,3 +1377,38 @@ of a loading state is a flash the user remembers.
 Put CSS filters on the `<svg>`, never on a shape inside it. Capture the
 pointer on the element the user pressed, not on an ancestor that handles
 the move — capture decides where the click lands.
+
+## A hidden room let keys through to the icons; a reload never painted; clear mode read as black (2026-11-10)
+
+### Problem
+- With the room holding the keys and its window hidden (waiting for a
+  reload's paint, retired until a re-attach, paused the second after
+  Win+D), keystrokes reached Explorer's icon view: letters selected
+  icons, Enter opened one, Delete could recycle it.
+- A reload of a page away from the room (simple mode) left its window
+  hidden for the whole 15 s reveal timeout.
+- A covered look at a clear-mode layer read BLANK and re-attached it
+  for nothing.
+
+### Root Cause
+- `route_key` passed every key on when the key layer was unseen; hiding
+  windows until they paint made "unseen" common while the desktop stayed
+  in front.
+- `#/simple` → `#/room` is a same-document navigation: no new page, so
+  the first-paint watcher (stopped long ago) never said `painted`.
+- `PrintWindow` renders a see-through page with nothing behind it: its
+  transparent pixels come out black, exactly what a lost frame looks like.
+
+### Correct Solution
+- An unseen key layer still keeps the room's keys from Explorer, as the
+  busy-state path did; a new attach on show and an unlock ask the input
+  thread to look at the front, so the room gets the keys back.
+- A reload from off the room navigates to `/?reload=<n>#/room`.
+- The heartbeat reports `seeThrough`; covered looks skip such pages.
+
+### Rule
+When a window is hidden on purpose, re-check every path that asked
+"is it on show?" — input that used to go to it must not fall through to
+what is now visible beneath. A navigation that differs only in the
+fragment is not a reload. An off-screen capture of a transparent window
+is evidence about its pixels, not about what anyone sees.
