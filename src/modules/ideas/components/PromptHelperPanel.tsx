@@ -56,7 +56,7 @@ export function PromptHelperPanel({ idea }: { idea: Idea }) {
               className={cn(
                 'relative flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors duration-150',
                 // A finger-sized hit area around the small chip.
-                "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1.5 pointer-coarse:after:content-['']",
+                "pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-1.5 pointer-coarse:before:content-['']",
                 template.id === chosenId
                   ? 'border-[color:var(--color-ideas)] bg-[color:var(--color-ideas)]/10 text-ink'
                   : 'border-line text-ink-soft hover:border-line-strong hover:text-ink',

@@ -1,3 +1,4 @@
+import { removeLinksFor } from '@/core/links/linkService'
 import { createSettingsService } from '@/core/settings/settingsService'
 import { addDays, isDateKey, todayKey } from '@/core/utils/dates'
 import type { CreateInput, StorageInterface } from '@/core/types'
@@ -266,8 +267,11 @@ export function createCalendarService(storage: StorageInterface) {
     /** `archivedAt` puts an undone restore back on the day it was first archived. */
     archiveEvent: (id: string, archivedAt?: string) => repository.archiveEvent(id, true, archivedAt),
     restoreEvent: (id: string) => repository.archiveEvent(id, false),
-    /** Permanent — the whole event, every occurrence of a series. Asked first, wherever it is offered. */
-    deleteEvent: (id: string) => repository.deleteEvent(id),
+    /** Permanent — the whole event, every occurrence of a series, and its links. Asked first, wherever it is offered. */
+    async deleteEvent(id: string): Promise<void> {
+      await repository.deleteEvent(id)
+      await removeLinksFor(storage, 'calendar', [id])
+    },
 
     /**
      * Deletes one occurrence of a series — the one starting on `date` — by

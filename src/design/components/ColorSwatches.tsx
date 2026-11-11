@@ -87,7 +87,8 @@ export function ColorSwatches({
               // A faint inner edge keeps pale swatches visible on paper.
               'size-6 shrink-0 rounded-full inset-ring inset-ring-ink/15 transition-transform duration-150 pointer-coarse:size-8',
               // To a finger the 32px dot answers over 44px, reaching into the wider gap, never a neighbour's.
-              'relative pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5',
+              // ::before, not ::after — ::after is the tooltip, hidden on touch screens.
+              "relative pointer-coarse:before:absolute pointer-coarse:before:-inset-1.5 pointer-coarse:before:content-['']",
               'focus-visible:outline-offset-4',
               selected ? 'ring-2 ring-offset-2 ring-offset-surface' : 'hover:scale-110',
             )}

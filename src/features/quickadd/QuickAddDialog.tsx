@@ -105,10 +105,14 @@ function QuickAddForm({ onClose, onAdded }: { onClose: () => void; onAdded: () =
     const line = text.trim()
     if (!line || !target) return
     clearText()
-    await target.capabilities!.quickAdd!.add(storage, line).catch((error: unknown) => {
+    try {
+      await target.capabilities!.quickAdd!.add(storage, line)
+    } catch (error) {
+      // The module said why (Calendar: "Nov 31 isn't a day"): the line comes back to fix, with the reason.
       setText((current) => (current.trim() ? current : text))
-      throw error
-    })
+      showToast({ message: `Couldn't add it: ${error instanceof Error ? error.message : String(error)}` })
+      return
+    }
     setFlash(true)
     setTimeout(() => setFlash(false), 1200)
     onAdded()
