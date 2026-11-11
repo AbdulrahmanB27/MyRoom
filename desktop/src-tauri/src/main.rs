@@ -8,6 +8,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod server;
+mod taskbar;
 mod wallpaper;
 
 use std::{
@@ -29,6 +30,17 @@ const WALLPAPER_SETTING: &str = "wallpaper";
 const MONITORS_SETTING: &str = "wallpaperMonitors";
 /// companion.json key: the pause/battery policy (tray → Performance).
 const POWER_SETTING: &str = "wallpaperPower";
+/// companion.json key: whether the taskbar and Start menu match the room
+/// (tray → Match the taskbar to the room; src/taskbar.rs). Per PC, off
+/// unless turned on: it needs Windhawk and the MyRoom mods.
+const TASKBAR_SETTING: &str = "taskbarTheme";
+
+fn taskbar_wanted(app: &tauri::AppHandle) -> bool {
+    app.try_state::<Arc<server::Store>>()
+        .and_then(|store| store.setting(TASKBAR_SETTING))
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
+}
 
 fn power_policy(store: &server::Store) -> wallpaper::PowerPolicy {
     store.setting(POWER_SETTING).and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default()
@@ -533,6 +545,8 @@ fn main() {
             let store = server::start(dist, data_file);
             let wallpaper_on = store.setting(WALLPAPER_SETTING).and_then(|value| value.as_bool()).unwrap_or(true);
             app.manage(store);
+            // Before any layer can say its look: a file left on while the item is off is put back to stock.
+            taskbar::start(taskbar_wanted(app.handle()));
 
             // The window is for typing-heavy moments; in wallpaper mode it
             // isn't even created until asked for from the tray. Without the
@@ -607,6 +621,14 @@ fn main() {
                 .item(&CheckMenuItem::with_id(app, "power:battery", "Reduce motion on battery", true, policy.battery_reduces_motion, None::<&str>)?)
                 .item(&CheckMenuItem::with_id(app, "power:unload", "Free its memory after 5 minutes covered", true, policy.unload_when_covered, None::<&str>)?)
                 .build()?;
+            let match_taskbar = CheckMenuItem::with_id(
+                app,
+                "taskbar",
+                "Match the taskbar to the room",
+                true,
+                taskbar_wanted(app.handle()),
+                None::<&str>,
+            )?;
             let autostart =
                 CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, autostart_on, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
@@ -615,11 +637,13 @@ fn main() {
                 .item(&as_wallpaper)
                 .item(&monitors)
                 .item(&performance)
+                .item(&match_taskbar)
                 .item(&autostart)
                 .separator()
                 .item(&quit)
                 .build()?;
             let wallpaper_item = as_wallpaper.clone();
+            let taskbar_item = match_taskbar.clone();
 
             TrayIconBuilder::with_id("tray")
                 .icon(app.default_window_icon().expect("bundled icon").clone())
@@ -683,6 +707,15 @@ fn main() {
                                 show_main(app);
                             }
                         }
+                    }
+                    "taskbar" => {
+                        let on = !taskbar_wanted(app);
+                        if let Some(store) = app.try_state::<Arc<server::Store>>() {
+                            store.set_setting(TASKBAR_SETTING, serde_json::Value::Bool(on));
+                        }
+                        wallpaper::log(if on { "Match the taskbar to the room: on (tray)" } else { "Match the taskbar to the room: off (tray)" });
+                        taskbar::set_enabled(on);
+                        let _ = taskbar_item.set_checked(on);
                     }
                     "autostart" => {
                         let manager = app.autolaunch();
