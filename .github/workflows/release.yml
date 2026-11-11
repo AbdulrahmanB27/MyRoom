@@ -1,6 +1,5 @@
-# Builds everything a user downloads — the Windows app, the new-tab
-# extension and the Wallpaper Engine wallpaper — on GitHub's own
-# machines, and publishes them as a release. Nothing else is published:
+# Builds everything a user downloads — the Windows app and the new-tab
+# extension — on GitHub's own machines, and publishes them as a release. Nothing else is published:
 # the downloads are built artefacts, and the automatic "Source code"
 # archives leave the development files out (see .gitattributes).
 #
@@ -43,10 +42,6 @@ jobs:
       # the shape every browser accepts.
       - run: npm run build:extension
 
-      # Last: it rebuilds dist/ for Wallpaper Engine, and the installer
-      # above has already taken its own copy.
-      - run: npm run build:wallpaper
-
       # Unchanging names, so releases/latest/download/<name> links are
       # permanent whatever the version. Zip entries use forward slashes
       # (Compress-Archive writes backslashes, which some tools mangle).
@@ -60,24 +55,12 @@ jobs:
           if (-not (Test-Path dist-extension.zip)) { throw 'the extension zip was not produced' }
           Copy-Item dist-extension.zip MyRoom-extension.zip
 
-          if (-not (Test-Path dist/project.json)) { throw 'the Wallpaper Engine project was not produced' }
-          Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-          $root = (Resolve-Path dist).Path
-          $zip = Join-Path $PWD 'MyRoom-wallpaper-engine.zip'
-          $archive = [System.IO.Compression.ZipFile]::Open($zip, 'Create')
-          Get-ChildItem $root -Recurse -File | ForEach-Object {
-            $name = 'MyRoom/' + $_.FullName.Substring($root.Length + 1).Replace('\', '/')
-            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $_.FullName, $name)
-          }
-          $archive.Dispose()
-
       - uses: actions/upload-artifact@v4
         with:
           name: MyRoom-downloads
           path: |
             MyRoom-setup.exe
             MyRoom-extension.zip
-            MyRoom-wallpaper-engine.zip
 
       - if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
@@ -85,12 +68,9 @@ jobs:
           files: |
             MyRoom-setup.exe
             MyRoom-extension.zip
-            MyRoom-wallpaper-engine.zip
           body: |
             **MyRoom-setup.exe** — the Windows app: your room as a live desktop wallpaper, with a tray icon. Most people only need this. Windows may say "Windows protected your PC" (the installer isn't code-signed): choose **More info → Run anyway**. Installing over an older version keeps your data.
 
             **MyRoom-extension.zip** — your room on every new browser tab (Chrome, Edge, Firefox).
-
-            **MyRoom-wallpaper-engine.zip** — your room as a Wallpaper Engine wallpaper.
 
             How to install each one is in the repository's README.
