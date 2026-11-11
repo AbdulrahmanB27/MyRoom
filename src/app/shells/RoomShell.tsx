@@ -28,6 +28,7 @@ import { useRoomCards } from '@/features/room/useRoomCards'
 import { GLOW_REASON, useRoomGlows } from '@/features/room/useRoomGlows'
 import { useRoomStage } from '@/features/room/useRoomStage'
 import { useShownModules } from '@/features/room/useShownModules'
+import { useTaskbarLook } from '@/features/room/useTaskbarLook'
 import { FULL_SCENE_KINDS, WeatherLayer } from '@/features/room/WeatherLayer'
 import type { RoomCardContent } from '@/core/types'
 
@@ -290,6 +291,8 @@ export function RoomShell() {
   // Otherwise the hour is the clock's, or the one the room was set to (Set time of day).
   const clockPhase = useDayPhase(effectiveConfig.followDaylight && !clear)
   const phase = clear ? undefined : roomPhase(effectiveConfig, clockPhase)
+  // The taskbar and Start menu in the room's colours (desktop app + Windhawk; nothing elsewhere).
+  useTaskbarLook(config === null ? null : effectiveConfig, clear, clearSettings.glass)
   const wallpaper = resolveWallpaper(effectiveConfig, phase)
   const scrim = phase && !wallpaper.phaseArt ? phaseScrims[phase] : undefined
   // Clear mode measures the stage too: undragged tiles sit where the hotspots are.
