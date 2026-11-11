@@ -773,12 +773,11 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
     covered — a frame can go without a standby to show for it. (The
     capture runs on a thread of its own and is waited for 3 s at most — it
     asks the main thread. `MYROOM_COVERED_LOOK_SECS` makes it look that
-    often and log every look, a diagnostic.) Not a see-through page —
-    clear mode, as the heartbeat hears it (`<html data-backdrop>`):
-    printed off screen it has no desktop behind it, and everything it
-    leaves transparent comes out black, a BLANK that would re-attach it
-    for nothing. Its look waits until it is uncovered (`covered look
-    skipped: its page is see-through`).
+    often and log every look, a diagnostic.) A see-through page (clear
+    mode) is looked at the same way: printed off screen it shows the
+    desktop picture behind it — the owner's log has a hundred healthy
+    covered looks of a clear room reading the picture's colours — so a
+    flat black there is a real lost frame, not the capture.
     (Until 0.1.9 the re-attach
     itself could crash the app — see "One rule for WebView2's callbacks"
     below.)

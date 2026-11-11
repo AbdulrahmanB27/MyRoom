@@ -1378,7 +1378,7 @@ Put CSS filters on the `<svg>`, never on a shape inside it. Capture the
 pointer on the element the user pressed, not on an ancestor that handles
 the move — capture decides where the click lands.
 
-## A hidden room let keys through to the icons; a reload never painted; clear mode read as black (2026-11-10)
+## A hidden room let keys through to the icons; a reload never painted (2026-11-10)
 
 ### Problem
 - With the room holding the keys and its window hidden (waiting for a
@@ -1387,8 +1387,9 @@ the move — capture decides where the click lands.
   icons, Enter opened one, Delete could recycle it.
 - A reload of a page away from the room (simple mode) left its window
   hidden for the whole 15 s reveal timeout.
-- A covered look at a clear-mode layer read BLANK and re-attached it
-  for nothing.
+- (Suspected, then refuted: that a covered look at a clear-mode layer
+  reads BLANK. A fix skipped those looks; it was taken back before
+  release — see below.)
 
 ### Root Cause
 - `route_key` passed every key on when the key layer was unseen; hiding
@@ -1396,19 +1397,24 @@ the move — capture decides where the click lands.
   in front.
 - `#/simple` → `#/room` is a same-document navigation: no new page, so
   the first-paint watcher (stopped long ago) never said `painted`.
-- `PrintWindow` renders a see-through page with nothing behind it: its
-  transparent pixels come out black, exactly what a lost frame looks like.
+- The clear-mode suspicion came from reasoning about `PrintWindow`, not
+  from the log: the owner's desktop.log has ~115 healthy covered looks of
+  their clear room reading the desktop picture's colours, and the only
+  100% black covered looks were real lost frames (the on-screen look
+  agreed, and only a re-attach cured them).
 
 ### Correct Solution
 - An unseen key layer still keeps the room's keys from Explorer, as the
   busy-state path did; a new attach on show and an unlock ask the input
   thread to look at the front, so the room gets the keys back.
 - A reload from off the room navigates to `/?reload=<n>#/room`.
-- The heartbeat reports `seeThrough`; covered looks skip such pages.
+- Covered looks still look at clear-mode layers: skipping them would
+  have left the owner's clear room black until they saw it.
 
 ### Rule
 When a window is hidden on purpose, re-check every path that asked
 "is it on show?" — input that used to go to it must not fall through to
 what is now visible beneath. A navigation that differs only in the
-fragment is not a reload. An off-screen capture of a transparent window
-is evidence about its pixels, not about what anyone sees.
+fragment is not a reload. Before muting a detector, check its own log
+for what a healthy case reads — a plausible theory about a capture API
+is not evidence.

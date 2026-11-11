@@ -880,9 +880,6 @@ struct Heartbeat {
     answered: Instant,
     visible: bool,
     video: bool,
-    /// Whether it is see-through (clear mode: `<html data-backdrop>`): it
-    /// paints nothing behind its tiles and cards — off screen, nothing at all.
-    see_through: bool,
     /// When it was last asked, and how far recovery has gone (0 none, 1
     /// woken, 2 reloaded).
     asked: Option<Instant>,
@@ -905,7 +902,6 @@ impl Heartbeat {
             answered: Instant::now(),
             visible: true,
             video: false,
-            see_through: false,
             asked: None,
             recovery: 0,
             reshows: 0,
@@ -1767,16 +1763,12 @@ fn power_tick(generation: u32, ticks: &mut Ticks) -> Option<Vec<Probe>> {
                     layer.covered_look_owed = false;
                     layer.covered_look_at = None;
                     layer.covered_looked_at = now;
-                    let beat = beats.as_ref().and_then(|beats| beats.get(index));
-                    let video = beat.is_some_and(|beat| beat.video);
-                    if beat.is_some_and(|beat| beat.see_through) {
-                        // Printed off screen, a see-through page has no desktop
-                        // behind it: all it leaves transparent comes out black,
-                        // the very look of a lost frame (BLANK, a re-attach for
-                        // nothing). Its look waits until it is uncovered.
-                        log(&format!("{}: covered look skipped: its page is see-through", layer.window.label()));
-                        continue;
-                    }
+                    // A see-through (clear-mode) page is looked at too: printed
+                    // off screen it shows the desktop picture behind it, never
+                    // flat black (desktop.log: ~115 healthy covered looks of the
+                    // owner's clear room read the picture's colours), so a
+                    // BLANK there is a real lost frame.
+                    let video = beats.as_ref().and_then(|beats| beats.get(index)).is_some_and(|beat| beat.video);
                     due.push(Probe {
                         index,
                         hwnd: layer.hwnd,
@@ -3840,7 +3832,7 @@ fn watch_alive(index: usize, layer: &Layer, beat: &mut Heartbeat, display_on: bo
             if let Ok(mut beats) = HEARTBEATS.lock() {
                 if let Some(beat) = beats.get_mut(index) {
                     beat.answered = Instant::now();
-                    (beat.visible, beat.video, beat.see_through) = heartbeat_answer(&answer);
+                    (beat.visible, beat.video) = heartbeat_answer(&answer);
                     if beat.visible {
                         beat.recovery = 0;
                         beat.reshows = 0;
@@ -3907,9 +3899,7 @@ fn reshow_backoff(tries: u8) -> Duration {
 /// and again after a reload), for the key check — how many, never which.
 const HEARTBEAT_SCRIPT: &str = "(() => { const w = window; if (!w.__myroomKeys) { w.__myroomKeys = { n: 0 }; \
      addEventListener('keydown', () => { w.__myroomKeys.n++ }, true) } \
-     const backdrop = document.documentElement.dataset.backdrop; \
      return { visibility: document.visibilityState, video: !!document.querySelector('video'), \
-     seeThrough: backdrop === 'see-through' || backdrop === 'boot', \
      keys: w.__myroomKeys.n, focused: document.hasFocus() } })()";
 
 /// The heartbeat's key count and whether the page thinks it has focus.
@@ -3966,14 +3956,13 @@ fn emulate_focus(window: &WebviewWindow) {
     protocol(window, "Emulation.setFocusEmulationEnabled", json!({ "enabled": true }));
 }
 
-/// Read the heartbeat's answer: whether the page is visible, whether it
-/// plays a video, and whether it is see-through (clear mode). Anything
-/// unreadable counts as none of them.
-fn heartbeat_answer(answer: &str) -> (bool, bool, bool) {
+/// Read the heartbeat's answer: whether the page is visible, and whether it
+/// plays a video. Anything unreadable counts as neither.
+fn heartbeat_answer(answer: &str) -> (bool, bool) {
     let answer: serde_json::Value = serde_json::from_str(answer).unwrap_or_default();
     let visible = answer.get("visibility").and_then(|value| value.as_str()) == Some("visible");
-    let flag = |name: &str| answer.get(name).and_then(|value| value.as_bool()).unwrap_or(false);
-    (visible, flag("video"), flag("seeThrough"))
+    let video = answer.get("video").and_then(|value| value.as_bool()).unwrap_or(false);
+    (visible, video)
 }
 
 /// Load a layer's room afresh, whatever state its page got into. On the
@@ -5759,7 +5748,7 @@ mod tests {
     fn the_heartbeat_answer_carries_the_key_count() {
         assert_eq!(heartbeat_keys(r#"{"visibility":"visible","video":false,"keys":12,"focused":true}"#), Some((12, true)));
         assert_eq!(heartbeat_keys(r#"{"visibility":"visible","video":false}"#), None);
-        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":true,"keys":1,"focused":false}"#), (true, true, false));
+        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":true,"keys":1,"focused":false}"#), (true, true));
     }
 
     #[test]
@@ -6437,14 +6426,11 @@ mod tests {
 
     #[test]
     fn the_heartbeat_hears_visibility_and_video() {
-        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":false}"#), (true, false, false));
-        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":true}"#), (true, true, false));
-        assert_eq!(heartbeat_answer(r#"{"visibility":"hidden","video":true}"#), (false, true, false));
-        // Clear mode: a covered look at it would read black (see `power_tick`).
-        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":false,"seeThrough":true}"#), (true, false, true));
-        assert_eq!(heartbeat_answer("null"), (false, false, false));
-        assert_eq!(heartbeat_answer(""), (false, false, false));
-        assert!(HEARTBEAT_SCRIPT.contains("seeThrough"));
+        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":false}"#), (true, false));
+        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":true}"#), (true, true));
+        assert_eq!(heartbeat_answer(r#"{"visibility":"hidden","video":true}"#), (false, true));
+        assert_eq!(heartbeat_answer("null"), (false, false));
+        assert_eq!(heartbeat_answer(""), (false, false));
         assert!(HEARTBEAT_SCRIPT.starts_with('('), "an object literal, not a block");
     }
 
