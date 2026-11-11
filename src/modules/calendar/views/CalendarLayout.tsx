@@ -61,10 +61,12 @@ export function CalendarLayout() {
   const today = todayKey()
   const openDay = segment === 'day' && isDateKey(param) ? param : undefined
   const typed = text.trim() ? parseQuickEvent(text, today) : undefined
+  const runOf = (date: string, endDate: string) =>
+    `${formatShortDay(date, today)} – ${formatShortDay(endDate, today)} · ${durationLabel(date, endDate)}`
   const span = typed?.unreadable
     ? `Can't read the days in "${typed.unreadable}"`
     : typed?.endDate
-      ? `${formatShortDay(typed.date, today)} – ${formatShortDay(typed.endDate, today)} · ${durationLabel(typed.date, typed.endDate)}`
+      ? runOf(typed.date, typed.endDate)
       : undefined
 
   async function add() {

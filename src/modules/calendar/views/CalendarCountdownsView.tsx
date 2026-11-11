@@ -130,7 +130,9 @@ export function CalendarCountdownsView() {
                     {countdown.passed ? `Was ${spanLabel(countdown, today)}` : spanLabel(countdown, today)}
                     {rule && ` · ${rule}`}
                   </span>
-                  {progress && <EventProgress occurrence={occurrence} progress={progress} className="mt-1.5 max-w-80" />}
+                  {progress && (
+                    <EventProgress occurrence={occurrence} progress={progress} className="mt-1.5 max-w-80" />
+                  )}
                 </span>
               </Link>
               {countdown.passed ? (

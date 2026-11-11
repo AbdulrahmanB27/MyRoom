@@ -104,10 +104,11 @@ a handful of days kept in view.
   one (today included), a month and day rolls to next year once passed,
   the rest is the title. A run of days makes a long event —
   "Conference Dec 3 to Dec 5", "Ski week Dec 12 - Dec 19", "Holiday Dec
-  20-27", "Trip Dec 20–Jan 3", "Weekend away fri to sun" (to, until,
-  through or a dash): the end is the first such day on or after the
-  start, so it rolls into the next year, and a run still under way is
-  this year's, not next. One that names a day there isn't ("Nov 28 -
+  20-27", "Trip Dec 20–Jan 3", "Trip 3-5 Dec", "Weekend away fri to sun"
+  (to, until, through or a dash; a first day alone takes the last one's
+  month, two bare numbers are no run of days): the end is the first such
+  day on or after the start, so it rolls into the next year, and a run
+  still under way is this year's, not next. One that names a day there isn't ("Nov 28 -
   Nov 31") is refused with the reason — never filed on today. With a day
   open on the month, a line without a date lands on that day. The
   field's placeholder stays short ("Add an event…", whole on a phone);

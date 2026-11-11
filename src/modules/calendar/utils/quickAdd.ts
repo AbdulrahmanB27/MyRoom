@@ -45,16 +45,20 @@ type DateForm = keyof typeof DATES
 /** A pattern's groups made silent, to nest it in a bigger one. */
 const silent = (source: string) => source.replace(/\((?!\?)/g, '(?:')
 const ANY_DATE = `(?:${Object.values(DATES).map(silent).join('|')})`
-/** A day of the month alone, as the end of "Dec 20-27". */
+/** A day written with its month. */
+const MONTH_DATE = `(?:${silent(DATES.monthDay)}|${silent(DATES.dayMonth)})`
+/** A day of the month alone, as the end of "Dec 20-27" or the start of "20-27 Dec". */
 const BARE_DAY = '(?:3[01]|[12]\\d|0?[1-9])(?:st|nd|rd|th)?'
+const UNTIL = '(?:\\s+(?:to|until|till|through|thru)\\s+|\\s*[–—-]\\s*)'
 
 // Every pattern starts at a space and ends before one: the line is padded with spaces on both sides.
 const PATTERNS = {
   time12: /\s(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s?(am|pm)(?=\s)/i,
   time24: /\s(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)(?=\s)/,
-  // "Dec 3 to Dec 5", "Dec 12 - Dec 19", "Dec 20-27", "from fri to sun", "Dec 20–Jan 3".
+  // "Dec 3 to Dec 5", "Dec 12 - Dec 19", "Dec 20-27", "from fri to sun", "Dec 20–Jan 3" — or "20-27 Dec",
+  // the first day alone taking the last one's month ("3-5" alone names no month: no run of days).
   range: new RegExp(
-    `\\s(?:from\\s+)?(${ANY_DATE})(?:\\s+(?:to|until|till|through|thru)\\s+|\\s*[–—-]\\s*)(${ANY_DATE}|${BARE_DAY})(?=[\\s,])`,
+    `\\s(?:from\\s+)?(?:(${ANY_DATE})${UNTIL}(${ANY_DATE}|${BARE_DAY})|(${BARE_DAY})${UNTIL}(${MONTH_DATE}))(?=[\\s,])`,
     'i',
   ),
   iso: new RegExp(`\\s(?:on\\s+)?${DATES.iso}(?=\\s)`),
@@ -138,9 +142,16 @@ function dayOnOrAfter(day: number, first: string): string | undefined {
  * so a trip over New Year still under way is that one, not next year's.
  */
 function readRange(startText: string, endText: string, today: string): { date: string; endDate: string } | undefined {
-  const start = readAny(startText, today)
-  const bare = /^(\d{1,2})(?:st|nd|rd|th)?$/i.exec(endText)?.[1]
+  const dayAlone = (text: string) => /^(\d{1,2})(?:st|nd|rd|th)?$/i.exec(text)?.[1]
+  const bare = dayAlone(endText)
   const end = bare === undefined ? readAny(endText, today) : undefined
+  let start = readAny(startText, today)
+  const bareStart = dayAlone(startText)
+  if (bareStart !== undefined && end && !('weekday' in end)) {
+    // "20-27 Dec": the end's month — the one before when the first day is later ("28-3 Jan").
+    const [month, day] = 'date' in end ? end.date.slice(5).split('-').map(Number) : [end.month, end.day]
+    start = { month: Number(bareStart) <= day ? month : ((month + 10) % 12) + 1, day: Number(bareStart) }
+  }
   if (!start || (!end && bare === undefined)) return undefined
   const endFrom = (first: string) => (end ? onOrAfter(end, first) : dayOnOrAfter(Number(bare), first))
   const span = (date: string, endDate: string | undefined) =>
@@ -188,8 +199,8 @@ export function parseQuickEvent(text: string, today: string, fallback = today): 
 
   // A run of days first: its start alone would read as a one-day event.
   let unreadable: string | undefined
-  const range = take(PATTERNS.range, ([written, startText, endText]) => {
-    const read = readRange(startText, endText, today)
+  const range = take(PATTERNS.range, ([written, start, end, bareStart, monthEnd]) => {
+    const read = readRange(start ?? bareStart, end ?? monthEnd, today)
     if (!read) unreadable = written.trim()
     return read
   })
