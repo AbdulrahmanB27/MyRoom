@@ -19,9 +19,8 @@ with what's next. A click on any of them opens that module.
 
 | Download | What it is |
 | --- | --- |
-| **[MyRoom for Windows](https://github.com/AbdulrahmanB27/MyRoom/releases/latest/download/MyRoom-setup.exe)** | The app. Your room as a live desktop wallpaper, with a tray icon. It also keeps your data, and shares it with the two below. **Most people only need this.** |
+| **[MyRoom for Windows](https://github.com/AbdulrahmanB27/MyRoom/releases/latest/download/MyRoom-setup.exe)** | The app. Your room as a live desktop wallpaper, with a tray icon. It also keeps your data, and shares it with the one below. **Most people only need this.** |
 | [New-tab extension](https://github.com/AbdulrahmanB27/MyRoom/releases/latest/download/MyRoom-extension.zip) | Your room on every new browser tab — Chrome, Edge or Firefox. |
-| [Wallpaper Engine](https://github.com/AbdulrahmanB27/MyRoom/releases/latest/download/MyRoom-wallpaper-engine.zip) | Your room as a Wallpaper Engine wallpaper, if you'd rather use Wallpaper Engine than the app's own. |
 
 While the repository is private, the links work when you're signed in
 to GitHub.
@@ -53,18 +52,6 @@ monitors get the wallpaper, turn the wallpaper off, performance options.
    **Load Temporary Add-on…**, and pick the zip itself. Firefox forgets it
    when it restarts; keeping it for good needs Mozilla to sign it first.
 
-### Wallpaper Engine
-
-1. Unzip **MyRoom-wallpaper-engine.zip**.
-2. In Wallpaper Engine, open the **Wallpaper Editor** and drag
-   `index.html` from the unzipped folder onto **Create Wallpaper**.
-3. In Wallpaper Engine's **Settings → Performance**, let wallpapers
-   receive mouse input, or the room won't respond to clicks.
-4. If MyRoom for Windows is installed too, stop it drawing its own room
-   on the monitors Wallpaper Engine now has: tray icon → **Wallpaper on**
-   → untick those monitors (or untick **Run as wallpaper** for all of
-   them). Two wallpapers on one monitor get in each other's way.
-
 ## Your own wallpaper, or the illustrated room
 
 A new room starts *clear*: your usual desktop picture — Windows
@@ -82,16 +69,15 @@ colourless, letting your picture's colours through. With more than one
 monitor, the pencil on each screen can give that screen its own cards,
 or keep them the same everywhere. It changes whenever Windows changes
 your wallpaper, and switching back brings the room back exactly as it
-was. The extension and
-Wallpaper Engine borrow the picture from MyRoom for Windows, so they show
-it while the app is running (a plain backdrop otherwise).
+was. The extension
+borrows the picture from MyRoom for Windows, so it shows it while the
+app is running (a plain backdrop otherwise).
 
 ## One room everywhere
 
-The Windows app holds your data. While it's running, the extension and
-the Wallpaper Engine wallpaper use that same data automatically — add a
-task in one and it's in all of them. Without the app, each keeps its own
-separate data.
+The Windows app holds your data. While it's running, the extension uses
+that same data automatically — add a task in one and it's in the other.
+Without the app, the extension keeps its own separate data.
 
 You can keep the app for that alone, without its live wallpaper: tray
 icon → untick **Run as wallpaper**.
@@ -152,8 +138,7 @@ another. **/** or **Ctrl+K** searches (on Home, **↑**/**↓** and
 **Enter** open a result), and **1**–**9** open your modules. On the
 desktop wallpaper the room has the keys whenever the desktop is in front —
 after minimizing your windows or Win+D, or a click on the room — until
-another window comes to the front. (Wallpaper Engine gives wallpapers no
-keyboard.)
+another window comes to the front.
 
 Habits, goals, goal steps and tasks drag into your own order by their
 grip (or press ↑/↓ on it); tasks do so when their list is set to *My

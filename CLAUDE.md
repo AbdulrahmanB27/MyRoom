@@ -42,8 +42,8 @@ The planning docs ([docs/MASTER_INDEX.md](docs/MASTER_INDEX.md) is the map; buil
 Settled with the owner — don't relitigate, do build on them:
 
 - **Local-first only for V1.** IndexedDB is the real store; the mock cloud adapter exists only to preserve the adapter seam. No backend, no auth, no sync in V1.
-- **One web app.** Standalone modules ship as routes (e.g. `/ideas`) that serve the standalone shell — one deployment, no per-module builds. The app is an installable PWA (manifest + offline service worker; registered only on http(s) production builds), boot requests persistent storage so the browser won't evict local data, and a third build target ships it as a new-tab browser extension (`npm run build:extension`, see [docs/BROWSER_EXTENSION.md](docs/BROWSER_EXTENSION.md)) — which is why the pre-app boot script is external (`public/boot.js` — theme hint, clear-mode hint so a see-through room never flashes dark, Wallpaper Engine bridge), never inline (extension CSP).
-- **Room mode is a wallpaper.** The room is a full-bleed illustrated image (bundled preset or user-uploaded) with interactive hotspot regions mapped onto it; hotspots open modules as floating overlays on top of the wallpaper. It targets Wallpaper Engine as a web wallpaper (`npm run build:wallpaper`, see [docs/WALLPAPER_ENGINE.md](docs/WALLPAPER_ENGINE.md)) — which is why the app uses hash routing and a relative base: the build must boot from `file://`. Users map their own rooms in the built-in editor; the bundled preset (one Study Loft, three hours) ships with hotspots pre-mapped and day/dusk/night artwork (the room can follow the clock — custom wallpapers get per-phase slots or an ambient tint). No 3D engine, no camera travel. The room may also be *clear*: no artwork, the user's own desktop wallpaper behind the modules as glass tiles, a dock or widget cards (`src/features/room/clear`, docs/NAVIGATION_MODEL.md → "Clear mode").
+- **One web app.** Standalone modules ship as routes (e.g. `/ideas`) that serve the standalone shell — one deployment, no per-module builds. The app is an installable PWA (manifest + offline service worker; registered only on http(s) production builds), boot requests persistent storage so the browser won't evict local data, and a third build target ships it as a new-tab browser extension (`npm run build:extension`, see [docs/BROWSER_EXTENSION.md](docs/BROWSER_EXTENSION.md)) — which is why the pre-app boot script is external (`public/boot.js` — theme hint, clear-mode hint so a see-through room never flashes dark, the desktop-host bridge the desktop app's wallpaper layers push their insets through), never inline (extension CSP).
+- **Room mode is a wallpaper.** The room is a full-bleed illustrated image (bundled preset or user-uploaded) with interactive hotspot regions mapped onto it; hotspots open modules as floating overlays on top of the wallpaper. MyRoom's own desktop app is the wallpaper host: it draws the room behind the desktop icons on each monitor and forwards mouse and keyboard to it (docs/COMPANION.md → "Wallpaper mode"). Wallpaper Engine support was dropped in 0.1.15 — it never gives a web wallpaper the keyboard. Hash routing and the relative base stay all the same: the new-tab extension has no server to fall back to `index.html` for a path, and one `dist/` runs wherever it is served from. Users map their own rooms in the built-in editor; the bundled preset (one Study Loft, three hours) ships with hotspots pre-mapped and day/dusk/night artwork (the room can follow the clock — custom wallpapers get per-phase slots or an ambient tint). No 3D engine, no camera travel. The room may also be *clear*: no artwork, the user's own desktop wallpaper behind the modules as glass tiles, a dock or widget cards (`src/features/room/clear`, docs/NAVIGATION_MODEL.md → "Clear mode").
 - **Build order:** Foundation → Ideas (the reference module that proves every pattern) → Habits → Tasks → Goals → Quotes. Don't deep-build later modules before Ideas validates the pattern.
 - **Testing scope:** automated unit tests for the platform core — registry, runtime modes, storage interface, adapters, manifest validation. Module UI is verified by running the app and observing behavior, not by test suites.
 
@@ -67,13 +67,12 @@ Building, releasing and the companion script are explained in [docs/DEVELOPING.m
 ```powershell
 npm run dev      # Vite dev server (http://localhost:5173)
 npm run build    # typecheck (tsc -b) + production build
-npm run build:wallpaper  # single-file build + project.json for Wallpaper Engine
 npm test         # Vitest core suite: registry, runtime, storage conformance, settings
 npm run lint     # eslint
 npm run preview  # serve the production build
 npm run companion       # local data server (node companion/server.mjs, port 13180)
 npm run desktop:build   # Tauri tray app + NSIS installer wrapping the companion
-git tag vX.Y.Z && git push origin vX.Y.Z  # CI builds all three downloads and publishes a release
+git tag vX.Y.Z && git push origin vX.Y.Z  # CI builds both downloads and publishes a release
 npm run build:mcp       # MCP server for AI agents (docs/AGENT_ACCESS.md)
 ```
 

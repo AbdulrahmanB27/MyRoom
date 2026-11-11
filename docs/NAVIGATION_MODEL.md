@@ -77,6 +77,47 @@ No camera travel is required for basic navigation.
 ### Rule 5
 Global controls like search and settings remain clearly accessible.
 
+### Setting up the room
+A room no one has set up opens clear, on the glass dock (below). The
+**Study Loft** preset — one room drawn at three hours (day, dusk,
+night), its hotspots already mapped — is the room editor's first
+dropdown away: *Illustrated room*.
+
+- The **pencil** (top-right, among the room's controls) opens the
+  editor: pick a preset, or **Upload** your own wallpaper image, then
+  drag directly on the image to draw hotspot regions. Click one to
+  choose what it opens (a module or the widget dashboard); drag to move,
+  corner handle to resize. A hotspot can follow its object's own
+  outline: point at an edge of the selected one and click the **+** that
+  shows to add a point (or drag it), drag the points, and remove one
+  with Delete or a double-click; *Free shape* and *Rectangle* in its
+  chips switch between the two (the keys are under "Room editor",
+  below). **Save room** persists everything.
+- **Set time of day** (the editor's toolbar): *Follows the clock* — the
+  default: day, dusk and night art in turn, by the hour — or one hour
+  kept whatever the time: *Day*, *Dusk* or *Night*. While it follows the
+  clock, *Preview* shows any hour in the editor and changes nothing.
+- **Your own wallpaper at each hour**: with your own picture or video
+  up, the toolbar's *Times of day* row has a slot for day, dusk and
+  night, each with a thumbnail, **Upload** (or **Replace**) and a remove
+  button; a slot can hold a picture or a video. An empty slot shows the
+  main picture (tinted at dusk and night). Several files chosen at once
+  with **Upload** are sorted by their names (day, morning, noon · dusk,
+  sunset, evening · night; names that say none fill the empty hours in
+  their names' order — "room 1", "room 2", "room 3"): the day one
+  becomes the main picture, and the set replaces the slots. One file on
+  its own (uploaded, pasted or picked as *Custom*) is a new room: it
+  replaces the main picture and empties the slots. Each file is read as
+  the room will show it — one the browser can't show (a HEIC phone
+  photo) is refused, and an hour's version of another shape than the
+  main picture is kept but said to be stretched (hotspots may miss their
+  objects at that hour). A room's pictures and videos together can weigh
+  about 100 MB: they live in its settings record (as data URLs), so they
+  survive restarts without touching your files.
+- The **eye** toggles the always-on outlines — one quiet line round each
+  object, its module's colour only while it is pointed at; without them,
+  hotspots only reveal themselves on hover.
+
 ### Clear mode
 A new install starts clear, on the dock (`firstRoomConfig` in
 src/features/room/presets.ts). An existing one keeps its room on upgrade:
@@ -84,8 +125,7 @@ a room saved before keeps whatever it had, and one never saved stays the
 illustrated room (the `keepIllustratedRoom` boot migration in
 src/core/storage/migrations.ts, which the room's first read waits for).
 The room can step aside for the desktop's own wallpaper: Settings →
-Room → Background → **Clear** (or the room editor's first dropdown; a
-Wallpaper Engine property for that wallpaper alone). No artwork,
+Room → Background → **Clear** (or the room editor's first dropdown). No artwork,
 hotspots, day phases or weather — the user's picture (Windows
 Spotlight, a slideshow, a photo) shows behind the modules, which float
 on glass in one of three layouts:
@@ -129,7 +169,7 @@ on glass in one of three layouts:
   and which cards show here (chips, one per card). A screen with nothing
   of its own yet starts as a copy of the shared cards; switching back to
   the same cards keeps each screen's own for next time. A browser tab,
-  Wallpaper Engine and the app's window don't know their monitor: they
+  the new tab and the app's window don't know their monitor: they
   have only the shared cards, and the row isn't there. Tiles and the
   dock are the same on every screen.
 
@@ -387,9 +427,9 @@ its menu — spelling suggestions for a misspelt word, *Add to
 dictionary*, undo, cut, copy, paste — drawn in the page; arrows, Enter
 and Escape work in it; a right-click anywhere else opens the desktop's
 own menu. With the desktop icons shown, a click on an icon or where the
-room has nothing is the desktop's (the keyboard goes to Explorer). Wallpaper Engine blocks keyboard input to an imported
-wallpaper (docs/WALLPAPER_ENGINE.md): there the room is mouse-only, and
-the sheet opens from Settings.
+room has nothing is the desktop's (the keyboard goes to Explorer). The
+shortcut sheet also opens by mouse: Settings → *Keyboard shortcuts* →
+**Show**.
 
 ## Mobile Rule
 

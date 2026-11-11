@@ -7,8 +7,8 @@ product.
 ## Prerequisites
 
 - [Git](https://git-scm.com) and [Node.js](https://nodejs.org) 22 or
-  newer — enough for the web app, the extension, the Wallpaper Engine
-  build and the companion script.
+  newer — enough for the web app, the extension and the companion
+  script.
 - Only to build the **desktop app**: Rust via [rustup](https://rustup.rs)
   and Visual Studio Build Tools with the *Desktop development with C++*
   workload. Without Rust, `npm run desktop:build` stops with
@@ -30,7 +30,6 @@ npm test
 | `npm run build` | The web app, typechecked and built into `dist/`. |
 | `npm run desktop:build` | The Windows installer, into `desktop/src-tauri/target/release/bundle/nsis/`. |
 | `npm run build:extension` | The new-tab extension: `dist-extension/` (load unpacked) and `dist-extension.zip`. See [BROWSER_EXTENSION.md](BROWSER_EXTENSION.md). |
-| `npm run build:wallpaper` | The Wallpaper Engine project in `dist/`. See [WALLPAPER_ENGINE.md](WALLPAPER_ENGINE.md). |
 | `npm run companion` / `companion:install` | The **companion script** (below). |
 | `npm run build:mcp` | The MCP server that lets AI agents use your data. See [AGENT_ACCESS.md](AGENT_ACCESS.md). |
 | `npm test` / `npm run lint` | Platform-core tests / ESLint. |
@@ -39,8 +38,8 @@ npm test
 
 MyRoom keeps its data in one file, `%APPDATA%\MyRoom\data.json`.
 Something has to own that file and hand it to whichever MyRoom screen
-asks for it — the wallpaper, a browser tab, the new-tab extension,
-Wallpaper Engine, a phone. That something is the **companion**: a tiny
+asks for it — the wallpaper, a browser tab, the new-tab extension, a
+phone. That something is the **companion**: a tiny
 web server on `http://localhost:13180`.
 
 The **desktop app has the companion built in** (in Rust,
@@ -48,8 +47,8 @@ The **desktop app has the companion built in** (in Rust,
 (`companion/server.mjs`) is the same server in plain Node.js, with the
 same routes and the same data file. It exists so the data layer can be
 developed and tested without compiling the desktop app, and for a PC
-where someone wants MyRoom in a browser, extension or Wallpaper Engine
-but not the desktop app. `npm run companion:install` makes it start at
+where someone wants MyRoom in a browser or the extension but not the
+desktop app. `npm run companion:install` makes it start at
 login; `companion:uninstall` undoes that. The two are interchangeable —
 never run both at login.
 
@@ -74,7 +73,7 @@ the companion. Details in [COMPANION.md](COMPANION.md).
    git push origin v0.2.0
    ```
 
-`.github/workflows/release.yml` then builds all three downloads on
+`.github/workflows/release.yml` then builds both downloads on
 GitHub's Windows machines (about fifteen minutes; the **Actions** tab
 shows progress) and publishes them as a release under fixed names, so
 the README's `releases/latest/download/…` links always get the newest.

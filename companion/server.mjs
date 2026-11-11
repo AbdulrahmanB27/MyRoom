@@ -37,7 +37,7 @@ const COLLECTION_NAME = /^[\w.-]+$/
 // were given it can read or write the dataset. It is a pairing code, not an
 // account: the PC that holds the data shows it in Settings, every other
 // device types it once. Callers on this PC (loopback) never need it — the
-// Wallpaper Engine wallpaper cannot type, and same PC means same person.
+// same PC means same person.
 const PASSWORD_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789' // no 0/o/1/l/i lookalikes
 export const PASSWORD_MIN_LENGTH = 8
 export const PASSWORD_MAX_LENGTH = 64
@@ -596,7 +596,7 @@ export function isAllowedOrigin(origin, hostHeader) {
 
 // ---- the desktop picture ---------------------------------------------------
 // Clear mode shows the modules over the desktop's own wallpaper. Pages
-// that cannot see through to the desktop (the new tab, Wallpaper Engine, a
+// that cannot see through to the desktop (the new tab, a
 // browser tab, the desktop app when see-through fails) borrow it from here.
 // Windows keeps a copy of whatever the desktop shows — Spotlight, a
 // slideshow, a picture — in TranscodedWallpaper and rewrites it on every
