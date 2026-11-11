@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import type { ModuleManifest } from '@/core/types'
 import { ErrorBoundary, Panel } from '@/design/components'
 import { cn } from '@/design/cn'
+import type { OpenModule } from './openModule'
 
 export interface KeyNumber {
   module: ModuleManifest
@@ -17,10 +18,12 @@ export interface KeyNumber {
  * tile's width rather than stretching across the page; a tile opens its
  * module. Nothing to show, nothing drawn.
  */
-export function KeyNumbers({ numbers, pathPrefix, refreshKey }: {
+export function KeyNumbers({ numbers, pathPrefix, onOpen, refreshKey }: {
   numbers: KeyNumber[]
-  /** '/simple' (or '/room'): where a tile's module opens. */
+  /** '/simple' or '/room': where a tile's module opens. */
   pathPrefix: string
+  /** Opens it the shell's own way instead (the room's overlays); the tile still links there. */
+  onOpen?: OpenModule
   /** Lets a tile that failed on half-written data try again at the next refresh. */
   refreshKey: string
 }) {
@@ -41,6 +44,13 @@ export function KeyNumbers({ numbers, pathPrefix, refreshKey }: {
               <ErrorBoundary label={module.name} resetKey={refreshKey}>
                 <Link
                   to={`${pathPrefix}/${module.basePath}`}
+                  onClick={
+                    onOpen &&
+                    ((event) => {
+                      event.preventDefault()
+                      onOpen(module, event)
+                    })
+                  }
                   className={cn(
                     'block h-full rounded-control px-3 py-2.5 transition-colors duration-150 hover:bg-surface-2',
                     'pointer-coarse:min-h-11',
