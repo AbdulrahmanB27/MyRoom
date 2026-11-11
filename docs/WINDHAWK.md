@@ -179,8 +179,9 @@ go as source under the GPL.
 - **Secondary-monitor taskbars on Windows 11 build 26300.9711** (this PC's):
   the upstream Taskbar Styler has an open bug where it doesn't style the
   taskbar on a second monitor on this build (windhawk-mods issue #6369,
-  reported with DisplayFusion), and this fork shares its engine. Build 26300.9974 broke several taskbar mods and
-  slowed the styler's start (issue #7264).
+  reported with DisplayFusion), and this fork shares its engine. Build
+  26300.9974 broke several taskbar mods and slowed the styler's start (issue
+  #7264).
 - **Start can keep its styles** after the mod is disabled, until
   `StartMenuExperienceHost.exe` restarts.
 - **Antivirus.** Windhawk injects into Explorer and the Start menu host; some
