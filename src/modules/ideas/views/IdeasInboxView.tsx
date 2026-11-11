@@ -1,8 +1,7 @@
 import { Archive } from 'lucide-react'
 import { useEffect } from 'react'
-import { Button, IconButton } from '@/design/components'
+import { Button, IconButton, GroupToggle } from '@/design/components'
 import { showToast } from '@/design/toasts'
-import { GroupToggle } from '../components/GroupToggle'
 import { IdeaList } from '../components/IdeaList'
 import { ideasChanged, useFolderGrouping, useIdeasList } from '../hooks/useIdeas'
 import { toastTitle } from '../utils/toastTitle'
@@ -26,7 +25,7 @@ export function IdeasInboxView() {
       {(ideas?.length ?? 0) > 0 && (
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm text-ink-soft">{ideas!.length} to sort</p>
-          <GroupToggle value={grouped} onChange={setGrouped} />
+          <GroupToggle accent="var(--color-ideas)" value={grouped} onChange={setGrouped} />
         </div>
       )}
       <IdeaList

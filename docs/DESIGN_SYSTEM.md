@@ -343,7 +343,18 @@ margin, placement).
   overflow, so a menu in a row isn't clipped. `storageKey`
   ('tasks.folder.work') remembers open or folded on this device through
   `usePersistentToggle`; `open` + `onOpenChange` control it instead (a
-  search that opens every folder).
+  search that opens every folder). Its body is one column no wider than
+  the group, so a long row truncates rather than pushing past it.
+- **Folder controls** — one set for every module with folders, each
+  bringing only its words, accent and service: `FolderMenu` (No folder,
+  the folders, "New folder…" that turns into a name field in place, more
+  actions under a line; `onPick(id, name)` — the name too, since a folder
+  just made isn't in the caller's list yet), `FolderPicker` (that menu
+  behind a field-shaped button; `onCreate` makes the folder),
+  `FolderEditor` (name and colour in place, from the module's `colors`),
+  `GroupToggle` (show a list in its folders or as one, lit in `accent`),
+  `FolderMark` and `folderColor` (a folder's dot), and `menuItem` /
+  `focusAnchor` for any menu's rows.
 - **`TitleField`** — the title of a detail page: the display face, no
   box until hovered or focused, growing with its text so a long thought
   shows whole. `size`: `lg` (an item: an idea, a task) or `xl` (a

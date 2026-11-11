@@ -1,10 +1,8 @@
 import { Folder, Lightbulb } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
-import { EmptyState, FolderGroup, LoadingState } from '@/design/components'
+import { EmptyState, FolderGroup, LoadingState, type FolderChoice, folderColor } from '@/design/components'
 import { useFolders } from '../hooks/useIdeas'
 import { IdeaCard } from './IdeaCard'
-import type { FolderChoice } from './FolderMenu'
-import { folderColor } from './menu'
 import type { Idea } from '../schema'
 
 export interface IdeaListProps {

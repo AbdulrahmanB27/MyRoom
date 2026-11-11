@@ -1,7 +1,9 @@
 import { Check, Folder, FolderPlus } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
-import { Button, Input, Popover } from '@/design/components'
-import { cn } from '@/design/cn'
+import { cn } from '../cn'
+import { Button } from './Button'
+import { Input } from './Input'
+import { Popover } from './Popover'
 import { focusAnchor, folderColor, menuItem } from './menu'
 
 /** A folder as a menu or a header shows it. */
@@ -38,8 +40,8 @@ export interface FolderMenuProps {
   folders: FolderChoice[]
   /** The folder it's in now; '' for none. */
   current: string
-  /** A folder chosen ('' for none). The menu has closed already. */
-  onPick: (id: string) => void
+  /** A folder chosen ('' for none), with its name ('' for none). The menu has closed already. */
+  onPick: (id: string, name: string) => void
   /** A folder made from the menu: create it and return its id, which is then picked. */
   onCreate: (name: string) => Promise<string>
   align?: 'start' | 'end'
@@ -54,8 +56,8 @@ export interface FolderMenuProps {
  * folder…", which turns into a name field in place — drawn in a Popover,
  * so it works on the wallpaper. Focus moves in on open (onto the folder it
  * is in), ↑/↓ walk it, Home/End jump, Enter or a click chooses, Escape
- * closes it with focus back on its button. A row's menu and the folder
- * picker of the detail page and quick add are both this.
+ * closes it with focus back on its button. A row's "⋯" and FolderPicker
+ * are both this, in every module with folders; each brings its own words.
  */
 export function FolderMenu({
   open,
@@ -93,9 +95,9 @@ export function FolderMenu({
     focusAnchor(anchorRef.current)
   }
 
-  function pick(id: string) {
+  function pick(choice: FolderChoice) {
     close()
-    if (id !== current) onPick(id)
+    if (choice.id !== current) onPick(choice.id, choice.id ? choice.name : '')
   }
 
   async function create() {
@@ -105,7 +107,8 @@ export function FolderMenu({
     try {
       const id = await onCreate(clean)
       close()
-      onPick(id)
+      // By the name typed: the folder is new, so the list this menu was drawn from doesn't hold it yet.
+      onPick(id, clean)
     } finally {
       setBusy(false)
     }
@@ -171,7 +174,7 @@ export function FolderMenu({
               role="menuitemradio"
               aria-checked={chosen}
               data-menu-item=""
-              onClick={() => pick(choice.id)}
+              onClick={() => pick(choice)}
               className={cn(menuItem, 'text-ink')}
             >
               <FolderMark color={choice.color} none={!choice.id} />

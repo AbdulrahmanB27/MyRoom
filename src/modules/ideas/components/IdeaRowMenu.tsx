@@ -1,12 +1,11 @@
 import { Ellipsis, Trash2 } from 'lucide-react'
 import { useRef } from 'react'
-import { IconButton } from '@/design/components'
+import { IconButton, FolderMenu, type FolderChoice, focusAnchor, menuItem } from '@/design/components'
 import { cn } from '@/design/cn'
 import { showToast } from '@/design/toasts'
-import { ideasChanged, useIdeasService } from '../hooks/useIdeas'
+import { ideasChanged, useIdeasService, useNewFolder } from '../hooks/useIdeas'
 import { toastTitle } from '../utils/toastTitle'
-import { FolderMenu, type FolderChoice } from './FolderMenu'
-import { confirmDeleteIdea, focusAnchor, menuItem } from './menu'
+import { confirmDeleteIdea } from './menu'
 import type { Idea } from '../schema'
 
 /**
@@ -21,13 +20,14 @@ export function IdeaRowMenu({ idea, folders, open, onOpenChange, onChanged }: {
   onChanged: () => void
 }) {
   const service = useIdeasService()
+  const newFolder = useNewFolder()
   const anchorRef = useRef<HTMLSpanElement>(null)
 
-  async function move(folderId: string) {
+  // `name` from the menu: a folder just made there isn't in `folders` yet.
+  async function move(folderId: string, name: string) {
     const was = idea.collectionId ?? ''
     await service.updateIdea(idea.id, { collectionId: folderId || undefined })
     onChanged()
-    const name = folders.find((folder) => folder.id === folderId)?.name
     showToast({
       message: name ? `Moved ${toastTitle(idea.title)} to ${name}` : `Took ${toastTitle(idea.title)} out of its folder`,
       action: {
@@ -70,12 +70,8 @@ export function IdeaRowMenu({ idea, folders, open, onOpenChange, onChanged }: {
         heading="Move to folder"
         folders={folders}
         current={idea.collectionId && folders.some((folder) => folder.id === idea.collectionId) ? idea.collectionId : ''}
-        onPick={(id) => void move(id)}
-        onCreate={async (name) => {
-          const folder = await service.createCollection(name)
-          ideasChanged()
-          return folder.id
-        }}
+        onPick={(id, name) => void move(id, name)}
+        onCreate={newFolder}
       >
         <button
           type="button"

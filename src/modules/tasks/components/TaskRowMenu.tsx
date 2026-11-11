@@ -1,12 +1,11 @@
 import { Ellipsis, Trash2 } from 'lucide-react'
 import { useRef } from 'react'
-import { IconButton } from '@/design/components'
+import { IconButton, FolderMenu, type FolderChoice, focusAnchor, menuItem } from '@/design/components'
 import { cn } from '@/design/cn'
 import { showToast } from '@/design/toasts'
-import { touchTasks, useTasksService } from '../hooks/useTasks'
+import { touchTasks, useNewFolder, useTasksService } from '../hooks/useTasks'
 import { quoted } from '../utils/quoted'
-import { FolderMenu, type FolderChoice } from './FolderMenu'
-import { confirmDeleteTask, focusAnchor, menuItem } from './menu'
+import { confirmDeleteTask } from './menu'
 import type { Task } from '../schema'
 
 /**
@@ -21,13 +20,14 @@ export function TaskRowMenu({ task, folders, open, onOpenChange, onChanged }: {
   onChanged: () => void
 }) {
   const service = useTasksService()
+  const newFolder = useNewFolder()
   const anchorRef = useRef<HTMLSpanElement>(null)
 
-  async function move(folderId: string) {
+  // `name` from the menu: a folder just made there isn't in `folders` yet.
+  async function move(folderId: string, name: string) {
     const was = task.projectId ?? ''
     await service.updateTask(task.id, { projectId: folderId || undefined })
     onChanged()
-    const name = folders.find((folder) => folder.id === folderId)?.name
     showToast({
       message: name ? `Moved ${quoted(task.title)} to ${name}` : `Took ${quoted(task.title)} out of its folder`,
       action: { label: 'Undo', run: () => service.updateTask(task.id, { projectId: was || undefined }).then(touchTasks) },
@@ -64,12 +64,8 @@ export function TaskRowMenu({ task, folders, open, onOpenChange, onChanged }: {
         heading="Move to folder"
         folders={folders}
         current={task.projectId && folders.some((folder) => folder.id === task.projectId) ? task.projectId : ''}
-        onPick={(id) => void move(id)}
-        onCreate={async (name) => {
-          const folder = await service.createProject(name)
-          touchTasks()
-          return folder.id
-        }}
+        onPick={(id, name) => void move(id, name)}
+        onCreate={newFolder}
       >
         <button
           type="button"

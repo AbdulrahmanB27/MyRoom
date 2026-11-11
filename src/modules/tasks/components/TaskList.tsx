@@ -1,11 +1,9 @@
 import { Folder, ListTodo } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
-import { EmptyState, FolderGroup, LoadingState, ReorderGrip } from '@/design/components'
+import { EmptyState, FolderGroup, LoadingState, ReorderGrip, type FolderChoice, folderColor } from '@/design/components'
 import { useDragReorder } from '@/design/useDragReorder'
 import { useFolders, useTasksService } from '../hooks/useTasks'
 import { TaskCard } from './TaskCard'
-import type { FolderChoice } from './FolderMenu'
-import { folderColor } from './menu'
 import type { Task } from '../schema'
 
 export interface TaskListProps {

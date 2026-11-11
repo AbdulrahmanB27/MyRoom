@@ -1,8 +1,7 @@
 import { useRef, useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
-import { SearchInput } from '@/design/components'
+import { SearchInput, GroupToggle } from '@/design/components'
 import { comboAria, useShortcut } from '@/design/keyboard'
-import { GroupToggle } from '../components/GroupToggle'
 import { TaskFilters, type TaskFilterValue } from '../components/TaskFilters'
 import { TaskList } from '../components/TaskList'
 import { useFolderGrouping, useFolders, useTasksList, useTasksService } from '../hooks/useTasks'
@@ -48,7 +47,7 @@ export function TasksAllView() {
           onChange={(event) => setSearch(event.target.value)}
           className="min-w-0 flex-1"
         />
-        {grouped !== undefined && <GroupToggle value={grouped} onChange={setGrouped} />}
+        {grouped !== undefined && <GroupToggle accent="var(--color-tasks)" value={grouped} onChange={setGrouped} />}
       </div>
       <TaskFilters projects={projects} tags={tags} value={filters} onChange={setFilters} />
       {grouped !== undefined && (

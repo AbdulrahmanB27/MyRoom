@@ -1,8 +1,7 @@
 import { useRef, useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
-import { Button, SearchInput } from '@/design/components'
+import { Button, SearchInput, GroupToggle } from '@/design/components'
 import { comboAria, useShortcut } from '@/design/keyboard'
-import { GroupToggle } from '../components/GroupToggle'
 import { IdeaFilters, IdeaSortSelect, type IdeaFilterValue } from '../components/IdeaFilters'
 import { IdeaList } from '../components/IdeaList'
 import { useFolderGrouping, useIdeasList, useIdeasService } from '../hooks/useIdeas'
@@ -61,7 +60,7 @@ export function IdeasAllView() {
               className="min-w-0 flex-1"
             />
             <IdeaSortSelect value={filters} onChange={setFilters} />
-            {grouped !== undefined && <GroupToggle value={grouped} onChange={setGrouped} />}
+            {grouped !== undefined && <GroupToggle accent="var(--color-ideas)" value={grouped} onChange={setGrouped} />}
           </div>
           <IdeaFilters categories={categories} tags={tags} value={filters} onChange={setFilters} />
         </>

@@ -1,8 +1,7 @@
 import { Clock } from 'lucide-react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { formatDayLabel, todayKey } from '@/core/utils/dates'
-import { ProgressBar, SectionHeader } from '@/design/components'
-import { GroupToggle } from '../components/GroupToggle'
+import { ProgressBar, SectionHeader, GroupToggle } from '@/design/components'
 import { ListOrderSwitch } from '../components/ListOrderSwitch'
 import { MoveButton } from '../components/MoveButton'
 import { TaskList } from '../components/TaskList'
@@ -59,7 +58,7 @@ function TodayList({ order, onOrder, grouped, onGrouped }: {
           description={summary}
           actions={
             <>
-              <GroupToggle value={grouped} onChange={onGrouped} />
+              <GroupToggle accent="var(--color-tasks)" value={grouped} onChange={onGrouped} />
               <ListOrderSwitch value={order} onChange={onOrder} natural="Overdue first" list="Today" />
             </>
           }

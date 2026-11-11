@@ -1,5 +1,5 @@
+import { GroupToggle } from '@/design/components'
 import { Sun } from 'lucide-react'
-import { GroupToggle } from '../components/GroupToggle'
 import { ListOrderSwitch } from '../components/ListOrderSwitch'
 import { MoveButton } from '../components/MoveButton'
 import { TaskList } from '../components/TaskList'
@@ -33,7 +33,7 @@ function LaterList({ order, onOrder, grouped, onGrouped }: {
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-ink-soft">{tasks?.length ? `${tasks.length} waiting` : ''}</p>
         <div className="flex shrink-0 items-center gap-2">
-          <GroupToggle value={grouped} onChange={onGrouped} />
+          <GroupToggle accent="var(--color-tasks)" value={grouped} onChange={onGrouped} />
           <ListOrderSwitch value={order} onChange={onOrder} natural="Soonest first" list="Later" />
         </div>
       </div>

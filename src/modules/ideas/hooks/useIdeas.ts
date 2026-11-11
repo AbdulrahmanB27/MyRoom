@@ -32,6 +32,19 @@ export function ideasChanged() {
   for (const listener of listeners) listener()
 }
 
+/** "New folder…" in a folder menu: makes the folder, tells the lists, hands back its id to pick. */
+export function useNewFolder(): (name: string) => Promise<string> {
+  const service = useIdeasService()
+  return useCallback(
+    async (name: string) => {
+      const folder = await service.createCollection(name)
+      ideasChanged()
+      return folder.id
+    },
+    [service],
+  )
+}
+
 /** Changes with every ideasChanged(): a dependency for reads outside useIdeasList. */
 export function useIdeasRevision(): number {
   return useSyncExternalStore(subscribe, () => changes)
