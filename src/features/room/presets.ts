@@ -175,9 +175,14 @@ export interface ArtAssignment {
   unused: number[]
 }
 
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
 /**
  * Assign pictures to the hours by their names; the ones whose names say
- * no hour fill the hours still empty, in the day's order.
+ * no hour fill the hours still empty, in the day's order — taken in their
+ * names' order ("room 2" before "room 10"), not the order they arrived
+ * in: Windows' file dialog hands a selection back starting with the file
+ * last clicked.
  */
 export function assignArt(names: string[]): ArtAssignment {
   const byPhase: Partial<Record<DayPhase, number>> = {}
@@ -189,6 +194,7 @@ export function assignArt(names: string[]): ArtAssignment {
     else if (byPhase[phase] === undefined) byPhase[phase] = index
     else unused.push(index)
   })
+  unnamed.sort((a, b) => byName.compare(names[a], names[b]) || a - b)
   for (const phase of DAY_PHASES) {
     if (byPhase[phase] === undefined && unnamed.length > 0) byPhase[phase] = unnamed.shift()
   }
@@ -197,6 +203,25 @@ export function assignArt(names: string[]): ArtAssignment {
   const phases = { ...byPhase }
   if (phases.day === main) delete phases.day
   return { main, phases, unused: unused.sort((a, b) => a - b) }
+}
+
+/**
+ * The most a custom room's pictures and videos may weigh together — the
+ * main one and every hour's version. They live in the room's settings
+ * record as data URLs, which every settings read carries and every save
+ * of the companion's store writes out whole.
+ */
+export const MAX_ROOM_ART_BYTES = 100 * 1024 * 1024
+
+/** About what a custom room's art weighs as files (a data URL is base64: 4 characters for 3 bytes). */
+export function roomArtBytes(config: Pick<RoomConfig, 'customWallpaper' | 'customByPhase'>): number {
+  const urls = [config.customWallpaper, ...DAY_PHASES.map((phase) => config.customByPhase?.[phase])]
+  return urls.reduce((sum, url) => sum + (url ? Math.ceil(((url.length - url.indexOf(',') - 1) * 3) / 4) : 0), 0)
+}
+
+/** Whether an hour's version has its main picture's shape (width over height, within 2%): stretched otherwise. */
+export function sameShape(aspect: number, mainAspect: number): boolean {
+  return Math.abs(aspect / mainAspect - 1) <= 0.02
 }
 
 /**

@@ -5,7 +5,7 @@ import { useWeOverrides } from '@/core/we/weOverrides'
 import { Button, Select, UnsavedNotice } from '@/design/components'
 import { cn } from '@/design/cn'
 import { showNotice } from '@/design/dialogs'
-import { comboAria, comboText, useUnsavedEscape } from '@/design/keyboard'
+import { comboAria, useUnsavedEscape } from '@/design/keyboard'
 import {
   cardsPatch,
   readClearSettings,
@@ -22,9 +22,12 @@ import {
   assignArt,
   DAY_PHASES,
   getPreset,
+  MAX_ROOM_ART_BYTES,
   phaseScrims,
   resolveWallpaper,
+  roomArtBytes,
   roomPhase,
+  sameShape,
   wallpaperPresets,
 } from './presets'
 import { DASHBOARD_TARGET, type ClearScreens, type RoomBackground, type RoomConfig } from './roomConfig'
@@ -61,6 +64,25 @@ function measureAspect(dataUrl: string): Promise<number> {
       image.src = dataUrl
     }
   })
+}
+
+/** A file read as the room will show it: refused (rejects) when the browser can't decode it. */
+async function readArt(file: File): Promise<{ dataUrl: string; aspect: number }> {
+  const dataUrl = await readDataUrl(file)
+  return { dataUrl, aspect: await measureAspect(dataUrl) }
+}
+
+/** "dusk", "dusk and night". */
+function listPhases(phases: DayPhase[]): string {
+  return phases.length > 1 ? `${phases.slice(0, -1).join(', ')} and ${phases[phases.length - 1]}` : phases[0]
+}
+
+/** Versions kept although their shape is not the main picture's. */
+function misshapen(phases: DayPhase[]): Promise<void> {
+  return showNotice(
+    `The ${listPhases(phases)} picture is a different shape`,
+    'It is stretched to the main picture’s shape, so hotspots may not sit on their objects at that time of day. Use the same framing as the main picture, or remove it under Times of day.',
+  )
 }
 
 // The toolbar's quiet controls: cream ink, a smoke well on hover. A toggle
@@ -215,10 +237,14 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
 
   /**
    * Pictures or videos in. An hour's slot takes the first file: the same
-   * room at another hour, so its geometry is the main picture's. The main
-   * picture alone keeps the hours' versions; several files chosen at once
-   * are one room at its hours — assigned by their names (assignArt), the
-   * day one the main picture — and replace them.
+   * room at another hour, so its geometry is the main picture's — one of
+   * another shape is kept but said to be stretched. A new main picture is
+   * a new room: the old room's hours go with it (each slot has its own
+   * Replace). Several files chosen at once are one room at its hours —
+   * assigned by their names (assignArt), the day one the main picture.
+   * Every file is read as the room will show it, so one the browser can't
+   * show is refused here rather than leaving the room blank at its hour,
+   * and all of the room's art together stays under MAX_ROOM_ART_BYTES.
    */
   async function upload(files: File[], target: 'base' | DayPhase) {
     const usable = files.filter((file) => !(file.type.startsWith('video/') && file.size > MAX_VIDEO_BYTES))
@@ -229,29 +255,65 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
       )
     }
     if (usable.length === 0) return
+    const tooBig = () =>
+      showNotice(
+        'That is too much for one room',
+        `A room's pictures and videos can weigh about ${MAX_ROOM_ART_BYTES / (1024 * 1024)} MB together — try smaller pictures or a shorter, more compressed video.`,
+      )
     try {
       if (target !== 'base') {
-        const dataUrl = await readDataUrl(usable[0])
-        setDraft((prev) => ({ ...prev, customByPhase: { ...prev.customByPhase, [target]: dataUrl } }))
+        const others = roomArtBytes({ ...draft, customByPhase: { ...draft.customByPhase, [target]: undefined } })
+        if (others + usable[0].size > MAX_ROOM_ART_BYTES) {
+          void tooBig()
+          return
+        }
+        const version = await readArt(usable[0])
+        setDraft((prev) => ({ ...prev, customByPhase: { ...prev.customByPhase, [target]: version.dataUrl } }))
+        if (draft.customAspect && !sameShape(version.aspect, draft.customAspect)) void misshapen([target])
         return
       }
       const art = usable.length === 1 ? undefined : assignArt(usable.map((file) => file.name))
-      const main = await readDataUrl(usable[art?.main ?? 0])
-      const aspect = await measureAspect(main)
+      // A version that is the main picture again (no day one) is stored again.
+      const used = art ? [art.main, ...Object.values(art.phases)] : [0]
+      if (used.reduce((sum, index) => sum + usable[index].size, 0) > MAX_ROOM_ART_BYTES) {
+        void tooBig()
+        return
+      }
+      const main = await readArt(usable[art?.main ?? 0])
       const phases: NonNullable<RoomConfig['customByPhase']> = {}
+      const unreadable: DayPhase[] = []
+      const stretched: DayPhase[] = []
       for (const phase of DAY_PHASES) {
         const index = art?.phases[phase]
-        if (index !== undefined) phases[phase] = index === art?.main ? main : await readDataUrl(usable[index])
+        if (index === undefined) continue
+        if (index === art?.main) {
+          phases[phase] = main.dataUrl
+          continue
+        }
+        try {
+          const version = await readArt(usable[index])
+          phases[phase] = version.dataUrl
+          if (!sameShape(version.aspect, main.aspect)) stretched.push(phase)
+        } catch {
+          unreadable.push(phase)
+        }
       }
       setDraft((prev) => ({
         ...prev,
         wallpaperId: 'custom',
-        customWallpaper: main,
-        customAspect: aspect,
-        customKind: artKind(main),
-        ...(art && { customByPhase: phases }),
+        customWallpaper: main.dataUrl,
+        customAspect: main.aspect,
+        customKind: artKind(main.dataUrl),
+        customByPhase: art ? phases : undefined,
       }))
-      if (art && art.unused.length > 0) {
+      if (unreadable.length > 0) {
+        void showNotice(
+          `The ${listPhases(unreadable)} picture could not be read`,
+          'The rest of the room is in. Try a JPEG, PNG or WebP picture, or an MP4 or WebM video, for that time of day.',
+        )
+      } else if (stretched.length > 0) {
+        void misshapen(stretched)
+      } else if (art && art.unused.length > 0) {
         void showNotice(
           art.unused.length === 1 ? 'One file was left out' : `${art.unused.length} files were left out`,
           'A room takes one picture for each time of day. Name them day, dusk and night (or morning, sunset, night) to say which is which.',
@@ -568,8 +630,6 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
           <Button
             size="sm"
             variant="ghost"
-            data-tip={comboText('escape')}
-            data-tip-side={barAtBottom ? 'top' : undefined}
             aria-keyshortcuts={comboAria('escape')}
             className={quiet}
             onClick={onCancel}
@@ -579,9 +639,6 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
           <Button
             size="sm"
             variant="primary"
-            data-tip={comboText('mod+s')}
-            data-tip-side={barAtBottom ? 'top' : undefined}
-            data-tip-align="end"
             aria-keyshortcuts={comboAria('mod+s')}
             className="bg-room-glow text-room-bg hover:opacity-90"
             onClick={() => onSave(toSave)}
