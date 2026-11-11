@@ -401,7 +401,9 @@ The Tasks module should have these V1 views.
 > switch (All: beside its search), remembered per list in the module's
 > settings (`todayGroups`, `laterGroups`, `allGroups`; no settings field)
 > so the window and the wallpaper agree. Grouped, the list shows each
-> folder as the shared `FolderGroup` — its dot, name and count, folders by
+> folder as the shared `FolderGroup` — its dot, name and count (and "1
+> overdue" in the danger colour, so a folded folder never hides what
+> slipped), folders by
 > name and **No folder** last — and keeps its own order inside each (My
 > order drags within a folder); each folder's folded state is remembered
 > per list on this device. A search or filter on All opens every folder,

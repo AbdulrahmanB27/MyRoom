@@ -337,7 +337,9 @@ margin, placement).
   caller's; `shape="list"` for a list of choices.
 - **`FolderGroup`** — items grouped into a category that folds away (tasks,
   ideas): a header button (chevron, colour dot or `icon`, name, `count`)
-  with `aria-expanded`, `actions` at the right outside the toggle, the
+  with `aria-expanded`, an `alert` after the count in the danger colour
+  (Tasks: "1 overdue", so folding never hides what slipped), `actions` at
+  the right outside the toggle, the
   contents indented under the name. It folds in 180ms (at once with
   reduced motion); folded contents are inert and hidden, open ones can
   overflow, so a menu in a row isn't clipped. `storageKey`

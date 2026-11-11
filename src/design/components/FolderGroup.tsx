@@ -9,6 +9,8 @@ export interface FolderGroupProps {
   name: string
   /** How many items it holds, shown after the name (folded or not). */
   count?: number
+  /** A warning after the count, in the danger colour ('1 overdue'): seen folded or not. */
+  alert?: string
   /** A colour dot before the name (a category's colour). */
   color?: string
   /** An icon before the name instead of the dot, drawn in `color` (or ink-soft). */
@@ -44,6 +46,7 @@ export interface FolderGroupProps {
 export function FolderGroup({
   name,
   count,
+  alert,
   color,
   icon: Icon,
   actions,
@@ -93,6 +96,12 @@ export function FolderGroup({
               <span className="sr-only">, </span>
               {count}
               <span className="sr-only"> {count === 1 ? 'item' : 'items'}</span>
+            </span>
+          )}
+          {alert && (
+            <span className="shrink-0 text-xs font-medium text-danger">
+              <span className="sr-only">, </span>
+              {alert}
             </span>
           )}
         </button>
