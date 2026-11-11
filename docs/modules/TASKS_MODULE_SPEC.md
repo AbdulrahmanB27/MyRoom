@@ -734,7 +734,8 @@ The Tasks widget should show:
 
 > **As built (2026-11-10):** the manifest's `insight` ("Tasks, last two
 > weeks") gives simple mode's dashboard four numbers — **Open** (Today and
-> Later), **Due today**, **Overdue** (the danger colour) and the
+> Later), **Due today** (Today's tasks dated today or undated — one
+> brought over with a later deadline isn't due yet), **Overdue** (the danger colour) and the
 > **Streak** (days in a row up to today, or yesterday while today has
 > none yet, each with a task done) — over a bar chart of tasks done each
 > day for the last 14 days, today picked out. Its `Stat` for the key-number

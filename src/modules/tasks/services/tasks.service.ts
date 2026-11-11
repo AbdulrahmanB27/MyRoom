@@ -460,7 +460,8 @@ export function createTasksService(storage: StorageInterface) {
         if (task.archived || task.status === 'completed') continue
         insight.open += 1
         if (isOverdue(task, today)) insight.overdue += 1
-        else if (whenOf(task, today) === 'today') insight.dueToday += 1
+        // On Today and due today or undated — one brought over with a later deadline isn't due yet.
+        else if (whenOf(task, today) === 'today' && (!task.dueDate || task.dueDate === today)) insight.dueToday += 1
       }
       return insight
     },

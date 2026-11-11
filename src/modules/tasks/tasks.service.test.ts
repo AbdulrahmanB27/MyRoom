@@ -572,9 +572,12 @@ describe('dashboard insight', () => {
     await tasks.toggleComplete(finished.id)
     const shelved = await tasks.captureTask({ title: 'shelved' })
     await tasks.archiveTask(shelved.id)
+    // On Today, but its deadline is next week: open, not due today.
+    const pulled = await tasks.captureTask({ title: 'pulled forward', when: 'later', dueDate: addDays(today, 5) })
+    await tasks.moveToToday(pulled.id)
 
     const insight = await tasks.getInsight()
-    expect(insight).toMatchObject({ open: 6, dueToday: 3, overdue: 1, streak: 1 })
+    expect(insight).toMatchObject({ open: 7, dueToday: 3, overdue: 1, streak: 1 })
     expect(insight.donePerDay).toHaveLength(14)
     expect(insight.donePerDay.at(-1)).toEqual({ key: today, count: 1 })
   })
