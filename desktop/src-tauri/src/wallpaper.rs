@@ -243,6 +243,8 @@ const WM_INPUT: u32 = 0x00FF;
 const WM_TIMER: u32 = 0x0113;
 /// To the input thread: re-install the hooks (`wParam`: a `Rehook`).
 const WM_REHOOK: u32 = 0x8000 + 1;
+/// To the input thread: look at what is in front (`look_at_the_front_soon`).
+const WM_LOOK_AT_FRONT: u32 = 0x8000 + 2;
 /// Raw input: a key going up (`RAWKEYBOARD::Flags`), and a button going
 /// down (`RAWMOUSE` button flags: left, right, middle).
 const RI_KEY_BREAK: u16 = 1;
@@ -582,6 +584,9 @@ struct Reveal {
     waiting: Mutex<Option<(Instant, &'static str)>>,
 }
 
+/// Why a new window waits for its first paint (`Reveal::new`), for the log.
+const PUT_UP: &str = "put up";
+
 impl Reveal {
     /// A window about to be made: hidden, waiting for its first paint.
     fn new(label: &str) -> Self {
@@ -590,7 +595,7 @@ impl Reveal {
             hwnd: AtomicIsize::new(0),
             shown: AtomicBool::new(false),
             retired: AtomicBool::new(false),
-            waiting: Mutex::new(Some((Instant::now(), "put up"))),
+            waiting: Mutex::new(Some((Instant::now(), PUT_UP))),
         }
     }
 
@@ -659,6 +664,12 @@ impl Reveal {
             None => format!("{}: {why}, but no paint after {waited} ms; shown anyway", self.label),
         });
         destroy_retired();
+        if why == PUT_UP {
+            // A new attach is on show — after standby, often with nothing
+            // moving in front: the room takes the keys if the desktop is
+            // what is in front, as it would have had it come to the front.
+            ask_front_look();
+        }
     }
 
     /// Waited `REVEAL_TIMEOUT` without a paint.
@@ -869,6 +880,9 @@ struct Heartbeat {
     answered: Instant,
     visible: bool,
     video: bool,
+    /// Whether it is see-through (clear mode: `<html data-backdrop>`): it
+    /// paints nothing behind its tiles and cards — off screen, nothing at all.
+    see_through: bool,
     /// When it was last asked, and how far recovery has gone (0 none, 1
     /// woken, 2 reloaded).
     asked: Option<Instant>,
@@ -891,6 +905,7 @@ impl Heartbeat {
             answered: Instant::now(),
             visible: true,
             video: false,
+            see_through: false,
             asked: None,
             recovery: 0,
             reshows: 0,
@@ -1134,6 +1149,18 @@ fn ask_rehook(why: Rehook) {
     let thread = CATCHER_THREAD.load(Ordering::SeqCst);
     if thread != 0 {
         unsafe { PostThreadMessageW(thread, WM_REHOOK, why as usize, 0) };
+    }
+}
+
+/// Ask the input thread to look at what is in front, as a window coming to
+/// the front does (`desktop_came_to_front`): when the room may take the
+/// keys without any window moving — a new attach on show (a re-attach
+/// starts without them), the session unlocked (the look the unlock's own
+/// foreground change booked found it still locked).
+fn ask_front_look() {
+    let thread = CATCHER_THREAD.load(Ordering::SeqCst);
+    if thread != 0 {
+        unsafe { PostThreadMessageW(thread, WM_LOOK_AT_FRONT, 0, 0) };
     }
 }
 
@@ -1535,11 +1562,15 @@ fn power_tick(generation: u32, ticks: &mut Ticks) -> Option<Vec<Probe>> {
     let locked = session_locked();
     let Ok(mut guard) = STATE.lock() else { return None };
     let state = guard.as_mut().filter(|state| state.generation == generation)?;
+    let unlocked = ticks.locked && !locked;
     if locked != ticks.locked {
         ticks.locked = locked;
         log(if locked { "session locked" } else { "session unlocked" });
     }
     SESSION_LOCKED.store(locked, Ordering::SeqCst);
+    if unlocked {
+        ask_front_look();
+    }
     // A display that is off shows nothing to look at — what a capture
     // reads then is no evidence about the room — so while it is off there
     // are no looks, no reshows and no repairs; once it is on again, every
@@ -1736,7 +1767,16 @@ fn power_tick(generation: u32, ticks: &mut Ticks) -> Option<Vec<Probe>> {
                     layer.covered_look_owed = false;
                     layer.covered_look_at = None;
                     layer.covered_looked_at = now;
-                    let video = beats.as_ref().and_then(|beats| beats.get(index)).is_some_and(|beat| beat.video);
+                    let beat = beats.as_ref().and_then(|beats| beats.get(index));
+                    let video = beat.is_some_and(|beat| beat.video);
+                    if beat.is_some_and(|beat| beat.see_through) {
+                        // Printed off screen, a see-through page has no desktop
+                        // behind it: all it leaves transparent comes out black,
+                        // the very look of a lost frame (BLANK, a re-attach for
+                        // nothing). Its look waits until it is uncovered.
+                        log(&format!("{}: covered look skipped: its page is see-through", layer.window.label()));
+                        continue;
+                    }
                     due.push(Probe {
                         index,
                         hwnd: layer.hwnd,
@@ -2998,6 +3038,10 @@ fn start_catchers(rects: Vec<RECT>, generation: u32) {
                     ));
                     continue;
                 }
+                if message.hwnd.is_null() && message.message == WM_LOOK_AT_FRONT {
+                    look_at_the_front_soon(FRONT_SETTLES_MS);
+                    continue;
+                }
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
@@ -3796,7 +3840,7 @@ fn watch_alive(index: usize, layer: &Layer, beat: &mut Heartbeat, display_on: bo
             if let Ok(mut beats) = HEARTBEATS.lock() {
                 if let Some(beat) = beats.get_mut(index) {
                     beat.answered = Instant::now();
-                    (beat.visible, beat.video) = heartbeat_answer(&answer);
+                    (beat.visible, beat.video, beat.see_through) = heartbeat_answer(&answer);
                     if beat.visible {
                         beat.recovery = 0;
                         beat.reshows = 0;
@@ -3863,7 +3907,9 @@ fn reshow_backoff(tries: u8) -> Duration {
 /// and again after a reload), for the key check — how many, never which.
 const HEARTBEAT_SCRIPT: &str = "(() => { const w = window; if (!w.__myroomKeys) { w.__myroomKeys = { n: 0 }; \
      addEventListener('keydown', () => { w.__myroomKeys.n++ }, true) } \
+     const backdrop = document.documentElement.dataset.backdrop; \
      return { visibility: document.visibilityState, video: !!document.querySelector('video'), \
+     seeThrough: backdrop === 'see-through' || backdrop === 'boot', \
      keys: w.__myroomKeys.n, focused: document.hasFocus() } })()";
 
 /// The heartbeat's key count and whether the page thinks it has focus.
@@ -3920,13 +3966,14 @@ fn emulate_focus(window: &WebviewWindow) {
     protocol(window, "Emulation.setFocusEmulationEnabled", json!({ "enabled": true }));
 }
 
-/// Read the heartbeat's answer: whether the page is visible, and whether it
-/// plays a video. Anything unreadable counts as neither.
-fn heartbeat_answer(answer: &str) -> (bool, bool) {
+/// Read the heartbeat's answer: whether the page is visible, whether it
+/// plays a video, and whether it is see-through (clear mode). Anything
+/// unreadable counts as none of them.
+fn heartbeat_answer(answer: &str) -> (bool, bool, bool) {
     let answer: serde_json::Value = serde_json::from_str(answer).unwrap_or_default();
     let visible = answer.get("visibility").and_then(|value| value.as_str()) == Some("visible");
-    let video = answer.get("video").and_then(|value| value.as_bool()).unwrap_or(false);
-    (visible, video)
+    let flag = |name: &str| answer.get(name).and_then(|value| value.as_bool()).unwrap_or(false);
+    (visible, flag("video"), flag("seeThrough"))
 }
 
 /// Load a layer's room afresh, whatever state its page got into. On the
@@ -3935,9 +3982,13 @@ fn heartbeat_answer(answer: &str) -> (bool, bool) {
 /// change, which reloads nothing — the old way, the ladder's "reload" and
 /// the heartbeat's did nothing at all on the bare room, and on
 /// `#/room/<module>` only closed the module. Anywhere else it is sent back
-/// to the room. On the main thread: asking a webview for its URL waits for
-/// that thread, and the main thread's script callbacks may be waiting for
-/// `HEARTBEATS` — held by the power tick that calls this.
+/// to the room — at an address that differs before the fragment
+/// (`fresh_room_url`): `#/simple` → `#/room` alone is a same-document
+/// navigation too, no new page, and no new page means no `painted`, so the
+/// window hidden for the reload stayed hidden the whole `REVEAL_TIMEOUT`.
+/// On the main thread: asking a webview for its URL waits for that thread,
+/// and the main thread's script callbacks may be waiting for `HEARTBEATS` —
+/// held by the power tick that calls this.
 ///
 /// Hidden until the new page has painted (`Reveal`): a reload on show went
 /// from the last frame to nothing, the room's loading background (the
@@ -3953,11 +4004,22 @@ fn reload(window: &WebviewWindow, reveal: &Reveal) {
         let _ = ask.run_on_main_thread(move || {
             if page.url().is_ok_and(|url| on_the_room(&url)) {
                 let _ = page.reload();
-            } else if let Ok(url) = room_url() {
+            } else if let Ok(url) = fresh_room_url(RELOADS.fetch_add(1, Ordering::SeqCst)) {
                 let _ = page.navigate(url);
             }
         });
     });
+}
+
+/// Rooms loaded afresh from elsewhere (`reload`): each one's address differs.
+static RELOADS: AtomicU32 = AtomicU32::new(1);
+
+/// The room's address with a query no page before it had (`reload`): a
+/// whole new document wherever the page was. The app routes by the
+/// fragment, and the server and the service worker answer any query with
+/// the app.
+fn fresh_room_url(reload: u32) -> Result<tauri::Url, String> {
+    format!("{}/?reload={reload}#/room", crate::APP_URL).parse::<tauri::Url>().map_err(|error| error.to_string())
 }
 
 /// Whether a page is on the room: the app's own origin, at `#/room` or
@@ -5253,13 +5315,18 @@ unsafe fn desktop_came_to_front() {
     if !desktop_takes_keys(what, has_keys, locked, held, since_click) {
         return;
     }
-    let Ok(guard) = STATE.try_lock() else {
+    let Ok(mut guard) = STATE.try_lock() else {
         // Busy for a moment (the power check): look again shortly.
         look_at_the_front_soon(FRONT_SETTLES_MS);
         return;
     };
-    if guard.as_ref().is_none_or(|state| state.layers.is_empty()) {
-        return;
+    let Some(state) = guard.as_mut().filter(|state| !state.layers.is_empty()) else { return };
+    // The keys go to the room the owner is looking at — the monitor the
+    // pointer was last over — not to whichever was last clicked (or the
+    // first, after a re-attach).
+    let pointer = POINTER_LAYER.load(Ordering::SeqCst) as usize;
+    if pointer < state.layers.len() {
+        state.key_layer = pointer;
     }
     drop(guard);
     let how = if front.is_null() {
@@ -5429,8 +5496,14 @@ unsafe fn route_key(vk: u32, down: bool, repeat: bool, scan: u32) -> bool {
         return skip(&format!("no layer {}", state.key_layer));
     };
     if layer.unseen() {
-        // Covered, locked or hidden: nothing to see, nothing to type into.
-        return skip(&format!("{} is {}", layer.window.label(), if layer.paused { "paused" } else { "not on show" }));
+        // Covered, locked or hidden (waiting for its page to paint after a
+        // reload or an attach, retired until its re-attach, still paused for
+        // the moment after Win+D): nothing to see, nothing to type into. The
+        // page misses the key — but a key the room holds must still not
+        // reach the icon view behind it, as when the state is busy: letters
+        // select icons there, Enter opens one, Delete recycles it.
+        skip(&format!("{} is {}", layer.window.label(), if layer.paused { "paused" } else { "not on show" }));
+        return explorer_in_front(foreground) && keep_from_explorer(vk, modifiers(), altgr_held());
     }
     let modifiers = dispatch_key(&layer.window, down, repeat, vk, scan);
     if down {
@@ -5686,7 +5759,7 @@ mod tests {
     fn the_heartbeat_answer_carries_the_key_count() {
         assert_eq!(heartbeat_keys(r#"{"visibility":"visible","video":false,"keys":12,"focused":true}"#), Some((12, true)));
         assert_eq!(heartbeat_keys(r#"{"visibility":"visible","video":false}"#), None);
-        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":true,"keys":1,"focused":false}"#), (true, true));
+        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":true,"keys":1,"focused":false}"#), (true, true, false));
     }
 
     #[test]
@@ -6364,11 +6437,14 @@ mod tests {
 
     #[test]
     fn the_heartbeat_hears_visibility_and_video() {
-        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":false}"#), (true, false));
-        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":true}"#), (true, true));
-        assert_eq!(heartbeat_answer(r#"{"visibility":"hidden","video":true}"#), (false, true));
-        assert_eq!(heartbeat_answer("null"), (false, false));
-        assert_eq!(heartbeat_answer(""), (false, false));
+        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":false}"#), (true, false, false));
+        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":true}"#), (true, true, false));
+        assert_eq!(heartbeat_answer(r#"{"visibility":"hidden","video":true}"#), (false, true, false));
+        // Clear mode: a covered look at it would read black (see `power_tick`).
+        assert_eq!(heartbeat_answer(r#"{"visibility":"visible","video":false,"seeThrough":true}"#), (true, false, true));
+        assert_eq!(heartbeat_answer("null"), (false, false, false));
+        assert_eq!(heartbeat_answer(""), (false, false, false));
+        assert!(HEARTBEAT_SCRIPT.contains("seeThrough"));
         assert!(HEARTBEAT_SCRIPT.starts_with('('), "an object literal, not a block");
     }
 
@@ -6412,10 +6488,24 @@ mod tests {
         assert!(on("http://127.0.0.1:13180/#/room"));
         assert!(on("http://127.0.0.1:13180/#/room/ideas"));
         assert!(on(room_url().unwrap().as_str()));
+        assert!(on(fresh_room_url(3).unwrap().as_str()));
         assert!(!on("http://127.0.0.1:13180/#/simple"));
         assert!(!on("http://127.0.0.1:13180/"));
         assert!(!on("http://127.0.0.1:13181/#/room"));
         assert!(!on("about:blank"));
+    }
+
+    #[test]
+    fn a_reload_from_off_the_room_loads_a_new_document() {
+        // Only the fragment differing is a same-document navigation: no new
+        // page, no `painted`, the hidden window waits out REVEAL_TIMEOUT.
+        let before_fragment = |url: tauri::Url| url.as_str().split('#').next().unwrap_or_default().to_string();
+        let simple: tauri::Url = "http://127.0.0.1:13180/#/simple".parse().unwrap();
+        let first = fresh_room_url(1).unwrap();
+        let second = fresh_room_url(2).unwrap();
+        assert_ne!(before_fragment(first.clone()), before_fragment(simple));
+        assert_ne!(before_fragment(second), before_fragment(first.clone()));
+        assert_eq!(first.fragment(), Some("/room"));
     }
 
     #[test]

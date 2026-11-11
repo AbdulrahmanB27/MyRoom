@@ -589,7 +589,15 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
   the desktop in the second before (an icon, bare desktop with the icons
   shown, the desktop menu) decides instead — an icon's keys stay
   Explorer's — and anything else coming to the front (an app, Start, the
-  taskbar) takes the keys as before. Meanwhile keystrokes are replayed the same way
+  taskbar) takes the keys as before. The keys go to the monitor the
+  pointer was last over. The same look is taken once a new attach is on
+  show (a re-attach — after standby, say — starts without the keys, and
+  nothing moves in front) and when the session unlocks (the unlock's own
+  foreground change can come before the app has noticed the unlock).
+  Keys the room holds while its window is not on show — waiting for its
+  page to paint after a reload or an attach, retired until its
+  re-attach, still paused the moment after Win+D — reach no page, and
+  are still withheld from Explorer (below). Otherwise the room's keystrokes are replayed the same way
   (`Input.dispatchKeyEvent`, characters from the current layout — Shift,
   Caps Lock, AltGr and dead keys included, a held key arriving as
   auto-repeat), so its fields and shortcuts work. When Explorer's
@@ -736,7 +744,10 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
     later), or after 15 s whatever it holds (longer than a follower's
     first request after a wake, which waits 8 s for a PC still asleep
     before answering from its copy); a reload hides it again until
-    the new page has painted; and the window a re-attach replaces is
+    the new page has painted (a page away from the room — simple mode,
+    Settings — is sent to `/?reload=<n>#/room`: a change of the fragment
+    alone loads no new page, so nothing painted and the window stayed
+    hidden the whole 15 s); and the window a re-attach replaces is
     hidden the moment the re-attach is decided and destroyed once a new
     window is on show. Meanwhile the desktop's own picture shows. A
     window shown at once used to go from nothing to the room's loading
@@ -762,7 +773,12 @@ into it. `desktop/src-tauri/src/wallpaper.rs`:
     covered — a frame can go without a standby to show for it. (The
     capture runs on a thread of its own and is waited for 3 s at most — it
     asks the main thread. `MYROOM_COVERED_LOOK_SECS` makes it look that
-    often and log every look, a diagnostic.)
+    often and log every look, a diagnostic.) Not a see-through page —
+    clear mode, as the heartbeat hears it (`<html data-backdrop>`):
+    printed off screen it has no desktop behind it, and everything it
+    leaves transparent comes out black, a BLANK that would re-attach it
+    for nothing. Its look waits until it is uncovered (`covered look
+    skipped: its page is see-through`).
     (Until 0.1.9 the re-attach
     itself could crash the app — see "One rule for WebView2's callbacks"
     below.)
