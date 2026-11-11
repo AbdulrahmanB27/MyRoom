@@ -1,5 +1,6 @@
 import { LayoutGrid } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type FocusEvent } from 'react'
+import { useScreenEdge } from '@/core/desktop/screenEdge'
 import { cn } from '@/design/cn'
 import { comboAria } from '@/design/keyboard'
 import { ClockFace } from '../RoomClock'
@@ -28,7 +29,9 @@ const HIDDEN: Record<DockEdge, string> = {
  * the desktop app's wallpaper the room box is inset by the band a bar
  * reserves on that edge (WallpaperFrame's `--frame-*`), and a pointer
  * pushed against the screen edge sits in that band — so the strip is
- * fixed to the viewport and spans the band plus its 8px.
+ * fixed to the viewport and spans the band plus its 8px. (Past a bar that
+ * is actually drawn there the pointer is over the bar's window and the
+ * page hears nothing: the desktop app says so instead, `useScreenEdge`.)
  */
 const REVEAL: Record<DockEdge, CSSProperties> = {
   left: { top: 0, bottom: 0, left: 0, width: 'calc(var(--frame-left, 0px) + 0.5rem)' },
@@ -116,6 +119,17 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
     clearTimeout(hideTimer.current)
     hideTimer.current = setTimeout(() => setRevealed(false), HIDE_AFTER_MS)
   }
+  // Past another app's bar on this edge (PowerToys' dock, the taskbar) the
+  // pointer is over that bar's window and never reaches the strip: the
+  // desktop app says it came. Out, then gone again unless it comes onto the dock.
+  useScreenEdge(
+    edge,
+    () => {
+      reveal()
+      hideSoon()
+    },
+    autoHide,
+  )
   // Keyboard users bring it in by tabbing to it, and it stays while focus does.
   function focusLeft(event: FocusEvent<HTMLElement>) {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) hideSoon()
