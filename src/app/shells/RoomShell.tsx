@@ -5,7 +5,6 @@ import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { useDayPhase } from '@/core/theme/useDayPhase'
 import { useRemoteChanges } from '@/core/storage/changeFeed'
-import { useWeOverrides } from '@/core/we/weOverrides'
 import { cn } from '@/design/cn'
 import { ShortcutSheetHost } from '@/features/keyboard/ShortcutSheet'
 import { useHubShortcuts } from '@/features/keyboard/useHubShortcuts'
@@ -18,7 +17,7 @@ import { overlayOriginFrom, RoomDashboardOverlay, RoomModuleOverlay, RoomSetting
 import { RoomClock } from '@/features/room/RoomClock'
 import { RoomControls } from '@/features/room/RoomControls'
 import { RoomEditor } from '@/features/room/RoomEditor'
-import { defaultRoomConfig, phaseScrims, resolveWallpaper, roomPhase, withPreset } from '@/features/room/presets'
+import { defaultRoomConfig, phaseScrims, resolveWallpaper, roomPhase } from '@/features/room/presets'
 import { clipPathOf, shapeOf, svgPointsOf, withinBox } from '@/features/room/polygon'
 import { DASHBOARD_TARGET, type QuadPoint, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
 import { saveRoomConfig, updateRoomConfig, useRoomConfig, useRoomConfigLoad } from '@/features/room/roomConfigStore'
@@ -248,8 +247,8 @@ function HotspotButton({ hotspot, showHint, glow, card, onOpen }: {
 /**
  * Room mode: the wallpaper IS the interface. A full-bleed image (preset
  * or user-supplied) with interactive hotspot regions mapped onto it that
- * open modules as floating overlays. Designed to run as a Wallpaper
- * Engine web wallpaper (docs/WALLPAPER_ENGINE.md). In clear mode the
+ * open modules as floating overlays. Designed to be the desktop's
+ * wallpaper (the desktop app, docs/COMPANION.md). In clear mode the
  * room draws no picture of its own: the desktop's wallpaper shows behind
  * the modules, laid out as glass tiles, a dock or widget cards
  * (src/features/room/clear) — same overlays, same keys.
@@ -272,20 +271,11 @@ export function RoomShell() {
   const settingsRevision = useRemoteChanges((state) => state.settings)
   const waiting = useRoomConfigLoad(storage, settingsRevision)
 
-  // Presentation overrides from Wallpaper Engine's properties panel.
-  const weHidden = useWeOverrides((state) => state.hiddenModules)
-  const weWallpaperId = useWeOverrides((state) => state.wallpaperId)
-  const weShowClock = useWeOverrides((state) => state.showClock)
-  const weWeatherMode = useWeOverrides((state) => state.weatherMode)
-  const weWeatherLat = useWeOverrides((state) => state.weatherLat)
-  const weWeatherLon = useWeOverrides((state) => state.weatherLon)
-  const weBackground = useWeOverrides((state) => state.background)
   const appHidden = useModuleVisibility((state) => state.hiddenModules)
 
-  const baseConfig = config ?? defaultRoomConfig
-  const effectiveConfig = weWallpaperId ? withPreset(baseConfig, weWallpaperId) : baseConfig
+  const effectiveConfig = config ?? defaultRoomConfig
   const clearSettings = readClearSettings(effectiveConfig)
-  const clear = (weBackground ?? clearSettings.background) === 'clear'
+  const clear = clearSettings.background === 'clear'
   // Clear mode has no artwork to light: no day phases, no weather, no polling for either.
   // Otherwise the hour is the clock's, or the one the room was set to (Set time of day).
   const clockPhase = useDayPhase(effectiveConfig.followDaylight && !clear)
@@ -300,19 +290,15 @@ export function RoomShell() {
   const section = pathname.split('/')[2] ?? ''
   const overlayOpen =
     section === 'dashboard' || section === 'settings' || modules.some((module) => module.basePath === section)
-  const showClock = weShowClock ?? effectiveConfig.showClock ?? true
+  const showClock = effectiveConfig.showClock ?? true
   const clockHotspot = showClock
     ? effectiveConfig.hotspots.find((hotspot) => hotspot.target === DASHBOARD_TARGET)
     : undefined
   // Weather: explicit mode wins; unset falls to the wallpaper's own
   // default, if it has one. A condition the artwork doesn't support
   // clamps to that default too.
-  const weatherMode = weWeatherMode ?? effectiveConfig.weatherMode
-  const autoKind = useAutoWeather(
-    weatherMode === 'auto' && !clear,
-    weWeatherLat ?? effectiveConfig.weatherLat,
-    weWeatherLon ?? effectiveConfig.weatherLon,
-  )
+  const weatherMode = effectiveConfig.weatherMode
+  const autoKind = useAutoWeather(weatherMode === 'auto' && !clear, effectiveConfig.weatherLat, effectiveConfig.weatherLon)
   const supportedKinds = wallpaper.weather?.supported ?? FULL_SCENE_KINDS
   const requestedKind =
     weatherMode === 'auto' ? autoKind : weatherMode === 'off' ? undefined : (weatherMode ?? wallpaper.weather?.default)
@@ -375,12 +361,7 @@ export function RoomShell() {
   if (editing) {
     return (
       <>
-        <RoomEditor
-          config={config}
-          forcedBackground={weBackground}
-          onSave={saveConfig}
-          onCancel={() => setEditing(false)}
-        />
+        <RoomEditor config={config} onSave={saveConfig} onCancel={() => setEditing(false)} />
         <ShortcutSheetHost wallpaperNote />
       </>
     )
@@ -462,7 +443,7 @@ export function RoomShell() {
           />
         )}
         {weatherKind && <WeatherLayer kind={weatherKind} regions={wallpaper.weather?.regions} />}
-        {config.hotspots.filter((hotspot) => !weHidden.includes(hotspot.target) && !appHidden.includes(hotspot.target)).map((hotspot) => (
+        {config.hotspots.filter((hotspot) => !appHidden.includes(hotspot.target)).map((hotspot) => (
           <HotspotButton
             key={hotspot.id}
             hotspot={hotspot}

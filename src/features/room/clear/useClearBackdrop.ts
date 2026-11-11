@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
+import { useHostProperties } from '@/core/desktop/hostProperties'
 import {
   desktopPictureAccess,
   desktopPictureUrl,
   getDesktopPicture,
   type DesktopPictureInfo,
 } from '@/core/storage/desktopPicture'
-import { useWeOverrides } from '@/core/we/weOverrides'
 import type { RoomBackground } from '../roomConfig'
 
 /**
@@ -40,7 +40,7 @@ const sameInfo = (a: Seen | undefined, b: DesktopPictureInfo) =>
   (a.available ? b.available && a.version === b.version : !b.available && a.outdated === b.outdated)
 
 export function useClearBackdrop(): ClearBackdropState {
-  const seeThrough = useWeOverrides((state) => state.seeThrough)
+  const seeThrough = useHostProperties((state) => state.seeThrough)
   // Which companion this boot connected to never changes without a reload.
   const access = desktopPictureAccess()
   const polling = !seeThrough && access === 'local'

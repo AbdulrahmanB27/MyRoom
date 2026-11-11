@@ -156,7 +156,7 @@ export interface RoomConfig {
   clearScreens?: ClearScreens
   /**
    * Each screen's own cards, by the monitor key the desktop app tells its
-   * page (`monitorKey` in core/we/weOverrides). Only read with
+   * page (`monitorKey` in core/desktop/hostProperties). Only read with
    * `clearScreens: 'each'`; a screen without an entry shows the cards above
    * until its first change, which starts it as a copy of them.
    */

@@ -6,7 +6,6 @@ import { registry } from '@/core/registry/registry'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { useThemeStore } from '@/core/theme/themeStore'
-import { useWeOverrides } from '@/core/we/weOverrides'
 import { cn } from '@/design/cn'
 import { Button, ErrorBoundary, IconButton, SearchInput, WidgetShell } from '@/design/components'
 import { comboAria, comboText, useEscapeLayer } from '@/design/keyboard'
@@ -177,11 +176,8 @@ export function RoomModuleOverlay({ module, glass }: RoomOverlayProps & { module
  */
 export function RoomDashboardOverlay({ glass }: RoomOverlayProps) {
   const navigate = useNavigate()
-  const weHidden = useWeOverrides((state) => state.hiddenModules)
   const appHidden = useModuleVisibility((state) => state.hiddenModules)
-  const widgets = registry
-    .getWidgets()
-    .filter(({ module }) => !weHidden.includes(module.id) && !appHidden.includes(module.id))
+  const widgets = registry.getWidgets().filter(({ module }) => !appHidden.includes(module.id))
   const [query, setQuery] = useState('')
   const showQuickAdd = useQuickAdd((state) => state.show)
   // Each quick add refreshes the widgets in place so counts reflect it — and so

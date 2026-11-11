@@ -37,8 +37,8 @@ const PORT: u16 = 13180;
 // Sharing on the Wi-Fi is gated by one shared secret, so only devices that
 // were given it can read or write the dataset. It is a pairing code, not an
 // account: the PC that holds the data shows it in Settings, every other
-// device types it once. Callers on this PC (loopback) never need it — the
-// Wallpaper Engine wallpaper cannot type, and same PC means same person.
+// device types it once. Callers on this PC (loopback) never need it —
+// same PC means same person.
 const PASSWORD_ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789"; // no 0/o/1/l/i lookalikes
 const PASSWORD_MIN_LENGTH: usize = 8;
 const PASSWORD_MAX_LENGTH: usize = 64;

@@ -79,9 +79,8 @@ export function withCurrentPreset(config: RoomConfig): RoomConfig {
 }
 
 /**
- * The room shown on a preset (Wallpaper Engine's Room artwork forces one,
- * an unknown id the first): that preset's own hotspots come with it,
- * unless it already is the room's.
+ * The room shown on a preset (an unknown id: the first): that preset's
+ * own hotspots come with it, unless it already is the room's.
  */
 export function withPreset(config: RoomConfig, id: string): RoomConfig {
   const preset = getPreset(id) ?? wallpaperPresets[0]

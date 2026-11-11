@@ -20,8 +20,9 @@ import { NotFound } from './views/NotFound'
 export function createAppRouter() {
   const modules = registry.getAll()
 
-  // Hash-based history so the same build runs on a web server and from
-  // file:// inside Wallpaper Engine.
+  // Hash-based history so the same build runs on a web server, as the
+  // new-tab extension and straight off file:// — none of which falls back
+  // to index.html for a path it doesn't know.
   return createHashRouter([
     { path: '/', element: <HubIndexRedirect /> },
     {

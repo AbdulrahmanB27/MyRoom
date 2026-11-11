@@ -1,7 +1,7 @@
 import { ArrowUpDown, Check, Clock3, HelpCircle, ImagePlus, Monitor, RotateCcw, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useHostProperties } from '@/core/desktop/hostProperties'
 import { dayPhase, type DayPhase } from '@/core/theme/daylight'
-import { useWeOverrides } from '@/core/we/weOverrides'
 import { Button, Select, UnsavedNotice } from '@/design/components'
 import { cn } from '@/design/cn'
 import { showNotice } from '@/design/dialogs'
@@ -30,7 +30,7 @@ import {
   sameShape,
   wallpaperPresets,
 } from './presets'
-import { DASHBOARD_TARGET, type ClearScreens, type RoomBackground, type RoomConfig } from './roomConfig'
+import { DASHBOARD_TARGET, type ClearScreens, type RoomConfig } from './roomConfig'
 import { RoomStageEditor, type EditorBox } from './RoomStageEditor'
 import { RoomStyleFields } from './RoomStyleFields'
 import { useShownModules } from './useShownModules'
@@ -147,14 +147,8 @@ function sameRoom(a: RoomConfig, b: RoomConfig): boolean {
  * between the two looks keeps the other's settings, so switching back
  * restores it exactly.
  */
-export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
+export function RoomEditor({ config, onSave, onCancel }: {
   config: RoomConfig
-  /**
-   * Wallpaper Engine's Room style, which decides the look on this surface
-   * (as in RoomShell): the editor edits that look and leaves the stored
-   * Background — the setting for everywhere else — as it is.
-   */
-  forcedBackground?: RoomBackground
   onSave: (config: RoomConfig) => void
   onCancel: () => void
 }) {
@@ -167,8 +161,8 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
 
   // The desktop app's wallpaper says which monitor this is: with each
   // screen its own cards, the editor arranges this screen's.
-  const monitorKey = useWeOverrides((state) => state.monitorKey)
-  const monitorName = useWeOverrides((state) => state.monitorName)
+  const monitorKey = useHostProperties((state) => state.monitorKey)
+  const monitorName = useHostProperties((state) => state.monitorName)
   // What Save writes: the draft, but every other screen's own cards as
   // they are stored now — that screen's editor may have saved since this
   // one opened (`config` follows the store).
@@ -194,8 +188,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
   const weatherSupported = wallpaper.weather?.supported ?? FULL_SCENE_KINDS
   const weatherDefault = wallpaper.weather?.default
   const clearSettings = readClearSettings(draft)
-  const background = forcedBackground ?? clearSettings.background
-  const clear = background === 'clear'
+  const clear = clearSettings.background === 'clear'
   const cardsLayout = clear && clearSettings.layout === 'cards'
   // This screen's cards, and every change to them (side, order, places, which show) through cardsPatch.
   const cards = screenCards(clearSettings, monitorKey)
@@ -412,11 +405,7 @@ export function RoomEditor({ config, forcedBackground, onSave, onCancel }: {
         {/* Illustrated room or clear — and clear mode's layout and side. */}
         <RoomStyleFields
           tone="dark"
-          value={{ ...clearSettings, background, cards }}
-          backgroundNote={
-            forcedBackground &&
-            `${forcedBackground === 'clear' ? 'Clear' : 'Illustrated room'} (Wallpaper Engine's Room style)`
-          }
+          value={{ ...clearSettings, cards }}
           onChange={(patch) => setDraft((prev) => ({ ...prev, ...patch }))}
           onCardsSide={(side) => changeCards((current) => withCardsSide(current, side))}
         />

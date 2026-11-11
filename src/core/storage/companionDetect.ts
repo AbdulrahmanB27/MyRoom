@@ -150,9 +150,9 @@ export async function detectCompanion(): Promise<void> {
 
 /**
  * Booted on this device's own storage because no companion answered —
- * keep listening for one on this PC. At login Wallpaper Engine can load
- * the room before the desktop app is up; without this, that wallpaper
- * would keep its own separate data for the whole session. When the
+ * keep listening for one on this PC. At login a browser can restore its
+ * tabs (or open the new tab) before the desktop app is up; without this,
+ * that page would keep its own separate data for the whole session. When the
  * companion appears, the page reloads into it (storage is chosen at boot)
  * — straight away if nobody is looking or typing, otherwise at the next
  * moment they aren't.

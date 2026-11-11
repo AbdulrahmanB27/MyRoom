@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useWeOverrides } from '@/core/we/weOverrides'
+import { useHostProperties } from '@/core/desktop/hostProperties'
 import { overlayOriginFrom } from '../RoomOverlay'
 import { RoomControls } from '../RoomControls'
 import { DASHBOARD_TARGET, type RoomConfig } from '../roomConfig'
@@ -35,7 +35,7 @@ export function ClearRoom({ settings, config, stage, modules, glows, showClock, 
   const navigate = useNavigate()
   const { pathname } = useLocation()
   // The desktop app's wallpaper says which monitor it is on: that screen may have cards of its own.
-  const monitor = useWeOverrides((state) => state.monitorKey)
+  const monitor = useHostProperties((state) => state.monitorKey)
   useGlassScheme(settings.glass)
   const section = pathname.split('/')[2] ?? ''
   const active = section === 'dashboard' ? DASHBOARD_TARGET : modules.find((module) => module.basePath === section)?.id
