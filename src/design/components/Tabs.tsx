@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { cn } from '../cn'
+import { useSectionColumn } from '../sectionColumn'
 
 export interface TabItem {
   id: string
@@ -27,8 +28,31 @@ function hasMore(list: HTMLElement | null): boolean {
  * select as they go, Home/End jump to the ends. A row wider than its box
  * (a phone) scrolls sideways — never wraps, never widens the page — keeps
  * the active tab in view, and fades out at the right while there is more.
+ *
+ * A module's section tabs know when its sections stand in columns
+ * (design/sectionColumn): beside the main column they are only the
+ * column's title, and the main column's row marks the tabs shown beside.
  */
-export function Tabs({ items, activeId, onSelect, accent, className }: TabsProps) {
+export function Tabs(props: TabsProps) {
+  const column = useSectionColumn()
+  return column?.side ? <ColumnTitle {...props} /> : <TabRow {...props} beside={column?.beside ?? []} />
+}
+
+/** A side column's tab row: the section's name alone, where the tabs would be and on the same rule. */
+function ColumnTitle({ items, activeId, accent, className }: TabsProps) {
+  return (
+    <div className={cn('flex shadow-[inset_0_-1px_0_var(--color-line)]', className)}>
+      <h3
+        className="border-b-2 border-current px-3 py-2 text-sm font-medium whitespace-nowrap text-ink"
+        style={accent ? { borderBottomColor: accent } : undefined}
+      >
+        {items.find((item) => item.id === activeId)?.label}
+      </h3>
+    </div>
+  )
+}
+
+function TabRow({ items, activeId, onSelect, accent, className, beside }: TabsProps & { beside: readonly string[] }) {
   const listRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
   const activeIndex = Math.max(0, items.findIndex((item) => item.id === activeId))
@@ -99,6 +123,8 @@ export function Tabs({ items, activeId, onSelect, accent, className }: TabsProps
     >
       {items.map((item, index) => {
         const active = item.id === activeId
+        // Shown in a column beside this one: lit, on a fainter rule.
+        const shown = !active && beside.includes(item.id)
         return (
           <button
             key={item.id}
@@ -115,11 +141,22 @@ export function Tabs({ items, activeId, onSelect, accent, className }: TabsProps
               // The focus ring sits inside: the row clips anything outside it.
               'shrink-0 border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors duration-150',
               'focus-visible:-outline-offset-2',
-              active ? 'border-current font-medium text-ink' : 'border-transparent text-ink-soft hover:text-ink',
+              active
+                ? 'border-current font-medium text-ink'
+                : shown
+                  ? 'border-line-strong text-ink'
+                  : 'border-transparent text-ink-soft hover:text-ink',
             )}
-            style={active && accent ? { borderBottomColor: accent } : undefined}
+            style={
+              active && accent
+                ? { borderBottomColor: accent }
+                : shown && accent
+                  ? { borderBottomColor: `color-mix(in oklab, ${accent} 45%, transparent)` }
+                  : undefined
+            }
           >
             {item.label}
+            {shown && <span className="sr-only"> (shown beside)</span>}
           </button>
         )
       })}

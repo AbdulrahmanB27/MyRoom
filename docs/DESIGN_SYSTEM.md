@@ -378,7 +378,11 @@ margin, placement).
 - **`Tabs`** — a module's sections. One Tab stop, ←/→ select. A row too
   wide for its box (a phone) scrolls sideways, keeps the active tab in
   view and fades at the right while there is more — it never wraps and
-  never widens the page.
+  never widens the page. Where the room shows a module's sections side
+  by side (`design/sectionColumn`, docs/MODULE_CONTRACT.md → E3), a side
+  column's row is just its section's name on the same rule, and the main
+  column's row marks the tabs shown beside: ink text on a fainter accent
+  rule.
 - **`SegmentedControl`** — one choice of a few, all in view (a status, a
   scope). A radiogroup: one Tab stop, the arrow keys move and Enter,
   Space or a click choose — never every segment passed on the way, since

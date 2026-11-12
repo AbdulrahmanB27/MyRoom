@@ -1,11 +1,14 @@
 import { LayoutGrid, Maximize2, Minimize2, Plus, Settings as SettingsIcon, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { HOME_STATE } from '@/core/settings/DefaultViewRoute'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { useThemeStore } from '@/core/theme/themeStore'
 import { cn } from '@/design/cn'
 import { Button, ErrorBoundary, IconButton } from '@/design/components'
 import { comboAria, useEscapeLayer } from '@/design/keyboard'
+import { SectionColumnContext, type SectionColumn } from '@/design/sectionColumn'
 import { HubDashboard } from '@/features/dashboard/HubDashboard'
 import { useQuickAdd } from '@/features/quickadd/quickAddStore'
 import { SettingsView } from '@/features/settings/SettingsView'
@@ -42,6 +45,19 @@ export interface RoomOverlayProps {
   glass?: boolean
 }
 
+/** What a full-screen overlay shows: its main content, and any columns standing beside it (keyed). */
+interface FrameColumns {
+  main: ReactNode
+  beside: { key: string; node: ReactNode }[]
+}
+
+/** Full screen, a column of a module's sections is about this wide at least (docs/MODULE_CONTRACT.md → E3). */
+const COLUMN_MIN = 420
+/** The full-screen body's own side padding round its columns (md:px-4). */
+const COLUMNS_INSET = 32
+/** One of those columns: an equal share, simple mode's width at most, scrolling on its own. */
+const COLUMN = 'min-w-0 max-w-4xl flex-1 overflow-y-auto px-3 py-5 md:px-4 md:py-8'
+
 function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = false, children }: {
   targetId: string
   title: string
@@ -51,7 +67,8 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
   glass?: boolean
   /** A wider panel, and a wider column at full screen: the dashboard's. */
   wide?: boolean
-  children: ReactNode
+  /** The content — or, for columns at full screen, a function of the body's width there (null in the panel). */
+  children: ReactNode | ((fullWidth: number | null) => FrameColumns)
 }) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -62,7 +79,28 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
   // Full screen for deep sessions in a module; panel for a quick glance.
   const [expanded, setExpanded] = useState(false)
   const panelRef = useRef<HTMLElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
   useEscapeLayer(true, close, { level: 'shell' })
+
+  // Full screen, the body's width decides how many columns stand in it: measured
+  // before paint (going full screen never flashes one column first) and as the window changes.
+  const [fullWidth, setFullWidth] = useState<number | null>(null)
+  const columned = typeof children === 'function'
+  useLayoutEffect(() => {
+    const body = bodyRef.current
+    if (!expanded || !columned || !body) {
+      setFullWidth(null)
+      return
+    }
+    const measure = () => setFullWidth(body.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(body)
+    return () => observer.disconnect()
+  }, [expanded, columned])
+  const content: FrameColumns =
+    typeof children === 'function' ? children(expanded ? fullWidth : null) : { main: children, beside: [] }
+  const columns = content.beside.length > 0
 
   // Focus moves into the panel (unless something in it took it) so Tab
   // starts here — the room behind is inert while the overlay is open.
@@ -134,13 +172,32 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
             </IconButton>
           </div>
         </header>
-        <div className="room-overlay-body min-h-0 flex-1 overflow-y-auto" style={theme.body}>
+        <div
+          ref={bodyRef}
+          className={cn(
+            'room-overlay-body min-h-0 flex-1',
+            columns ? 'flex justify-center overflow-hidden md:px-4' : 'overflow-y-auto',
+          )}
+          style={theme.body}
+        >
           {/* Full screen reads like simple mode: a centered column (Home's
               wider one for the dashboard), not a panel's layout stretched
-              across the monitor. */}
-          <div className={expanded ? cn('mx-auto p-5 md:p-8', wide ? 'max-w-7xl' : 'max-w-4xl') : 'p-5'}>
-            <ErrorBoundary label={title}>{children}</ErrorBoundary>
+              across the monitor — or, where the module names sections that
+              stand together and they fit, those sections side by side, each
+              scrolling on its own. The main column stays first (and mounted)
+              either way, so Tab goes through the columns in order. */}
+          <div
+            className={
+              columns ? COLUMN : expanded ? cn('mx-auto p-5 md:p-8', wide ? 'max-w-7xl' : 'max-w-4xl') : 'p-5'
+            }
+          >
+            <ErrorBoundary label={title}>{content.main}</ErrorBoundary>
           </div>
+          {content.beside.map(({ key, node }) => (
+            <div key={key} className={cn(COLUMN, 'border-l border-line')}>
+              <ErrorBoundary label={title}>{node}</ErrorBoundary>
+            </div>
+          ))}
         </div>
       </aside>
     </div>
@@ -162,8 +219,43 @@ export function RoomSettingsOverlay({ glass }: RoomOverlayProps) {
   )
 }
 
-/** A module opened in place, floating over the wallpaper. */
+const SIDE: SectionColumn = { side: true, beside: [] }
+
+/**
+ * A module opened in place, floating over the wallpaper. Full screen, the
+ * sections it names as `wideSections` stand side by side as far as they
+ * fit (docs/NAVIGATION_MODEL.md → "A module's overlay"): the routed
+ * section is the main column, first, and the others stand beside it —
+ * each the module's own View at that section's path, so a link in any of
+ * them still moves the real address: an item opened from a column shows
+ * in the main one, and the columns beside keep their sections.
+ */
 export function RoomModuleOverlay({ module, glass }: RoomOverlayProps & { module: ModuleManifest }) {
+  const wide = module.wideSections
+  const base = useModuleBasePath(module.basePath)
+  const { pathname } = useLocation()
+  const section = pathname.slice(base.length).split('/').filter(Boolean)[0] ?? ''
+  // The main column's last wide section, kept while it shows something else
+  // (an item, another tab), so what stands beside it stays put meanwhile.
+  // (One module's is no other's: switching modules keeps this mounted.)
+  const [kept, setKept] = useState(wide?.[0] ?? '')
+  if (wide?.includes(section) && section !== kept) setKept(section)
+  const primary = wide?.includes(section) ? section : wide?.includes(kept) ? kept : (wide?.[0] ?? '')
+
+  function columns(fullWidth: number | null): FrameColumns {
+    const fit = fullWidth === null ? 0 : Math.floor((fullWidth - COLUMNS_INSET) / COLUMN_MIN)
+    const beside = fit >= 2 && wide ? wide.filter((path) => path !== primary).slice(0, fit - 1) : []
+    const ids = module.navItems.filter((item) => beside.includes(item.path)).map((item) => item.id)
+    return {
+      main: (
+        <SectionColumnContext.Provider value={beside.length > 0 ? { side: false, beside: ids } : null}>
+          <module.View />
+        </SectionColumnContext.Provider>
+      ),
+      beside: beside.map((path) => ({ key: path, node: <SideSection module={module} base={base} path={path} /> })),
+    }
+  }
+
   return (
     <OverlayFrame
       targetId={module.id}
@@ -172,8 +264,27 @@ export function RoomModuleOverlay({ module, glass }: RoomOverlayProps & { module
       accent={module.accentColor}
       glass={glass}
     >
-      <module.View />
+      {wide ? columns : <module.View />}
     </OverlayFrame>
+  )
+}
+
+/**
+ * A section standing beside the main column: the module's View with the
+ * address overridden to that section's — its home with HOME_STATE, so
+ * "Opens on" never redirects it (and the real address with it).
+ */
+function SideSection({ module, base, path }: { module: ModuleManifest; base: string; path: string }) {
+  const location = useMemo(
+    () => (path ? { pathname: `${base}/${path}` } : { pathname: base, state: HOME_STATE }),
+    [base, path],
+  )
+  return (
+    <SectionColumnContext.Provider value={SIDE}>
+      <Routes location={location}>
+        <Route path="*" element={<module.View />} />
+      </Routes>
+    </SectionColumnContext.Provider>
   )
 }
 

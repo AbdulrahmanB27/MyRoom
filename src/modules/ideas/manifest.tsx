@@ -37,6 +37,7 @@ export const ideasManifest: ModuleManifest = {
     { id: 'completed', label: 'Completed', path: 'completed' },
     { id: 'archived', label: 'Archived', path: 'archived' },
   ],
+  wideSections: ['', 'favorites'],
   View: IdeasModule,
   widget: {
     title: 'Ideas',
