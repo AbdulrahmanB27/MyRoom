@@ -134,7 +134,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering},
         mpsc::{self, Sender},
-        Arc, Mutex, Once, OnceLock,
+        Arc, Condvar, Mutex, Once, OnceLock,
     },
     thread,
     time::{Duration, Instant},
@@ -325,6 +325,49 @@ const DOUBLE_CLICK_SLOP: i32 = 6;
 const WATCHDOG: Duration = Duration::from_secs(3);
 /// How often to look at what covers each monitor, the lock screen and the power source.
 const POWER_CHECK: Duration = Duration::from_secs(1);
+/// The second early look at the covers after the desktop came to the
+/// front (`check_covers_soon`): a minimize's animation is over by then.
+const COVER_SETTLES: Duration = Duration::from_millis(500);
+/// Early looks at the covers asked for (`check_covers_soon`): when each is
+/// due. The power thread waits on `COVER_CHECK_ASKED` between its ticks.
+static COVER_CHECKS: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
+static COVER_CHECK_ASKED: Condvar = Condvar::new();
+
+/// The desktop came to the front: whatever covered the room may be gone —
+/// look at once and again once a minimize has settled, rather than up to a
+/// second later, so the room is running (keys, the dock's reveal) when the
+/// owner reaches it.
+fn check_covers_soon() {
+    let now = Instant::now();
+    if let Ok(mut due) = COVER_CHECKS.lock() {
+        due.extend([now, now + COVER_SETTLES]);
+    }
+    COVER_CHECK_ASKED.notify_all();
+}
+
+/// Wait for the next power tick: the regular one at `next` (false), or an
+/// early look asked for before it (true).
+fn wait_for_tick(next: Instant) -> bool {
+    let Ok(mut due) = COVER_CHECKS.lock() else {
+        thread::sleep(next.saturating_duration_since(Instant::now()));
+        return false;
+    };
+    loop {
+        let now = Instant::now();
+        if due.iter().any(|&at| at <= now) {
+            due.retain(|&at| at > now);
+            return true;
+        }
+        if now >= next {
+            return false;
+        }
+        let until = due.iter().copied().fold(next, Instant::min);
+        due = match COVER_CHECK_ASKED.wait_timeout(due, until - now) {
+            Ok((due, _)) => due,
+            Err(_) => return false,
+        };
+    }
+}
 /// Covered this long, a frozen page is suspended outright (hidden, memory
 /// trimmed) — only with `PowerPolicy::unload_when_covered`.
 const DEEP_SUSPEND_AFTER: Duration = Duration::from_secs(300);
@@ -1426,9 +1469,15 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
     // the generation moved on and stop.
     thread::spawn(move || {
         let mut ticks = Ticks { last: Instant::now(), locked: session_locked(), display_on: display_on() };
+        let mut next = Instant::now() + POWER_CHECK;
         loop {
-            thread::sleep(POWER_CHECK);
-            let Some(due) = power_tick(generation, &mut ticks) else { return };
+            // Every second — or sooner, when the desktop came to the front
+            // and whatever covered it may have gone (`check_covers_soon`).
+            let early = wait_for_tick(next);
+            if !early {
+                next = Instant::now() + POWER_CHECK;
+            }
+            let Some(due) = power_tick(generation, &mut ticks, early) else { return };
             if due.is_empty() {
                 continue;
             }
@@ -1656,7 +1705,7 @@ struct Ticks {
 /// the display going off and on — and say which layers are due a look at
 /// the screen, which the caller takes once the lock is let go. `None`
 /// once this attach is over.
-fn power_tick(generation: u32, ticks: &mut Ticks) -> Option<Vec<Probe>> {
+fn power_tick(generation: u32, ticks: &mut Ticks, early: bool) -> Option<Vec<Probe>> {
     let now = Instant::now();
     let gap = now.duration_since(ticks.last);
     ticks.last = now;
@@ -1707,6 +1756,9 @@ fn power_tick(generation: u32, ticks: &mut Ticks) -> Option<Vec<Probe>> {
         // has held (see `reshape_settled`).
         if locked {
             layer.reshaped = None;
+        } else if early {
+            // An early tick is for the covers alone: a new shape has to hold
+            // for `RESHAPE_TICKS` whole seconds, not a few quick looks.
         } else if let Some((rect, work)) = unsafe { monitor_of(layer.hwnd) } {
             if reshape_settled(&layer.rect, &rect, &mut layer.reshaped) {
                 // A monitor change, like main.rs's: not held back by the pace.
@@ -4737,57 +4789,98 @@ unsafe fn on_battery() -> bool {
 /// fills the whole monitor, or any maximized window on it (a maximized
 /// window behind a small dialog still hides the room). Overlays — tool
 /// windows, click-through layers, cloaked windows from other virtual
-/// desktops — are ignored, and so is the layer itself.
+/// desktops — are ignored, and so is the layer itself. Only windows in
+/// front of the desktop count (`cover_in`): `EnumWindows` goes top to
+/// bottom, and the scan stops at Explorer's desktop window.
 unsafe fn cover_of(monitor: &RECT, work: &RECT, layer: isize) -> Cover {
     struct Scan {
         monitor: RECT,
         work: RECT,
         foreground: HWND,
         layer: isize,
-        cover: Cover,
-    }
-    unsafe fn opaque_app_window(hwnd: HWND, layer: isize) -> bool {
-        if hwnd as isize == layer || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
-            return false;
-        }
-        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
-        if ex_style & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT) != 0 {
-            return false;
-        }
-        let mut cloaked = 0u32;
-        if DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, &mut cloaked as *mut u32 as *mut c_void, 4) == 0 && cloaked != 0 {
-            return false;
-        }
-        !matches!(class_name(hwnd).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+        stack: Vec<Stacked>,
     }
     unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> i32 {
         let scan = &mut *(lparam as *mut Scan);
-        if !opaque_app_window(hwnd, scan.layer) {
-            return 1;
-        }
-        let mut rect: RECT = mem::zeroed();
-        if GetWindowRect(hwnd, &mut rect) == 0 {
-            return 1;
-        }
-        // A maximized window's frame overhangs the work area by its invisible
-        // borders — and on a monitor without a taskbar it fills the monitor,
-        // so zoomed is decided first; only a non-maximized foreground window
-        // filling the monitor counts as fullscreen.
-        if IsZoomed(hwnd) != 0 {
-            if encloses(&rect, &scan.work) {
-                scan.cover = Cover::Maximized;
-            }
-            return 1;
-        }
-        if hwnd == scan.foreground && encloses(&rect, &scan.monitor) {
-            scan.cover = Cover::Fullscreen;
-            return 0;
-        }
-        1
+        let window = stacked(hwnd, scan.layer, &scan.monitor, &scan.work, scan.foreground);
+        scan.stack.push(window);
+        // Nothing beneath the desktop can hide it; nothing above a fullscreen window matters more.
+        i32::from(!matches!(window, Stacked::Desktop | Stacked::Fullscreen))
     }
-    let mut scan = Scan { monitor: *monitor, work: *work, foreground: GetForegroundWindow(), layer, cover: Cover::None };
+    let foreground = GetForegroundWindow();
+    let mut scan = Scan { monitor: *monitor, work: *work, foreground, layer, stack: Vec::new() };
     EnumWindows(Some(visit), &mut scan as *mut Scan as LPARAM);
-    scan.cover
+    cover_in(&scan.stack)
+}
+
+/// One top-level window as the cover scan sees it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Stacked {
+    /// Explorer's desktop (Progman, or a WorkerW holding it): everything
+    /// after it in the Z-order is behind the desktop. Show desktop (Win+D)
+    /// can raise it over windows it leaves maximized and not minimized —
+    /// the room stayed frozen for hours behind windows nobody could see
+    /// (desktop.log, 0.1.16: "frozen (Maximized)" through four "desktop in
+    /// front" looks).
+    Desktop,
+    /// An app window maximized over this monitor's work area.
+    Maximized,
+    /// The foreground window, not maximized, filling this whole monitor.
+    Fullscreen,
+    /// Anything else: hidden, minimized, cloaked, an overlay, elsewhere.
+    Other,
+}
+
+/// What hides the wallpaper, given the windows top first: a fullscreen
+/// window or a maximized one in front of the desktop — never one behind it.
+fn cover_in(stack: &[Stacked]) -> Cover {
+    let mut cover = Cover::None;
+    for window in stack {
+        match window {
+            Stacked::Desktop => break,
+            Stacked::Fullscreen => return Cover::Fullscreen,
+            Stacked::Maximized => cover = Cover::Maximized,
+            Stacked::Other => {}
+        }
+    }
+    cover
+}
+
+/// Sort one window for `cover_of`.
+unsafe fn stacked(hwnd: HWND, layer: isize, monitor: &RECT, work: &RECT, foreground: HWND) -> Stacked {
+    if hwnd as isize == layer || IsWindowVisible(hwnd) == 0 {
+        return Stacked::Other;
+    }
+    let class = class_name(hwnd);
+    if matches!(class.as_str(), "Progman" | "WorkerW") {
+        return Stacked::Desktop;
+    }
+    if IsIconic(hwnd) != 0 || matches!(class.as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+        return Stacked::Other;
+    }
+    let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+    if ex_style & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT) != 0 {
+        return Stacked::Other;
+    }
+    let mut cloaked = 0u32;
+    if DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, &mut cloaked as *mut u32 as *mut c_void, 4) == 0 && cloaked != 0 {
+        return Stacked::Other;
+    }
+    let mut rect: RECT = mem::zeroed();
+    if GetWindowRect(hwnd, &mut rect) == 0 {
+        return Stacked::Other;
+    }
+    // A maximized window's frame overhangs the work area by its invisible
+    // borders — and on a monitor without a taskbar it fills the monitor,
+    // so zoomed is decided first; only a non-maximized foreground window
+    // filling the monitor counts as fullscreen.
+    if IsZoomed(hwnd) != 0 {
+        return if encloses(&rect, work) { Stacked::Maximized } else { Stacked::Other };
+    }
+    if hwnd == foreground && encloses(&rect, monitor) {
+        return Stacked::Fullscreen;
+    }
+    Stacked::Other
 }
 
 /// Fire a DevTools-protocol method at a layer's page. Runs on the webview's
@@ -5466,6 +5559,11 @@ unsafe fn desktop_came_to_front() {
     } else {
         Front::Other
     };
+    if what != Front::Other {
+        // Whatever covered the room may be gone: it should be running by
+        // the time the owner reaches for it, not up to a second later.
+        check_covers_soon();
+    }
     let since_click = GetTickCount64().saturating_sub(DESKTOP_PRESS_AT.load(Ordering::SeqCst));
     let held = BUTTONS.load(Ordering::SeqCst) != 0;
     let (has_keys, locked) = (ROOM_HAS_KEYS.load(Ordering::SeqCst), SESSION_LOCKED.load(Ordering::SeqCst));
@@ -5816,6 +5914,34 @@ mod tests {
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT { left, top, right, bottom }
+    }
+
+    #[test]
+    fn a_maximized_window_in_front_of_the_desktop_covers_it() {
+        use Stacked::*;
+        assert_eq!(cover_in(&[Other, Maximized, Other, Desktop]), Cover::Maximized);
+        // Behind a small dialog it still does.
+        assert_eq!(cover_in(&[Other, Other, Maximized, Desktop]), Cover::Maximized);
+        assert_eq!(cover_in(&[Other, Other, Desktop]), Cover::None);
+        assert_eq!(cover_in(&[]), Cover::None);
+    }
+
+    #[test]
+    fn a_window_behind_the_desktop_covers_nothing() {
+        use Stacked::*;
+        // Show desktop (Win+D) raised the desktop over windows it left
+        // maximized: the room stayed frozen behind them (0.1.16 desktop.log).
+        assert_eq!(cover_in(&[Other, Desktop, Maximized, Maximized]), Cover::None);
+        assert_eq!(cover_in(&[Desktop, Fullscreen]), Cover::None);
+        // One in front of the raised desktop still covers it.
+        assert_eq!(cover_in(&[Maximized, Desktop, Maximized]), Cover::Maximized);
+    }
+
+    #[test]
+    fn a_fullscreen_window_wins_over_a_maximized_one() {
+        use Stacked::*;
+        assert_eq!(cover_in(&[Maximized, Fullscreen, Desktop]), Cover::Fullscreen);
+        assert_eq!(cover_in(&[Fullscreen, Maximized, Desktop]), Cover::Fullscreen);
     }
 
     #[test]
