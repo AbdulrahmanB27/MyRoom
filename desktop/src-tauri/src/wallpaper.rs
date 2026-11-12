@@ -951,6 +951,9 @@ struct Heartbeat {
     keys_sent: u32,
     keys_seen: u32,
     keys_lost: u8,
+    /// Whether the page was last found not drawing while on show (see
+    /// `drawing_news`): said once when it stops, once when it starts again.
+    not_drawing: bool,
 }
 
 impl Heartbeat {
@@ -966,6 +969,7 @@ impl Heartbeat {
             keys_sent: 0,
             keys_seen: 0,
             keys_lost: 0,
+            not_drawing: false,
         }
     }
 }
@@ -4026,6 +4030,19 @@ fn watch_alive(index: usize, layer: &Layer, beat: &mut Heartbeat, display_on: bo
                     if let Some((seen, focused)) = heartbeat_keys(&answer) {
                         check_keys(&page, &reveal, beat, sent, seen, focused);
                     }
+                    // Only where a frame is expected: on show, visible, the
+                    // display on and the session unlocked (a paused page is
+                    // not asked at all).
+                    let expected = beat.visible && reveal.shown() && display_on && !SESSION_LOCKED.load(Ordering::SeqCst);
+                    let wait = heartbeat_frame_wait(&answer).filter(|_| expected).unwrap_or(0);
+                    if let Some(stopped) = drawing_news(beat.not_drawing, wait) {
+                        beat.not_drawing = stopped;
+                        log(&if stopped {
+                            format!("{}: not drawing for {} s while on show", page.label(), wait / 1000)
+                        } else {
+                            format!("{}: drawing again", page.label())
+                        });
+                    }
                 }
             }
         });
@@ -4082,10 +4099,38 @@ fn reshow_backoff(tries: u8) -> Duration {
 /// The heartbeat's question; WebView2 hands back the answer as JSON. It
 /// also counts the page's key-downs (a listener it puts in on first asking,
 /// and again after a reload), for the key check — how many, never which.
+/// And it asks for one animation frame per beat, answering how long the
+/// last one asked for has been waiting (`frameWait`, ms; 0 once it came):
+/// a page Chromium stops drawing — the DOM changing, nothing painted until
+/// an input arrives — still answers "visible". One frame per beat, not a
+/// frame loop, which would keep the compositor busy for nothing. A beat
+/// after a long gap (the page was paused, hidden or asleep) starts afresh.
 const HEARTBEAT_SCRIPT: &str = "(() => { const w = window; if (!w.__myroomKeys) { w.__myroomKeys = { n: 0 }; \
      addEventListener('keydown', () => { w.__myroomKeys.n++ }, true) } \
+     const f = w.__myroomFrame, now = performance.now(), fresh = f && now - f.beat < 8000; \
+     const frameWait = fresh && f.drawn === undefined ? Math.round(now - f.asked) : 0; \
+     if (fresh && f.drawn === undefined) f.beat = now; else { const next = { asked: now, beat: now }; \
+     w.__myroomFrame = next; requestAnimationFrame(() => { next.drawn = performance.now() }) } \
      return { visibility: document.visibilityState, video: !!document.querySelector('video'), \
-     keys: w.__myroomKeys.n, focused: document.hasFocus() } })()";
+     keys: w.__myroomKeys.n, focused: document.hasFocus(), frameWait } })()";
+
+/// How long a frame the heartbeat asked for may wait before the page counts
+/// as not drawing: most of a beat — a page that draws answers within a frame.
+const NOT_DRAWING_MS: u64 = 4000;
+
+/// How long the heartbeat's last frame has been waiting, in ms (0: it came).
+fn heartbeat_frame_wait(answer: &str) -> Option<u64> {
+    let answer: serde_json::Value = serde_json::from_str(answer).ok()?;
+    answer.get("frameWait")?.as_u64()
+}
+
+/// News for the log about a page on show: `Some(true)` when it has just
+/// stopped drawing (its frame waited `wait` ms), `Some(false)` when it
+/// draws again, `None` when nothing changed.
+fn drawing_news(not_drawing: bool, wait: u64) -> Option<bool> {
+    let now = wait >= NOT_DRAWING_MS;
+    (now != not_drawing).then_some(now)
+}
 
 /// The heartbeat's key count and whether the page thinks it has focus.
 fn heartbeat_keys(answer: &str) -> Option<(u32, bool)> {
@@ -6869,6 +6914,18 @@ mod tests {
         pacing.request(false, start + secs(2));
         pacing.attached();
         assert!(!pacing.grant(start + REATTACH_QUIET));
+    }
+
+    #[test]
+    fn a_page_on_show_that_stops_drawing_is_said_once() {
+        let answer = r#"{"visibility":"visible","video":false,"keys":0,"focused":true,"frameWait":6012}"#;
+        assert_eq!(heartbeat_frame_wait(answer), Some(6012));
+        assert_eq!(heartbeat_frame_wait(r#"{"visibility":"visible"}"#), None);
+        assert_eq!(drawing_news(false, 0), None);
+        assert_eq!(drawing_news(false, 120), None, "a frame on its way");
+        assert_eq!(drawing_news(false, 6012), Some(true));
+        assert_eq!(drawing_news(true, 11020), None, "said already");
+        assert_eq!(drawing_news(true, 0), Some(false));
     }
 
     #[test]
