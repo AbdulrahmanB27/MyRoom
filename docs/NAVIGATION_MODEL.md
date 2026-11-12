@@ -254,6 +254,30 @@ key number, an insight or a widget opens its module's overlay, growing
 out of what was clicked; a module switched off is left out of all of
 it.
 
+### A module's overlay
+A hotspot, tile, dock button or card opens its module in a panel at the
+right (600px, a third of a screen past about 1760px), growing out of
+what was clicked. **Full screen** (the panel's expand button) is for a
+longer session: the module reads as in simple mode, one centered
+column — or, where the module names sections that make sense together
+(its manifest's `wideSections`, docs/MODULE_CONTRACT.md → E3) and the
+screen is wide enough (about 420px a column, two at least), those
+sections side by side: Tasks' Today | Later, Calendar's Month |
+Upcoming, Ideas' Inbox | Starred, Habits' Today | Calendar, Goals'
+Active | Completed, Schedule's Day | Week, Quotes' Library | Favorites.
+The section the address names is the main column, first, with the
+module's tabs; each column beside it is titled with its section, and
+the main tabs mark the sections shown beside. Picking a tab moves the
+main column there and the rest stand beside it (Later | Today). Links
+in any column move the main one — a task opened from Later shows in the
+main column while Later stays beside it — and the columns beside keep
+their sections while the main one shows something else. Each column
+scrolls on its own; Tab goes through them in order, and the view's keys
+(`N`, `/`) answer for the main column. A narrower screen, or a module
+without them, shows one section at a time as before. Each column reads
+its own data: a change made in one shows in another when that one next
+reads (its own changes, a capture, a change of section).
+
 ## Suggested Room Objects
 
 - file cabinet -> Ideas

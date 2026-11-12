@@ -33,6 +33,7 @@ export const goalsManifest: ModuleManifest = {
     { id: 'completed', label: 'Completed', path: 'completed' },
     { id: 'archived', label: 'Archived', path: 'archived' },
   ],
+  wideSections: ['', 'completed'],
   View: GoalsModule,
   widget: {
     title: 'Goals',

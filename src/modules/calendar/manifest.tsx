@@ -44,6 +44,7 @@ export const calendarManifest: ModuleManifest = {
     { id: 'countdowns', label: 'Countdowns', path: 'countdowns' },
     { id: 'archived', label: 'Archived', path: 'archived' },
   ],
+  wideSections: ['', 'upcoming'],
   View: CalendarModule,
   widget: {
     title: 'Calendar',

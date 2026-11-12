@@ -66,6 +66,22 @@ export function validateManifest(manifest: Partial<ModuleManifest>): string[] {
   if (!Array.isArray(manifest.navItems)) {
     errors.push('navItems must be an array')
   }
+  // Optional; the shell renders each one as a column at its path, so each must be a real section, once.
+  const wide = manifest.wideSections
+  if (wide !== undefined) {
+    if (!Array.isArray(wide) || wide.length < 2) {
+      errors.push('wideSections must list at least two sections')
+    } else {
+      const paths = Array.isArray(manifest.navItems) ? manifest.navItems.map((item) => item.path) : []
+      wide.forEach((path, index) => {
+        if (typeof path !== 'string' || !paths.includes(path)) {
+          errors.push(`wideSections: "${String(path)}" is not a navItems path`)
+        } else if (wide.indexOf(path) !== index) {
+          errors.push(`wideSections: "${path}" is listed twice`)
+        }
+      })
+    }
+  }
   // Optional, but a declared insight must be whole: the dashboard renders it without checking.
   const insight = manifest.insight
   if (insight !== undefined) {

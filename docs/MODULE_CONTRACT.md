@@ -129,6 +129,41 @@ or 2. Build the content from the shared charts (`@/design/charts`,
 docs/DESIGN_SYSTEM.md → "Charts"), so every module's panel reads as one
 dashboard.
 
+### E3. Wide Sections (optional)
+A module may name the sections that make sense side by side — Tasks'
+Today and Later, Calendar's Month and Upcoming — as `wideSections` on
+the manifest: `navItems` paths, in the order they stand, at least two.
+
+```ts
+wideSections: ['today', 'later'], // Tasks
+wideSections: ['', 'upcoming'],   // Calendar: '' is the home view (Month)
+```
+
+When the module is opened full screen in the room and the overlay is
+wide enough (about 420px a column, two at least), the hub shows those
+sections as columns instead of one tab at a time
+(docs/NAVIGATION_MODEL.md → "A module's overlay"). The routed section is
+the main column, first; the others stand beside it. Each side column is
+the module's own `View` rendered at that section's path (react-router's
+`<Routes location>`), so the module does nothing special: its links
+still navigate the real router — an item opened from any column shows
+in the main column, and the side columns keep their sections. A side
+column renders the home path with `HOME_STATE`, so "Opens on" never
+redirects it. Two shared pieces keep the copies quiet (`SectionColumn`,
+`src/design/sectionColumn.ts`): the module's section `Tabs` read as the
+column's title in a side column and mark the sections shown beside on
+the main one (so a module's tab ids must be its `navItems` ids), and a
+side column's `'view'` shortcuts stay unregistered — the main column
+answers the keys. Registration rejects a list of fewer than two, a path
+that is not a `navItems` path, or one listed twice.
+
+Choose sections that read well about 450px wide, and lists rather than
+pages that move the address from inside themselves: anything that
+navigates in a side column — the next month, an item — moves the main
+column. Each column is its own copy of the module's views and reads its
+own data, so a change made in one (a task moved from Today to Later)
+shows in another when that one next reads.
+
 ### F. Search Definition
 If searchable, the module must declare:
 
