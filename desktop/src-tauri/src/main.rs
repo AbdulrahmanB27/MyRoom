@@ -219,8 +219,16 @@ fn signature_settled(seen: &[String], now: &[String], pending: &mut Option<Vec<S
 /// WebView2 flags: Tauri's defaults, plus a DevTools port when
 /// MYROOM_DEVTOOLS_PORT is set — the way to look inside the wallpaper
 /// pages (http://127.0.0.1:<port>/json) since they have no UI of their own.
+///
+/// Chromium's own window-occlusion tracking is off: a wallpaper layer sits
+/// inside Explorer's desktop, under every app window, where Chromium may
+/// judge it hidden and stop drawing it until input arrives — the room's
+/// pages changed but showed nothing new until a click. The desktop app
+/// pauses covered layers itself (wallpaper.rs). Every webview of the app
+/// shares one WebView2 environment, which wants the same flags, so the
+/// app's own window goes without it too.
 pub fn browser_args() -> String {
-    let mut args = String::from("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection");
+    let mut args = String::from("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion");
     if let Ok(port) = std::env::var("MYROOM_DEVTOOLS_PORT") {
         args.push_str(&format!(" --remote-debugging-port={port}"));
     }

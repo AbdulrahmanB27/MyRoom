@@ -1458,3 +1458,54 @@ ever sees the pointer over bare desktop — where another window can sit
 edge behaviour with the host's insets pushed
 (`window.myroomHostProperties({ insettop: { value: 24 } })`), not only
 in a tab.
+
+## A window behind the desktop kept the room frozen; a refused foreground left the keys nowhere (2026-11-12)
+
+### Problem
+On the 0.1.16 wallpaper the owner had to click the room after going back
+to the desktop before its shortcuts worked or the auto-hide dock came out
+at the top. Module overlays (the month calendar) and the way back from
+simple mode showed their old frame — the brown — until a click.
+
+### Root Cause
+- `cover_of` counted every visible, non-minimized maximized window on the
+  monitor with no regard for the Z-order. desktop.log: `frozen
+  (Maximized)` at 13:53 and no resume through 16:30, with four `desktop in
+  front` looks in between. Show desktop can raise Explorer's desktop over
+  windows it leaves maximized; the room stayed paused at its breakpoint —
+  no keys, no reveal, nothing drawn — behind windows nobody could see.
+- With nothing in front, `SetForegroundWindow(Progman)` was refused 7
+  times in a day (`given the foreground: false`): Windows' foreground lock
+  lets only the process the last input went to change the foreground for
+  a while after it, and the owner's last input (Win+D, a minimize click)
+  went elsewhere. With nothing in front keys reach no hook, so nothing
+  arrived until a click.
+- Chromium's native window-occlusion tracking was still on for the
+  layers, which sit inside Explorer's desktop under every app window — a
+  window Chromium can judge hidden and stop drawing. Unproven: headless
+  Edge on a hosted page clears the way back from simple mode without
+  input (the room waits for nothing; the body's 600 ms background fade
+  runs from the dark canvas to transparent), so a stall in frame
+  production is what would leave the brown up.
+
+### Correct Solution
+- `cover_in`: the windows top first, the walk stops at Progman or a
+  WorkerW — only windows in front of the desktop cover it; unit-tested as
+  a pure function. The desktop coming to the front asks for cover checks
+  at once and 500 ms later (`check_covers_soon`), not on the next tick.
+- A refused hand-off is owed (`FOREGROUND_OWED`) and tried again on the
+  next real input the mouse hook or the raw-input watch hears; refused
+  even then, once more after an empty `SendInput` mouse event (no move,
+  no button). Logged `… (on the next input)`.
+- `--disable-features=…,CalculateNativeWinOcclusion` for every webview
+  (one shared environment), and the heartbeat asks for one animation
+  frame per beat: a running layer on show whose frame waits 4 s logs
+  `not drawing for X s while on show`.
+
+### Rule
+A cover test that ignores the Z-order is a guess about what the user
+sees: walk the windows top first and stop at the thing being covered.
+When Windows can refuse a call (the foreground lock), log the refusal and
+plan the retry — "allowed while nothing is in front" was half the rule.
+And when a symptom ("shows on the next click") has no proof yet, ship the
+measurement with the fix.

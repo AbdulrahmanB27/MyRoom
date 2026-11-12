@@ -606,8 +606,17 @@ unlike a web wallpaper in those, you can type into it. `desktop/src-tauri/src/wa
   minimize (`SetWinEventHook`, `EVENT_SYSTEM_FOREGROUND` and
   `EVENT_SYSTEM_MINIMIZESTART`) and looks once it has settled: with
   Explorer's desktop in front the room takes the keys; with no window in
-  front at all the desktop is first handed the foreground (allowed while
-  nothing is in front — keys with nowhere to go reach no hook). A click on
+  front at all the desktop is first handed the foreground (keys with
+  nowhere to go reach no hook). Windows often refuses that hand-off just
+  after Win+D or a minimize — its foreground lock lets only the process
+  the last input went to change the foreground for a while — so a refused
+  hand-off is tried again on the next real input: a move or press the
+  mouse hook hears, or a key-down the raw-input watch hears (that one key
+  is lost; the next reaches the room). If Windows refuses even then, once
+  more right after an empty input of the app's own (no movement, no
+  button), which makes it the last process to give input. The log says
+  `… given the foreground: false; tried again on the next input`, then
+  `… given the foreground: true (on the next input)`. A click on
   the desktop in the second before (an icon, bare desktop with the icons
   shown, the desktop menu) decides instead — an icon's keys stay
   Explorer's — and anything else coming to the front (an app, Start, the
@@ -722,6 +731,13 @@ unlike a web wallpaper in those, you can type into it. `desktop/src-tauri/src/wa
     on it (overlays, tool windows and other virtual desktops don't
     count) — and the lock screen, as the session itself reports it (the
     lock screen picture counts, not only the password prompt after it).
+    Only windows *in front of* the desktop count: the windows are walked
+    top to bottom and the walk stops at Explorer's desktop (Progman, a
+    WorkerW), since Show desktop can raise the desktop over windows it
+    leaves maximized (0.1.16 kept the room frozen for hours behind such
+    windows). When the desktop comes to the front the covers are checked
+    at once and again half a second later (a minimize's animation is
+    over), not on the next tick.
     A covered room is *frozen* in place: its script is parked at a
     debugger breakpoint and the animation timeline stopped, so timers,
     scripts and every animation halt (0 ms CPU) while the last frame
@@ -737,7 +753,18 @@ unlike a web wallpaper in those, you can type into it. `desktop/src-tauri/src/wa
     seconds an uncovered room is asked whether it is still there; twelve
     seconds of silence and it is woken, thirty and the page is reloaded
     in place (the log says so each time). Verified by killing a layer's
-    renderer outright: the room came back by itself.
+    renderer outright: the room came back by itself. The same question
+    asks for one animation frame and hears how long the last one has
+    waited: a room on show and running whose frame waits 4 s or more is
+    *not drawing* — its page changes, nothing new reaches the screen —
+    and the log says `wallpaper-N: not drawing for X s while on show`
+    (and `drawing again` once it does). One frame per beat, never a frame
+    loop. Chromium's own window-occlusion tracking is off for every
+    webview (`--disable-features=…,CalculateNativeWinOcclusion`, main.rs
+    `browser_args`): a layer sits under every app window inside Explorer's
+    desktop, where Chromium may judge it hidden and stop drawing until
+    input arrives — pages that showed only after a click (0.1.16). The
+    app pauses covered layers itself.
   - **The screen itself is looked at**, because a page that answers can
     still have no picture up: a frozen page cannot repaint, and its last
     frame lives in WebView2's GPU process, which standby, a lock or a

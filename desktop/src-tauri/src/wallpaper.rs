@@ -134,7 +134,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering},
         mpsc::{self, Sender},
-        Arc, Mutex, Once, OnceLock,
+        Arc, Condvar, Mutex, Once, OnceLock,
     },
     thread,
     time::{Duration, Instant},
@@ -205,7 +205,7 @@ use windows_sys::Win32::{
     UI::{
         Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
         Input::{
-            GetRawInputData, RegisterRawInputDevices, HRAWINPUT, KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, ToUnicode},
+            GetRawInputData, RegisterRawInputDevices, HRAWINPUT, KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, SendInput, ToUnicode, INPUT, INPUT_0, INPUT_MOUSE, MOUSEINPUT},
             RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_INPUTSINK, RIDEV_REMOVE, RID_INPUT, RIM_TYPEKEYBOARD,
             RIM_TYPEMOUSE,
         },
@@ -219,7 +219,7 @@ use windows_sys::Win32::{
             SendMessageTimeoutW, SetCursor, SetForegroundWindow, SetLayeredWindowAttributes, SetParent,
             SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, ShowWindowAsync, SystemParametersInfoW,
             TranslateMessage, UnhookWindowsHookEx, WindowFromPoint, GA_PARENT, GA_ROOT, GWL_EXSTYLE, GW_HWNDNEXT,
-            IDC_ARROW, KBDLLHOOKSTRUCT, LWA_ALPHA, MSG, MSLLHOOKSTRUCT, SMTO_ABORTIFHUNG, SMTO_NORMAL, SPIF_SENDCHANGE,
+            IDC_ARROW, KBDLLHOOKSTRUCT, LLMHF_INJECTED, LWA_ALPHA, MSG, MSLLHOOKSTRUCT, SMTO_ABORTIFHUNG, SMTO_NORMAL, SPIF_SENDCHANGE,
             SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
             SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, SW_SHOWNOACTIVATE, WH_KEYBOARD_LL, WH_MOUSE_LL, WNDCLASSW, WS_EX_LAYERED,
             WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP, PW_RENDERFULLCONTENT,
@@ -325,6 +325,49 @@ const DOUBLE_CLICK_SLOP: i32 = 6;
 const WATCHDOG: Duration = Duration::from_secs(3);
 /// How often to look at what covers each monitor, the lock screen and the power source.
 const POWER_CHECK: Duration = Duration::from_secs(1);
+/// The second early look at the covers after the desktop came to the
+/// front (`check_covers_soon`): a minimize's animation is over by then.
+const COVER_SETTLES: Duration = Duration::from_millis(500);
+/// Early looks at the covers asked for (`check_covers_soon`): when each is
+/// due. The power thread waits on `COVER_CHECK_ASKED` between its ticks.
+static COVER_CHECKS: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
+static COVER_CHECK_ASKED: Condvar = Condvar::new();
+
+/// The desktop came to the front: whatever covered the room may be gone —
+/// look at once and again once a minimize has settled, rather than up to a
+/// second later, so the room is running (keys, the dock's reveal) when the
+/// owner reaches it.
+fn check_covers_soon() {
+    let now = Instant::now();
+    if let Ok(mut due) = COVER_CHECKS.lock() {
+        due.extend([now, now + COVER_SETTLES]);
+    }
+    COVER_CHECK_ASKED.notify_all();
+}
+
+/// Wait for the next power tick: the regular one at `next` (false), or an
+/// early look asked for before it (true).
+fn wait_for_tick(next: Instant) -> bool {
+    let Ok(mut due) = COVER_CHECKS.lock() else {
+        thread::sleep(next.saturating_duration_since(Instant::now()));
+        return false;
+    };
+    loop {
+        let now = Instant::now();
+        if due.iter().any(|&at| at <= now) {
+            due.retain(|&at| at > now);
+            return true;
+        }
+        if now >= next {
+            return false;
+        }
+        let until = due.iter().copied().fold(next, Instant::min);
+        due = match COVER_CHECK_ASKED.wait_timeout(due, until - now) {
+            Ok((due, _)) => due,
+            Err(_) => return false,
+        };
+    }
+}
 /// Covered this long, a frozen page is suspended outright (hidden, memory
 /// trimmed) — only with `PowerPolicy::unload_when_covered`.
 const DEEP_SUSPEND_AFTER: Duration = Duration::from_secs(300);
@@ -908,6 +951,9 @@ struct Heartbeat {
     keys_sent: u32,
     keys_seen: u32,
     keys_lost: u8,
+    /// Whether the page was last found not drawing while on show (see
+    /// `drawing_news`): said once when it stops, once when it starts again.
+    not_drawing: bool,
 }
 
 impl Heartbeat {
@@ -923,6 +969,7 @@ impl Heartbeat {
             keys_sent: 0,
             keys_seen: 0,
             keys_lost: 0,
+            not_drawing: false,
         }
     }
 }
@@ -1426,9 +1473,15 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
     // the generation moved on and stop.
     thread::spawn(move || {
         let mut ticks = Ticks { last: Instant::now(), locked: session_locked(), display_on: display_on() };
+        let mut next = Instant::now() + POWER_CHECK;
         loop {
-            thread::sleep(POWER_CHECK);
-            let Some(due) = power_tick(generation, &mut ticks) else { return };
+            // Every second — or sooner, when the desktop came to the front
+            // and whatever covered it may have gone (`check_covers_soon`).
+            let early = wait_for_tick(next);
+            if !early {
+                next = Instant::now() + POWER_CHECK;
+            }
+            let Some(due) = power_tick(generation, &mut ticks, early) else { return };
             if due.is_empty() {
                 continue;
             }
@@ -1656,7 +1709,7 @@ struct Ticks {
 /// the display going off and on — and say which layers are due a look at
 /// the screen, which the caller takes once the lock is let go. `None`
 /// once this attach is over.
-fn power_tick(generation: u32, ticks: &mut Ticks) -> Option<Vec<Probe>> {
+fn power_tick(generation: u32, ticks: &mut Ticks, early: bool) -> Option<Vec<Probe>> {
     let now = Instant::now();
     let gap = now.duration_since(ticks.last);
     ticks.last = now;
@@ -1707,6 +1760,9 @@ fn power_tick(generation: u32, ticks: &mut Ticks) -> Option<Vec<Probe>> {
         // has held (see `reshape_settled`).
         if locked {
             layer.reshaped = None;
+        } else if early {
+            // An early tick is for the covers alone: a new shape has to hold
+            // for `RESHAPE_TICKS` whole seconds, not a few quick looks.
         } else if let Some((rect, work)) = unsafe { monitor_of(layer.hwnd) } {
             if reshape_settled(&layer.rect, &rect, &mut layer.reshaped) {
                 // A monitor change, like main.rs's: not held back by the pace.
@@ -3251,6 +3307,9 @@ unsafe extern "system" fn watch_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpara
                 let now = GetTickCount64();
                 if raw.header.dwType == RIM_TYPEKEYBOARD && raw.data.keyboard.Flags & RI_KEY_BREAK == 0 {
                     RAW_KEY_AT.store(now, Ordering::SeqCst);
+                    // With nothing in front no hook hears this key: the
+                    // desktop is handed the foreground now, for the next.
+                    foreground_on_input();
                 } else if raw.header.dwType == RIM_TYPEMOUSE
                     && raw.data.mouse.Anonymous.Anonymous.usButtonFlags & RI_BUTTONS_DOWN != 0
                 {
@@ -3971,6 +4030,19 @@ fn watch_alive(index: usize, layer: &Layer, beat: &mut Heartbeat, display_on: bo
                     if let Some((seen, focused)) = heartbeat_keys(&answer) {
                         check_keys(&page, &reveal, beat, sent, seen, focused);
                     }
+                    // Only where a frame is expected: on show, visible, the
+                    // display on and the session unlocked (a paused page is
+                    // not asked at all).
+                    let expected = beat.visible && reveal.shown() && display_on && !SESSION_LOCKED.load(Ordering::SeqCst);
+                    let wait = heartbeat_frame_wait(&answer).filter(|_| expected).unwrap_or(0);
+                    if let Some(stopped) = drawing_news(beat.not_drawing, wait) {
+                        beat.not_drawing = stopped;
+                        log(&if stopped {
+                            format!("{}: not drawing for {} s while on show", page.label(), wait / 1000)
+                        } else {
+                            format!("{}: drawing again", page.label())
+                        });
+                    }
                 }
             }
         });
@@ -4027,10 +4099,38 @@ fn reshow_backoff(tries: u8) -> Duration {
 /// The heartbeat's question; WebView2 hands back the answer as JSON. It
 /// also counts the page's key-downs (a listener it puts in on first asking,
 /// and again after a reload), for the key check — how many, never which.
+/// And it asks for one animation frame per beat, answering how long the
+/// last one asked for has been waiting (`frameWait`, ms; 0 once it came):
+/// a page Chromium stops drawing — the DOM changing, nothing painted until
+/// an input arrives — still answers "visible". One frame per beat, not a
+/// frame loop, which would keep the compositor busy for nothing. A beat
+/// after a long gap (the page was paused, hidden or asleep) starts afresh.
 const HEARTBEAT_SCRIPT: &str = "(() => { const w = window; if (!w.__myroomKeys) { w.__myroomKeys = { n: 0 }; \
      addEventListener('keydown', () => { w.__myroomKeys.n++ }, true) } \
+     const f = w.__myroomFrame, now = performance.now(), fresh = f && now - f.beat < 8000; \
+     const frameWait = fresh && f.drawn === undefined ? Math.round(now - f.asked) : 0; \
+     if (fresh && f.drawn === undefined) f.beat = now; else { const next = { asked: now, beat: now }; \
+     w.__myroomFrame = next; requestAnimationFrame(() => { next.drawn = performance.now() }) } \
      return { visibility: document.visibilityState, video: !!document.querySelector('video'), \
-     keys: w.__myroomKeys.n, focused: document.hasFocus() } })()";
+     keys: w.__myroomKeys.n, focused: document.hasFocus(), frameWait } })()";
+
+/// How long a frame the heartbeat asked for may wait before the page counts
+/// as not drawing: most of a beat — a page that draws answers within a frame.
+const NOT_DRAWING_MS: u64 = 4000;
+
+/// How long the heartbeat's last frame has been waiting, in ms (0: it came).
+fn heartbeat_frame_wait(answer: &str) -> Option<u64> {
+    let answer: serde_json::Value = serde_json::from_str(answer).ok()?;
+    answer.get("frameWait")?.as_u64()
+}
+
+/// News for the log about a page on show: `Some(true)` when it has just
+/// stopped drawing (its frame waited `wait` ms), `Some(false)` when it
+/// draws again, `None` when nothing changed.
+fn drawing_news(not_drawing: bool, wait: u64) -> Option<bool> {
+    let now = wait >= NOT_DRAWING_MS;
+    (now != not_drawing).then_some(now)
+}
 
 /// The heartbeat's key count and whether the page thinks it has focus.
 fn heartbeat_keys(answer: &str) -> Option<(u32, bool)> {
@@ -4737,57 +4837,98 @@ unsafe fn on_battery() -> bool {
 /// fills the whole monitor, or any maximized window on it (a maximized
 /// window behind a small dialog still hides the room). Overlays — tool
 /// windows, click-through layers, cloaked windows from other virtual
-/// desktops — are ignored, and so is the layer itself.
+/// desktops — are ignored, and so is the layer itself. Only windows in
+/// front of the desktop count (`cover_in`): `EnumWindows` goes top to
+/// bottom, and the scan stops at Explorer's desktop window.
 unsafe fn cover_of(monitor: &RECT, work: &RECT, layer: isize) -> Cover {
     struct Scan {
         monitor: RECT,
         work: RECT,
         foreground: HWND,
         layer: isize,
-        cover: Cover,
-    }
-    unsafe fn opaque_app_window(hwnd: HWND, layer: isize) -> bool {
-        if hwnd as isize == layer || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
-            return false;
-        }
-        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
-        if ex_style & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT) != 0 {
-            return false;
-        }
-        let mut cloaked = 0u32;
-        if DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, &mut cloaked as *mut u32 as *mut c_void, 4) == 0 && cloaked != 0 {
-            return false;
-        }
-        !matches!(class_name(hwnd).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+        stack: Vec<Stacked>,
     }
     unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> i32 {
         let scan = &mut *(lparam as *mut Scan);
-        if !opaque_app_window(hwnd, scan.layer) {
-            return 1;
-        }
-        let mut rect: RECT = mem::zeroed();
-        if GetWindowRect(hwnd, &mut rect) == 0 {
-            return 1;
-        }
-        // A maximized window's frame overhangs the work area by its invisible
-        // borders — and on a monitor without a taskbar it fills the monitor,
-        // so zoomed is decided first; only a non-maximized foreground window
-        // filling the monitor counts as fullscreen.
-        if IsZoomed(hwnd) != 0 {
-            if encloses(&rect, &scan.work) {
-                scan.cover = Cover::Maximized;
-            }
-            return 1;
-        }
-        if hwnd == scan.foreground && encloses(&rect, &scan.monitor) {
-            scan.cover = Cover::Fullscreen;
-            return 0;
-        }
-        1
+        let window = stacked(hwnd, scan.layer, &scan.monitor, &scan.work, scan.foreground);
+        scan.stack.push(window);
+        // Nothing beneath the desktop can hide it; nothing above a fullscreen window matters more.
+        i32::from(!matches!(window, Stacked::Desktop | Stacked::Fullscreen))
     }
-    let mut scan = Scan { monitor: *monitor, work: *work, foreground: GetForegroundWindow(), layer, cover: Cover::None };
+    let foreground = GetForegroundWindow();
+    let mut scan = Scan { monitor: *monitor, work: *work, foreground, layer, stack: Vec::new() };
     EnumWindows(Some(visit), &mut scan as *mut Scan as LPARAM);
-    scan.cover
+    cover_in(&scan.stack)
+}
+
+/// One top-level window as the cover scan sees it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Stacked {
+    /// Explorer's desktop (Progman, or a WorkerW holding it): everything
+    /// after it in the Z-order is behind the desktop. Show desktop (Win+D)
+    /// can raise it over windows it leaves maximized and not minimized —
+    /// the room stayed frozen for hours behind windows nobody could see
+    /// (desktop.log, 0.1.16: "frozen (Maximized)" through four "desktop in
+    /// front" looks).
+    Desktop,
+    /// An app window maximized over this monitor's work area.
+    Maximized,
+    /// The foreground window, not maximized, filling this whole monitor.
+    Fullscreen,
+    /// Anything else: hidden, minimized, cloaked, an overlay, elsewhere.
+    Other,
+}
+
+/// What hides the wallpaper, given the windows top first: a fullscreen
+/// window or a maximized one in front of the desktop — never one behind it.
+fn cover_in(stack: &[Stacked]) -> Cover {
+    let mut cover = Cover::None;
+    for window in stack {
+        match window {
+            Stacked::Desktop => break,
+            Stacked::Fullscreen => return Cover::Fullscreen,
+            Stacked::Maximized => cover = Cover::Maximized,
+            Stacked::Other => {}
+        }
+    }
+    cover
+}
+
+/// Sort one window for `cover_of`.
+unsafe fn stacked(hwnd: HWND, layer: isize, monitor: &RECT, work: &RECT, foreground: HWND) -> Stacked {
+    if hwnd as isize == layer || IsWindowVisible(hwnd) == 0 {
+        return Stacked::Other;
+    }
+    let class = class_name(hwnd);
+    if matches!(class.as_str(), "Progman" | "WorkerW") {
+        return Stacked::Desktop;
+    }
+    if IsIconic(hwnd) != 0 || matches!(class.as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+        return Stacked::Other;
+    }
+    let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+    if ex_style & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT) != 0 {
+        return Stacked::Other;
+    }
+    let mut cloaked = 0u32;
+    if DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, &mut cloaked as *mut u32 as *mut c_void, 4) == 0 && cloaked != 0 {
+        return Stacked::Other;
+    }
+    let mut rect: RECT = mem::zeroed();
+    if GetWindowRect(hwnd, &mut rect) == 0 {
+        return Stacked::Other;
+    }
+    // A maximized window's frame overhangs the work area by its invisible
+    // borders — and on a monitor without a taskbar it fills the monitor,
+    // so zoomed is decided first; only a non-maximized foreground window
+    // filling the monitor counts as fullscreen.
+    if IsZoomed(hwnd) != 0 {
+        return if encloses(&rect, work) { Stacked::Maximized } else { Stacked::Other };
+    }
+    if hwnd == foreground && encloses(&rect, monitor) {
+        return Stacked::Fullscreen;
+    }
+    Stacked::Other
 }
 
 /// Fire a DevTools-protocol method at a layer's page. Runs on the webview's
@@ -5134,6 +5275,14 @@ unsafe fn icon_list_window() -> HWND {
 
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
+        let info = &*(lparam as *const MSLLHOOKSTRUCT);
+        if info.flags & LLMHF_INJECTED != 0 && info.dwExtraInfo == EMPTY_INPUT_MARK {
+            // Our own empty input (`foreground_on_input`): nothing for the room.
+            return CallNextHookEx(ptr::null_mut(), code, wparam, lparam);
+        }
+        if info.flags & LLMHF_INJECTED == 0 {
+            foreground_on_input();
+        }
         if matches!(wparam as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
             PRESS_HOOK_AT.store(GetTickCount64(), Ordering::SeqCst);
         }
@@ -5382,6 +5531,8 @@ unsafe fn desktop_takes_keyboard() {
     let taken = SetForegroundWindow(progman) != 0;
     if taken {
         FRONT_AT_CLICK.store(progman as isize, Ordering::SeqCst);
+    } else if front.is_null() {
+        FOREGROUND_OWED.store(true, Ordering::SeqCst);
     }
     if !front.is_null() {
         log(&format!("{} still had the keyboard after a click on the room; desktop given it: {taken}", describe_window(front)));
@@ -5394,6 +5545,55 @@ unsafe fn desktop_takes_keyboard() {
 /// watch tells a window that kept the keyboard through the click from one
 /// the owner switched to afterwards.
 static FRONT_AT_CLICK: AtomicIsize = AtomicIsize::new(0);
+
+/// The desktop is owed the foreground: nothing was in front when the room
+/// took the keys (`desktop_came_to_front`), and Windows refused to hand it
+/// over. Its foreground lock lets only the process an input went to change
+/// the foreground for a while after the owner's last input — after Win+D
+/// or a minimize, not us — and with nothing in front keys reach no hook,
+/// so the room's shortcuts did nothing until a click (0.1.16: refused 7
+/// times in a day). Tried again on the next real input (`foreground_on_input`).
+static FOREGROUND_OWED: AtomicBool = AtomicBool::new(false);
+/// `dwExtraInfo` of the empty input `foreground_on_input` sends, so the
+/// mouse hook knows it for its own.
+const EMPTY_INPUT_MARK: usize = 0x4D59_524F;
+
+/// The first real input since the desktop was owed the foreground — a move
+/// or press the mouse hook hears, a key the raw-input watch hears: hand it
+/// over now, while Windows counts that input as ours. Only while nothing
+/// is in front and the room still holds the keys: an app the owner went to
+/// keeps its keyboard. If Windows refuses even then, once more right after
+/// an input of our own that does nothing — no movement, no button — which
+/// makes this process the last to give input. Once per hand-off; a click
+/// on the room hands it over as always (`desktop_takes_keyboard`).
+unsafe fn foreground_on_input() {
+    if !FOREGROUND_OWED.load(Ordering::Relaxed) || !FOREGROUND_OWED.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    if !GetForegroundWindow().is_null() || !ROOM_HAS_KEYS.load(Ordering::SeqCst) {
+        return;
+    }
+    let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
+    if progman.is_null() {
+        return;
+    }
+    let mut how = "";
+    let mut taken = SetForegroundWindow(progman) != 0;
+    if !taken {
+        let empty = INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: 0, time: 0, dwExtraInfo: EMPTY_INPUT_MARK },
+            },
+        };
+        how = ", after an empty input of our own";
+        taken = SendInput(1, &empty, mem::size_of::<INPUT>() as i32) == 1 && SetForegroundWindow(progman) != 0;
+    }
+    if taken {
+        FRONT_AT_CLICK.store(progman as isize, Ordering::SeqCst);
+    }
+    log(&format!("desktop in front: the desktop was given the foreground: {taken} (on the next input{how})"));
+}
 
 /// When a button last went down or up on the desktop itself — an icon,
 /// bare desktop, the room (`GetTickCount64`). Such a click decides where
@@ -5466,6 +5666,11 @@ unsafe fn desktop_came_to_front() {
     } else {
         Front::Other
     };
+    if what != Front::Other {
+        // Whatever covered the room may be gone: it should be running by
+        // the time the owner reaches for it, not up to a second later.
+        check_covers_soon();
+    }
     let since_click = GetTickCount64().saturating_sub(DESKTOP_PRESS_AT.load(Ordering::SeqCst));
     let held = BUTTONS.load(Ordering::SeqCst) != 0;
     let (has_keys, locked) = (ROOM_HAS_KEYS.load(Ordering::SeqCst), SESSION_LOCKED.load(Ordering::SeqCst));
@@ -5490,7 +5695,9 @@ unsafe fn desktop_came_to_front() {
         let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
         let taken = !progman.is_null() && SetForegroundWindow(progman) != 0;
         FRONT_AT_CLICK.store(progman as isize, Ordering::SeqCst);
-        format!("nothing was in front; the desktop was given the foreground: {taken}")
+        FOREGROUND_OWED.store(!taken && !progman.is_null(), Ordering::SeqCst);
+        let again = if taken { "" } else { "; tried again on the next input" };
+        format!("nothing was in front; the desktop was given the foreground: {taken}{again}")
     } else {
         FRONT_AT_CLICK.store(front as isize, Ordering::SeqCst);
         format!("{} came to the front", class_name(front))
@@ -5816,6 +6023,34 @@ mod tests {
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT { left, top, right, bottom }
+    }
+
+    #[test]
+    fn a_maximized_window_in_front_of_the_desktop_covers_it() {
+        use Stacked::*;
+        assert_eq!(cover_in(&[Other, Maximized, Other, Desktop]), Cover::Maximized);
+        // Behind a small dialog it still does.
+        assert_eq!(cover_in(&[Other, Other, Maximized, Desktop]), Cover::Maximized);
+        assert_eq!(cover_in(&[Other, Other, Desktop]), Cover::None);
+        assert_eq!(cover_in(&[]), Cover::None);
+    }
+
+    #[test]
+    fn a_window_behind_the_desktop_covers_nothing() {
+        use Stacked::*;
+        // Show desktop (Win+D) raised the desktop over windows it left
+        // maximized: the room stayed frozen behind them (0.1.16 desktop.log).
+        assert_eq!(cover_in(&[Other, Desktop, Maximized, Maximized]), Cover::None);
+        assert_eq!(cover_in(&[Desktop, Fullscreen]), Cover::None);
+        // One in front of the raised desktop still covers it.
+        assert_eq!(cover_in(&[Maximized, Desktop, Maximized]), Cover::Maximized);
+    }
+
+    #[test]
+    fn a_fullscreen_window_wins_over_a_maximized_one() {
+        use Stacked::*;
+        assert_eq!(cover_in(&[Maximized, Fullscreen, Desktop]), Cover::Fullscreen);
+        assert_eq!(cover_in(&[Fullscreen, Maximized, Desktop]), Cover::Fullscreen);
     }
 
     #[test]
@@ -6679,6 +6914,18 @@ mod tests {
         pacing.request(false, start + secs(2));
         pacing.attached();
         assert!(!pacing.grant(start + REATTACH_QUIET));
+    }
+
+    #[test]
+    fn a_page_on_show_that_stops_drawing_is_said_once() {
+        let answer = r#"{"visibility":"visible","video":false,"keys":0,"focused":true,"frameWait":6012}"#;
+        assert_eq!(heartbeat_frame_wait(answer), Some(6012));
+        assert_eq!(heartbeat_frame_wait(r#"{"visibility":"visible"}"#), None);
+        assert_eq!(drawing_news(false, 0), None);
+        assert_eq!(drawing_news(false, 120), None, "a frame on its way");
+        assert_eq!(drawing_news(false, 6012), Some(true));
+        assert_eq!(drawing_news(true, 11020), None, "said already");
+        assert_eq!(drawing_news(true, 0), Some(false));
     }
 
     #[test]
