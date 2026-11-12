@@ -1,9 +1,7 @@
 import { Armchair, House, Plus, Search, Settings } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { registry } from '@/core/registry/registry'
 import { useRuntime } from '@/core/runtime/RuntimeProvider'
-import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { cn } from '@/design/cn'
 import { ErrorBoundary, Kbd, KbdCombo } from '@/design/components'
 import { comboAria, comboText, useEscapeLayer } from '@/design/keyboard'
@@ -11,6 +9,7 @@ import { ShortcutSheetHost } from '@/features/keyboard/ShortcutSheet'
 import { useHubShortcuts } from '@/features/keyboard/useHubShortcuts'
 import { QuickAddHost } from '@/features/quickadd/QuickAddHost'
 import { useQuickAdd } from '@/features/quickadd/quickAddStore'
+import { useShownModules } from '@/features/room/useShownModules'
 import { searchFocusState } from '@/features/search/searchFocus'
 
 // A finger's height on a touch screen; the look stays the same.
@@ -75,11 +74,9 @@ export function SimpleShell() {
   const navigate = useNavigate()
   const location = useLocation()
   const { flags } = useRuntime()
-  const hidden = useModuleVisibility((state) => state.hiddenModules)
   const showQuickAdd = useQuickAdd((state) => state.show)
-  const modules = registry
-    .getAll()
-    .filter((module) => module.supportsHub && !hidden.includes(module.id))
+  // The sidebar, the rail and 1–9: the shown modules in the user's order.
+  const modules = useShownModules()
   // Keyed per section so an error in one module clears when you leave it.
   const section = location.pathname.split('/')[2] ?? 'home'
   const home = section === 'home' || section === ''

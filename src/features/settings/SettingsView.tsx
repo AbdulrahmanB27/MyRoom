@@ -1,15 +1,25 @@
-import { Download, Keyboard, KeyRound, ShieldCheck, Upload } from 'lucide-react'
+import { Download, Keyboard, KeyRound, ScanSearch, ShieldCheck, Upload } from 'lucide-react'
 import { useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useCelebrations } from '@/core/settings/celebrations'
-import { NO_MARGINS, useWallpaperMargins } from '@/core/settings/wallpaperMargins'
-import { useModuleVisibility } from '@/core/settings/moduleVisibility'
+import { askEdgeCovers, hasHost } from '@/core/desktop/host'
+import { useHostProperties } from '@/core/desktop/hostProperties'
+import {
+  clampMargin,
+  marginsPatch,
+  MAX_MARGIN,
+  screenMargins,
+  showMargins,
+  useWallpaperMargins,
+} from '@/core/settings/wallpaperMargins'
+import { inModuleOrder, useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { createSettingsService } from '@/core/settings/settingsService'
 import { forgetCompanionKey, getCompanionAuth } from '@/core/storage/companionDetect'
 import { formatBytes, getStorageStatus } from '@/core/storage/persistence'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
-import { Button, Input, Kbd, SectionHeader, Select, SettingRow, Switch } from '@/design/components'
+import { Button, Input, Kbd, ReorderGrip, SectionHeader, Select, SettingRow, Switch } from '@/design/components'
+import { useDragReorder } from '@/design/useDragReorder'
 import { cn } from '@/design/cn'
 import { useShortcutSheet } from '@/features/keyboard/shortcutSheetStore'
 import { AppearanceRow } from './AppearanceRow'
@@ -58,41 +68,89 @@ function RemoteCompanionRow() {
 
 /**
  * Edge space kept clear when the app is a wallpaper, beyond the bars the
- * host already knows about. Lives in app settings so every surface shares
- * it; the store applies it live.
+ * host already knows about — this screen's own on a wallpaper (what covers
+ * a screen's edges is that screen's), the shared ones anywhere else
+ * (core/settings/wallpaperMargins). Shown at once, then written.
  */
-function WallpaperMarginsRow({
-  value,
-  onChange,
-}: {
-  value: WallpaperMargins
-  onChange: (margins: WallpaperMargins) => void
-}) {
+function WallpaperMarginsRow() {
+  const storage = useStorage()
+  const hosted = useHostProperties((state) => state.hosted)
+  const monitor = useHostProperties((state) => state.monitorKey)
+  const monitorName = useHostProperties((state) => state.monitorName)
+  const value = useWallpaperMargins((state) => screenMargins(state, monitor))
+  const [detecting, setDetecting] = useState(false)
+  const [found, setFound] = useState<string>()
   const sides: Array<keyof WallpaperMargins> = ['top', 'right', 'bottom', 'left']
+  // The desktop app's wallpaper is the only place that can look at the screen's edges.
+  const canDetect = hosted && hasHost()
+
+  function change(margins: WallpaperMargins) {
+    showMargins(monitor, margins)
+    void createSettingsService(storage).changeAppSettings((current) => marginsPatch(current, monitor, margins))
+  }
+
+  async function detect() {
+    setDetecting(true)
+    setFound(undefined)
+    const covers = await askEdgeCovers()
+    setDetecting(false)
+    if (!covers) {
+      setFound('The desktop app didn’t answer — update it to auto-detect.')
+      return
+    }
+    const covered = sides.filter((side) => covers[side] > 0)
+    if (covered.length === 0) {
+      setFound('Nothing else covers the edges — the taskbar is already handled.')
+      return
+    }
+    change(covers)
+    setFound(`Found something along the ${covered.join(', ')} — the margins now keep clear of it.`)
+  }
+
   return (
     <SettingRow
       label="Wallpaper margins"
-      description="Pixels kept clear at each edge when MyRoom is your wallpaper, for docks and info bars. The taskbar is handled on its own."
+      description={
+        <>
+          {monitor
+            ? `Pixels kept clear at each edge of this screen${monitorName ? ` (${monitorName})` : ''} when MyRoom is your wallpaper, for docks and info bars.`
+            : 'Pixels kept clear at each edge when MyRoom is your wallpaper, for docks and info bars — on every screen without margins of its own (set those from Settings on that screen’s wallpaper).'}{' '}
+          The taskbar is handled on its own.
+          {found && (
+            <span role="status" className="mt-0.5 block text-ink-faint">
+              {found}
+            </span>
+          )}
+        </>
+      }
     >
-      <span className="flex items-center gap-2">
-        {sides.map((side) => (
-          <label key={side} className="flex flex-col items-center gap-0.5 text-2xs text-ink-faint capitalize">
-            {side}
-            <Input
-              type="number"
-              min={0}
-              max={600}
-              step={1}
-              value={value[side]}
-              onChange={(event) => {
-                const next = Math.max(0, Math.min(600, Math.round(Number(event.target.value) || 0)))
-                onChange({ ...value, [side]: next })
-              }}
-              aria-label={`${side} margin`}
-              className="w-16 px-2 py-1 text-center tabular-nums"
-            />
-          </label>
-        ))}
+      {/* The button under the fields: beside them, the row's text would have no room in the room's overlay. */}
+      <span className="flex flex-col items-start gap-2 sm:items-end">
+        <span className="flex items-center gap-2">
+          {sides.map((side) => (
+            <label key={side} className="flex flex-col items-center gap-0.5 text-2xs text-ink-faint capitalize">
+              {side}
+              <Input
+                type="number"
+                min={0}
+                max={MAX_MARGIN}
+                step={1}
+                value={value[side]}
+                onChange={(event) => change({ ...value, [side]: clampMargin(event.target.value) })}
+                aria-label={`${side} margin`}
+                className="w-16 px-2 py-1 text-center tabular-nums"
+              />
+            </label>
+          ))}
+        </span>
+        <span
+          data-tip={canDetect ? undefined : 'Works on the wallpaper: open Settings from the room on your desktop'}
+          data-tip-align="end"
+        >
+          <Button size="sm" disabled={!canDetect || detecting} onClick={() => void detect()}>
+            <ScanSearch className="size-4" /> {detecting ? 'Looking…' : 'Auto-detect'}
+          </Button>
+        </span>
       </span>
     </SettingRow>
   )
@@ -123,7 +181,6 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
   const [confirmText, setConfirmText] = useState('')
   // Whether this PC shows another PC's room (SyncCard finds out).
   const [following, setFollowing] = useState(false)
-  const margins = useWallpaperMargins((state) => state.margins)
   const celebrations = useCelebrations((state) => state.enabled)
   const hiddenModules = useModuleVisibility((state) => state.hiddenModules)
   // Kept while it re-reads after a change, so the switches never blink to disabled.
@@ -132,9 +189,23 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
     [storage, version],
     { keepPrevious: true },
   )
-  const modules = registry
-    .getAll()
-    .filter((module) => module.supportsHub || (module.settings.fields ?? []).length > 0)
+  // In the user's module order, which this list sets (drag a grip, or its arrow keys).
+  const moduleOrder = useModuleVisibility((state) => state.moduleOrder)
+  const modules = inModuleOrder(
+    registry.getAll().filter((module) => module.supportsHub || (module.settings.fields ?? []).length > 0),
+    moduleOrder,
+    (module) => module.id,
+  )
+  const moduleById = new Map(modules.map((module) => [module.id, module]))
+  const reorder = useDragReorder({
+    ids: modules.map((module) => module.id),
+    disabled: appSettings === undefined,
+    onReorder: (ids) => {
+      // Every list of modules follows at once: the dock, the sidebar, Home, 1–9.
+      useModuleVisibility.getState().setModuleOrder(ids)
+      void updateApp({ moduleOrder: ids })
+    },
+  })
   const storageStatus = useAsyncValue(() => getStorageStatus(), [])
   const companion = storage.kind === 'companion'
   const remote = companion && getCompanionAuth() === 'remote'
@@ -253,14 +324,7 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
                   }}
                 />
               </SettingRow>
-              <WallpaperMarginsRow
-                // The store is the live value (it applies instantly and follows other windows).
-                value={{ ...NO_MARGINS, ...margins }}
-                onChange={(wallpaperMargins) => {
-                  useWallpaperMargins.getState().setMargins(wallpaperMargins)
-                  void updateApp({ wallpaperMargins })
-                }}
-              />
+              <WallpaperMarginsRow />
               <SettingRow
                 label="Keyboard shortcuts"
                 description={
@@ -281,28 +345,35 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
             <SettingsSection
               id="settings-modules"
               title="Modules"
-              description="Switch a module off to take it out of the hub — the nav, the room, Home, search and Quick add. Its data and its own page stay."
+              description="Switch a module off to take it out of the hub — the nav, the room, Home, search and Quick add. Its data and its own page stay. Drag a module by its grip to change the order the dock, the sidebar, Home and the 1–9 keys show them in."
             >
-              {modules.map((module) => (
-                <div key={module.id}>
-                  {module.supportsHub ? (
-                    <SettingRow as="label" label={<ModuleName module={module} />}>
-                      <Switch
-                        label={`Show ${module.name} in the hub`}
-                        checked={!hiddenModules.includes(module.id)}
-                        disabled={appSettings === undefined}
-                        onChange={(show) => void toggleModule(module.id, !show)}
-                      />
-                    </SettingRow>
-                  ) : (
-                    <div className="py-2.5 text-sm">
-                      <ModuleName module={module} />
+              {reorder.order.map((id) => {
+                const module = moduleById.get(id)
+                if (!module) return null
+                return (
+                  <div key={id} {...reorder.itemProps(id)} className="flex items-start gap-2 data-dragging:bg-surface">
+                    <ReorderGrip name={module.name} className="mt-3 h-6 w-4" {...reorder.handleProps(id)} />
+                    <div className="min-w-0 flex-1">
+                      {module.supportsHub ? (
+                        <SettingRow as="label" label={<ModuleName module={module} />}>
+                          <Switch
+                            label={`Show ${module.name} in the hub`}
+                            checked={!hiddenModules.includes(module.id)}
+                            disabled={appSettings === undefined}
+                            onChange={(show) => void toggleModule(module.id, !show)}
+                          />
+                        </SettingRow>
+                      ) : (
+                        <div className="py-2.5 text-sm">
+                          <ModuleName module={module} />
+                        </div>
+                      )}
+                      {/* Its own settings, under its name. */}
+                      <ModuleSettingsSection manifest={module} className="pb-1 pl-6" />
                     </div>
-                  )}
-                  {/* Its own settings, under its name. */}
-                  <ModuleSettingsSection manifest={module} className="pb-1 pl-6" />
-                </div>
-              ))}
+                  </div>
+                )
+              })}
             </SettingsSection>
 
             {showSync && <SyncCard id="settings-sync" onFollowingChange={setFollowing} />}

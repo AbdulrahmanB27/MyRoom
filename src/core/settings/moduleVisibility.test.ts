@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { effectiveHiddenModules } from './moduleVisibility'
+import { effectiveHiddenModules, inModuleOrder } from './moduleVisibility'
 
 const manifests = [
   { id: 'ideas' },
@@ -26,5 +26,29 @@ describe('effectiveHiddenModules', () => {
 
   it('never duplicates ids', () => {
     expect(effectiveHiddenModules({ hiddenModules: ['schedule'] }, manifests)).toEqual(['schedule'])
+  })
+})
+
+describe('inModuleOrder', () => {
+  const registryOrder = ['ideas', 'habits', 'tasks', 'goals', 'quotes'].map((id) => ({ id }))
+  const ids = (order: string[]) => inModuleOrder(registryOrder, order, (module) => module.id).map((module) => module.id)
+
+  it('keeps registry order until the user orders the modules', () => {
+    expect(ids([])).toEqual(['ideas', 'habits', 'tasks', 'goals', 'quotes'])
+  })
+
+  it("puts the user's order first", () => {
+    const swapped = ['ideas', 'habits', 'goals', 'tasks', 'quotes']
+    expect(ids(swapped)).toEqual(swapped)
+  })
+
+  it('appends modules the order never named, in registry order', () => {
+    // Quotes and habits came (or were shown) after the order was saved.
+    expect(ids(['goals', 'tasks', 'ideas'])).toEqual(['goals', 'tasks', 'ideas', 'habits', 'quotes'])
+  })
+
+  it('passes over ids that are not modules here, and repeats', () => {
+    const order = ['schedule', 'goals', 'gone', 'goals', 'tasks']
+    expect(ids(order)).toEqual(['goals', 'tasks', 'ideas', 'habits', 'quotes'])
   })
 })

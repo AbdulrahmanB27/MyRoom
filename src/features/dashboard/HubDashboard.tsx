@@ -3,6 +3,7 @@ import { useRef, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { WidgetRefreshProvider } from '@/core/hooks/useWidgetValue'
 import { registry, type RegisteredInsight } from '@/core/registry/registry'
+import { inModuleOrder, useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { useRemoteChanges } from '@/core/storage/changeFeed'
 import type { ModuleManifest } from '@/core/types'
 import { dateKey } from '@/core/utils/dates'
@@ -64,8 +65,12 @@ export function HubDashboard({ pathPrefix, shown, onOpen, actions }: {
 }) {
   const navigate = useNavigate()
   const onHub = (module: ModuleManifest) => module.supportsHub && shown(module)
-  const widgets = registry.getWidgets().filter(({ module }) => onHub(module))
-  const insights = registry.getInsights().filter(({ module }) => onHub(module))
+  // In the user's module order, like every other list of modules.
+  const order = useModuleVisibility((state) => state.moduleOrder)
+  const onHubInOrder = <T extends { module: ModuleManifest }>(items: T[]) =>
+    inModuleOrder(items, order, ({ module }) => module.id).filter(({ module }) => onHub(module))
+  const widgets = onHubInOrder(registry.getWidgets())
+  const insights = onHubInOrder(registry.getInsights())
   const numbers = insights.flatMap(({ module, insight }): KeyNumber[] =>
     insight.Stat ? [{ module, Stat: insight.Stat }] : [],
   )
