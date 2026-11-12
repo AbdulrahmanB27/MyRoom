@@ -89,6 +89,18 @@ export interface InsightDefinition {
   Stat?: ComponentType
 }
 
+/**
+ * A module's full-screen view (see `ModuleManifest.fullView`). `Component`
+ * renders inside the module's own router context at its base path, so its
+ * links and hooks work as in any of its views; it reads its data through
+ * the module's hooks. `minWidth` (px, default 1100) is the width below
+ * which the shell falls back to the module's normal view.
+ */
+export interface FullViewDefinition {
+  Component: ComponentType
+  minWidth?: number
+}
+
 /** One user-editable setting; the settings surface renders from these. */
 export interface ModuleSettingField {
   key: string
@@ -144,6 +156,15 @@ export interface ModuleManifest {
    * time (docs/MODULE_CONTRACT.md → "Wide sections").
    */
   wideSections?: string[]
+  /**
+   * Optional: the module's full-screen view — its own dashboard. When the
+   * room's overlay goes full screen and the width allows, the shell shows
+   * this at the module's home instead of one tab: the module composes its
+   * sections and numbers into one page that uses the room (Tasks: Today
+   * large, Later, what's overdue, folders and its chart around it). Tabs
+   * stay for everything else (docs/MODULE_CONTRACT.md → "Full view").
+   */
+  fullView?: FullViewDefinition
   /** Module root view; renders the module's own subviews. */
   View: ComponentType
   widget: WidgetDefinition

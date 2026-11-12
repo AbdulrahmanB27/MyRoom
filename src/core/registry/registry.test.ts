@@ -114,6 +114,15 @@ describe('manifest validation', () => {
     const errors = validateManifest(makeManifest({ insight: { title: 'Stats', Component: Null, span: 3 } }))
     expect(errors.some((e) => e.includes('insight.span'))).toBe(true)
   })
+
+  it('accepts a full view and rejects one without a component or with a bad width', () => {
+    expect(validateManifest(makeManifest({ fullView: { Component: Null } }))).toEqual([])
+    expect(validateManifest(makeManifest({ fullView: { Component: Null, minWidth: 1200 } }))).toEqual([])
+    // @ts-expect-error deliberately breaking the contract
+    expect(validateManifest(makeManifest({ fullView: {} })).some((e) => e.includes('fullView.Component'))).toBe(true)
+    const narrow = validateManifest(makeManifest({ fullView: { Component: Null, minWidth: -1 } }))
+    expect(narrow.some((e) => e.includes('fullView.minWidth'))).toBe(true)
+  })
 })
 
 describe('module registry', () => {

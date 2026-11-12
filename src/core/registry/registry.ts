@@ -82,6 +82,16 @@ export function validateManifest(manifest: Partial<ModuleManifest>): string[] {
       })
     }
   }
+  // Optional, but a declared full view must be whole: the shell mounts it without checking.
+  const full = manifest.fullView
+  if (full !== undefined) {
+    const component = typeof full === 'object' && full !== null ? full.Component : undefined
+    if (typeof component !== 'function' && (typeof component !== 'object' || component === null)) {
+      errors.push('fullView.Component is required')
+    } else if (full.minWidth !== undefined && !(typeof full.minWidth === 'number' && full.minWidth > 0)) {
+      errors.push(`fullView.minWidth must be a positive number: got ${String(full.minWidth)}`)
+    }
+  }
   // Optional, but a declared insight must be whole: the dashboard renders it without checking.
   const insight = manifest.insight
   if (insight !== undefined) {
