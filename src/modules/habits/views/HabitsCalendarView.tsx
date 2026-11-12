@@ -6,7 +6,7 @@ import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { useModuleSettings } from '@/core/settings/useModuleSettings'
 import { IconButton, LoadingState, Select } from '@/design/components'
 import { CalendarGrid } from '../components/CalendarGrid'
-import { useHabitsService } from '../hooks/useHabitsService'
+import { useHabitsRevision, useHabitsService } from '../hooks/useHabitsService'
 import { habitsSettingsDefaults, type HabitsSettings } from '../settings'
 
 /** The month at a glance, with an optional single-habit focus. */
@@ -20,12 +20,14 @@ export function HabitsCalendarView() {
   const [month, setMonth] = useState(now.getMonth())
   const [habitId, setHabitId] = useState('')
 
-  const habits = useAsyncValue(() => service.listHabits(), [service]) ?? []
+  // Read again, in place, when a habit is ticked elsewhere (Today beside it, another window).
+  const revision = useHabitsRevision()
+  const habits = useAsyncValue(() => service.listHabits(), [service, revision], { keepPrevious: true }) ?? []
   const prefs = useModuleSettings<HabitsSettings>('habits', habitsSettingsDefaults)
   // The month in view stays up while the next one loads: switching never blinks the grid out.
   const cells = useAsyncValue(
     () => service.getMonthData(year, month, habitId || undefined),
-    [service, year, month, habitId],
+    [service, year, month, habitId, revision],
     { keepPrevious: true },
   )
 

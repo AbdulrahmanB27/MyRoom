@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { create } from 'zustand'
 import { clearDraft } from '@/core/drafts/draftStore'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
+import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { confirmAction } from '@/design/dialogs'
 import { createGoalsService, type GoalsService } from '../services/goals.service'
 import type { Goal } from '../schema'
@@ -16,11 +17,15 @@ export function useGoalsService() {
  * place. A toast's Undo can arrive after the view that offered it has gone
  * (archive a goal, land on Active, then Undo; complete one, switch to
  * Completed, then Undo), so the views listen here, not to a refresh of their own.
+ * So does every data change on the change feed — another window's write, or
+ * one made in a column standing beside (core/storage/changeFeed).
  */
 const useRevision = create<{ revision: number }>()(() => ({ revision: 0 }))
 
-export function useGoalsRevision(): number {
-  return useRevision((state) => state.revision)
+export function useGoalsRevision(): string {
+  const revision = useRevision((state) => state.revision)
+  const data = useRemoteChanges((state) => state.data)
+  return `${revision}.${data}`
 }
 
 export function goalsChanged(): void {

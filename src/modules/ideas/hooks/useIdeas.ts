@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
+import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useWidgetValue } from '@/core/hooks/useWidgetValue'
 import { createSettingsService } from '@/core/settings/settingsService'
@@ -45,9 +46,16 @@ export function useNewFolder(): (name: string) => Promise<string> {
   )
 }
 
-/** Changes with every ideasChanged(): a dependency for reads outside useIdeasList. */
-export function useIdeasRevision(): number {
-  return useSyncExternalStore(subscribe, () => changes)
+/**
+ * Changes with every ideasChanged() and every data change on the change feed —
+ * another window's write, or one made in a column standing beside this one
+ * (core/storage/changeFeed): a dependency for reads, which re-read with
+ * keepPrevious so a list follows in place.
+ */
+export function useIdeasRevision(): string {
+  const changed = useSyncExternalStore(subscribe, () => changes)
+  const data = useRemoteChanges((state) => state.data)
+  return `${changed}.${data}`
 }
 
 /**

@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { create } from 'zustand'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
+import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useWidgetValue } from '@/core/hooks/useWidgetValue'
 import { createSettingsService } from '@/core/settings/settingsService'
@@ -50,12 +51,19 @@ export function useNewFolder(): (name: string) => Promise<string> {
   )
 }
 
-/** Changes with every touchTasks(): a dependency for reads outside useTasksList. */
-export function useTasksRevision(): number {
-  return useTasksTouched((state) => state.revision)
+/**
+ * Changes with every touchTasks() and every data change on the change feed —
+ * another window's write, or one made in a column standing beside this one
+ * (core/storage/changeFeed): a dependency for reads, which re-read with
+ * keepPrevious so a list follows in place.
+ */
+export function useTasksRevision(): string {
+  const touched = useTasksTouched((state) => state.revision)
+  const data = useRemoteChanges((state) => state.data)
+  return `${touched}.${data}`
 }
 
-/** Tasks for a view plus a refresh() to call after mutations. Re-reads after every quick add and every touchTasks(). */
+/** Tasks for a view plus a refresh() to call after mutations. Re-reads after every quick add and revision change. */
 export function useTasksList(options: TaskListOptions) {
   const service = useTasksService()
   const capturedAt = useCapturedAt()

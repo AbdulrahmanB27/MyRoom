@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { clearDraft } from '@/core/drafts/draftStore'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
+import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { confirmAction } from '@/design/dialogs'
 import { createQuotesService, type QuotesService } from '../services/quotes.service'
 import { toastText } from '../utils/toastText'
@@ -31,15 +32,18 @@ export function quotesChanged() {
 }
 
 /**
- * When a list's loads should run again: after its own `refresh()` and after
- * `quotesChanged()`. Put `revision` in the loads' deps (with `keepPrevious`,
- * so the cards stay on screen while they reload).
+ * When a list's loads should run again: after its own `refresh()`, after
+ * `quotesChanged()`, and on every data change on the change feed — another
+ * window's write, or one made in a column standing beside this one
+ * (core/storage/changeFeed). Put `revision` in the loads' deps (with
+ * `keepPrevious`, so the cards stay on screen while they reload).
  */
 export function useQuotesRevision() {
   const [version, setVersion] = useState(0)
   const external = useSyncExternalStore(subscribe, () => changes)
+  const data = useRemoteChanges((state) => state.data)
   const refresh = useCallback(() => setVersion((v) => v + 1), [])
-  return { revision: `${version}.${external}`, refresh }
+  return { revision: `${version}.${external}.${data}`, refresh }
 }
 
 /**

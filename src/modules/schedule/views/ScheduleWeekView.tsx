@@ -6,7 +6,7 @@ import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { addDays, formatDayLabel, formatShortDate, parseDateKey, todayKey } from '@/core/utils/dates'
 import { Button, IconButton, LoadingState, Panel, SectionHeader } from '@/design/components'
 import { cn } from '@/design/cn'
-import { useScheduleService } from '../hooks/useSchedule'
+import { useScheduleRevision, useScheduleService } from '../hooks/useSchedule'
 import { HourPaintColumn } from '../components/HourPaintColumn'
 import { HOURS_PER_DAY } from '../schema'
 import { formatHour } from '../utils/time'
@@ -30,8 +30,10 @@ export function ScheduleWeekView() {
   const base = useModuleBasePath('schedule')
   const today = todayKey()
   const [start, setStart] = useState(() => weekStart(today))
-  const days = useAsyncValue(() => service.getWeek(start), [service, start], { keepPrevious: true })
-  const categories = useAsyncValue(() => service.listCategories(true), [service])
+  // Read again, in place, when hours are painted elsewhere (Day beside it, another window).
+  const revision = useScheduleRevision()
+  const days = useAsyncValue(() => service.getWeek(start), [service, start, revision], { keepPrevious: true })
+  const categories = useAsyncValue(() => service.listCategories(true), [service, revision], { keepPrevious: true })
 
   if (!days || !categories) return <LoadingState />
 
