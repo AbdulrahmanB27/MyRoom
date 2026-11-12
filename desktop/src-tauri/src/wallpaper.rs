@@ -4441,6 +4441,24 @@ fn page_said(index: usize, json: &str, reveal: &Reveal) {
         // The room's look, for the taskbar and Start menu (src/taskbar.rs):
         // every layer says the same, and it is written once.
         Some("look") => crate::taskbar::heard(&said),
+        // Settings → Wallpaper margins → Auto-detect: what else hugs this
+        // layer's screen edges (src/edges.rs), answered as a host push. On a
+        // thread of its own, since the main thread never takes `STATE`; a
+        // page of a layer already taken down gets no answer.
+        Some("edges") => {
+            let label = reveal.label.clone();
+            thread::spawn(move || {
+                let layer = STATE.lock().ok().and_then(|state| {
+                    let layer = state.as_ref()?.layers.get(index).filter(|layer| layer.window.label() == label)?;
+                    Some((layer.window.clone(), layer.hwnd, layer.scale))
+                });
+                let Some((window, hwnd, scale)) = layer else { return };
+                if let Some((monitor, work)) = unsafe { monitor_of(hwnd) } {
+                    let found = crate::edges::covers(&monitor, &work, &unsafe { crate::edges::windows_now() });
+                    let _ = window.eval(host_push(&crate::edges::push(found, scale)));
+                }
+            });
+        }
         _ => {}
     }
 }

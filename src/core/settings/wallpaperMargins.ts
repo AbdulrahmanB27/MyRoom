@@ -52,10 +52,14 @@ export function readMargins(value: unknown): WallpaperMargins {
 /** The screens' own margins as stored, read the same way. */
 export function readScreenMargins(value: unknown): Record<string, WallpaperMargins> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
-  return Object.fromEntries(Object.entries(value).filter(([key]) => key).map(([key, entry]) => [key, readMargins(entry)]))
+  const entries = Object.entries(value).filter(([key]) => key)
+  return Object.fromEntries(entries.map(([key, entry]) => [key, readMargins(entry)]))
 }
 
-/** The margins of the screen `monitor` (its key; undefined off the desktop app's wallpaper): its own, else the shared ones. */
+/**
+ * The margins of the screen `monitor` (its key; undefined off the desktop
+ * app's wallpaper): its own, else the shared ones.
+ */
 export function screenMargins(
   stored: { shared: WallpaperMargins; screens: Record<string, WallpaperMargins> },
   monitor: string | undefined,

@@ -38,7 +38,8 @@ describe('inModuleOrder', () => {
   })
 
   it("puts the user's order first", () => {
-    expect(ids(['ideas', 'habits', 'goals', 'tasks', 'quotes'])).toEqual(['ideas', 'habits', 'goals', 'tasks', 'quotes'])
+    const swapped = ['ideas', 'habits', 'goals', 'tasks', 'quotes']
+    expect(ids(swapped)).toEqual(swapped)
   })
 
   it('appends modules the order never named, in registry order', () => {
@@ -47,6 +48,7 @@ describe('inModuleOrder', () => {
   })
 
   it('passes over ids that are not modules here, and repeats', () => {
-    expect(ids(['schedule', 'goals', 'gone', 'goals', 'tasks'])).toEqual(['goals', 'tasks', 'ideas', 'habits', 'quotes'])
+    const order = ['schedule', 'goals', 'gone', 'goals', 'tasks']
+    expect(ids(order)).toEqual(['goals', 'tasks', 'ideas', 'habits', 'quotes'])
   })
 })

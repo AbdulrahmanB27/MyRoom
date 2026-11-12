@@ -7,6 +7,7 @@
 // action; closing the window keeps everything alive.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod edges;
 mod server;
 mod taskbar;
 mod wallpaper;
