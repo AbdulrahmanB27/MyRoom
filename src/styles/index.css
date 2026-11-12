@@ -199,6 +199,9 @@
 :root[data-backdrop] body,
 :root[data-backdrop] .room-frame {
   background: transparent;
+  /* At once: the body's ambient fade would leave the canvas (the brown) over
+     the desktop for its 600 ms each time the room comes back from simple mode. */
+  transition: none;
 }
 /* Over the real desktop there is no page picture for blur to work on, so
    the tint alone carries readability: a little more of it. */
