@@ -22,6 +22,12 @@ export interface AppSettings {
    * A default-off module is hidden until its id lands here.
    */
   shownModules?: string[]
+  /**
+   * The user's module order, by id — the dock, tiles, cards, simple mode's
+   * sidebar, Home and the 1–9 keys all follow it (core/settings/moduleVisibility,
+   * `inModuleOrder`). Unset or partial: the rest follow in registry order.
+   */
+  moduleOrder?: string[]
   /** Confetti when a task is completed or a habit checked off. Default on. */
   celebrations?: boolean
   /**

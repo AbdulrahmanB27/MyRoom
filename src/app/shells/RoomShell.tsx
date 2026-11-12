@@ -288,7 +288,7 @@ export function RoomShell() {
   // Clear mode measures the stage too: undragged tiles sit where the hotspots are.
   const { containerRef, stage, stageStyle } = useRoomStage(wallpaper.aspect)
   const modules = registry.getAll().filter((module) => module.supportsHub)
-  // What 1–9 open: the modules this room shows, in registry order.
+  // What 1–9 open: the modules this room shows, in the user's module order.
   const shownModules = useShownModules()
   const section = pathname.split('/')[2] ?? ''
   const overlayOpen =

@@ -13,12 +13,13 @@ import {
   showMargins,
   useWallpaperMargins,
 } from '@/core/settings/wallpaperMargins'
-import { useModuleVisibility } from '@/core/settings/moduleVisibility'
+import { inModuleOrder, useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { createSettingsService } from '@/core/settings/settingsService'
 import { forgetCompanionKey, getCompanionAuth } from '@/core/storage/companionDetect'
 import { formatBytes, getStorageStatus } from '@/core/storage/persistence'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
-import { Button, Input, Kbd, SectionHeader, Select, SettingRow, Switch } from '@/design/components'
+import { Button, Input, Kbd, ReorderGrip, SectionHeader, Select, SettingRow, Switch } from '@/design/components'
+import { useDragReorder } from '@/design/useDragReorder'
 import { cn } from '@/design/cn'
 import { useShortcutSheet } from '@/features/keyboard/shortcutSheetStore'
 import { AppearanceRow } from './AppearanceRow'
@@ -188,9 +189,23 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
     [storage, version],
     { keepPrevious: true },
   )
-  const modules = registry
-    .getAll()
-    .filter((module) => module.supportsHub || (module.settings.fields ?? []).length > 0)
+  // In the user's module order, which this list sets (drag a grip, or its arrow keys).
+  const moduleOrder = useModuleVisibility((state) => state.moduleOrder)
+  const modules = inModuleOrder(
+    registry.getAll().filter((module) => module.supportsHub || (module.settings.fields ?? []).length > 0),
+    moduleOrder,
+    (module) => module.id,
+  )
+  const moduleById = new Map(modules.map((module) => [module.id, module]))
+  const reorder = useDragReorder({
+    ids: modules.map((module) => module.id),
+    disabled: appSettings === undefined,
+    onReorder: (ids) => {
+      // Every list of modules follows at once: the dock, the sidebar, Home, 1–9.
+      useModuleVisibility.getState().setModuleOrder(ids)
+      void updateApp({ moduleOrder: ids })
+    },
+  })
   const storageStatus = useAsyncValue(() => getStorageStatus(), [])
   const companion = storage.kind === 'companion'
   const remote = companion && getCompanionAuth() === 'remote'
@@ -330,28 +345,35 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
             <SettingsSection
               id="settings-modules"
               title="Modules"
-              description="Switch a module off to take it out of the hub — the nav, the room, Home, search and Quick add. Its data and its own page stay."
+              description="Switch a module off to take it out of the hub — the nav, the room, Home, search and Quick add. Its data and its own page stay. Drag a module by its grip to change the order the dock, the sidebar, Home and the 1–9 keys show them in."
             >
-              {modules.map((module) => (
-                <div key={module.id}>
-                  {module.supportsHub ? (
-                    <SettingRow as="label" label={<ModuleName module={module} />}>
-                      <Switch
-                        label={`Show ${module.name} in the hub`}
-                        checked={!hiddenModules.includes(module.id)}
-                        disabled={appSettings === undefined}
-                        onChange={(show) => void toggleModule(module.id, !show)}
-                      />
-                    </SettingRow>
-                  ) : (
-                    <div className="py-2.5 text-sm">
-                      <ModuleName module={module} />
+              {reorder.order.map((id) => {
+                const module = moduleById.get(id)
+                if (!module) return null
+                return (
+                  <div key={id} {...reorder.itemProps(id)} className="flex items-start gap-2 data-dragging:bg-surface">
+                    <ReorderGrip name={module.name} className="mt-3 h-6 w-4" {...reorder.handleProps(id)} />
+                    <div className="min-w-0 flex-1">
+                      {module.supportsHub ? (
+                        <SettingRow as="label" label={<ModuleName module={module} />}>
+                          <Switch
+                            label={`Show ${module.name} in the hub`}
+                            checked={!hiddenModules.includes(module.id)}
+                            disabled={appSettings === undefined}
+                            onChange={(show) => void toggleModule(module.id, !show)}
+                          />
+                        </SettingRow>
+                      ) : (
+                        <div className="py-2.5 text-sm">
+                          <ModuleName module={module} />
+                        </div>
+                      )}
+                      {/* Its own settings, under its name. */}
+                      <ModuleSettingsSection manifest={module} className="pb-1 pl-6" />
                     </div>
-                  )}
-                  {/* Its own settings, under its name. */}
-                  <ModuleSettingsSection manifest={module} className="pb-1 pl-6" />
-                </div>
-              ))}
+                  </div>
+                )
+              })}
             </SettingsSection>
 
             {showSync && <SyncCard id="settings-sync" onFollowingChange={setFollowing} />}

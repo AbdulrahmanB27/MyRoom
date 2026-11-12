@@ -194,7 +194,14 @@ and the dock follow the order the digits open them (`1`–`9`; the clock, or
 monitor does); reordered cards don't renumber the digits, which stay in
 module order — the same in every layout, in simple mode and on every
 screen: two screens' cards may be in different orders, but `3` opens the
-same module on both. Everything
+same module on both. *Module order* is the user's: **Settings → Modules**
+has a grip on every module (drag it, or focus it and use the arrow keys),
+and the dock, the tiles' digits, the cards' default order, simple mode's
+sidebar and rail, Home's widgets and insights and `1`–`9` all follow it
+at once — through one hook, `useShownModules` (`AppSettings.moduleOrder`,
+`inModuleOrder` in `src/core/settings/moduleVisibility.ts`). Until the
+user moves one it is registry order; a module added later joins at the
+end. Everything
 else is the room's: the same overlays growing out of what was clicked
 (on glass, the material of the dock and cards, where the illustrated
 room opens each module onto its object's — cork, ruled paper, plaster),
