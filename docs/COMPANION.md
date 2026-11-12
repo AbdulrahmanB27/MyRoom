@@ -493,11 +493,18 @@ unlike a web wallpaper in those, you can type into it. `desktop/src-tauri/src/wa
   letterboxes *every* shell (room, simple, standalone) inside them via
   the frame in `src/core/runtime/WallpaperFrame.tsx`. Anything Windows
   doesn't know about — a floating dock, an info strip — gets **Settings
-  → App → Wallpaper margins**, pixels per edge added on top. Saved with
-  the app settings, so a change made in the desktop window reaches the
-  wallpaper at once (windows of
-  one origin nudge each other through a `storage` event when app
-  settings are saved).
+  → App → Wallpaper margins**, pixels per edge added on top, kept per
+  screen by its monitor key: opened on a screen's wallpaper the row sets
+  that screen's own (applied at once there), anywhere else the shared
+  ones every screen without its own uses (docs/NAVIGATION_MODEL.md →
+  "Wallpaper margins"). Saved with the app settings, so a change of the
+  shared ones made in the desktop window reaches this PC's wallpaper at
+  once (windows of one origin nudge each other through a `storage` event
+  when app settings are saved) — but not another PC's that shows the
+  same room, which hears of it on its next load: why a screen keeps its
+  own. **Auto-detect** on that row asks the layer (`{ myroom: 'edges' }`
+  through the binding, answered with an `edgecovers` push) what else
+  hugs this monitor's edges beyond the work area: `src/edges.rs`.
 - **The host bridge.** Everything a layer tells its page — the insets,
   see-through, which monitor, reduced motion on battery — is one call,
   `window.myroomHostProperties({ name: { value } })` (wallpaper.rs

@@ -1458,3 +1458,42 @@ ever sees the pointer over bare desktop — where another window can sit
 edge behaviour with the host's insets pushed
 (`window.myroomHostProperties({ insettop: { value: 24 } })`), not only
 in a tab.
+
+## Wallpaper margins "didn't work": one value for every screen of every PC (2026-11-12)
+
+### Problem
+The owner changed Settings → App → Wallpaper margins and reported that it
+wasn't working. On one page the change applied at once (reproduced in
+headless Edge with the host's properties pushed: room overlay and simple
+mode both moved the frame), so the plumbing itself was fine.
+
+### Root Cause
+The margins were a single value in the synced app settings, but what they
+describe — what covers a screen's edges — belongs to one screen. The
+owner's laptop follows their PC's room, so the laptop's screen and every
+PC monitor read and wrote the same `wallpaperMargins`: a margin set for
+the laptop's dock moved every PC screen's frame too, and the next change
+made for a PC screen took the laptop's away. And a change made on one PC
+reaches the other's wallpaper only on its next load (the change feed is a
+`storage` event, one browser profile only — reproduced: a change made
+through the follower was stored on the PC, the PC's wallpaper frame
+stayed as it was), so each side kept being reset by the other at odd
+moments. The number fields also ran typed digits on after the 0 ("030"),
+which made the row feel broken on top.
+
+### Correct Solution
+- Margins are kept per screen, under the monitor key the desktop app
+  pushes (`AppSettings.screenMargins`); `wallpaperMargins` stays the
+  shared fallback for screens without their own and is what the row edits
+  off the wallpaper. The store derives this page's screen's margins, so
+  WallpaperFrame applies a change on the wallpaper the moment it is made.
+- Number fields select their content on focus (the shared Input).
+- Auto-detect asks the desktop app for what covers the edges instead of
+  the owner measuring pixels.
+
+### Rule
+A setting that describes the physical screen (its edges, its bars, its
+size) is kept per monitor key, never as one plain synced value: the room
+is shared by every screen of every PC that shows it. Test per-screen
+settings with two companions (one following the other) and two monitor
+keys.

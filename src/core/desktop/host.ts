@@ -1,3 +1,5 @@
+import { PUSH_EVENT } from './hostProperties'
+
 /**
  * The desktop app's side of a wallpaper page: a DevTools binding,
  * `myroomHost`, that it adds to every page a wallpaper layer loads
@@ -29,4 +31,42 @@ export function hasHost(): boolean {
 /** Tell the desktop app something (wallpaper.rs, `page_said`). */
 export function tellHost(message: object): void {
   host.myroomHost?.(JSON.stringify(message))
+}
+
+/** CSS px along each edge of a screen. */
+export interface EdgeSpans {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
+/**
+ * Ask the desktop app what else covers this screen's edges — floating
+ * docks, info strips, a bar that reserves no space (wallpaper.rs, `edges`,
+ * src/edges.rs): CSS px beyond the bars it already reports as insets. It
+ * answers with a host push, `edgecovers`. Undefined when nobody answers:
+ * not a wallpaper, or a desktop app from before 0.1.17.
+ */
+export function askEdgeCovers(timeoutMs = 3000): Promise<EdgeSpans | undefined> {
+  if (!hasHost()) return Promise.resolve(undefined)
+  return new Promise((resolve) => {
+    const done = (covers: EdgeSpans | undefined) => {
+      clearTimeout(timer)
+      window.removeEventListener(PUSH_EVENT, onPush)
+      resolve(covers)
+    }
+    const onPush = (event: Event) => {
+      const covers = (event as CustomEvent<Record<string, { value?: unknown } | undefined>>).detail?.edgecovers?.value
+      if (typeof covers !== 'object' || covers === null) return
+      const side = (name: keyof EdgeSpans) => {
+        const value = (covers as Record<string, unknown>)[name]
+        return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0
+      }
+      done({ top: side('top'), right: side('right'), bottom: side('bottom'), left: side('left') })
+    }
+    const timer = setTimeout(() => done(undefined), timeoutMs)
+    window.addEventListener(PUSH_EVENT, onPush)
+    tellHost({ myroom: 'edges' })
+  })
 }

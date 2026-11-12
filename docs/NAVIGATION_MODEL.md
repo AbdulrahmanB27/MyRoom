@@ -205,6 +205,33 @@ desktop picture"): the desktop app's wallpaper layer lets Windows draw
 the real desktop; other surfaces on the same PC borrow the picture from
 the companion; anything else shows a quiet gradient.
 
+### Wallpaper margins
+
+On the desktop app's wallpaper every shell sits inside a frame
+(`src/core/runtime/WallpaperFrame.tsx`): the bands the taskbar and app
+bars reserve, which the desktop app reports, plus **Settings → App →
+Wallpaper margins** — pixels per edge for whatever else covers it: a
+floating dock, an info strip, PowerToys' dock when it reserves no space.
+
+Margins belong to a screen, not to the room: the room is shared by every
+screen of every PC that shows it (a laptop following a PC's room
+included), and what covers one screen's edges says nothing about
+another's. Opened from a screen's wallpaper, the row edits *this
+screen's* margins (it names the screen) — kept under the monitor key the
+desktop app tells the page (`AppSettings.screenMargins`) and applied the
+moment a field changes. A screen without margins of its own uses the
+shared ones (`AppSettings.wallpaperMargins`, all a screen had before
+0.1.17), which are what the row edits anywhere else — the app's window,
+a browser tab — where there is no screen to name. A number field
+selects what it holds when it takes the focus, so typing replaces the 0.
+
+**Auto-detect** (on the wallpaper only — elsewhere the button is off and
+its tip says why) asks the desktop app what covers this screen's edges
+beyond the bars it already reports: visible windows hugging an edge,
+thinner than a third of the screen, neither maximized nor the app's own
+(`desktop/src-tauri/src/edges.rs`). What it finds fills the margins;
+when it finds nothing it says so — the taskbar is handled already.
+
 ### The dashboard
 The monitor (or, on a clear room, the dock's *Open the dashboard*, the
 clock's tile or card) and key `0` open the dashboard over the wallpaper:

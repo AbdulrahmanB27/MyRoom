@@ -27,9 +27,17 @@ export interface AppSettings {
   /**
    * Extra edge space (CSS px) kept clear when the app is a wallpaper, on
    * top of the bars the host already reports — for docks and info strips
-   * Windows doesn't know about. Zero everywhere by default.
+   * Windows doesn't know about. Zero everywhere by default. Since 0.1.17
+   * for every screen without margins of its own (`screenMargins`).
    */
   wallpaperMargins?: WallpaperMargins
+  /**
+   * Each screen's own wallpaper margins, by the monitor key the desktop app
+   * tells its page (core/desktop/hostProperties): what covers a screen's
+   * edges is that screen's, and the room is shared by every screen of
+   * every PC that shows it (core/settings/wallpaperMargins).
+   */
+  screenMargins?: Record<string, WallpaperMargins>
 }
 
 export interface WallpaperMargins {

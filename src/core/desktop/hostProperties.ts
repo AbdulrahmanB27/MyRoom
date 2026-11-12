@@ -49,7 +49,7 @@ export const useHostProperties = create<HostPropertiesState>(() => ({
 type HostProperties = Record<string, { value?: unknown } | undefined>
 
 /** The window event public/boot.js fires for every push after the first. */
-const PUSH_EVENT = 'myroom-host-properties'
+export const PUSH_EVENT = 'myroom-host-properties'
 
 function apply(properties: HostProperties) {
   const value = (name: string) => properties[name]?.value
