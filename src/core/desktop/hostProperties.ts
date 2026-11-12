@@ -50,6 +50,10 @@ type HostProperties = Record<string, { value?: unknown } | undefined>
 
 /** The window event public/boot.js fires for every push after the first. */
 export const PUSH_EVENT = 'myroom-host-properties'
+/** The same push as a pre-0.1.15 boot.js announces it (see useHostPropertiesBridge). */
+const OLD_PUSH_EVENT = 'we-properties'
+/** Every name a push can arrive under: listen to all of them. */
+export const PUSH_EVENTS = [PUSH_EVENT, OLD_PUSH_EVENT] as const
 
 function apply(properties: HostProperties) {
   const value = (name: string) => properties[name]?.value
@@ -82,10 +86,17 @@ function apply(properties: HostProperties) {
 /** Hear the desktop app's pushes: the ones before the app booted, then each as it comes. */
 export function useHostPropertiesBridge(): void {
   useEffect(() => {
-    const buffered = (window as { __myroomHostProperties?: HostProperties }).__myroomHostProperties
-    if (buffered && Object.keys(buffered).length > 0) apply(buffered)
+    // A boot.js from before 0.1.15 (a service worker kept serving one) buffers
+    // pushes as __weProperties and announces them as 'we-properties': hear
+    // those too, or a wallpaper on the old boot.js never knows it is one.
+    const page = window as { __myroomHostProperties?: HostProperties; __weProperties?: HostProperties }
+    for (const buffered of [page.__weProperties, page.__myroomHostProperties]) {
+      if (buffered && Object.keys(buffered).length > 0) apply(buffered)
+    }
     const onPush = (event: Event) => apply((event as CustomEvent<HostProperties>).detail ?? {})
-    window.addEventListener(PUSH_EVENT, onPush)
-    return () => window.removeEventListener(PUSH_EVENT, onPush)
+    for (const name of PUSH_EVENTS) window.addEventListener(name, onPush)
+    return () => {
+      for (const name of PUSH_EVENTS) window.removeEventListener(name, onPush)
+    }
   }, [])
 }

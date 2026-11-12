@@ -1548,3 +1548,40 @@ size) is kept per monitor key, never as one plain synced value: the room
 is shared by every screen of every PC that shows it. Test per-screen
 settings with two companions (one following the other) and two monitor
 keys.
+
+## Since 0.1.15 the wallpaper didn't know it was the wallpaper: a cache-first boot.js (2026-11-12)
+
+### Problem
+- On the owner's wallpaper, margins moved nothing, Auto-detect said it
+  only works on the wallpaper, and a clear room showed Windows' wallpaper
+  picture (borrowed from the companion) instead of seeing through — so
+  Wallpaper Engine running behind it never showed.
+
+### Root Cause
+- public/sw.js served every non-navigation request cache-first under one
+  never-renamed cache. boot.js keeps its name across releases, so every
+  page kept the boot.js it first cached — from before 0.1.15.
+- 0.1.15 renamed the desktop host's bridge (`window.myroomHostProperties`,
+  event `myroom-host-properties`). The desktop app falls back to the old
+  name, which the stale boot.js still had — but that buffers into
+  `__weProperties` and fires `we-properties`, which the new app no longer
+  heard. No insets, no see-through, no monitor key: "not a wallpaper".
+- The check after 0.1.15 ran in a fresh headless profile, with nothing
+  cached — the one place the bug can't show.
+
+### Correct Solution
+- The service worker keeps cache-first only for the build's hashed assets
+  (`assets/name-HASH.ext`); everything that keeps its name goes
+  network-first with the cache as the offline fallback. A new cache name
+  (`myroom-shell-v3`) clears the stale copies when it activates.
+- The app also hears the old bridge's buffer and event, so the first load
+  after the update — still on the old service worker's boot.js — works.
+- Verified in headless Edge with the old boot.js swapped in (pushed before
+  and after the app booted: see-through, insets applied) and with boot.js
+  changed on disk under the new service worker (the next load had it).
+
+### Rule
+Never cache-first a file whose name doesn't change when its content does.
+When renaming anything a cached or older counterpart calls, keep both
+names until every cache and every installed peer has moved on — and test
+the upgrade path with the old copy actually in place, not a fresh profile.

@@ -729,6 +729,45 @@
   animation: none;
 }
 
+/*
+ * Scrollbars: thin and quiet everywhere, drawn in the ink of whatever they
+ * sit on (currentColor), so they read on paper, dark, and every glass —
+ * a rounded thumb on no track, a touch wider and darker under the pointer.
+ * Chromium (the desktop app's WebView2, Edge, Chrome) takes the
+ * ::-webkit-scrollbar parts; Firefox, which has none, gets the standard
+ * thin bar in the same colour.
+ */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-button {
+  display: none;
+}
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+  background-color: color-mix(in srgb, currentColor 26%, transparent);
+}
+::-webkit-scrollbar-thumb:hover {
+  border-width: 2px;
+  background-color: color-mix(in srgb, currentColor 42%, transparent);
+}
+::-webkit-scrollbar-thumb:active {
+  background-color: color-mix(in srgb, currentColor 55%, transparent);
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, currentColor 30%, transparent) transparent;
+  }
+}
+
 /* Hide scrollbars where swiping is the natural gesture (mobile nav rail). */
 .scrollbar-none {
   scrollbar-width: none;

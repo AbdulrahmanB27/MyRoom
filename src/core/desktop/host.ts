@@ -1,4 +1,4 @@
-import { PUSH_EVENT } from './hostProperties'
+import { PUSH_EVENTS } from './hostProperties'
 
 /**
  * The desktop app's side of a wallpaper page: a DevTools binding,
@@ -53,7 +53,7 @@ export function askEdgeCovers(timeoutMs = 3000): Promise<EdgeSpans | undefined> 
   return new Promise((resolve) => {
     const done = (covers: EdgeSpans | undefined) => {
       clearTimeout(timer)
-      window.removeEventListener(PUSH_EVENT, onPush)
+      for (const name of PUSH_EVENTS) window.removeEventListener(name, onPush)
       resolve(covers)
     }
     const onPush = (event: Event) => {
@@ -66,7 +66,7 @@ export function askEdgeCovers(timeoutMs = 3000): Promise<EdgeSpans | undefined> 
       done({ top: side('top'), right: side('right'), bottom: side('bottom'), left: side('left') })
     }
     const timer = setTimeout(() => done(undefined), timeoutMs)
-    window.addEventListener(PUSH_EVENT, onPush)
+    for (const name of PUSH_EVENTS) window.addEventListener(name, onPush)
     tellHost({ myroom: 'edges' })
   })
 }
