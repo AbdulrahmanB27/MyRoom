@@ -205,7 +205,7 @@ use windows_sys::Win32::{
     UI::{
         Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
         Input::{
-            GetRawInputData, RegisterRawInputDevices, HRAWINPUT, KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, ToUnicode},
+            GetRawInputData, RegisterRawInputDevices, HRAWINPUT, KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, SendInput, ToUnicode, INPUT, INPUT_0, INPUT_MOUSE, MOUSEINPUT},
             RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_INPUTSINK, RIDEV_REMOVE, RID_INPUT, RIM_TYPEKEYBOARD,
             RIM_TYPEMOUSE,
         },
@@ -219,7 +219,7 @@ use windows_sys::Win32::{
             SendMessageTimeoutW, SetCursor, SetForegroundWindow, SetLayeredWindowAttributes, SetParent,
             SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, ShowWindowAsync, SystemParametersInfoW,
             TranslateMessage, UnhookWindowsHookEx, WindowFromPoint, GA_PARENT, GA_ROOT, GWL_EXSTYLE, GW_HWNDNEXT,
-            IDC_ARROW, KBDLLHOOKSTRUCT, LWA_ALPHA, MSG, MSLLHOOKSTRUCT, SMTO_ABORTIFHUNG, SMTO_NORMAL, SPIF_SENDCHANGE,
+            IDC_ARROW, KBDLLHOOKSTRUCT, LLMHF_INJECTED, LWA_ALPHA, MSG, MSLLHOOKSTRUCT, SMTO_ABORTIFHUNG, SMTO_NORMAL, SPIF_SENDCHANGE,
             SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
             SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, SW_SHOWNOACTIVATE, WH_KEYBOARD_LL, WH_MOUSE_LL, WNDCLASSW, WS_EX_LAYERED,
             WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP, PW_RENDERFULLCONTENT,
@@ -3303,6 +3303,9 @@ unsafe extern "system" fn watch_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpara
                 let now = GetTickCount64();
                 if raw.header.dwType == RIM_TYPEKEYBOARD && raw.data.keyboard.Flags & RI_KEY_BREAK == 0 {
                     RAW_KEY_AT.store(now, Ordering::SeqCst);
+                    // With nothing in front no hook hears this key: the
+                    // desktop is handed the foreground now, for the next.
+                    foreground_on_input();
                 } else if raw.header.dwType == RIM_TYPEMOUSE
                     && raw.data.mouse.Anonymous.Anonymous.usButtonFlags & RI_BUTTONS_DOWN != 0
                 {
@@ -5227,6 +5230,14 @@ unsafe fn icon_list_window() -> HWND {
 
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
+        let info = &*(lparam as *const MSLLHOOKSTRUCT);
+        if info.flags & LLMHF_INJECTED != 0 && info.dwExtraInfo == EMPTY_INPUT_MARK {
+            // Our own empty input (`foreground_on_input`): nothing for the room.
+            return CallNextHookEx(ptr::null_mut(), code, wparam, lparam);
+        }
+        if info.flags & LLMHF_INJECTED == 0 {
+            foreground_on_input();
+        }
         if matches!(wparam as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
             PRESS_HOOK_AT.store(GetTickCount64(), Ordering::SeqCst);
         }
@@ -5475,6 +5486,8 @@ unsafe fn desktop_takes_keyboard() {
     let taken = SetForegroundWindow(progman) != 0;
     if taken {
         FRONT_AT_CLICK.store(progman as isize, Ordering::SeqCst);
+    } else if front.is_null() {
+        FOREGROUND_OWED.store(true, Ordering::SeqCst);
     }
     if !front.is_null() {
         log(&format!("{} still had the keyboard after a click on the room; desktop given it: {taken}", describe_window(front)));
@@ -5487,6 +5500,55 @@ unsafe fn desktop_takes_keyboard() {
 /// watch tells a window that kept the keyboard through the click from one
 /// the owner switched to afterwards.
 static FRONT_AT_CLICK: AtomicIsize = AtomicIsize::new(0);
+
+/// The desktop is owed the foreground: nothing was in front when the room
+/// took the keys (`desktop_came_to_front`), and Windows refused to hand it
+/// over. Its foreground lock lets only the process an input went to change
+/// the foreground for a while after the owner's last input — after Win+D
+/// or a minimize, not us — and with nothing in front keys reach no hook,
+/// so the room's shortcuts did nothing until a click (0.1.16: refused 7
+/// times in a day). Tried again on the next real input (`foreground_on_input`).
+static FOREGROUND_OWED: AtomicBool = AtomicBool::new(false);
+/// `dwExtraInfo` of the empty input `foreground_on_input` sends, so the
+/// mouse hook knows it for its own.
+const EMPTY_INPUT_MARK: usize = 0x4D59_524F;
+
+/// The first real input since the desktop was owed the foreground — a move
+/// or press the mouse hook hears, a key the raw-input watch hears: hand it
+/// over now, while Windows counts that input as ours. Only while nothing
+/// is in front and the room still holds the keys: an app the owner went to
+/// keeps its keyboard. If Windows refuses even then, once more right after
+/// an input of our own that does nothing — no movement, no button — which
+/// makes this process the last to give input. Once per hand-off; a click
+/// on the room hands it over as always (`desktop_takes_keyboard`).
+unsafe fn foreground_on_input() {
+    if !FOREGROUND_OWED.load(Ordering::Relaxed) || !FOREGROUND_OWED.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    if !GetForegroundWindow().is_null() || !ROOM_HAS_KEYS.load(Ordering::SeqCst) {
+        return;
+    }
+    let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
+    if progman.is_null() {
+        return;
+    }
+    let mut how = "";
+    let mut taken = SetForegroundWindow(progman) != 0;
+    if !taken {
+        let empty = INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: 0, time: 0, dwExtraInfo: EMPTY_INPUT_MARK },
+            },
+        };
+        how = ", after an empty input of our own";
+        taken = SendInput(1, &empty, mem::size_of::<INPUT>() as i32) == 1 && SetForegroundWindow(progman) != 0;
+    }
+    if taken {
+        FRONT_AT_CLICK.store(progman as isize, Ordering::SeqCst);
+    }
+    log(&format!("desktop in front: the desktop was given the foreground: {taken} (on the next input{how})"));
+}
 
 /// When a button last went down or up on the desktop itself — an icon,
 /// bare desktop, the room (`GetTickCount64`). Such a click decides where
@@ -5588,7 +5650,9 @@ unsafe fn desktop_came_to_front() {
         let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
         let taken = !progman.is_null() && SetForegroundWindow(progman) != 0;
         FRONT_AT_CLICK.store(progman as isize, Ordering::SeqCst);
-        format!("nothing was in front; the desktop was given the foreground: {taken}")
+        FOREGROUND_OWED.store(!taken && !progman.is_null(), Ordering::SeqCst);
+        let again = if taken { "" } else { "; tried again on the next input" };
+        format!("nothing was in front; the desktop was given the foreground: {taken}{again}")
     } else {
         FRONT_AT_CLICK.store(front as isize, Ordering::SeqCst);
         format!("{} came to the front", class_name(front))
