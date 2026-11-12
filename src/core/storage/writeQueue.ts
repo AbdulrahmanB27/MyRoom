@@ -11,9 +11,17 @@ import type { StorageInterface } from '../types'
  */
 const queues = new WeakMap<StorageInterface, Map<string, Promise<unknown>>>()
 
+/** A storage wrapping another (changeFeed's announcingStorage) and the queue it takes turns in: the other's. */
+const wrapped = new WeakMap<StorageInterface, StorageInterface>()
+
+export function queueWith(wrapper: StorageInterface, storage: StorageInterface): void {
+  wrapped.set(wrapper, wrapped.get(storage) ?? storage)
+}
+
 export function inTurn<T>(storage: StorageInterface, key: string, change: () => Promise<T>): Promise<T> {
-  let byKey = queues.get(storage)
-  if (!byKey) queues.set(storage, (byKey = new Map()))
+  const owner = wrapped.get(storage) ?? storage
+  let byKey = queues.get(owner)
+  if (!byKey) queues.set(owner, (byKey = new Map()))
   const previous = byKey.get(key) ?? Promise.resolve()
   const next = previous.catch(() => undefined).then(change)
   byKey.set(key, next)
