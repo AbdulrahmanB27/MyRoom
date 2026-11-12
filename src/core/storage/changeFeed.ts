@@ -49,9 +49,9 @@ const ANNOUNCE_DELAY = 100
 /**
  * `storage` itself, except that every write that lands — while `active()`
  * says so — also announces a local data change, once per burst. For views
- * that are each their own copy of a module and re-read only after their own
- * writes: the room's full-screen columns side by side, where a task moved
- * from Today in one must show up in Later in the other. Reads pass straight
+ * that each read their own copy of a module's data and re-read only after
+ * their own writes: a module's full view in the room's overlay, where a task
+ * ticked on Today must leave the counts and the chart beside it. Reads pass straight
  * through and announce nothing, so a view that re-reads on the announcement
  * never sets off another. Writes take turns with the wrapped storage's
  * (inTurn), as if made through it.

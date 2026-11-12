@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useFullView } from '@/core/runtime/fullView'
 import { cn } from '../cn'
-import { useSectionColumn } from '../sectionColumn'
 
 export interface TabItem {
   id: string
@@ -16,6 +16,9 @@ export interface TabsProps {
   className?: string
 }
 
+/** The full view's tab, first on a module's row where a shell shows it (core/runtime/fullView). */
+const OVERVIEW: TabItem = { id: '@overview', label: 'Overview' }
+
 // Room kept clear at the end, beyond the edge fade, for a tab scrolled into view.
 const FADE = 40
 
@@ -29,30 +32,25 @@ function hasMore(list: HTMLElement | null): boolean {
  * (a phone) scrolls sideways — never wraps, never widens the page — keeps
  * the active tab in view, and fades out at the right while there is more.
  *
- * A module's section tabs know when its sections stand in columns
- * (design/sectionColumn): beside the main column they are only the
- * column's title, and the main column's row marks the tabs shown beside.
+ * A module's section tabs know when a shell shows its full view in place
+ * of its home (core/runtime/fullView): Overview comes first, lit while the
+ * full view is on screen, and the home section's own tab gives way to it.
  */
 export function Tabs(props: TabsProps) {
-  const column = useSectionColumn()
-  return column?.side ? <ColumnTitle {...props} /> : <TabRow {...props} beside={column?.beside ?? []} />
-}
-
-/** A side column's tab row: the section's name alone, where the tabs would be and on the same rule. */
-function ColumnTitle({ items, activeId, accent, className }: TabsProps) {
+  const fullView = useFullView()
+  if (!fullView) return <TabRow {...props} />
+  const { items, activeId, onSelect } = props
   return (
-    <div className={cn('flex shadow-[inset_0_-1px_0_var(--color-line)]', className)}>
-      <h3
-        className="border-b-2 border-current px-3 py-2 text-sm font-medium whitespace-nowrap text-ink"
-        style={accent ? { borderBottomColor: accent } : undefined}
-      >
-        {items.find((item) => item.id === activeId)?.label}
-      </h3>
-    </div>
+    <TabRow
+      {...props}
+      items={[OVERVIEW, ...items.filter((item) => !fullView.replaces.includes(item.id))]}
+      activeId={fullView.active ? OVERVIEW.id : activeId}
+      onSelect={(id) => (id === OVERVIEW.id ? fullView.open() : onSelect(id))}
+    />
   )
 }
 
-function TabRow({ items, activeId, onSelect, accent, className, beside }: TabsProps & { beside: readonly string[] }) {
+function TabRow({ items, activeId, onSelect, accent, className }: TabsProps) {
   const listRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
   const activeIndex = Math.max(0, items.findIndex((item) => item.id === activeId))
@@ -123,8 +121,6 @@ function TabRow({ items, activeId, onSelect, accent, className, beside }: TabsPr
     >
       {items.map((item, index) => {
         const active = item.id === activeId
-        // Shown in a column beside this one: lit, on a fainter rule.
-        const shown = !active && beside.includes(item.id)
         return (
           <button
             key={item.id}
@@ -141,22 +137,11 @@ function TabRow({ items, activeId, onSelect, accent, className, beside }: TabsPr
               // The focus ring sits inside: the row clips anything outside it.
               'shrink-0 border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors duration-150',
               'focus-visible:-outline-offset-2',
-              active
-                ? 'border-current font-medium text-ink'
-                : shown
-                  ? 'border-line-strong text-ink'
-                  : 'border-transparent text-ink-soft hover:text-ink',
+              active ? 'border-current font-medium text-ink' : 'border-transparent text-ink-soft hover:text-ink',
             )}
-            style={
-              active && accent
-                ? { borderBottomColor: accent }
-                : shown && accent
-                  ? { borderBottomColor: `color-mix(in oklab, ${accent} 45%, transparent)` }
-                  : undefined
-            }
+            style={active && accent ? { borderBottomColor: accent } : undefined}
           >
             {item.label}
-            {shown && <span className="sr-only"> (shown beside)</span>}
           </button>
         )
       })}

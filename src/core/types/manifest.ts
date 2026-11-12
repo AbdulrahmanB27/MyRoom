@@ -149,14 +149,6 @@ export interface ModuleManifest {
   collections: string[]
   navItems: ModuleNavItem[]
   /**
-   * Optional: the sections that can stand side by side, as columns, when
-   * the module is opened full screen and the width allows — navItems
-   * paths, in order, at least two: Tasks' ['today', 'later']. The shell
-   * decides how many fit; without it the module shows one section at a
-   * time (docs/MODULE_CONTRACT.md → "Wide sections").
-   */
-  wideSections?: string[]
-  /**
    * Optional: the module's full-screen view — its own dashboard. When the
    * room's overlay goes full screen and the width allows, the shell shows
    * this at the module's home instead of one tab: the module composes its

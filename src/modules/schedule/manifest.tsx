@@ -31,7 +31,6 @@ export const scheduleManifest: ModuleManifest = {
     { id: 'ideal', label: 'Ideal', path: 'ideal' },
     { id: 'balance', label: 'Balance', path: 'balance' },
   ],
-  wideSections: ['', 'week'],
   View: ScheduleModule,
   widget: {
     title: 'Schedule',

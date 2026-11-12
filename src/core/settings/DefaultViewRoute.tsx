@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useModuleBasePath } from '../hooks/useModuleBasePath'
+import { useFullView } from '../runtime/fullView'
 import { useModuleSettings } from './useModuleSettings'
 
 /**
@@ -17,6 +18,10 @@ export const HOME_STATE = { home: true } as const
  * module root must still reach the home view — otherwise changing "Opens
  * on" makes that tab unreachable. Such a tab navigates with
  * `{ state: { home: true } }`, which renders the home without redirecting.
+ *
+ * Where a shell shows the module's full view (core/runtime/fullView), the
+ * home is that instead, whatever "Opens on" says: the full view is where
+ * the module opens there.
  */
 export function DefaultViewRoute({ moduleId, defaults, pathsByView, home }: {
   moduleId: string
@@ -28,6 +33,8 @@ export function DefaultViewRoute({ moduleId, defaults, pathsByView, home }: {
   const settings = useModuleSettings(moduleId, defaults)
   const base = useModuleBasePath(moduleId)
   const { state } = useLocation()
+  const fullView = useFullView()
+  if (fullView) return <fullView.Component />
   if ((state as { home?: unknown } | null)?.home === HOME_STATE.home) return <>{home}</>
   if (settings === undefined) return null
   const path = pathsByView[String(settings.defaultView ?? '')] ?? ''

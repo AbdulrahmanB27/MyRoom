@@ -33,7 +33,6 @@ export const habitsManifest: ModuleManifest = {
     { id: 'habits', label: 'Habits', path: 'habits' },
     { id: 'trends', label: 'Trends', path: 'trends' },
   ],
-  wideSections: ['', 'calendar'],
   View: HabitsModule,
   widget: {
     title: 'Habits',

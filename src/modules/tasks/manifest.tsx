@@ -36,7 +36,6 @@ export const tasksManifest: ModuleManifest = {
     { id: 'completed', label: 'Done', path: 'completed' },
     { id: 'archived', label: 'Archived', path: 'archived' },
   ],
-  wideSections: ['today', 'later'],
   View: TasksModule,
   widget: {
     title: 'Tasks',

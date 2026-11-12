@@ -10,7 +10,6 @@ import {
   type KeyEventLike,
 } from './keymap'
 import { isMac } from './platform'
-import { useSectionColumn } from '../sectionColumn'
 
 /**
  * The app's keyboard: one window listener (useKeyboardDispatcher, mounted
@@ -283,17 +282,12 @@ export function useKeyboardDispatcher(): void {
  * only changes when combos, labels, groups, scopes or flags do.
  */
 export function useShortcuts(bindings: ShortcutBinding[]): void {
-  // A module's copy standing beside its main column (design/sectionColumn) leaves the view's keys to the main one.
-  const quiet = useSectionColumn()?.side ?? false
-  const live = quiet
-    ? bindings.map((binding) => (binding.scope === 'view' ? { ...binding, enabled: false } : binding))
-    : bindings
-  const latest = useRef(live)
+  const latest = useRef(bindings)
   useLayoutEffect(() => {
-    latest.current = live
+    latest.current = bindings
   })
   const signature = JSON.stringify(
-    live.map(({ combo, label, group, scope, allowInInputs, enabled, leaves }) => [
+    bindings.map(({ combo, label, group, scope, allowInInputs, enabled, leaves }) => [
       combo,
       label,
       group ?? '',
