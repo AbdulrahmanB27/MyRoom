@@ -161,8 +161,18 @@ Choose sections that read well about 450px wide, and lists rather than
 pages that move the address from inside themselves: anything that
 navigates in a side column — the next month, an item — moves the main
 column. Each column is its own copy of the module's views and reads its
-own data, so a change made in one (a task moved from Today to Later)
-shows in another when that one next reads.
+own data, so the hub keeps them in step: while a column stands beside
+the main one, it hands every column one storage that wraps the
+runtime's (`announcingStorage` in `src/core/storage/changeFeed.ts`,
+through `StorageScope`), and any write that lands there is announced on
+the change feed (`announceLocalDataChange`, once per 100 ms burst). So a
+section's reads must follow the shared data revision
+(`useRemoteChanges((state) => state.data)`, the module's own revision
+hook folds it in) and re-read with `keepPrevious`, never blinking to
+Loading — a task moved from Today shows up in Later beside it at once.
+A read must never write on a re-read (a seed is written once, then
+found), or the announcement would chase itself. The same revision makes
+the lists follow another window's writes.
 
 ### F. Search Definition
 If searchable, the module must declare:

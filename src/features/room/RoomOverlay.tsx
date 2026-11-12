@@ -2,8 +2,10 @@ import { LayoutGrid, Maximize2, Minimize2, Plus, Settings as SettingsIcon, X } f
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { StorageScope, useStorage } from '@/core/runtime/RuntimeProvider'
 import { HOME_STATE } from '@/core/settings/DefaultViewRoute'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
+import { announcingStorage } from '@/core/storage/changeFeed'
 import { useThemeStore } from '@/core/theme/themeStore'
 import { cn } from '@/design/cn'
 import { Button, ErrorBoundary, IconButton } from '@/design/components'
@@ -14,8 +16,8 @@ import { useQuickAdd } from '@/features/quickadd/quickAddStore'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { getOverlayTheme, hasMaterial } from './overlayThemes'
 import { DASHBOARD_TARGET } from './roomConfig'
-import type { ModuleManifest } from '@/core/types'
-import type { ReactNode } from 'react'
+import type { ModuleManifest, StorageInterface } from '@/core/types'
+import type { ReactNode, RefObject } from 'react'
 
 /** Viewport point an overlay animates out from (the clicked hotspot). */
 export interface OverlayOrigin {
@@ -233,6 +235,14 @@ const SIDE: SectionColumn = { side: true, beside: [] }
 export function RoomModuleOverlay({ module, glass }: RoomOverlayProps & { module: ModuleManifest }) {
   const wide = module.wideSections
   const base = useModuleBasePath(module.basePath)
+  // Each column is its own copy of the module's views, re-reading after its
+  // own writes only: while one stands beside the main column, every column's
+  // writes are announced on the change feed, which their reads follow — a
+  // task moved from Today shows up in Later beside it. One storage for all,
+  // with or without columns, so going full screen and back re-reads nothing.
+  const storage = useStorage()
+  const standing = useRef(0)
+  const columnStorage = useMemo(() => announcingStorage(storage, () => standing.current > 0), [storage])
   const { pathname } = useLocation()
   const section = pathname.slice(base.length).split('/').filter(Boolean)[0] ?? ''
   // The main column's last wide section, kept while it shows something else
@@ -248,11 +258,16 @@ export function RoomModuleOverlay({ module, glass }: RoomOverlayProps & { module
     const ids = module.navItems.filter((item) => beside.includes(item.path)).map((item) => item.id)
     return {
       main: (
-        <SectionColumnContext.Provider value={beside.length > 0 ? { side: false, beside: ids } : null}>
-          <module.View />
-        </SectionColumnContext.Provider>
+        <StorageScope storage={columnStorage}>
+          <SectionColumnContext.Provider value={beside.length > 0 ? { side: false, beside: ids } : null}>
+            <module.View />
+          </SectionColumnContext.Provider>
+        </StorageScope>
       ),
-      beside: beside.map((path) => ({ key: path, node: <SideSection module={module} base={base} path={path} /> })),
+      beside: beside.map((path) => ({
+        key: path,
+        node: <SideSection module={module} base={base} path={path} storage={columnStorage} standing={standing} />,
+      })),
     }
   }
 
@@ -272,19 +287,34 @@ export function RoomModuleOverlay({ module, glass }: RoomOverlayProps & { module
 /**
  * A section standing beside the main column: the module's View with the
  * address overridden to that section's — its home with HOME_STATE, so
- * "Opens on" never redirects it (and the real address with it).
+ * "Opens on" never redirects it (and the real address with it). Counted in
+ * `standing` while it stands, so the columns' `storage` announces their writes.
  */
-function SideSection({ module, base, path }: { module: ModuleManifest; base: string; path: string }) {
+function SideSection({ module, base, path, storage, standing }: {
+  module: ModuleManifest
+  base: string
+  path: string
+  storage: StorageInterface
+  standing: RefObject<number>
+}) {
   const location = useMemo(
     () => (path ? { pathname: `${base}/${path}` } : { pathname: base, state: HOME_STATE }),
     [base, path],
   )
+  useLayoutEffect(() => {
+    standing.current += 1
+    return () => {
+      standing.current -= 1
+    }
+  }, [standing])
   return (
-    <SectionColumnContext.Provider value={SIDE}>
-      <Routes location={location}>
-        <Route path="*" element={<module.View />} />
-      </Routes>
-    </SectionColumnContext.Provider>
+    <StorageScope storage={storage}>
+      <SectionColumnContext.Provider value={SIDE}>
+        <Routes location={location}>
+          <Route path="*" element={<module.View />} />
+        </Routes>
+      </SectionColumnContext.Provider>
+    </StorageScope>
   )
 }
 

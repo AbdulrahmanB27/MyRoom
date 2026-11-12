@@ -52,3 +52,15 @@ export function useRuntime(): RuntimeValue {
 export function useStorage(): StorageInterface {
   return useRuntime().storage
 }
+
+/**
+ * The views under it read and write through `storage` instead — one that
+ * wraps the runtime's (core/storage/changeFeed's announcingStorage), for a
+ * shell that needs to hear of their writes. Pass a stable one: views keep
+ * their services by it.
+ */
+export function StorageScope({ storage, children }: { storage: StorageInterface; children: ReactNode }) {
+  const runtime = useRuntime()
+  const value = useMemo(() => ({ ...runtime, storage }), [runtime, storage])
+  return <Context.Provider value={value}>{children}</Context.Provider>
+}

@@ -6,7 +6,7 @@ import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { HOME_STATE } from '@/core/settings/DefaultViewRoute'
 import { addDays, formatDayLabel, todayKey } from '@/core/utils/dates'
 import { Button, IconButton, LoadingState, Panel, SectionHeader } from '@/design/components'
-import { useScheduleService } from '../hooks/useSchedule'
+import { useScheduleRevision, useScheduleService } from '../hooks/useSchedule'
 import { BrushPanel } from '../components/CategoryPalette'
 import { HourPaintColumn } from '../components/HourPaintColumn'
 import { SleepPanel } from '../components/SleepPanel'
@@ -26,9 +26,12 @@ export function ScheduleDayView() {
 
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
-  // Kept while a paint reloads, so the column never blinks (or drops the keyboard's place).
-  const categories = useAsyncValue(() => service.listCategories(true), [service, version], { keepPrevious: true })
-  const loaded = useAsyncValue(() => service.getDay(date), [service, date, version], { keepPrevious: true })
+  const revision = useScheduleRevision()
+  // Kept while a paint (here or elsewhere) reloads, so the column never blinks (or drops the keyboard's place).
+  const categories = useAsyncValue(() => service.listCategories(true), [service, version, revision], {
+    keepPrevious: true,
+  })
+  const loaded = useAsyncValue(() => service.getDay(date), [service, date, version, revision], { keepPrevious: true })
   // …but only while it is the day on screen: just after a change of day the
   // previous one is still kept, and a sleep edit on it would write its times
   // into the new date.

@@ -274,9 +274,11 @@ main column while Later stays beside it — and the columns beside keep
 their sections while the main one shows something else. Each column
 scrolls on its own; Tab goes through them in order, and the view's keys
 (`N`, `/`) answer for the main column. A narrower screen, or a module
-without them, shows one section at a time as before. Each column reads
-its own data: a change made in one shows in another when that one next
-reads (its own changes, a capture, a change of section).
+without them, shows one section at a time as before. The columns keep
+in step: a change made in one — a task moved from Today, an idea
+starred in Inbox, one ticked done beside — shows in the others at once,
+in place (each column's writes are announced on the change feed while
+columns stand side by side; docs/MODULE_CONTRACT.md → E3).
 
 ## Suggested Room Objects
 

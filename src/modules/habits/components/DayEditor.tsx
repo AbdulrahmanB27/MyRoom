@@ -19,7 +19,7 @@ import {
 } from '@/design/components'
 import { useUnsavedEscape } from '@/design/keyboard'
 import { useDragReorder } from '@/design/useDragReorder'
-import { useHabitsService } from '../hooks/useHabitsService'
+import { useHabitsRevision, useHabitsService } from '../hooks/useHabitsService'
 import { DayColorPicker } from './DayColorPicker'
 import { HabitToggleRow } from './HabitToggleRow'
 
@@ -38,8 +38,11 @@ export function DayEditor({ date, onLeave }: { date: string; onLeave?: () => voi
   const base = useModuleBasePath('habits')
   const [version, setVersion] = useState(0)
   const refresh = () => setVersion((v) => v + 1)
-  // A refresh (a check-off, a saved note) keeps the editor mounted and focus where it was.
-  const loaded = useAsyncValue(() => service.getDayOverview(date), [service, date, version], { keepPrevious: true })
+  const revision = useHabitsRevision()
+  // A refresh (a check-off, a saved note, a change elsewhere) keeps the editor mounted and focus where it was.
+  const loaded = useAsyncValue(() => service.getDayOverview(date), [service, date, version, revision], {
+    keepPrevious: true,
+  })
   // …but a day that is no longer `date` (past midnight, before the new day
   // arrives) isn't shown: a check-off or a colour picked on it would land on
   // the new date, decided from the old day's state.
