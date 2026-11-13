@@ -41,9 +41,8 @@ function fromNow(date: string, today: string): string {
  * along the top; the active goals as a board of tiles, each with its
  * progress and its next steps to tick off in place, filling the room; and
  * beside it the steps done each week, the dated goals by date, and the
- * goals reached lately. The
- * board and the rail each scroll on their own; the tabs above keep every
- * section one click away.
+ * goals reached lately. The board and the rail each scroll on their own;
+ * the tabs above keep every section one click away.
  */
 export function GoalsFullView() {
   const service = useGoalsService()
