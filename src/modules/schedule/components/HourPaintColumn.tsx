@@ -22,6 +22,8 @@ const ROW_HEIGHTS = {
   day: 'h-6 md:h-7',
   ideal: 'h-5',
   week: 'h-4 md:h-5',
+  /** The hours share the height the column is given (a full view's panel), evenly. */
+  fill: 'min-h-0 flex-1',
 }
 
 const HOURS = Array.from({ length: HOURS_PER_DAY }, (_, hour) => hour)
@@ -270,11 +272,12 @@ export function HourPaintColumn({
     hour < 0 || hour >= HOURS_PER_DAY ? null : pending?.has(hour) ? brush : slots[hour]
   const brushName = brush === null ? 'the eraser' : (nameById.get(brush) ?? 'the brush')
   const rowHeight = ROW_HEIGHTS[size]
+  const fills = size === 'fill'
 
   return (
-    <div className="flex select-none">
+    <div className={cn('flex select-none', fills && 'h-full')}>
       {showLabels && (
-        <div aria-hidden className="mr-1.5 shrink-0">
+        <div aria-hidden className={cn('mr-1.5 shrink-0', fills && 'flex flex-col')}>
           {HOURS.map((hour) => (
             <div key={hour} className={cn(rowHeight, 'flex items-center justify-end gap-1')}>
               {(hour % 3 === 0 || hour === nowHour) && (
@@ -302,7 +305,7 @@ export function HourPaintColumn({
         aria-label={paintable ? label : undefined}
         aria-describedby={paintable ? descriptionId : undefined}
         aria-hidden={paintable ? undefined : true}
-        className={cn('min-w-0 flex-1', paintable && 'cursor-crosshair touch-pan-y')}
+        className={cn('min-w-0 flex-1', fills && 'flex flex-col', paintable && 'cursor-crosshair touch-pan-y')}
         // No long-press menu or callout over a stroke in progress.
         style={paintable ? { WebkitTouchCallout: 'none' } : undefined}
         onContextMenu={paintable ? (event) => event.preventDefault() : undefined}

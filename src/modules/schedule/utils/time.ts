@@ -1,4 +1,10 @@
+import { addDays, parseDateKey } from '@/core/utils/dates'
 import { HOURS_PER_DAY } from '../schema'
+
+/** Monday of the week containing the given date. */
+export function weekStart(date: string): string {
+  return addDays(date, -((parseDateKey(date).getDay() + 6) % 7))
+}
 
 /** Minutes between two 'HH:MM' clock times, crossing midnight if needed. */
 export function sleepMinutes(start: string, end: string): number | undefined {

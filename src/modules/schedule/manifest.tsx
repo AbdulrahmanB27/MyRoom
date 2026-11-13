@@ -8,6 +8,7 @@ import {
   SCHEDULE_TEMPLATES_COLLECTION,
 } from './schema'
 import { ScheduleInsight, ScheduleStat } from './insight/ScheduleInsight'
+import { ScheduleFullView } from './views/ScheduleFullView'
 import { ScheduleModule } from './views/ScheduleModule'
 import { ScheduleWidget } from './widget/ScheduleWidget'
 
@@ -33,6 +34,7 @@ export const scheduleManifest: ModuleManifest = {
   ],
   wideSections: ['', 'week'],
   View: ScheduleModule,
+  fullView: { Component: ScheduleFullView },
   widget: {
     title: 'Schedule',
     size: 'medium',
