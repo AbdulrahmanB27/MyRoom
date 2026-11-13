@@ -77,7 +77,7 @@ export function QuotesFullView() {
   const counts = new Map(themes.map(({ theme, count }) => [theme, count]))
 
   return (
-    <div className="grid gap-6 lg:h-[calc(100dvh-15.75rem)] lg:min-h-[32rem] lg:grid-cols-[minmax(0,1fr)_24rem]">
+    <div className="grid gap-6 lg:h-[calc(100dvh-14.75rem)] lg:min-h-[32rem] lg:grid-cols-[minmax(0,1fr)_24rem]">
       <section aria-label="Library" className="flex min-h-0 min-w-0 flex-col gap-3">
         <SectionHeader
           title="Library"

@@ -10,7 +10,7 @@ export function FillGapButtons({ isToday, onCopy, onIdeal }: {
   return (
     <div className="flex flex-wrap gap-2">
       <Button size="sm" data-tip="Paint this day's empty hours the way the day before went" onClick={onCopy}>
-        <CopyPlus className="size-4" /> Copy {isToday ? 'yesterday' : 'previous day'}
+        <CopyPlus className="size-4" /> Copy {isToday ? 'yesterday' : 'day before'}
       </Button>
       <Button size="sm" data-tip="Paint this day's empty hours from your ideal day (the Ideal tab)" onClick={onIdeal}>
         <Sparkles className="size-4" /> Fill from ideal

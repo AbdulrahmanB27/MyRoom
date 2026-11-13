@@ -35,7 +35,13 @@ export function ScheduleInsight() {
     // Wide, the hours and the nights side by side; narrow, one under the other.
     <div className="@container">
       <div className="grid gap-x-8 gap-y-6 @xl:grid-cols-2">
-        <WeekHours insight={insight} className="min-w-0" />
+        <WeekHours
+          hours={insight.hours}
+          awakeHours={insight.awakeHours}
+          from={insight.weekStart}
+          to={insight.today}
+          className="min-w-0"
+        />
         <section className="min-w-0">
           <h3 className="mb-2 flex items-baseline justify-between gap-3 text-xs font-medium text-ink-soft">
             Sleep, last 7 nights
@@ -52,28 +58,36 @@ export function ScheduleInsight() {
   )
 }
 
-/** Monday to today, as a short span: 'Mon–Thu' (just 'Mon' on a Monday). */
-function weekSpan({ weekStart, today }: ScheduleInsightData): string {
+/** Days as a short span: 'Mon–Thu' (just 'Mon' for one). */
+function daySpan(from: string, to: string): string {
   const day = (date: string) => weekdayShort.format(parseDateKey(date))
-  return weekStart === today ? day(today) : `${day(weekStart)}–${day(today)}`
+  return from === to ? day(to) : `${day(from)}–${day(to)}`
 }
 
 /**
- * Where this week's awake hours went: one bar split by category, each in
- * its own colour — the dashboard panel's, and the full view's under the week.
+ * Where a week's awake hours went, `from` to `to`: one bar split by
+ * category, each in its own colour — the dashboard panel's (this week),
+ * and the full view's under the week it shows.
  */
-export function WeekHours({ insight, className }: { insight: ScheduleInsightData; className?: string }) {
+export function WeekHours({ hours, awakeHours, from, to, title = 'This week, awake', className }: {
+  hours: ScheduleInsightData['hours']
+  awakeHours: number
+  from: string
+  to: string
+  title?: string
+  className?: string
+}) {
   return (
     <section className={className}>
       <h3 className="mb-2 flex items-baseline justify-between gap-3 text-xs font-medium text-ink-soft">
-        This week, awake
+        {title}
         <span className="font-normal text-ink-faint tabular-nums">
-          {insight.awakeHours}h · {weekSpan(insight)}
+          {awakeHours}h · {daySpan(from, to)}
         </span>
       </h3>
-      {insight.hours.length > 0 ? (
+      {hours.length > 0 ? (
         <SegmentedBar
-          segments={insight.hours.map(({ category, hours }) => ({
+          segments={hours.map(({ category, hours }) => ({
             key: category.id,
             label: category.name,
             value: hours,
@@ -84,7 +98,7 @@ export function WeekHours({ insight, className }: { insight: ScheduleInsightData
           print="value"
         />
       ) : (
-        <p className="text-sm text-ink-soft">No hours painted this week yet.</p>
+        <p className="text-sm text-ink-soft">No hours painted {title === 'This week, awake' ? 'this week' : 'that week'} yet.</p>
       )}
     </section>
   )

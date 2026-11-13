@@ -5,10 +5,11 @@ import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { parseDateKey, todayKey } from '@/core/utils/dates'
 import { formatDate } from '@/core/utils/formatDate'
 import { StatTile } from '@/design/charts'
-import { EmptyState, LoadingState, Panel, SectionHeader } from '@/design/components'
+import { EmptyState, LoadingState, Panel, ReorderGrip, SectionHeader } from '@/design/components'
 import { cn } from '@/design/cn'
+import { useDragReorder } from '@/design/useDragReorder'
 import { GoalTile } from '../components/GoalTile'
-import { useGoalsRevision, useGoalsService } from '../hooks/useGoals'
+import { goalsChanged, useGoalsRevision, useGoalsService } from '../hooks/useGoals'
 import { StepsThisMonth, StepsWeekly } from '../insight/GoalsInsight'
 import { openSteps } from '../services/steps'
 
@@ -53,6 +54,16 @@ export function GoalsFullView() {
   const completed = useAsyncValue(() => service.goalSummaries('completed'), [service, revision], keep)
   const insight = useAsyncValue(() => service.getInsight({ weeks: WEEKS }), [service, revision], keep)
 
+  const byId = new Map((active ?? []).map((detail) => [detail.goal.id, detail]))
+  // Your order, as in Active (which the board stands in for here): Roadmaps and the other lists follow it.
+  const { order, itemProps, handleProps } = useDragReorder({
+    ids: (active ?? []).map((detail) => detail.goal.id),
+    onReorder: async (ids) => {
+      await service.reorderGoals(ids)
+      goalsChanged()
+    },
+  })
+
   if (!active || !completed || !insight) return <LoadingState />
 
   const moved = insight.weekly.some((week) => week.count > 0)
@@ -82,7 +93,7 @@ export function GoalsFullView() {
   const reachedThisYear = reached.filter(({ goal }) => goal.completedAt?.startsWith(year)).length
 
   return (
-    <div className="@container flex flex-col gap-6 lg:h-[calc(100dvh-15.75rem)] lg:min-h-[36rem]">
+    <div className="@container flex flex-col gap-6 lg:h-[calc(100dvh-14.75rem)] lg:min-h-[36rem]">
       <section aria-label="Key numbers">
         <Panel className="py-4">
           <ul className="grid grid-cols-4 gap-6">
@@ -122,7 +133,7 @@ export function GoalsFullView() {
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_24rem] gap-6 @[100rem]:grid-cols-[minmax(0,1fr)_28rem]">
         <section aria-label="On the wall" className="flex min-h-0 min-w-0 flex-col gap-3">
-          <SectionHeader title="On the wall" description={`${active.length} active · in your order`} />
+          <SectionHeader title="On the wall" description={`${active.length} active · in your order — drag to change it`} />
           {active.length === 0 ? (
             <EmptyState
               icon={Target}
@@ -133,10 +144,19 @@ export function GoalsFullView() {
           ) : (
             // Its own scroll: a long wall never pushes the rail out of view. Padded so focus rings aren't clipped.
             <div className="-m-1 min-h-0 flex-1 overflow-y-auto p-1">
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(25rem,1fr))] gap-4">
-                {active.map((detail) => (
-                  <GoalTile key={detail.goal.id} detail={detail} />
-                ))}
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(22rem,1fr))] gap-4">
+                {order.map((id) => {
+                  const detail = byId.get(id)
+                  if (!detail) return null
+                  return (
+                    <GoalTile
+                      key={id}
+                      detail={detail}
+                      item={itemProps(id)}
+                      grip={<ReorderGrip name={detail.goal.title} className="-ml-1.5 h-6 w-5" {...handleProps(id)} />}
+                    />
+                  )
+                })}
               </div>
             </div>
           )}

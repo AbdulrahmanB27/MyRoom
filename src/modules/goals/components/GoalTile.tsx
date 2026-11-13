@@ -1,8 +1,9 @@
 import { CircleCheck, Trash2 } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
 import { formatShortDate, todayKey } from '@/core/utils/dates'
-import { Button, IconButton, ProgressBar } from '@/design/components'
+import { Button, IconButton, ProgressBar, type ReorderItemProps } from '@/design/components'
 import { cn } from '@/design/cn'
 import { showToast } from '@/design/toasts'
 import { completeGoal, deleteGoalAsked, goalsChanged, quoteTitle, useGoalsService } from '../hooks/useGoals'
@@ -19,9 +20,14 @@ const stepsWord = (n: number) => `${n} ${n === 1 ? 'step' : 'steps'}`
  * A goal on the full view's board: its name and why, how far along it is,
  * and the next steps to tick off right there — a step ticked leaves the
  * tile (with an Undo) and the one after it moves up. The title opens the
- * goal; complete and delete as on its card in Active.
+ * goal; complete, delete and the grip as on its card in Active.
  */
-export function GoalTile({ detail }: { detail: GoalDetail }) {
+export function GoalTile({ detail, item, grip }: {
+  detail: GoalDetail
+  /** On a board dragged into order: the tile's part (useDragReorder's itemProps) and its grip, before the title. */
+  item?: ReorderItemProps
+  grip?: ReactNode
+}) {
   const service = useGoalsService()
   const base = useModuleBasePath('goals')
   const { goal, steps, percent, stepCount } = detail
@@ -41,8 +47,9 @@ export function GoalTile({ detail }: { detail: GoalDetail }) {
   }
 
   return (
-    <article className="flex min-w-0 flex-col gap-3 rounded-panel border border-line bg-surface p-4">
-      <header className="flex items-start gap-3">
+    <article {...item} className="flex min-w-0 flex-col gap-3 rounded-panel border border-line bg-surface p-4">
+      <header className="flex items-start gap-2">
+        {grip}
         <div className="min-w-0 flex-1">
           <Link
             to={to}

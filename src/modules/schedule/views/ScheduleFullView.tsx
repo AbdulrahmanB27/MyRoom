@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
-import { addDays, formatDayLabel, formatShortDate, parseDateKey, todayKey } from '@/core/utils/dates'
+import { addDays, formatDayLabel, formatShortDate, todayKey } from '@/core/utils/dates'
 import { Button, IconButton, LoadingState, Panel } from '@/design/components'
 import { CategoryPalette } from '../components/CategoryPalette'
 import { FillGapButtons } from '../components/FillGapButtons'
@@ -11,10 +11,8 @@ import { WeekGrid } from '../components/WeekGrid'
 import { useScheduleRevision, useScheduleService } from '../hooks/useSchedule'
 import { useScheduleDay } from '../hooks/useScheduleDay'
 import { SleepAverage, SleepNights, WeekHours } from '../insight/ScheduleInsight'
-import type { BalanceSummary } from '../services/schedule.service'
+import { awakeHoursOf, type BalanceSummary } from '../services/schedule.service'
 import { weekStart } from '../utils/time'
-
-const weekdayLong = new Intl.DateTimeFormat(undefined, { weekday: 'long' })
 
 /** A panel's own header: its title and a line under it, and its controls at the right. */
 function PanelHeader({ title, description, actions }: { title: string; description: ReactNode; actions?: ReactNode }) {
@@ -33,7 +31,7 @@ function PanelHeader({ title, description, actions }: { title: string; descripti
  * Schedule full screen (manifest `fullView`): one day to paint — today
  * unless another is picked — as tall as the room allows, with its brush
  * and fill helpers; the week it falls in beside it, where a day's header
- * shows that day in the column, and this week's awake hours by category
+ * shows that day in the column, and that week's awake hours by category
  * under it; and sleep — the 7-night average, the shown day's night to
  * log, the last seven as a chart — and the last seven days against the
  * ideal. One date drives it all: the week follows the day.
@@ -60,15 +58,16 @@ export function ScheduleFullView() {
   const go = (target: string) => setDate(target > today ? today : target)
   const logged = day.slots.filter((slot) => slot !== null).length
   const weekLogged = week.reduce((sum, entry) => sum + entry.slots.filter((slot) => slot !== null).length, 0)
+  const upToToday = week.filter((entry) => entry.date <= today)
 
   return (
     // Wider screens give the day and the rail more room, not just the week.
-    <div className="@container lg:h-[calc(100dvh-11.75rem)] lg:min-h-[38rem]">
+    <div className="@container lg:h-[calc(100dvh-11rem)] lg:min-h-[38rem]">
       <div className="grid h-full gap-6 lg:grid-cols-[22rem_minmax(0,1fr)_22rem] @[100rem]:grid-cols-[26rem_minmax(0,1fr)_26rem]">
         <Panel role="region" aria-label="Day" className="flex min-h-0 flex-col gap-4">
           <PanelHeader
             title={isToday ? 'Today' : formatDayLabel(date)}
-            description={`${weekdayLong.format(parseDateKey(date))} · ${dayType ?? 'weekday'} · ${logged}h logged`}
+            description={`${isToday ? formatDayLabel(date) : dayType === 'weekend' ? 'Weekend' : 'Weekday'} · ${logged}h logged`}
             actions={
               <>
                 <IconButton label="Previous day" onClick={() => go(addDays(date, -1))}>
@@ -139,8 +138,14 @@ export function ScheduleFullView() {
           <div className="min-h-[22rem] flex-1">
             <WeekGrid days={week} categories={categories} today={today} selected={date} onPick={go} fill />
           </div>
-          {/* The week's hours by category, this week's whichever week is shown above: the dashboard's own bar. */}
-          <WeekHours insight={insight} className="border-t border-line pt-4" />
+          {/* That week's awake hours by category, as far as it has gone: the dashboard's own bar. */}
+          <WeekHours
+            {...awakeHoursOf(categories, upToToday.map((entry) => entry.slots))}
+            from={start}
+            to={upToToday.at(-1)?.date ?? start}
+            title={start === thisWeek ? 'This week, awake' : 'That week, awake'}
+            className="border-t border-line pt-4"
+          />
         </Panel>
 
         <aside aria-label="Sleep and balance" className="-m-1 flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-1">
