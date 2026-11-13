@@ -80,7 +80,7 @@ function AddStepField({ draftKey, placeholder, label, onAdd, onClose, autoFocus 
 }
 
 /** A 20px circle in a hit area the size of the row's first line — 40px on a touch screen. */
-function StepCheckbox({ node, onToggle }: { node: StepNode; onToggle: () => void }) {
+export function StepCheckbox({ node, onToggle }: { node: StepNode; onToggle: () => void }) {
   const parent = node.children.length > 0
   const partial = !node.done && node.progress > 0
   return (

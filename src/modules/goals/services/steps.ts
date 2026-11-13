@@ -94,6 +94,18 @@ export function nextStep(nodes: StepNode[]): Milestone | undefined {
   return undefined
 }
 
+/**
+ * What is left to do, in roadmap order: every unfinished step with nothing
+ * left to break down (the first is `nextStep`'s), each with the step it
+ * breaks down, if any — the context a sub-step's title often needs.
+ */
+export function openSteps(nodes: StepNode[], parent?: Milestone): { node: StepNode; parent?: Milestone }[] {
+  return nodes.flatMap((node) => {
+    if (node.done) return []
+    return node.children.length > 0 ? openSteps(node.children, node.step) : [{ node, parent }]
+  })
+}
+
 /** Every step in the tree, sub-steps included. */
 export function countSteps(nodes: StepNode[]): number {
   return nodes.reduce((sum, node) => sum + 1 + countSteps(node.children), 0)

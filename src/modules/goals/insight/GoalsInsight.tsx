@@ -4,6 +4,7 @@ import { formatDayLabel, parseDateKey } from '@/core/utils/dates'
 import { BarChart, StatTile } from '@/design/charts'
 import { LoadingState, ProgressBar } from '@/design/components'
 import { useGoalsService } from '../hooks/useGoals'
+import type { GoalsInsight as GoalsInsightData } from '../services/goals.service'
 
 const ACCENT = 'var(--color-goals)'
 /** Goals listed before the rest are only counted. */
@@ -36,7 +37,6 @@ export function GoalsInsight() {
   }
   const shown = insight.goals.slice(0, SHOWN)
   const more = insight.goals.length - shown.length
-  const thisWeek = insight.weekly.at(-1)?.start
 
   return (
     <div className="space-y-5">
@@ -60,22 +60,46 @@ export function GoalsInsight() {
       )}
       <div>
         <h3 className="mb-2 text-xs font-medium text-ink-soft">Steps done each week</h3>
-        <BarChart
-          data={insight.weekly.map(({ start, count }, index) => ({
-            key: start,
-            label: weekLabel(start, insight.weekly[index - 1]?.start),
-            name: `Week of ${formatDayLabel(start)}`,
-            value: count,
-          }))}
-          label={`Steps done each week, last ${WEEKS} weeks`}
-          accent={ACCENT}
-          highlight={thisWeek}
-          format={steps}
-          height={72}
-          summary={`${steps(insight.weekly.reduce((sum, week) => sum + week.count, 0))} in ${WEEKS} weeks.`}
-        />
+        <StepsWeekly weekly={insight.weekly} height={72} />
       </div>
     </div>
+  )
+}
+
+/**
+ * Steps finished each week, oldest first, this week highlighted — the
+ * dashboard panel's chart, and the full view's at its own height.
+ */
+export function StepsWeekly({ weekly, height }: { weekly: GoalsInsightData['weekly']; height: number }) {
+  return (
+    <BarChart
+      data={weekly.map(({ start, count }, index) => ({
+        key: start,
+        label: weekLabel(start, weekly[index - 1]?.start),
+        name: `Week of ${formatDayLabel(start)}`,
+        value: count,
+      }))}
+      label={`Steps done each week, last ${weekly.length} weeks`}
+      accent={ACCENT}
+      highlight={weekly.at(-1)?.start}
+      format={steps}
+      height={height}
+      summary={`${steps(weekly.reduce((sum, week) => sum + week.count, 0))} in ${weekly.length} weeks.`}
+    />
+  )
+}
+
+/** Steps finished this month, last month beside it; `trend` adds the weeks as its line. */
+export function StepsThisMonth({ insight, trend = false }: { insight: GoalsInsightData | undefined; trend?: boolean }) {
+  return (
+    <StatTile
+      label="Steps this month"
+      value={insight ? insight.stepsThisMonth : '—'}
+      hint={insight && `${steps(insight.stepsLastMonth)} last month`}
+      trend={trend ? insight?.weekly.map((week) => week.count) : undefined}
+      accent={ACCENT}
+      icon={Target}
+    />
   )
 }
 
@@ -83,14 +107,5 @@ export function GoalsInsight() {
 export function GoalsStat() {
   const service = useGoalsService()
   const insight = useWidgetValue(() => service.getInsight({ weeks: 12 }), [service])
-  return (
-    <StatTile
-      label="Steps this month"
-      value={insight ? insight.stepsThisMonth : '—'}
-      hint={insight && `${steps(insight.stepsLastMonth)} last month`}
-      trend={insight?.weekly.map((week) => week.count)}
-      accent={ACCENT}
-      icon={Target}
-    />
-  )
+  return <StepsThisMonth insight={insight} trend />
 }

@@ -4,6 +4,7 @@ import { createGoalsService } from './services/goals.service'
 import { goalsSettings } from './settings'
 import { GOALS_COLLECTION, MILESTONES_COLLECTION, type Goal } from './schema'
 import { GoalsInsight, GoalsStat } from './insight/GoalsInsight'
+import { GoalsFullView } from './views/GoalsFullView'
 import { GoalsModule } from './views/GoalsModule'
 import { GoalsWidget } from './widget/GoalsWidget'
 
@@ -35,6 +36,7 @@ export const goalsManifest: ModuleManifest = {
   ],
   wideSections: ['', 'completed'],
   View: GoalsModule,
+  fullView: { Component: GoalsFullView },
   widget: {
     title: 'Goals',
     size: 'medium',
