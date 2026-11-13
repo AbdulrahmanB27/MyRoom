@@ -4,6 +4,7 @@ import { IdeasInsight, IdeasStat } from './insight/IdeasInsight'
 import { createIdeasService } from './services/ideas.service'
 import { ideasSettings } from './settings'
 import { IDEA_COLLECTIONS_COLLECTION, IDEAS_COLLECTION } from './schema'
+import { IdeasFullView } from './views/IdeasFullView'
 import { IdeasModule } from './views/IdeasModule'
 import { IdeasWidget } from './widget/IdeasWidget'
 import type { Idea } from './schema'
@@ -37,6 +38,7 @@ export const ideasManifest: ModuleManifest = {
     { id: 'completed', label: 'Completed', path: 'completed' },
     { id: 'archived', label: 'Archived', path: 'archived' },
   ],
+  fullView: { Component: IdeasFullView },
   View: IdeasModule,
   widget: {
     title: 'Ideas',
