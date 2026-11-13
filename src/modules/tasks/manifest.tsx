@@ -4,6 +4,7 @@ import { TasksInsight, TasksStat } from './insight/TasksInsight'
 import { createTasksService } from './services/tasks.service'
 import { tasksSettings } from './settings'
 import { PRIORITY_LABELS, PROJECTS_COLLECTION, TASKS_COLLECTION, type Task } from './schema'
+import { TasksFullView } from './views/TasksFullView'
 import { TasksModule } from './views/TasksModule'
 import { TasksWidget } from './widget/TasksWidget'
 
@@ -36,6 +37,7 @@ export const tasksManifest: ModuleManifest = {
     { id: 'completed', label: 'Done', path: 'completed' },
     { id: 'archived', label: 'Archived', path: 'archived' },
   ],
+  fullView: { Component: TasksFullView },
   View: TasksModule,
   widget: {
     title: 'Tasks',
