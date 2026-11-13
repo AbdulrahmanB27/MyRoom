@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { cn } from '@/design/cn'
 import type { WeekStart } from '../settings'
 import { compactTime, formatEventDate } from '../utils/format'
@@ -7,8 +7,13 @@ import { weekLines, type MonthLine, type Occurrence } from '../utils/occurrences
 const WEEKDAYS_MONDAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const WEEKDAYS_SUNDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
-/** Lines a day shows before the rest fold into "+N more". */
+/** Lines a day shows before the rest fold into "+N more" — more where the grid fills a tall box. */
 const CHIPS = 3
+const MOST_LINES = 7
+
+/** A line (h-4) and the gap-0.5 under it; a cell's own height beyond its lines: p-1, the border, the day's number, a gap. */
+const LINE = 18
+const CELL_CHROME = 4 + 4 + 2 + 24 + 2
 
 /**
  * How far a band reaches past its cell's content to the cell's edge (the p-1
@@ -81,6 +86,31 @@ function Line({ line }: { line: MonthLine }) {
 }
 
 /**
+ * Filling its box (`fill`), how many lines each day has room for: its row's
+ * share of the grid's height, the weekday row taken off — never fewer than
+ * the usual three (the rows then grow, and the box scrolls).
+ */
+function useLinesThatFit(ref: RefObject<HTMLDivElement | null>, weeks: number, on: boolean): number {
+  const [lines, setLines] = useState(CHIPS)
+  useLayoutEffect(() => {
+    const grid = ref.current
+    if (!on || !grid) return
+    const measure = () => {
+      const head = grid.firstElementChild instanceof HTMLElement ? grid.firstElementChild.offsetHeight : 0
+      const row = (grid.clientHeight - head) / weeks - GAP
+      // A few pixels kept for the stripes of what runs on from the row before.
+      const fit = Math.floor((row - CELL_CHROME - 4 + 2) / LINE)
+      setLines(Math.max(CHIPS, Math.min(MOST_LINES, fit)))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(grid)
+    return () => observer.disconnect()
+  }, [ref, weeks, on])
+  return on ? lines : CHIPS
+}
+
+/**
  * A month on the wall: whole weeks, today circled, each day's events as
  * small chips in their colours — a timed one with its time, an event over
  * several days as one band across them (all day and multi-day first, so a
@@ -90,9 +120,11 @@ function Line({ line }: { line: MonthLine }) {
  * month leave each day its own lines. A day is
  * one button — picking it lists its events beside or under the grid,
  * where they open and where one is added. Narrow (a phone, a slim
- * overlay) the chips shrink to dots.
+ * overlay) the chips shrink to dots. With `fill` (the full view) the weeks
+ * share the height of the box it is given, and a day shows as many lines
+ * as its share has room for.
  */
-export function MonthGrid({ month, days, byDay, today, selected, weekStartsOn, onSelect }: {
+export function MonthGrid({ month, days, byDay, today, selected, weekStartsOn, onSelect, fill = false }: {
   /** 'YYYY-MM' being shown; the days of the weeks around it are dimmed. */
   month: string
   days: string[]
@@ -101,8 +133,13 @@ export function MonthGrid({ month, days, byDay, today, selected, weekStartsOn, o
   selected?: string
   weekStartsOn: WeekStart
   onSelect: (day: string) => void
+  /** Stretch the weeks over the height of the box (which must have one). */
+  fill?: boolean
 }) {
   const weekdays = weekStartsOn === 'sunday' ? WEEKDAYS_SUNDAY : WEEKDAYS_MONDAY
+  const weeks = Math.ceil(days.length / 7)
+  const gridRef = useRef<HTMLDivElement>(null)
+  const chips = useLinesThatFit(gridRef, weeks, fill)
   // Each day's stripes and lines, and how many lines its week row shows: CHIPS, plus the
   // first row's lines naming what was already running. When any day of the row overflows,
   // every day folds at the same line, so a band never runs over a "+N more"; titled bands
@@ -110,15 +147,19 @@ export function MonthGrid({ month, days, byDay, today, selected, weekStartsOn, o
   const linesOf = new Map<string, { stripes: MonthLine[]; lines: MonthLine[]; visible: number }>()
   for (let start = 0; start < days.length; start += 7) {
     const week = days.slice(start, start + 7)
-    const row = weekLines(week, byDay, { firstRow: start === 0, titled: CHIPS - 1 })
-    const room = CHIPS + row.named
+    const row = weekLines(week, byDay, { firstRow: start === 0, titled: chips - 1 })
+    const room = chips + row.named
     const visible = row.lines.some((lines) => lines.length > room) ? room - 1 : room
     row.lines.forEach((lines, index) => linesOf.set(week[index], { stripes: row.stripes[index], lines, visible }))
   }
 
   return (
-    <div className="@container">
-      <div className="grid grid-cols-7 gap-1">
+    <div className={cn('@container', fill && 'h-full')}>
+      <div
+        ref={gridRef}
+        className={cn('grid grid-cols-7 gap-1', fill && 'h-full')}
+        style={fill ? { gridTemplateRows: `auto repeat(${weeks}, minmax(auto, 1fr))` } : undefined}
+      >
         {weekdays.map((weekday) => (
           <span key={weekday} className="pb-1 text-center text-2xs font-medium text-ink-faint">
             {weekday}
@@ -126,7 +167,7 @@ export function MonthGrid({ month, days, byDay, today, selected, weekStartsOn, o
         ))}
         {days.map((day) => {
           const occurrences = byDay.get(day) ?? []
-          const { stripes, lines, visible } = linesOf.get(day) ?? { stripes: [], lines: [], visible: CHIPS }
+          const { stripes, lines, visible } = linesOf.get(day) ?? { stripes: [], lines: [], visible: chips }
           const inMonth = day.startsWith(month)
           const shown = lines.slice(0, visible)
           const more = lines.slice(visible).filter(Boolean).length

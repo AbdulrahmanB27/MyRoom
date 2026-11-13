@@ -1,11 +1,12 @@
 import { useMemo } from 'react'
 import { useLocation } from 'react-router-dom'
+import { useWidgetValue } from '@/core/hooks/useWidgetValue'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { HOME_STATE } from '@/core/settings/DefaultViewRoute'
 import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { useModuleSettings } from '@/core/settings/useModuleSettings'
 import { todayKey } from '@/core/utils/dates'
-import { createCalendarService } from '../services/calendar.service'
+import { createCalendarService, type CalendarInsight } from '../services/calendar.service'
 import { calendarSettingsDefaults, type CalendarSettings, type WeekStart } from '../settings'
 
 export function useCalendarService() {
@@ -26,6 +27,17 @@ export function useWeekStart(): WeekStart {
  */
 export function useDataRevision(): number {
   return useRemoteChanges((state) => state.data)
+}
+
+/**
+ * The dashboard insight's numbers, read through the module's own service;
+ * again whenever the hub refreshes its cards, data changes, or `also` does
+ * (the full view's own refresh).
+ */
+export function useCalendarInsight(also?: unknown): CalendarInsight | undefined {
+  const service = useCalendarService()
+  const revision = useDataRevision()
+  return useWidgetValue(() => service.getInsight(), [service, revision, also])
 }
 
 /** The same, as the shared DateField counts it: 1 for Monday, 0 for Sunday. */
