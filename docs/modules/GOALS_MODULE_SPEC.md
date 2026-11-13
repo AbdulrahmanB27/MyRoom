@@ -386,6 +386,21 @@ Should support:
 > good asks first, in the danger colour, and takes the goal's steps
 > with it.
 
+### 6. Full view (the room, full screen)
+Purpose:
+The whole wall at once when the room's overlay goes full screen and wide
+(manifest `fullView`, docs/MODULE_CONTRACT.md → "Full view"); it stands
+in for Active there, under an Overview tab.
+
+> **As built (2026-11-12):** the key numbers along the top (active goals,
+> steps to go, steps this month, reached); the active goals as a board of
+> tiles in your order — each with its progress, target date and next
+> three steps to tick off in place (a tick leaves the tile with an Undo),
+> dragged into order by its grip, completed or deleted as on its card;
+> beside it the steps done each week (12 weeks), the dated goals by date
+> ("in 9 weeks", overdue in the danger colour) and the goals reached
+> lately. The board and the rail scroll on their own.
+
 ## Main Workflows
 
 ### Quick add goal

@@ -67,6 +67,7 @@ the idea was deferred through V1.
 | Ideal | `ideal` | Paint the weekday and weekend templates side by side, full width. |
 | Balance | `balance` | The last 7 days: actual vs ideal bars per category, coverage, avg sleep. With no ideal painted yet, just the hours and a line pointing to Ideal. |
 | Categories | `categories` | Add, rename, recolor (the shared swatches; Sleep's own colour shows as chosen), archive with an undo, restore, delete. |
+| Full view | `''` at full screen | The room's overlay full screen and wide (manifest `fullView`): it stands in for Day under an Overview tab. The day to paint (today unless picked) with its brush, its hours sharing the panel's height, and the fill helpers; the week it falls in beside it — a day's header shows that day, the arrows move it a week — with that week's awake hours by category under it; a rail with sleep (7-night average, the shown day's night to log, the last seven as a chart) and the last 7 days against the ideal (a bar per category, the ideal as a tick). |
 
 **Deleting a category** (2026-11-10) is a trash icon on its row, beside
 Archive or Restore — never archive first. It asks once, in the danger
