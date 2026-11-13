@@ -158,7 +158,8 @@ export function MonthGrid({ month, days, byDay, today, selected, weekStartsOn, o
       <div
         ref={gridRef}
         className={cn('grid grid-cols-7 gap-1', fill && 'h-full')}
-        style={fill ? { gridTemplateRows: `auto repeat(${weeks}, minmax(auto, 1fr))` } : undefined}
+        // A week's row at least as tall as its fullest day (not just a cell's min-height), else its share.
+        style={fill ? { gridTemplateRows: `auto repeat(${weeks}, minmax(min-content, 1fr))` } : undefined}
       >
         {weekdays.map((weekday) => (
           <span key={weekday} className="pb-1 text-center text-2xs font-medium text-ink-faint">
