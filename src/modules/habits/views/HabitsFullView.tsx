@@ -14,8 +14,8 @@ import { HabitsHeatmap, StreakList, WeekRing } from '../insight/HabitsInsight'
 
 const ACCENT = 'var(--color-habits)'
 
-/** Weeks of history the full view's heatmap holds — as many as its panel has room for are shown. */
-const HISTORY_WEEKS = 26
+/** Weeks of history the full view's heatmap holds, a year — as many as its panel has room for are shown. */
+const HISTORY_WEEKS = 53
 
 const percent = (value: number | undefined) => (value === undefined ? '—' : `${value}%`)
 
@@ -24,10 +24,10 @@ const percent = (value: number | undefined) => (value === undefined ? '—' : `$
  * live. Today leads — the checklist ticked in place, how the day went and
  * its note, the page itself as on the Today tab — and beside it, how it
  * is going: the week's ring and the rates of the last 7 and 30 days, the
- * perfect streak and the green days, every day of the last months as a
- * heatmap, each habit's streak beside its best with how often it was done
- * this past month, and the latest notes. Today and the two columns of
- * panels scroll on their own.
+ * perfect streak and the green days; every day as a heatmap (as many
+ * weeks as its panel holds, up to a year); each habit's streak beside its
+ * best with how often it was done this past month; and the latest notes.
+ * Today and the panels scroll on their own.
  *
  * Its writes are announced (core/storage/changeFeed), so a habit ticked
  * in Today fills its square, its ring and its streak beside it at once.

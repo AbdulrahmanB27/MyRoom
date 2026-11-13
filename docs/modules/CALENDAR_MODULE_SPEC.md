@@ -166,6 +166,30 @@ bordered surface, the title, faint metadata on one line, small icon
 actions at the right. Inside a panel (the month's open day) the rows
 are plain.
 
+### Full view
+
+Full screen in the room (manifest `fullView`, `views/CalendarFullView.tsx`)
+the home is an overview instead of the Month tab — the module's own
+dashboard, every part live:
+
+- **The month, large** — the capture bar over it, the grid filling the
+  height (`MonthGrid fill`): the weeks share the box and a day shows as
+  many lines as its share holds (3 at least, up to 7), bands and stripes
+  as on the Month tab. Picking a day opens it beside the grid; the month
+  and the day are the view's own state, not the address.
+- **The day and what is coming up** — the picked day (today at first) as
+  on the Month tab, except that today's long events under way are left to
+  their own panel; then the two weeks after today, by day (a day's name
+  picks it), the picked day left out.
+- **The numbers** — this week's events and the next 31 days', over the
+  bars of the month ahead (the insight's `MonthAhead`); **Under way**, each
+  with its bar; **Countdowns**, plain rows with pin and archive, and a new one.
+
+Each column scrolls on its own; under 80rem the two side columns fold
+into one. Writes go through an announcing storage, so every part follows
+the others in place. Mounted under the module's own frame (its outlet
+context present), it leaves the capture bar to the frame.
+
 ## Data
 
 `calendar.events` — `CalendarEvent` (BaseEntity plus):
