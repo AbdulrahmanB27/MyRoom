@@ -49,7 +49,10 @@ export function TasksFullView() {
         <TasksLaterView column />
       </div>
       <div className="col-span-3 flex min-h-0 flex-col gap-5">
-        <TitledPanel title="Done each day" note={insight && `${doneInTwoWeeks(insight)} in two weeks`}>
+        <TitledPanel
+          title="Done each day"
+          note={insight && doneInTwoWeeks(insight) > 0 ? `${doneInTwoWeeks(insight)} in two weeks` : undefined}
+        >
           {!insight ? (
             <LoadingState />
           ) : doneInTwoWeeks(insight) > 0 ? (

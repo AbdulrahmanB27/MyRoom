@@ -45,7 +45,7 @@ export function IdeasFullView() {
         >
           <p className="mb-2 flex items-baseline gap-2 pl-1">
             <span className="text-sm font-semibold">Captured each week</span>
-            {captured !== undefined && (
+            {captured !== undefined && captured > 0 && (
               <span className="text-xs text-ink-soft">{ideasWord(captured)} in twelve weeks</span>
             )}
           </p>
@@ -82,7 +82,7 @@ function InProgress({ ideas }: { ideas: Idea[] | undefined }) {
       title="In progress"
       note={active && active.length > 0 ? active.length : undefined}
       fill
-      className="flex-1 basis-0"
+      className="flex-1"
       actions={
         <IconButton size="sm" label="Open All" tipAlign="end" onClick={() => navigate(`${base}/all`)}>
           <ArrowUpRight className="size-4" />
@@ -118,7 +118,8 @@ function FoldersPanel({ ideas }: { ideas: Idea[] | undefined }) {
       title="Folders"
       note={folders && folders.length > 0 ? folders.length : undefined}
       fill
-      className="flex-1 basis-0"
+      // As tall as its folders, half the rail at most: what is in progress takes the rest.
+      className="max-h-[50%] flex-none"
       actions={
         <IconButton size="sm" label="Open Folders" tipAlign="end" onClick={() => navigate(`${base}/collections`)}>
           <ArrowUpRight className="size-4" />

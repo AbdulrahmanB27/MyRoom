@@ -750,6 +750,21 @@ The Tasks widget should show:
 > functions); a task done counts on the local day it was finished, wherever
 > it now is.
 
+### Full view
+
+> **As built (2026-11-12):** full screen in the room (docs/MODULE_CONTRACT.md
+> → E3), Tasks opens on its own dashboard (`TasksFullView`), under the
+> capture bar and the tabs (Overview first). A band across the top: the
+> insight's four numbers over Today, and **This week** over Later and the
+> rail — the next seven days, today first, each with its load as dots
+> (four, then "+n"), where the lists hold the tasks themselves. Under it
+> **Today** is the big list (its own view, titled Today with the date, the
+> progress and its toggles), **Later** beside it (its own view), and the
+> rail holds **Done each day** (the insight's two-week chart) and
+> **Folders** at a glance — what each holds open, what slipped in it, one
+> click into its page. Each list scrolls on its own; everything works as on
+> its tab.
+
 ### Room object
 
 Suggested room object:

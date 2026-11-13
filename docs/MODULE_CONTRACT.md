@@ -129,50 +129,73 @@ or 2. Build the content from the shared charts (`@/design/charts`,
 docs/DESIGN_SYSTEM.md → "Charts"), so every module's panel reads as one
 dashboard.
 
-### E3. Wide Sections (optional)
-A module may name the sections that make sense side by side — Tasks'
-Today and Later, Calendar's Month and Upcoming — as `wideSections` on
-the manifest: `navItems` paths, in the order they stand, at least two.
+### E3. Full View (optional)
+A module may give the room's full screen a page of its own — its own
+dashboard, the way the hub's dashboard composes the modules — as
+`fullView` on the manifest:
 
 ```ts
-wideSections: ['today', 'later'], // Tasks
-wideSections: ['', 'upcoming'],   // Calendar: '' is the home view (Month)
+fullView: {
+  Component: TasksFullView, // renders the page; reads its data through the module's own hooks
+  minWidth: 1100,           // optional (px, default 1100): narrower, the module's normal view shows
+}
 ```
 
-When the module is opened full screen in the room and the overlay is
-wide enough (about 420px a column, two at least), the hub shows those
-sections as columns instead of one tab at a time
-(docs/NAVIGATION_MODEL.md → "A module's overlay"). The routed section is
-the main column, first; the others stand beside it. Each side column is
-the module's own `View` rendered at that section's path (react-router's
-`<Routes location>`), so the module does nothing special: its links
-still navigate the real router — an item opened from any column shows
-in the main column, and the side columns keep their sections. A side
-column renders the home path with `HOME_STATE`, so "Opens on" never
-redirects it. Two shared pieces keep the copies quiet (`SectionColumn`,
-`src/design/sectionColumn.ts`): the module's section `Tabs` read as the
-column's title in a side column and mark the sections shown beside on
-the main one (so a module's tab ids must be its `navItems` ids), and a
-side column's `'view'` shortcuts stay unregistered — the main column
-answers the keys. Registration rejects a list of fewer than two, a path
-that is not a `navItems` path, or one listed twice.
+When the module's overlay in the room is full screen and its body is at
+least `minWidth` wide, the hub shows the full view at the module's home
+instead of the home section (docs/NAVIGATION_MODEL.md → "A module's
+overlay"). Going full screen opens it from any section (an open item
+stays open). The module does nothing special for this — the hub provides
+a `FullViewSlot` (`src/core/runtime/fullView.ts`) around its `View`, and
+two shared pieces read it:
 
-Choose sections that read well about 450px wide, and lists rather than
-pages that move the address from inside themselves: anything that
-navigates in a side column — the next month, an item — moves the main
-column. Each column is its own copy of the module's views and reads its
-own data, so the hub keeps them in step: while a column stands beside
-the main one, it hands every column one storage that wraps the
+- `DefaultViewRoute` renders `fullView.Component` at the module's index
+  route, whatever "Opens on" says. It renders inside the module's own
+  router and layout, so the capture bar and section tabs stay above it,
+  its links and hooks work as in any view, and the layout's outlet
+  context (a capture's `capturedAt`) reaches it.
+- The module's section `Tabs` put **Overview** first, lit while the full
+  view is on screen; the tab of the home section (the `navItems` entry
+  whose path is `''`) gives way to it, since the full view stands in for
+  it — so a module's tab ids must be its `navItems` ids. Every other
+  section and every item shows as it does anywhere, and going back to the
+  home returns to the full view.
+
+Registration rejects a full view without a `Component`, or with a
+`minWidth` that is not a positive number. Narrower than `minWidth`, in
+the panel, in simple mode and standalone, nothing changes.
+
+**What a full view is.** The module's existing sections and its insight,
+composed into one page that fills the screen — not new screens, and no
+copied logic: a section view takes a `column` prop that titles it and
+lets its list scroll on its own (Tasks' Today and Later, Ideas' Inbox and
+Starred), and the insight splits into its numbers and its chart, which it
+composes itself. One primary list large, the secondary ones beside it,
+the numbers where they help; nothing shown twice; everything as
+interactive as on its own tab. The page lays itself out on a 12-column
+grid: a band across the top (one `Panel` on the page's own columns —
+`grid-cols-subgrid` — numbers over the primary list, a chart or the week
+over the rest), then the primary list, the secondary list and a rail of
+small panels. Shared pieces (`@/design`) for it: `useFillHeight` (the
+page fills the overlay down to its bottom, and scrolls as a whole only
+under a minimum), `ScrollColumn` (a list as a column: its header stays,
+the list scrolls, its lower edge fading while there is more),
+`TitledPanel` (a panel with a small title row; `fill` makes its body
+scroll), `SummaryList` (a few things at a glance — folders, what is in
+progress — one quiet row each) and `useMoreBelow`.
+
+**Keeping the parts in step.** Each part reads its own data, so while the
+full view is on screen the hub hands the module a storage that wraps the
 runtime's (`announcingStorage` in `src/core/storage/changeFeed.ts`,
 through `StorageScope`), and any write that lands there is announced on
 the change feed (`announceLocalDataChange`, once per 100 ms burst). So a
-section's reads must follow the shared data revision
-(`useRemoteChanges((state) => state.data)`, the module's own revision
-hook folds it in) and re-read with `keepPrevious`, never blinking to
-Loading — a task moved from Today shows up in Later beside it at once.
-A read must never write on a re-read (a seed is written once, then
-found), or the announcement would chase itself. The same revision makes
-the lists follow another window's writes.
+part's reads must follow the shared data revision
+(`useRemoteChanges((state) => state.data)`; the module's own revision hook
+folds it in) and re-read with `keepPrevious`, never blinking to Loading —
+a task ticked on Today leaves the numbers, the chart and the folders'
+counts at once. A read must never write on a re-read (a seed is written
+once, then found), or the announcement would chase itself. The same
+revision makes the lists follow another window's writes.
 
 ### F. Search Definition
 If searchable, the module must declare:
