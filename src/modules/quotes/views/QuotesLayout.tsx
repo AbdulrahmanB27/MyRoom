@@ -21,8 +21,11 @@ export interface QuotesOutletContext {
 }
 
 export function useQuotesOutletContext(): QuotesOutletContext {
-  return useOutletContext<QuotesOutletContext>()
+  // Outside the layout (a view a shell mounts on its own) no quote is saved from its form.
+  return useOutletContext<QuotesOutletContext | undefined>() ?? NOTHING_SAVED
 }
+
+const NOTHING_SAVED: QuotesOutletContext = { savedAt: 0 }
 
 /** Shared frame: quick quote saving + view tabs. */
 export function QuotesLayout() {

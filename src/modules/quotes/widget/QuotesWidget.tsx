@@ -1,9 +1,7 @@
 import { Pin } from 'lucide-react'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useWidgetValue } from '@/core/hooks/useWidgetValue'
-import { createSettingsService } from '@/core/settings/settingsService'
-import { createQuotesService } from '../services/quotes.service'
-import { quotesSettingsDefaults, type QuotesSettings } from '../settings'
+import { getQuotesBoard } from '../services/board'
 
 /** Long quotes trade size for room instead of losing their ending. */
 function fitText(text: string): string {
@@ -14,13 +12,7 @@ function fitText(text: string): string {
 
 export function QuotesWidget() {
   const storage = useStorage()
-  const overview = useWidgetValue(async () => {
-    const prefs = (await createSettingsService(storage).getModuleSettings(
-      'quotes',
-      quotesSettingsDefaults,
-    )) as QuotesSettings
-    return createQuotesService(storage).getWidgetOverview(prefs.surfaceMode)
-  }, [storage])
+  const overview = useWidgetValue(() => getQuotesBoard(storage), [storage])
   return (
     <span className="block">
       {overview?.surfaced ? (
