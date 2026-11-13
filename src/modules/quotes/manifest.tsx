@@ -34,7 +34,6 @@ export const quotesManifest: ModuleManifest = {
     { id: 'random', label: 'Random', path: 'random' },
     { id: 'archived', label: 'Archived', path: 'archived' },
   ],
-  wideSections: ['', 'favorites'],
   View: QuotesModule,
   widget: {
     title: 'Quotes',

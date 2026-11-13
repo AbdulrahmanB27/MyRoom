@@ -378,11 +378,27 @@ margin, placement).
 - **`Tabs`** — a module's sections. One Tab stop, ←/→ select. A row too
   wide for its box (a phone) scrolls sideways, keeps the active tab in
   view and fades at the right while there is more — it never wraps and
-  never widens the page. Where the room shows a module's sections side
-  by side (`design/sectionColumn`, docs/MODULE_CONTRACT.md → E3), a side
-  column's row is just its section's name on the same rule, and the main
-  column's row marks the tabs shown beside: ink text on a fainter accent
-  rule.
+  never widens the page. Where the room shows a module's full view
+  (`core/runtime/fullView`, docs/MODULE_CONTRACT.md → E3), the row puts
+  **Overview** first, lit while the full view is on screen, and the home
+  section's tab gives way to it.
+- **A full view's parts** (docs/MODULE_CONTRACT.md → E3) — a page whose
+  parts scroll on their own. `useFillHeight` (`@/design/hooks`) takes the
+  page down to the bottom of the view it scrolls in, never under a
+  minimum. `ScrollColumn` is a list standing as a column: its header
+  stays put, the list scrolls under it, open on the page (the rows are
+  the list's own — never a box around them), its lower edge fading while
+  there is more (`useMoreBelow`), and what it holds grows to its height,
+  so two empty lists side by side end level. `TitledPanel` is a `Panel`
+  with a small title row — the title, a quiet note, actions at the right
+  (an `ArrowUpRight` into the section) — as the dashboard's insight panels
+  are; `fill` makes its body scroll. `SummaryList` is a few things at a
+  glance in a panel — folders, what is in progress — one flat row each: a
+  dot (the folder's colour, an empty ring without), the name, a word of
+  what it holds and an `alert` in the danger colour, the row opening it.
+  The numbers and the week or chart share one band across the top: one
+  `Panel` on the page's own columns (`grid-cols-subgrid`), ruled in two
+  by a hairline in the gap.
 - **`SegmentedControl`** — one choice of a few, all in view (a status, a
   scope). A radiogroup: one Tab stop, the arrow keys move and Enter,
   Space or a click choose — never every segment passed on the way, since

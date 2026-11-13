@@ -77,38 +77,6 @@ describe('manifest validation', () => {
     expect(empty.some((e) => e.includes('insight.Component'))).toBe(true)
   })
 
-  describe('wideSections', () => {
-    const navItems = [
-      { id: 'today', label: 'Today', path: '' },
-      { id: 'later', label: 'Later', path: 'later' },
-      { id: 'done', label: 'Done', path: 'done' },
-    ]
-
-    it('accepts navItems paths that stand together, home included', () => {
-      expect(validateManifest(makeManifest({ navItems, wideSections: ['', 'later'] }))).toEqual([])
-      expect(validateManifest(makeManifest({ navItems, wideSections: ['later', 'done', ''] }))).toEqual([])
-      expect(validateManifest(makeManifest({ navItems }))).toEqual([])
-    })
-
-    it('rejects fewer than two sections', () => {
-      const errors = validateManifest(makeManifest({ navItems, wideSections: ['later'] }))
-      expect(errors.some((e) => e.includes('at least two'))).toBe(true)
-      // @ts-expect-error deliberately breaking the contract
-      const notList = validateManifest(makeManifest({ navItems, wideSections: 'later' }))
-      expect(notList.some((e) => e.includes('at least two'))).toBe(true)
-    })
-
-    it('rejects a path that is not a section', () => {
-      const errors = validateManifest(makeManifest({ navItems, wideSections: ['', 'someday'] }))
-      expect(errors).toEqual(['wideSections: "someday" is not a navItems path'])
-    })
-
-    it('rejects a section listed twice', () => {
-      const errors = validateManifest(makeManifest({ navItems, wideSections: ['later', 'later'] }))
-      expect(errors).toEqual(['wideSections: "later" is listed twice'])
-    })
-  })
-
   it('rejects an insight span other than 1 or 2', () => {
     // @ts-expect-error deliberately breaking the contract
     const errors = validateManifest(makeManifest({ insight: { title: 'Stats', Component: Null, span: 3 } }))

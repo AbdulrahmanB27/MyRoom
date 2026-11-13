@@ -1585,3 +1585,35 @@ Never cache-first a file whose name doesn't change when its content does.
 When renaming anything a cached or older counterpart calls, keep both
 names until every cache and every installed peer has moved on — and test
 the upgrade path with the old copy actually in place, not a fresh profile.
+
+## Full screen as tabs side by side wasn't "using the area" (2026-11-12)
+
+### Problem
+0.1.17 answered "full screen should fill the screen" by standing two of a
+module's tabs side by side (wideSections: Tasks' Today | Later). The owner
+didn't like it: two copies of the module's page, each with its own header
+and tab row, read as two windows, not one place. He asked for the
+module's contents merged into one coherent page, as the dashboard does
+for the hub.
+
+### Root Cause
+The ask was read as a layout problem (more columns) instead of a
+composition one. A section is a page made to stand alone; two of them
+next to each other repeat their chrome and leave each half-empty, and
+nothing on screen speaks for the module as a whole (its numbers, its
+week, its folders).
+
+### Correct Solution
+Modules declare a `fullView` (docs/MODULE_CONTRACT.md → E3): a page that
+composes their own section components (a `column` prop, no copies) and
+their insight's parts, shown at the module's home full screen with
+Overview first on the tab row. The columns machinery (wideSections,
+sectionColumn, the side copies) went; the change-feed announcing stayed,
+to keep the full view's parts in step.
+
+### Rule
+When the owner asks for a bigger surface to "use the area", design one
+page for it — a primary area, its secondaries, the numbers — never the
+existing pages repeated. And test with a companion whose data file sits
+in its own folder: a `companion.json` next to the data file (the
+scratchpad has one) makes the companion follow another room.

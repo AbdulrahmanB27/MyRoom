@@ -1,16 +1,15 @@
 import { LayoutGrid, Maximize2, Minimize2, Plus, Settings as SettingsIcon, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { FullViewContext, type FullViewSlot } from '@/core/runtime/fullView'
 import { StorageScope, useStorage } from '@/core/runtime/RuntimeProvider'
-import { HOME_STATE } from '@/core/settings/DefaultViewRoute'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { announcingStorage } from '@/core/storage/changeFeed'
 import { useThemeStore } from '@/core/theme/themeStore'
 import { cn } from '@/design/cn'
 import { Button, ErrorBoundary, IconButton } from '@/design/components'
 import { comboAria, useEscapeLayer } from '@/design/keyboard'
-import { SectionColumnContext, type SectionColumn } from '@/design/sectionColumn'
 import { HubDashboard } from '@/features/dashboard/HubDashboard'
 import { useQuickAdd } from '@/features/quickadd/quickAddStore'
 import { SettingsView } from '@/features/settings/SettingsView'
@@ -47,20 +46,13 @@ export interface RoomOverlayProps {
   glass?: boolean
 }
 
-/** What a full-screen overlay shows: its main content, and any columns standing beside it (keyed). */
-interface FrameColumns {
-  main: ReactNode
-  beside: { key: string; node: ReactNode }[]
+/** What a module's overlay shows: its content, and whether that is a canvas the screen's width (its full view). */
+interface FrameContent {
+  content: ReactNode
+  canvas: boolean
 }
 
-/** Full screen, a column of a module's sections is about this wide at least (docs/MODULE_CONTRACT.md → E3). */
-const COLUMN_MIN = 420
-/** The full-screen body's own side padding round its columns (md:px-4). */
-const COLUMNS_INSET = 32
-/** One of those columns: an equal share, simple mode's width at most, scrolling on its own. */
-const COLUMN = 'min-w-0 max-w-4xl flex-1 overflow-y-auto px-3 py-5 md:px-4 md:py-8'
-
-function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = false, children }: {
+function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = false, onExpand, children }: {
   targetId: string
   title: string
   icon: ReactNode
@@ -69,8 +61,10 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
   glass?: boolean
   /** A wider panel, and a wider column at full screen: the dashboard's. */
   wide?: boolean
-  /** The content — or, for columns at full screen, a function of the body's width there (null in the panel). */
-  children: ReactNode | ((fullWidth: number | null) => FrameColumns)
+  /** Called on going full screen: a module moves to its full view there. */
+  onExpand?: () => void
+  /** The content — or a function of the body's width at full screen (null in the panel) that may make it a canvas. */
+  children: ReactNode | ((fullWidth: number | null) => FrameContent)
 }) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -84,13 +78,13 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
   const bodyRef = useRef<HTMLDivElement>(null)
   useEscapeLayer(true, close, { level: 'shell' })
 
-  // Full screen, the body's width decides how many columns stand in it: measured
-  // before paint (going full screen never flashes one column first) and as the window changes.
+  // Full screen, the body's width decides whether a module's full view fits: measured before
+  // paint (going full screen never flashes the single view first) and as the window changes.
   const [fullWidth, setFullWidth] = useState<number | null>(null)
-  const columned = typeof children === 'function'
+  const measured = typeof children === 'function'
   useLayoutEffect(() => {
     const body = bodyRef.current
-    if (!expanded || !columned || !body) {
+    if (!expanded || !measured || !body) {
       setFullWidth(null)
       return
     }
@@ -99,10 +93,9 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
     const observer = new ResizeObserver(measure)
     observer.observe(body)
     return () => observer.disconnect()
-  }, [expanded, columned])
-  const content: FrameColumns =
-    typeof children === 'function' ? children(expanded ? fullWidth : null) : { main: children, beside: [] }
-  const columns = content.beside.length > 0
+  }, [expanded, measured])
+  const { content, canvas }: FrameContent =
+    typeof children === 'function' ? children(expanded ? fullWidth : null) : { content: children, canvas: false }
 
   // Focus moves into the panel (unless something in it took it) so Tab
   // starts here — the room behind is inert while the overlay is open.
@@ -165,7 +158,10 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
           <div className="flex items-center gap-1">
             <IconButton
               label={expanded ? 'Exit full screen' : 'Full screen'}
-              onClick={() => setExpanded((value) => !value)}
+              onClick={() => {
+                if (!expanded) onExpand?.()
+                setExpanded(!expanded)
+              }}
             >
               {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
             </IconButton>
@@ -174,32 +170,22 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
             </IconButton>
           </div>
         </header>
-        <div
-          ref={bodyRef}
-          className={cn(
-            'room-overlay-body min-h-0 flex-1',
-            columns ? 'flex justify-center overflow-hidden md:px-4' : 'overflow-y-auto',
-          )}
-          style={theme.body}
-        >
+        <div ref={bodyRef} className="room-overlay-body min-h-0 flex-1 overflow-y-auto" style={theme.body}>
           {/* Full screen reads like simple mode: a centered column (Home's
               wider one for the dashboard), not a panel's layout stretched
-              across the monitor — or, where the module names sections that
-              stand together and they fit, those sections side by side, each
-              scrolling on its own. The main column stays first (and mounted)
-              either way, so Tab goes through the columns in order. */}
+              across the monitor — except a module's full view, its own
+              dashboard, which takes the screen as one canvas. */}
           <div
             className={
-              columns ? COLUMN : expanded ? cn('mx-auto p-5 md:p-8', wide ? 'max-w-7xl' : 'max-w-4xl') : 'p-5'
+              canvas
+                ? 'mx-auto w-full max-w-[105rem] px-5 py-5 md:px-8 md:py-6'
+                : expanded
+                  ? cn('mx-auto p-5 md:p-8', wide ? 'max-w-7xl' : 'max-w-4xl')
+                  : 'p-5'
             }
           >
-            <ErrorBoundary label={title}>{content.main}</ErrorBoundary>
+            <ErrorBoundary label={title}>{content}</ErrorBoundary>
           </div>
-          {content.beside.map(({ key, node }) => (
-            <div key={key} className={cn(COLUMN, 'border-l border-line')}>
-              <ErrorBoundary label={title}>{node}</ErrorBoundary>
-            </div>
-          ))}
         </div>
       </aside>
     </div>
@@ -221,53 +207,55 @@ export function RoomSettingsOverlay({ glass }: RoomOverlayProps) {
   )
 }
 
-const SIDE: SectionColumn = { side: true, beside: [] }
+/** A full view's width at the least, unless its manifest says otherwise (docs/MODULE_CONTRACT.md → "Full view"). */
+const FULL_VIEW_MIN = 1100
 
 /**
- * A module opened in place, floating over the wallpaper. Full screen, the
- * sections it names as `wideSections` stand side by side as far as they
- * fit (docs/NAVIGATION_MODEL.md → "A module's overlay"): the routed
- * section is the main column, first, and the others stand beside it —
- * each the module's own View at that section's path, so a link in any of
- * them still moves the real address: an item opened from a column shows
- * in the main one, and the columns beside keep their sections.
+ * A module opened in place, floating over the wallpaper. Full screen and
+ * wide enough, a module with a full view (its manifest's `fullView`) shows
+ * that at its home — its own dashboard, on a canvas the screen's width —
+ * with its tabs above it led by Overview, and going full screen opens it
+ * (docs/NAVIGATION_MODEL.md → "A module's overlay"). Its sections and items
+ * show as they do anywhere; going back to its home returns to the full view.
  */
 export function RoomModuleOverlay({ module, glass }: RoomOverlayProps & { module: ModuleManifest }) {
-  const wide = module.wideSections
+  const navigate = useNavigate()
   const base = useModuleBasePath(module.basePath)
-  // Each column is its own copy of the module's views, re-reading after its
-  // own writes only: while one stands beside the main column, every column's
-  // writes are announced on the change feed, which their reads follow — a
-  // task moved from Today shows up in Later beside it. One storage for all,
-  // with or without columns, so going full screen and back re-reads nothing.
-  const storage = useStorage()
-  const standing = useRef(0)
-  const columnStorage = useMemo(() => announcingStorage(storage, () => standing.current > 0), [storage])
   const { pathname } = useLocation()
-  const section = pathname.slice(base.length).split('/').filter(Boolean)[0] ?? ''
-  // The main column's last wide section, kept while it shows something else
-  // (an item, another tab), so what stands beside it stays put meanwhile.
-  // (One module's is no other's: switching modules keeps this mounted.)
-  const [kept, setKept] = useState(wide?.[0] ?? '')
-  if (wide?.includes(section) && section !== kept) setKept(section)
-  const primary = wide?.includes(section) ? section : wide?.includes(kept) ? kept : (wide?.[0] ?? '')
+  const segments = pathname.slice(base.length).split('/').filter(Boolean)
+  const atHome = segments.length === 0
+  // A section (a tab), not an item: the first segment is one of the module's navItems paths.
+  const atSection = atHome || module.navItems.some((item) => item.path !== '' && item.path === segments[0])
+  // One storage either way, so going full screen and back re-reads nothing; it announces only while the
+  // full view is on screen (FullViewScope).
+  const storage = useStorage()
+  const onFullView = useRef(false)
+  const scoped = useMemo(() => announcingStorage(storage, () => onFullView.current), [storage])
+  const fullView = module.fullView
+  const minWidth = fullView?.minWidth ?? FULL_VIEW_MIN
+  const slot = useMemo<FullViewSlot | null>(
+    () =>
+      fullView
+        ? {
+            Component: fullView.Component,
+            active: atHome,
+            open: () => navigate(base),
+            replaces: module.navItems.filter((item) => item.path === '').map((item) => item.id),
+          }
+        : null,
+    [fullView, atHome, navigate, base, module.navItems],
+  )
 
-  function columns(fullWidth: number | null): FrameColumns {
-    const fit = fullWidth === null ? 0 : Math.floor((fullWidth - COLUMNS_INSET) / COLUMN_MIN)
-    const beside = fit >= 2 && wide ? wide.filter((path) => path !== primary).slice(0, fit - 1) : []
-    const ids = module.navItems.filter((item) => beside.includes(item.path)).map((item) => item.id)
+  function frame(fullWidth: number | null): FrameContent {
+    const shown = fullWidth !== null && fullWidth >= minWidth ? slot : null
     return {
-      main: (
-        <StorageScope storage={columnStorage}>
-          <SectionColumnContext.Provider value={beside.length > 0 ? { side: false, beside: ids } : null}>
-            <module.View />
-          </SectionColumnContext.Provider>
-        </StorageScope>
+      content: (
+        <FullViewScope slot={shown} storage={scoped} showing={onFullView}>
+          <module.View />
+        </FullViewScope>
       ),
-      beside: beside.map((path) => ({
-        key: path,
-        node: <SideSection module={module} base={base} path={path} storage={columnStorage} standing={standing} />,
-      })),
+      // Its sections share the full view's canvas, so the tabs above stay put going between them.
+      canvas: Boolean(shown) && atSection,
     }
   }
 
@@ -278,42 +266,36 @@ export function RoomModuleOverlay({ module, glass }: RoomOverlayProps & { module
       icon={<module.icon className="size-5" />}
       accent={module.accentColor}
       glass={glass}
+      // Full screen opens on the full view — from any of the module's sections; an open item stays.
+      onExpand={() => {
+        if (fullView && atSection && !atHome && window.innerWidth >= minWidth) navigate(base)
+      }}
     >
-      {wide ? columns : <module.View />}
+      {fullView ? frame : <module.View />}
     </OverlayFrame>
   )
 }
 
 /**
- * A section standing beside the main column: the module's View with the
- * address overridden to that section's — its home with HOME_STATE, so
- * "Opens on" never redirects it (and the real address with it). Counted in
- * `standing` while it stands, so the columns' `storage` announces their writes.
+ * A module's View with its full view standing in for its home (`slot`), or
+ * not (null) — the same tree either way, so nothing remounts as the width
+ * crosses the line. A full view reads several of the module's lists at once,
+ * each its own copy; while it is on screen (`showing`) every write made
+ * through `storage` is announced on the change feed, which the lists follow,
+ * so a task ticked on Today leaves the counts beside it at once.
  */
-function SideSection({ module, base, path, storage, standing }: {
-  module: ModuleManifest
-  base: string
-  path: string
+function FullViewScope({ slot, storage, showing, children }: {
+  slot: FullViewSlot | null
   storage: StorageInterface
-  standing: RefObject<number>
+  showing: RefObject<boolean>
+  children: ReactNode
 }) {
-  const location = useMemo(
-    () => (path ? { pathname: `${base}/${path}` } : { pathname: base, state: HOME_STATE }),
-    [base, path],
-  )
   useLayoutEffect(() => {
-    standing.current += 1
-    return () => {
-      standing.current -= 1
-    }
-  }, [standing])
+    showing.current = Boolean(slot?.active)
+  })
   return (
     <StorageScope storage={storage}>
-      <SectionColumnContext.Provider value={SIDE}>
-        <Routes location={location}>
-          <Route path="*" element={<module.View />} />
-        </Routes>
-      </SectionColumnContext.Provider>
+      <FullViewContext.Provider value={slot}>{children}</FullViewContext.Provider>
     </StorageScope>
   )
 }

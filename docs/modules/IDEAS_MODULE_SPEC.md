@@ -563,6 +563,16 @@ active count under it. With nothing waiting, active or captured in the twelve we
 so in a line instead of drawing zeros. The service counts it all (`getInsight`; `capturedPerWeek` and
 `weekOf` are pure, tested functions).
 
+### Full view
+Full screen in the room (docs/MODULE_CONTRACT.md → E3), Ideas opens on its own dashboard
+(`IdeasFullView`) under the capture bar and the tabs, where Overview stands in for Inbox. A band across
+the top: the insight's numbers over the Inbox, and twelve weeks of captures over the rest. Under it the
+**Inbox** to triage is the big list (its own view: Activate, Archive, star, the row menu), **Starred**
+beside it, and the rail holds **In progress** (the active ideas, last touched first, one click into
+each) and the **Folders** with how many ideas each still holds. Fresh captures already lead the Inbox,
+so a separate list of recent captures would only repeat those rows; what the Inbox can't show is what
+left it to be worked on. Each list scrolls on its own; everything works as on its tab.
+
 ### Default room slot
 `file-cabinet`
 
