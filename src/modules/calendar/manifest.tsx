@@ -8,6 +8,7 @@ import { CALENDAR_EVENTS_COLLECTION, type CalendarEvent } from './schema'
 import { countdownLabel } from './utils/countdown'
 import { formatEventDate, repeatLabel } from './utils/format'
 import { nextOccurrence } from './utils/occurrences'
+import { CalendarFullView } from './views/CalendarFullView'
 import { CalendarModule } from './views/CalendarModule'
 import { CalendarWidget } from './widget/CalendarWidget'
 
@@ -44,6 +45,7 @@ export const calendarManifest: ModuleManifest = {
     { id: 'countdowns', label: 'Countdowns', path: 'countdowns' },
     { id: 'archived', label: 'Archived', path: 'archived' },
   ],
+  fullView: { Component: CalendarFullView },
   View: CalendarModule,
   widget: {
     title: 'Calendar',

@@ -23,6 +23,9 @@ export function formatShortDay(date: string, today: string): string {
   })
 }
 
+/** '1 event', '3 events'. */
+export const eventCount = (count: number) => (count === 1 ? '1 event' : `${count} events`)
+
 /** 'Today', 'Tomorrow', 'Yesterday' — else the date. */
 export function dayHeading(date: string, today: string): string {
   if (date === today) return 'Today'

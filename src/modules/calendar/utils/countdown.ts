@@ -89,3 +89,10 @@ export function featuredCountdown(
   const pinned = cardShows === 'pinned' ? ahead.find((countdown) => countdown.event.id === pinnedId) : undefined
   return pinned ?? ahead[0]
 }
+
+/** Why the card shows the one it features — the tag's tip. */
+export function featuredWhy(pinnedId: string | undefined, featuredId: string | undefined): string {
+  return featuredId !== undefined && pinnedId === featuredId
+    ? 'Pinned to the Calendar card'
+    : 'On the Calendar card as the nearest — pin another to show it instead'
+}

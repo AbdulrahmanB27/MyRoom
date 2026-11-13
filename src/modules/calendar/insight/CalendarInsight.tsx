@@ -1,12 +1,11 @@
 import { CalendarDays, Hourglass } from 'lucide-react'
-import { useWidgetValue } from '@/core/hooks/useWidgetValue'
 import { parseDateKey, todayKey } from '@/core/utils/dates'
 import { BarChart, StatTile } from '@/design/charts'
 import { EventProgress } from '../components/EventProgress'
-import { useCalendarService, useDataRevision } from '../hooks/useCalendar'
+import { useCalendarInsight } from '../hooks/useCalendar'
 import type { CalendarInsight as InsightData } from '../services/calendar.service'
 import { countdownLabel } from '../utils/countdown'
-import { dayHeading, formatEventDate, formatTime } from '../utils/format'
+import { dayHeading, eventCount as events, formatEventDate, formatTime } from '../utils/format'
 import type { Occurrence } from '../utils/occurrences'
 
 const accent = 'var(--color-calendar)'
@@ -14,14 +13,6 @@ const accent = 'var(--color-calendar)'
 /** Under-way events the panel lists before the rest would crowd it. */
 const UNDER_WAY_SHOWN = 2
 
-/** The dashboard's numbers, read through the module's own service; again whenever the hub refreshes its cards. */
-function useCalendarInsight(): InsightData | undefined {
-  const service = useCalendarService()
-  const revision = useDataRevision()
-  return useWidgetValue(() => service.getInsight(), [service, revision])
-}
-
-const events = (count: number) => (count === 1 ? '1 event' : `${count} events`)
 
 /** "3:00 PM" for a timed occurrence, '' for an all-day one. */
 const timeOf = ({ event }: Occurrence) => (!event.allDay && event.startTime ? formatTime(event.startTime) : '')
@@ -49,7 +40,6 @@ export function CalendarInsight() {
   }
 
   const { week, ahead, featured, underWay, next } = insight
-  const busy = ahead.filter((day) => day.count > 0).length
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-4">
@@ -101,30 +91,47 @@ export function CalendarInsight() {
         </section>
       )}
 
-      <section aria-label="The month ahead" className="space-y-2">
-        <h3 className="flex items-baseline justify-between gap-2 text-xs font-medium text-ink-soft">
-          The month ahead
-          <span className="font-normal text-ink-faint">
-            {busy === 0 ? 'all free' : `${busy} busy ${busy === 1 ? 'day' : 'days'}`}
-          </span>
-        </h3>
-        {/* Today first, its label in ink; each value in its tip — one printed over the first bar would spill out of the panel. */}
-        <BarChart
-          data={ahead.map((day) => ({
-            key: day.date,
-            label: String(parseDateKey(day.date).getDate()),
-            value: day.count,
-            name: formatEventDate(day.date, today),
-          }))}
-          label="Events starting each day, today and the 30 days after"
-          accent={accent}
-          highlight={today}
-          format={events}
-          labels="none"
-          height={56}
-        />
-      </section>
+      <MonthAhead ahead={ahead} today={today} />
     </div>
+  )
+}
+
+/**
+ * The month ahead as bars of what starts on each day, today first and
+ * picked out, under a heading that counts the busy days. Each value is
+ * in its bar's tip — one printed over the first bar would spill out of
+ * the panel.
+ */
+export function MonthAhead({ ahead, today, height = 56 }: {
+  ahead: InsightData['ahead']
+  today: string
+  /** The bars' height in px. */
+  height?: number
+}) {
+  const busy = ahead.filter((day) => day.count > 0).length
+  return (
+    <section aria-label="The month ahead" className="space-y-2">
+      <h3 className="flex items-baseline justify-between gap-2 text-xs font-medium text-ink-soft">
+        The month ahead
+        <span className="font-normal text-ink-faint">
+          {busy === 0 ? 'all free' : `${busy} busy ${busy === 1 ? 'day' : 'days'}`}
+        </span>
+      </h3>
+      <BarChart
+        data={ahead.map((day) => ({
+          key: day.date,
+          label: String(parseDateKey(day.date).getDate()),
+          value: day.count,
+          name: formatEventDate(day.date, today),
+        }))}
+        label="Events starting each day, today and the 30 days after"
+        accent={accent}
+        highlight={today}
+        format={events}
+        labels="none"
+        height={height}
+      />
+    </section>
   )
 }
 

@@ -450,6 +450,29 @@ V1 requirements:
 
 ---
 
+### Full view
+
+Full screen in the room (manifest `fullView`, `views/HabitsFullView.tsx`)
+the home is an overview instead of the Today tab — the module's own
+dashboard, every part live:
+
+- **Today**, leading at the left as on its tab (the shared `DayEditor`):
+  the checklist ticked in place, how the day went, its note.
+- **The numbers** in one row: this week's ring, the last 7 and 30 days'
+  rates, the perfect streak, the green (and red) days of the last 30.
+- **Day by day** — the heatmap of habits done each day, as many weeks as
+  its panel holds, up to a year.
+- **Streaks** — each habit's streak beside its best, with a bar of how
+  often it was done in the last 30 days.
+- **Notes** — the noted days, newest first (plain `NotedDayRow`s); one opens its day.
+
+Today and the panels scroll on their own. Writes go through an announcing
+storage and the insight reads again on the data revision, so a habit
+ticked in Today fills its square, its ring and its streak beside it at
+once. With no habits yet the overview is Today alone.
+
+---
+
 ## Day Detail View
 
 When a user opens a specific date, the module should show a day detail page or drawer.

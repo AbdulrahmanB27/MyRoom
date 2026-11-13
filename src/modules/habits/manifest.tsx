@@ -4,6 +4,7 @@ import { createHabitsService } from './services/habits.service'
 import { habitsSettings } from './settings'
 import { DAY_COLOR_ACCENT, DAY_LOGS_COLLECTION, HABITS_COLLECTION, HABIT_ENTRIES_COLLECTION, type Habit } from './schema'
 import { HabitsInsight, HabitsStat } from './insight/HabitsInsight'
+import { HabitsFullView } from './views/HabitsFullView'
 import { HabitsModule } from './views/HabitsModule'
 import { HabitsWidget } from './widget/HabitsWidget'
 
@@ -33,6 +34,7 @@ export const habitsManifest: ModuleManifest = {
     { id: 'habits', label: 'Habits', path: 'habits' },
     { id: 'trends', label: 'Trends', path: 'trends' },
   ],
+  fullView: { Component: HabitsFullView },
   View: HabitsModule,
   widget: {
     title: 'Habits',
