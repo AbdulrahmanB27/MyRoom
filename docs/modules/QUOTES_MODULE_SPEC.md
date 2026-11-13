@@ -270,6 +270,20 @@ Should support:
 - delete for good, behind a danger-toned confirmation
 - historical storage
 
+### 6. Full view (the room, full screen)
+Purpose:
+The library given the room when the room's overlay goes full screen and
+wide (manifest `fullView`, docs/MODULE_CONTRACT.md → "Full view"); it
+stands in for Library there, under an Overview tab.
+
+> **As built (2026-11-12):** the library as a reading wall — every quote
+> whole at reading size, in staggered columns dealt in the sort's order —
+> with Library's search and sort above it and its themes, occasions and
+> tags as chips that narrow it in place; beside it the quote on the board
+> (pinned, of the day or at random, with Pin/Unpin) and the favorites,
+> each with its heart (un-hearting offers an Undo). Only real counts — no
+> invented stats. The wall and the rail scroll on their own.
+
 ## Main Workflows
 
 ### Quick add quote

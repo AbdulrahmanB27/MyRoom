@@ -4,6 +4,7 @@ import { clearDraft } from '@/core/drafts/draftStore'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { confirmAction } from '@/design/dialogs'
+import { showToast } from '@/design/toasts'
 import { createGoalsService, type GoalsService } from '../services/goals.service'
 import type { Goal } from '../schema'
 
@@ -35,6 +36,16 @@ export function goalsChanged(): void {
 /** A goal's title as a toast quotes it: whole when short, clipped when it would fill the pill. */
 export function quoteTitle(title: string): string {
   return `“${title.length > 48 ? `${title.slice(0, 46).trimEnd()}…` : title}”`
+}
+
+/** Reached: off Active and onto Completed — with a moment to take it back. */
+export async function completeGoal(service: GoalsService, goal: Goal): Promise<void> {
+  await service.setGoalStatus(goal.id, 'completed')
+  goalsChanged()
+  showToast({
+    message: `Completed ${quoteTitle(goal.title)}`,
+    action: { label: 'Undo', run: () => service.setGoalStatus(goal.id, 'active').then(goalsChanged) },
+  })
 }
 
 /**

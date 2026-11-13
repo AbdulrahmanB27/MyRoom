@@ -1,11 +1,9 @@
 import { CircleCheck, Target, Trash2 } from 'lucide-react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { EmptyState, IconButton, LoadingState, ReorderGrip } from '@/design/components'
-import { showToast } from '@/design/toasts'
 import { useDragReorder } from '@/design/useDragReorder'
 import { GoalCard } from '../components/GoalCard'
-import { deleteGoalAsked, goalsChanged, quoteTitle, useGoalsRevision, useGoalsService } from '../hooks/useGoals'
-import type { GoalSummary } from '../services/goals.service'
+import { completeGoal, deleteGoalAsked, goalsChanged, useGoalsRevision, useGoalsService } from '../hooks/useGoals'
 
 export function GoalsActiveView() {
   const service = useGoalsService()
@@ -21,16 +19,6 @@ export function GoalsActiveView() {
       goalsChanged()
     },
   })
-
-  // Reached: off this list and onto Completed — with a moment to take it back.
-  async function complete({ goal }: GoalSummary) {
-    await service.setGoalStatus(goal.id, 'completed')
-    goalsChanged()
-    showToast({
-      message: `Completed ${quoteTitle(goal.title)}`,
-      action: { label: 'Undo', run: () => service.setGoalStatus(goal.id, 'active').then(goalsChanged) },
-    })
-  }
 
   if (summaries === undefined) return <LoadingState />
   if (summaries.length === 0) {
@@ -56,7 +44,12 @@ export function GoalsActiveView() {
             grip={<ReorderGrip name={summary.goal.title} className="-ml-1.5 h-5 w-5" {...handleProps(id)} />}
             actions={
               <>
-                <IconButton size="sm" label="Mark goal completed" tipAlign="end" onClick={() => void complete(summary)}>
+                <IconButton
+                  size="sm"
+                  label="Mark goal completed"
+                  tipAlign="end"
+                  onClick={() => void completeGoal(service, summary.goal)}
+                >
                   <CircleCheck className="size-4" />
                 </IconButton>
                 <IconButton

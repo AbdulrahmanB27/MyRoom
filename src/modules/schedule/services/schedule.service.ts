@@ -58,6 +58,29 @@ export interface ScheduleInsight {
   previousAvgSleepMinutes: number | undefined
 }
 
+/**
+ * Awake hours by category over some days' slots — sleep has its nights —
+ * most first, and all of them together. Paint whose category is gone
+ * (deleted on another device) has nothing to show it as, so it isn't counted.
+ */
+export function awakeHoursOf(
+  categories: ScheduleCategory[],
+  days: (string | null)[][],
+): Pick<ScheduleInsight, 'hours' | 'awakeHours'> {
+  const sleepId = categories.find((category) => category.system === 'sleep')?.id
+  const counts = new Map<string, number>()
+  for (const slots of days) {
+    for (const slot of slots) {
+      if (slot !== null && slot !== sleepId) counts.set(slot, (counts.get(slot) ?? 0) + 1)
+    }
+  }
+  const hours = categories
+    .filter((category) => counts.has(category.id))
+    .map((category) => ({ category, hours: counts.get(category.id)! }))
+    .sort((a, b) => b.hours - a.hours)
+  return { hours, awakeHours: hours.reduce((sum, row) => sum + row.hours, 0) }
+}
+
 function averageOf(values: (number | undefined)[]): number | undefined {
   const logged = values.filter((value): value is number => value !== undefined)
   return logged.length > 0 ? Math.round(logged.reduce((sum, value) => sum + value, 0) / logged.length) : undefined
@@ -415,19 +438,11 @@ export function createScheduleService(storage: StorageInterface) {
         repository.listDaysInRange(from, today),
       ])
       const byDate = new Map(records.map((day) => [day.date, day]))
-      const sleepId = categories.find((category) => category.system === 'sleep')?.id
-
-      const counts = new Map<string, number>()
+      const week: (string | null)[][] = []
       for (let date = weekStart; date <= today; date = addDays(date, 1)) {
-        for (const slot of normalizeSlots(byDate.get(date)?.slots)) {
-          if (slot !== null && slot !== sleepId) counts.set(slot, (counts.get(slot) ?? 0) + 1)
-        }
+        week.push(normalizeSlots(byDate.get(date)?.slots))
       }
-      // Paint whose category is gone (deleted on another device) has nothing to show it as.
-      const hours = categories
-        .filter((category) => counts.has(category.id))
-        .map((category) => ({ category, hours: counts.get(category.id)! }))
-        .sort((a, b) => b.hours - a.hours)
+      const { hours, awakeHours } = awakeHoursOf(categories, week)
 
       const nightOf = (date: string): number | undefined => {
         const record = byDate.get(date)
@@ -443,7 +458,7 @@ export function createScheduleService(storage: StorageInterface) {
         today,
         weekStart,
         hours,
-        awakeHours: hours.reduce((sum, row) => sum + row.hours, 0),
+        awakeHours,
         nights,
         avgSleepMinutes: averageOf(nights.map((night) => night.minutes)),
         previousAvgSleepMinutes: averageOf(Array.from({ length: 7 }, (_, i) => nightOf(addDays(today, i - 13)))),

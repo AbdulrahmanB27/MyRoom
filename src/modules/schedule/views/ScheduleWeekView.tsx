@@ -3,21 +3,11 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
-import { addDays, formatDayLabel, formatShortDate, parseDateKey, todayKey } from '@/core/utils/dates'
+import { addDays, formatShortDate, todayKey } from '@/core/utils/dates'
 import { Button, IconButton, LoadingState, Panel, SectionHeader } from '@/design/components'
-import { cn } from '@/design/cn'
 import { useScheduleRevision, useScheduleService } from '../hooks/useSchedule'
-import { HourPaintColumn } from '../components/HourPaintColumn'
-import { HOURS_PER_DAY } from '../schema'
-import { formatHour } from '../utils/time'
-
-/** Monday of the week containing the given date. */
-function weekStart(date: string): string {
-  const day = parseDateKey(date).getDay()
-  return addDays(date, -((day + 6) % 7))
-}
-
-const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+import { WeekGrid } from '../components/WeekGrid'
+import { weekStart } from '../utils/time'
 
 /**
  * The week at a glance: 7 × 24 painted cells. Read-only on purpose —
@@ -67,46 +57,12 @@ export function ScheduleWeekView() {
       />
 
       <Panel className="max-sm:p-3">
-        <div className="flex gap-1 sm:gap-1.5">
-          {/* Under the day headers (h-10 and mb-1): the hour labels, every three hours. */}
-          <div aria-hidden className="shrink-0 pt-11">
-            {Array.from({ length: HOURS_PER_DAY }, (_, hour) => (
-              <div key={hour} className="flex h-4 items-center justify-end md:h-5">
-                <span className="text-2xs leading-none text-ink-faint tabular-nums">
-                  {hour % 3 === 0 ? formatHour(hour) : ''}
-                </span>
-              </div>
-            ))}
-          </div>
-          {days.map((day, index) => {
-            const isToday = day.date === today
-            const isFuture = day.date > today
-            const logged = day.slots.filter((slot) => slot !== null).length
-            return (
-              <div key={day.date} className="min-w-0 flex-1">
-                <button
-                  type="button"
-                  onClick={() => navigate(isToday ? base : `${base}/day/${day.date}`)}
-                  disabled={isFuture}
-                  aria-label={`${formatDayLabel(day.date)}${isFuture ? '' : ` — ${logged}h logged`}`}
-                  className={cn(
-                    'mb-1 flex h-10 w-full flex-col items-center justify-center rounded-control text-xs leading-4 font-medium transition-colors',
-                    isToday ? 'bg-surface-2 text-ink' : isFuture ? 'text-ink-faint' : 'text-ink-soft',
-                    !isFuture && 'hover:bg-surface-2 hover:text-ink',
-                  )}
-                >
-                  <span className="sm:hidden">{DAY_LABELS[index][0]}</span>
-                  <span className="max-sm:hidden">{DAY_LABELS[index]}</span>
-                  <span className="text-2xs font-normal text-ink-faint tabular-nums">
-                    <span className="sm:hidden">{Number(day.date.slice(8))}</span>
-                    <span className="max-sm:hidden">{formatShortDate(day.date)}</span>
-                  </span>
-                </button>
-                <HourPaintColumn slots={day.slots} categories={categories} brush={null} size="week" future={isFuture} />
-              </div>
-            )
-          })}
-        </div>
+        <WeekGrid
+          days={days}
+          categories={categories}
+          today={today}
+          onPick={(date) => navigate(date === today ? base : `${base}/day/${date}`)}
+        />
       </Panel>
     </div>
   )
