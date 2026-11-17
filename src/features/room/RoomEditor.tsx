@@ -17,6 +17,7 @@ import {
 } from './clear/clearLayout'
 import { ClearEditorSurface } from './clear/ClearEditorSurface'
 import { PhaseArtSlots, TimeOfDaySelect } from './DaylightFields'
+import { useOfferedPresets } from './installedRooms'
 import {
   artKind,
   assignArt,
@@ -28,7 +29,6 @@ import {
   roomArtBytes,
   roomPhase,
   sameShape,
-  wallpaperPresets,
   type ResolvedWallpaper,
 } from './presets'
 import { CUSTOM_3D, DASHBOARD_TARGET, type ClearScreens, type RoomConfig, type RoomModel } from './roomConfig'
@@ -207,6 +207,8 @@ export function RoomEditor({ config, onSave, onCancel }: {
   const [draft, setDraft] = useState<RoomConfig>({ ...config, hotspots: config.hotspots.map((h) => ({ ...h })) })
   // Which hour the editor previews while the room follows the clock.
   const [previewPhase, setPreviewPhase] = useState<DayPhase>(() => dayPhase())
+  // The drawn presets, and the 3D ones whose files are here (the desktop installer can leave them out).
+  const presets = useOfferedPresets()
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadTarget = useRef<'base' | DayPhase>('base')
   const [modelUpload, setModelUpload] = useState(false)
@@ -490,7 +492,7 @@ export function RoomEditor({ config, onSave, onCancel }: {
               aria-label="Wallpaper"
               tone="dark"
             >
-              {wallpaperPresets.map((preset) => (
+              {presets.map((preset) => (
                 <option key={preset.id} value={preset.id}>
                   {preset.name}
                 </option>

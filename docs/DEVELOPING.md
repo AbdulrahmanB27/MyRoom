@@ -267,7 +267,9 @@ string, and the lights every bake needs (the window's sky and sun, the
 room behind the camera). `rooms/loft.py` keeps its own lines, exactly as
 they were when it was the only room: its baked light depends on them.
 
-**A new room** is a module in `rooms/`: `FOLDER`, the camera, its
+**A new room** is a module in `rooms/`: `FOLDER` (ending in `-3d`: the
+installer's *3D rooms* box leaves out every `dist\wallpapers\*-3d`
+folder, and the preset's id is the folder's name), the camera, its
 materials, `build()` (the walls, the window, the desk, then the
 modules' objects placed with `common`'s functions and whatever is its
 own), `light(phase, fx)`, and optionally `SCENERY` (what the window

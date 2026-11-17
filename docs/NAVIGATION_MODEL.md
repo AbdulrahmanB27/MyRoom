@@ -94,7 +94,11 @@ is sea-blue walls over white boards, an oak desk under an arched window
 on the sea — a headland and its lighthouse, sails, the harbour's roofs
 — with a model boat on the sill and bunting along the wall. They are
 one kind of room, arranged three ways: what follows is true of each
-(the objects named are the loft's; the others have their own of each). It keeps the room's rules — hours, and weather
+(the objects named are the loft's; the others have their own of each).
+On the desktop app they are the one part of the install that can be
+left out (the installer's *3D rooms* box, ticked by default): a room
+whose files are not there is not in the list, and a room that was
+saved on one shows the Study Loft instead. It keeps the room's rules — hours, and weather
 (which falls outside its window) — and makes three things physical:
 
 - **The objects are what you click.** Nothing is outlined: the object

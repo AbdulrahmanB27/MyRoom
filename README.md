@@ -32,7 +32,11 @@ to GitHub.
 1. Run **MyRoom-setup.exe**. Windows may say *"Windows protected your
    PC"* — the installer isn't code-signed. Choose **More info → Run
    anyway**.
-2. That's it. A glass dock of your modules appears over your own desktop
+2. Its first page asks what to install. **3D rooms** is ticked: the three
+   wallpapers with real depth (about 12 MB). Untick it if you won't use
+   them — they then aren't in the room editor's list — and run the
+   installer again whenever you want them back; it remembers your choice.
+3. That's it. A glass dock of your modules appears over your own desktop
    picture, a MyRoom icon appears in the tray (bottom-right, by the
    clock), and it starts with Windows from now on. For the illustrated
    room instead, see below.

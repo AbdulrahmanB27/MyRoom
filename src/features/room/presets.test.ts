@@ -102,6 +102,13 @@ describe.each(['study-loft-3d', 'pine-cabin-3d', 'seaside-studio-3d'])('the 3D r
     expect(heldPhase({ ...room, followDaylight: false })).toBe('dusk')
   })
 
+  // The desktop installer's "3D rooms" box leaves out every wallpapers\*-3d folder (windows/hooks.nsh),
+  // and the app asks that folder whether the room is there (installedRooms.ts).
+  it('keeps its files in a folder of its own, named for it and ending in -3d', () => {
+    expect(getPreset(id)?.scene).toBe(`wallpapers/${id}/`)
+    expect(id).toMatch(/-3d$/)
+  })
+
   it('hosts its own weather: every kind, no window regions for the flat layer', () => {
     const { weather } = resolveWallpaper(room)
     expect(weather?.regions).toEqual([])

@@ -459,6 +459,32 @@ npm run desktop:dev     # dev window against the repo's dist
 ```
 
 The installer lands in `desktop/src-tauri/target/release/bundle/nsis/`.
+
+**What the installer asks.** It is Tauri's NSIS installer with MyRoom's
+hooks (`desktop/src-tauri/windows/hooks.nsh`), and its first page is
+one of ours: *Choose what to install*, with **3D rooms** ticked. The 3D
+rooms are files of their own — `dist\wallpapers\<room>-3d\`, a model,
+its light and three pictures each, about 12 MB together — so they are
+the one part of the app that can be left out: unticked, the hook removes
+every `*-3d` folder once Tauri has copied the app's files. The app finds
+out by asking for a room's `room.json` (`src/features/room/installedRooms.ts`):
+a room that is not there is not in the editor's Wallpaper list, and a
+room saved on one — on another PC, or before it was left out — shows the
+first preset instead. The choice is kept in the registry beside the
+app's own entry (`HKCU\Software\myroom\MyRoom`, `Rooms3D`), so the next
+setup opens with it and one that shows no pages (`/S`, or `/P` for
+progress only) does the same again; Tauri's uninstaller keeps that key
+through an update and removes it with *Delete the application data*.
+The page comes before the welcome page because the hooks file is read
+before Tauri's template declares its own pages; moving it would mean
+keeping a copy of the whole template.
+
+To try the hooks without building or installing anything, compile a
+small script that includes `hooks.nsh` between `MUI2.nsh` and a section
+that makes a few `dist\wallpapers\*-3d` folders and inserts
+`NSIS_HOOK_POSTINSTALL` — with `MYROOM_CHOICES_KEY` defined to a key of
+its own first, so the real app's is never touched — using the
+`makensis.exe` Tauri keeps in `%LOCALAPPDATA%\tauri\NSIS`.
 Tray menu: Open MyRoom / Run as wallpaper / Wallpaper on / Performance /
 Match the taskbar to the room / Start with Windows / Quit.
 Closing the window hides to the tray — the server keeps running.

@@ -17,6 +17,7 @@ import { backdropPending, rememberRoomBackground, unmarkBackdrop } from '@/featu
 import { overlayOriginFrom, RoomDashboardOverlay, RoomModuleOverlay, RoomSettingsOverlay, type OverlayOrigin } from '@/features/room/RoomOverlay'
 import { RoomClock } from '@/features/room/RoomClock'
 import { RoomControls } from '@/features/room/RoomControls'
+import { useInstalledRoom } from '@/features/room/installedRooms'
 import { RoomEditor } from '@/features/room/RoomEditor'
 import { RoomSceneLayer } from '@/features/room/RoomSceneLayer'
 import { useRoomScene } from '@/features/room/roomScene'
@@ -290,7 +291,8 @@ export function RoomShell() {
 
   const appHidden = useModuleVisibility((state) => state.hiddenModules)
 
-  const effectiveConfig = config ?? defaultRoomConfig
+  // A 3D room whose files the installer left out is shown on the first preset instead.
+  const effectiveConfig = useInstalledRoom(config ?? defaultRoomConfig)
   const clearSettings = readClearSettings(effectiveConfig)
   const clear = clearSettings.background === 'clear'
   // Clear mode has no artwork to light: no day phases, no weather, no polling for either.
@@ -391,7 +393,7 @@ export function RoomShell() {
   if (editing) {
     return (
       <>
-        <RoomEditor config={config} onSave={saveConfig} onCancel={() => setEditing(false)} />
+        <RoomEditor config={effectiveConfig} onSave={saveConfig} onCancel={() => setEditing(false)} />
         <ShortcutSheetHost wallpaperNote />
       </>
     )

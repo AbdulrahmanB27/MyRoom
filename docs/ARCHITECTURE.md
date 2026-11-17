@@ -268,6 +268,9 @@ the page's own elements ride with their objects — the hotspots
 open module's panel (`data-room-panel`) — and gives the pointer to the
 objects themselves (`objectAt`: the one under it lights, a click opens
 its module; the hotspots stay as the keyboard's buttons, drawn bare).
+Whether a preset's files are there at all is `installedRooms.ts`'s to
+say — the desktop installer can leave the 3D rooms out — and the shell
+and the editor ask it before showing or offering one.
 An uploaded room (`RoomConfig.customRoom`, `wallpaperId: 'custom-3d'`)
 gets there through a check: `modelRequirements.ts` is the list (no
 three.js: the editor's dialog, `RoomModelUpload`, shows it before any

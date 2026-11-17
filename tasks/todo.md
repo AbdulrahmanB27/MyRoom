@@ -1223,6 +1223,28 @@ item. Not verified: an installed (release) build — the dev build raises
 under its own identity — and two monitors' wallpaper layers at once (one
 monitor here).
 
+## Completed: the installer asks whether to install the 3D rooms (2026-11-17)
+
+Asked for: "is it possible to make you choose whether you want them or
+not from the installer during the installation process? On by default"
+— "them", when asked: the 3D rooms only.
+
+- [x] The installer's first page, *Choose what to install*: **3D rooms**,
+  ticked unless it was unticked last time (`desktop/src-tauri/windows/hooks.nsh`;
+  the choice in `HKCU\Software\myroom\MyRoom`). Unticked, every
+  `dist\wallpapers\*-3d` folder is removed after the copy; a setup with
+  no pages does what was chosen before
+- [x] The app offers and shows only the rooms that are there
+  (`installedRooms.ts`): the editor's list, and a saved room on a
+  missing one falls back to the first preset
+- [x] Tried: the hooks compiled into a stand-in installer and driven
+  through its own window (ticked, unticked, remembered, silent); the app
+  against a production build with the folders taken out; the real
+  installer built
+- [ ] The real installer has not been run (it would install over the
+  owner's own MyRoom): the page inside Tauri's template is compiled, not
+  seen
+
 ## Active Task Template
 
 ### Task
