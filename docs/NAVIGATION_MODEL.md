@@ -83,6 +83,83 @@ A room no one has set up opens clear, on the glass dock (below). The
 night), its hotspots already mapped — is the room editor's first
 dropdown away: *Illustrated room*.
 
+**The rooms in three dimensions** (the editor's *Wallpaper* dropdown)
+are built, not drawn. **Study Loft 3D** is the same loft: brick, desk
+and window lit by light baked for each hour, a city beyond the glass at
+three depths, a wall clock that tells the time. **Pine Cabin 3D** is a
+desk under the window of a cabin in the woods — pine boards, a lantern,
+lights strung under the beam, firs and snow peaks outside, and snow
+falling unless the room is given other weather. **Seaside Studio 3D**
+is sea-blue walls over white boards, an oak desk under an arched window
+on the sea — a headland and its lighthouse, sails, the harbour's roofs
+— with a model boat on the sill and bunting along the wall. They are
+one kind of room, arranged three ways: what follows is true of each
+(the objects named are the loft's; the others have their own of each). It keeps the room's rules — hours, and weather
+(which falls outside its window) — and makes three things physical:
+
+- **The objects are what you click.** Nothing is outlined: the object
+  under the pointer brightens and says its name, and a click opens its
+  module. There is nothing to map, so the editor shows the room's
+  picture with each object's name on it and no hotspots to draw, and
+  the room's controls have no *Hotspot outlines* toggle. The hotspots
+  are still there, unseen, for the keyboard — Tab reaches each object
+  in turn, and it lights as the pointer would light it — and as where
+  clear mode's tiles start. The cat asleep on the desk is nobody's
+  module: click it and it looks up.
+- **Every object shows its module.** Each module has a *face* in the
+  room: the framed sheet (Quotes), the card on the cork board (Goals),
+  the planner under the wall clock (Schedule), the wall calendar's page
+  under its picture and the day's date, the habit clipboard, the to-do
+  pad on its stand, the sketchbook leant on the wall (Ideas), and the
+  monitor's screen (the dashboard: the time and, in a line each, what
+  the modules have to say — their `roomCard`). From across the room a
+  face carries the module's own widget — the one Home and clear mode's
+  cards draw, from its manifest — written on the object: ink on its
+  paper, light on the screen, in perspective, as current as widgets are
+  anywhere. A module hidden in Settings leaves its sheet blank.
+- **Opening a module goes to its object.** The camera travels up to the
+  face (about a second) and stops square in front of it, the face as
+  large as the window allows; the module is laid on it — the dashboard
+  on the monitor's screen, the Calendar on the wall calendar — in its
+  own material. It is there from the click (Rules 3 and 4): it rides on
+  the object while the camera is on its way, and lies flat, plain and
+  sharp once it has arrived. A wide face (the monitor, the cork board)
+  gives a module the room for its full view; in a small window a sheet
+  comes nearer than its whole height and runs off the bottom. Esc, ×
+  or a click beside it sends the camera back; another module's key —
+  or a click on another object that is in view from there — sends it
+  on to that one; full screen is still there, over everything.
+  Settings, which has no object, opens in the usual panel.
+
+The view also leans a little with the pointer, and the object pointed
+at brightens. With *reduce motion* on in the OS, or the desktop app on
+battery, the room holds still and the camera cuts to an object instead
+of travelling; under a module at full screen, or with the tab hidden,
+it stops drawing. Where WebGL isn't there it stays its still picture —
+the widgets still on their objects, the modules in the usual panel
+(and a click where an object is in the picture still opens it).
+
+**A 3D room of your own** is a model — one `.glb` — and uploading one
+is a check, because a model is only a room if you can stand in it,
+click its objects and read them. *Wallpaper → Custom 3D room…*, or
+*Upload 3D room* once a 3D room is showing (there the toolbar's Upload
+takes a model; a picture goes through *Custom image*), opens a dialog
+that lists what a room needs — one file, a camera, an object named
+`hs_<module>` for each module, a flat `face_<module>` on each, every
+face readable from the camera (inside the picture, toward it, upright,
+large enough, nothing in front), and light enough to run all day —
+and answers each for the file chosen, with what to change. *Use this
+room* is there only when all are met; a starter room that meets them
+is a download in the same dialog. [CUSTOM_3D_ROOM.md](CUSTOM_3D_ROOM.md)
+is the full account. Such a room behaves as the Study Loft 3D does —
+widgets on its faces, the camera up to them, objects that answer the
+pointer — with these differences: its light is MyRoom's unless the
+model brings its own, changing with the hour; what is written on a
+face is dark where the face is light and light where it is dark,
+measured at each hour when the model was checked; and it has no
+weather. It is kept (`customRoom` in the room's settings) while
+another wallpaper shows, so *Custom 3D room* in the list brings it back.
+
 - The **pencil** (top-right, among the room's controls) opens the
   editor: pick a preset, or **Upload** your own wallpaper image, then
   drag directly on the image to draw hotspot regions. Click one to
@@ -144,7 +221,12 @@ on glass in one of three layouts:
   reaching that edge of the screen (an 8px strip — bare desktop to the
   desktop app, so a click there is still the desktop's) or Tab reaching
   its buttons brings it back, and it goes again 0.7s after the pointer
-  and focus have left. On the desktop app's wallpaper the strip starts at
+  and focus have left. Auto-hide is the desktop wallpaper's: in a browser
+  tab, the new tab and the app's own window — whose edges are not the
+  screen's (a tab strip above, a frame round them) — the dock stays on
+  screen whatever this is set to. Hidden there it left the new tab a bare
+  picture with nothing to push against (`useHosted`,
+  `src/core/desktop/hostProperties.ts`). On the desktop app's wallpaper the strip starts at
   the screen's real edge, not the room's: where a bar reserves a band on
   that edge (the room is inset by it) the strip spans the band too. And
   where another app's bar is actually drawn on that edge — PowerToys'
@@ -220,16 +302,22 @@ bars reserve, which the desktop app reports, plus **Settings → App →
 Wallpaper margins** — pixels per edge for whatever else covers it: a
 floating dock, an info strip, PowerToys' dock when it reserves no space.
 
-Margins belong to a screen, not to the room: the room is shared by every
-screen of every PC that shows it (a laptop following a PC's room
-included), and what covers one screen's edges says nothing about
-another's. Opened from a screen's wallpaper, the row edits *this
-screen's* margins (it names the screen) — kept under the monitor key the
-desktop app tells the page (`AppSettings.screenMargins`) and applied the
-moment a field changes. A screen without margins of its own uses the
-shared ones (`AppSettings.wallpaperMargins`, all a screen had before
-0.1.17), which are what the row edits anywhere else — the app's window,
-a browser tab — where there is no screen to name. A number field
+Margins belong to a screen and stay on its PC, not with the room: the
+room is shared by every screen of every PC that shows it (a laptop
+following a PC's room included), and what covers one screen's edges says
+nothing about another's. So they are no part of the room's settings and
+never sync: each device keeps its own in its own storage (`localStorage`
+— the app's window and every screen's wallpaper share it and follow each
+other; `src/core/settings/wallpaperMargins.ts`). Opened from a screen's
+wallpaper, the row edits *this screen's* margins (it names the screen) —
+kept under the monitor key the desktop app tells the page, and applied
+the moment a field changes. A screen without margins of its own uses the
+device's shared ones, which are what the row edits anywhere else — the
+app's window, a browser tab — where there is no screen to name. (Until
+0.1.19 margins lived in the shared settings, `AppSettings.wallpaperMargins`
+and `screenMargins`, and followed the room from PC to PC; a device with
+none of its own yet takes those over once, and they are never written
+again.) A number field
 selects what it holds when it takes the focus, so typing replaces the 0.
 
 **Auto-detect** (on the wallpaper only — elsewhere the button is off and
@@ -352,6 +440,13 @@ A standalone module has:
 - the module's own navigation, search and capture
 - the family name *MyRoom* quietly at the end of the page, scrolling away
   with it — never a permanent bar
+
+A standalone module is reached two ways: as a route of MyRoom's page
+(`/#/tasks`), and as an app of its own at its own page (`/tasks/`,
+docs/DEVELOPING.md → "Module apps"). On its own page nothing else is
+reachable — any other address leads back to the module — and while the
+browser offers to install the page, the header has one more icon,
+*Install Tasks as an app*, before Export. It is gone once asked.
 
 ## Module-Level Navigation Patterns
 

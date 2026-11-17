@@ -73,7 +73,9 @@ Those belong to future modules or future expansions, not V1.
 - advanced recurring task engine
 - kanban boards
 - gantt or timeline views
-- notifications engine
+- a reminder at a task's own time (a task has a due day, no hour; the
+  morning's reminder names what is on Today — `src/modules/tasks/reminders.ts`,
+  docs/MODULE_CONTRACT.md → "Reminders")
 - automation rules
 
 ---
@@ -780,6 +782,17 @@ Behavior:
 - visual preview shows a few current tasks or counts
 
 This object should feel like a practical execution surface, not just a decorative icon.
+
+### Reminders
+
+One kind, **Tasks to do today and overdue, in the morning** (`due`,
+`src/modules/tasks/reminders.ts` — docs/MODULE_CONTRACT.md →
+"Reminders"): a line in the morning's one notification, by the Today
+tab's own rule (`getDayLoad`) and in the room planner's words —
+`3 tasks to do today, 1 overdue`; a single task is named
+(`1 task to do today: Call the bank`). Nothing on Today, nothing said.
+A task has a due day and no hour, so there is no reminder of a task's
+own.
 
 ---
 

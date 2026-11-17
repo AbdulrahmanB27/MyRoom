@@ -102,10 +102,12 @@ to the kept copy.
 
 ## Platform notes
 
-- **Off by default**: the manifest ships `defaultEnabled: false`; the
-  hub hides the module until the user opts in from Settings (recorded
-  in `AppSettings.shownModules`). Standalone `/schedule` and data are
-  unaffected — visibility is presentation only.
+- **On by default** (the owner's call, 2026-11-16; it shipped off, with
+  `defaultEnabled: false`, while it was young). An existing install
+  that never chose shows it after updating; one that switched it off in
+  Settings stays off — hiding always lands in `AppSettings.hiddenModules`,
+  whatever the default. Standalone `/schedule` and data are unaffected
+  either way: visibility is presentation only.
 - Hub capabilities: search over category names; `roomGlow` = today's
   dominant awake category color. No quick-add (nothing sensible to
   capture as one line).

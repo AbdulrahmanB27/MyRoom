@@ -1,6 +1,7 @@
 import { CalendarCheck } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
 import { createHabitsService } from './services/habits.service'
+import { habitsReminders } from './reminders'
 import { habitsSettings } from './settings'
 import { DAY_COLOR_ACCENT, DAY_LOGS_COLLECTION, HABITS_COLLECTION, HABIT_ENTRIES_COLLECTION, type Habit } from './schema'
 import { HabitsInsight, HabitsStat } from './insight/HabitsInsight'
@@ -65,5 +66,6 @@ export const habitsManifest: ModuleManifest = {
       const { dayColor } = await createHabitsService(storage).getWidgetOverview()
       return dayColor ? DAY_COLOR_ACCENT[dayColor] : undefined
     },
+    reminders: habitsReminders,
   },
 }

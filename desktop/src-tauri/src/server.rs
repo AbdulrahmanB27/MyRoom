@@ -1263,6 +1263,10 @@ pub struct Store {
     kicked: Condvar,
     /// The file `/api/desktop-picture` serves (`desktop_picture_file`).
     desktop_picture: Option<PathBuf>,
+    /// Counts what changes the data the pages read — a write here, news of
+    /// the room followed — and each change of the reminders choice. A
+    /// reminders plan names the count it was made against (src/reminders.rs).
+    rev: AtomicU64,
 }
 
 /// What a caller is to this companion, as `/api/ping` reports it.
@@ -1357,6 +1361,10 @@ impl Store {
             kick: Mutex::new(false),
             kicked: Condvar::new(),
             desktop_picture: desktop_picture_file(),
+            // From the clock, so a count of an earlier run is never taken for this one's.
+            rev: AtomicU64::new(
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |since| since.as_millis() as u64),
+            ),
         };
         if generated {
             store.save_config();
@@ -1481,6 +1489,23 @@ impl Store {
 
     fn mark_dirty(&self) {
         self.dirty.store(true, Ordering::SeqCst);
+        self.bump_rev();
+    }
+
+    /// The data revision: see `rev`.
+    pub fn rev(&self) -> u64 {
+        self.rev.load(Ordering::SeqCst)
+    }
+
+    /// The data the pages read has changed (or the reminders choice has).
+    pub fn bump_rev(&self) {
+        self.rev.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Whether this companion answers the port — not riding on another one
+    /// (the Node script) that got there first.
+    pub fn is_serving(&self) -> bool {
+        self.listening.lock().unwrap().is_some()
     }
 
     /// Write now if anything changed; called on quit and by the save loop.
@@ -1623,6 +1648,7 @@ impl Store {
         if learned {
             copy.reapply_queue();
             self.copy_dirty.store(true, Ordering::SeqCst);
+            self.bump_rev();
         }
         drop(copy);
         if pulled {
@@ -2087,6 +2113,7 @@ fn from_copy(
                     copy.apply(name, id, entity.clone());
                 }
                 store.copy_dirty.store(true, Ordering::SeqCst);
+                store.bump_rev();
                 return match entity {
                     Some(entity) => send_json(request, 200, entity),
                     None => send_empty(request, 204),
@@ -2295,6 +2322,8 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
             *store.follow.lock().unwrap() = None;
             *store.away.lock().unwrap() = None;
             store.save_config();
+            // This PC's own data from here on.
+            store.bump_rev();
             return send_json(request, 200, json!({ "url": null }));
         }
         // Every refusal says which kind it is, so Settings can give the right advice.
@@ -2367,6 +2396,8 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
                     }
                     store.copy_dirty.store(true, Ordering::SeqCst);
                 }
+                // Another room's data from here on.
+                store.bump_rev();
                 *store.away.lock().unwrap() = None;
                 store.wake_sync();
                 let mut answer = json!({ "url": target });
@@ -2420,6 +2451,21 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
     let picture = store.desktop_picture.as_deref();
     if let Some(answer) = desktop_picture_answer(local, &method, pathname, query, if_none_match, picture) {
         return send_picture(request, answer);
+    }
+    // Reminders (src/reminders.rs) are this PC's own too: never for a paired
+    // device — each device reminds for itself — and never relayed. Nor for a
+    // page that says Origin: null: a sandboxed iframe on any website does,
+    // and could plant notifications of its own wording.
+    if pathname == "/api/reminders" || pathname.starts_with("/api/reminders/") {
+        if let Some(error) = reminders_refusal(local, header(&request, "origin")) {
+            return send_json(request, 403, json!({ "error": error }));
+        }
+        let body = match read_body(&mut request) {
+            Ok(body) => body,
+            Err(error) => return send_json(request, 400, json!({ "error": error })),
+        };
+        let (status, answer) = reminders_answer(store, &method, pathname, body.as_ref());
+        return send_json(request, status, answer);
     }
     if pathname == "/api/firewall" && !local {
         return send_json(request, 403, json!({ "error": "the firewall is managed on this PC" }));
@@ -2570,6 +2616,33 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
         }
     }
     send_json(request, 404, json!({ "error": "unknown api route" }))
+}
+
+/// Why a caller may not use the reminders routes, if it may not: they are
+/// for this PC's own pages.
+fn reminders_refusal(local: bool, origin: Option<&str>) -> Option<&'static str> {
+    if !local {
+        return Some("reminders are each device's own");
+    }
+    (origin == Some("null")).then_some("reminders are managed from MyRoom's own pages")
+}
+
+/// What the reminders routes answer (docs/COMPANION.md → "Reminders"): the
+/// pages plan, src/reminders.rs keeps the plan and raises it. The Node
+/// script has none of these routes — it cannot raise a notification — and a
+/// page takes its 404 to mean it must raise its own.
+fn reminders_answer(store: &Store, method: &Method, pathname: &str, body: Option<&Value>) -> (u16, Value) {
+    let refused = |error: String| (400, json!({ "error": error }));
+    match (method, pathname) {
+        (Method::Get, "/api/reminders") => (200, crate::reminders::state(store)),
+        (Method::Post, "/api/reminders") => crate::reminders::set_prefs(store, body).map_or_else(refused, |state| (200, state)),
+        (Method::Put, "/api/reminders/plan") => crate::reminders::take_plan(body).map_or_else(refused, |()| (200, json!({ "ok": true }))),
+        (Method::Post, "/api/reminders/test") => match crate::reminders::test() {
+            Ok(()) => (200, json!({ "ok": true })),
+            Err(error) => (500, json!({ "error": error })),
+        },
+        _ => (404, json!({ "error": "unknown api route" })),
+    }
 }
 
 // ---- the desktop picture ----------------------------------------------------
@@ -2758,19 +2831,48 @@ fn mime_for(path: &Path) -> &'static str {
     }
 }
 
-fn handle_static(request: Request, dist: &Path, pathname: &str) {
-    if *request.method() != Method::Get {
-        return send_json(request, 404, json!({ "error": "not found" }));
-    }
+/// What a static address answers with.
+#[derive(Debug, PartialEq)]
+enum StaticAnswer {
+    File(PathBuf),
+    /// The same address with its slash.
+    Folder(String),
+}
+
+fn static_answer(dist: &Path, pathname: &str) -> StaticAnswer {
     let requested = percent_decode(if pathname == "/" { "/index.html" } else { pathname });
     let relative = PathBuf::from(requested.trim_start_matches('/'));
     let escapes = relative.components().any(|c| !matches!(c, Component::Normal(_)));
     let file_path = dist.join(&relative);
-    let file_path = if escapes || !file_path.is_file() {
+    // A folder with a page of its own is a module app (tasks/, written by
+    // the build — docs/DEVELOPING.md → "Module apps"): its address is the
+    // folder with its slash. Without the slash, everything the page loads
+    // from beside itself would be looked for one folder off.
+    if !escapes && file_path.join("index.html").is_file() {
+        if !pathname.ends_with('/') {
+            let names: Vec<_> = relative.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+            return StaticAnswer::Folder(format!("/{}/", names.join("/")));
+        }
+        return StaticAnswer::File(file_path.join("index.html"));
+    }
+    if escapes || !file_path.is_file() {
         // Hash routing: any unknown path boots the app shell.
-        dist.join("index.html")
-    } else {
-        file_path
+        return StaticAnswer::File(dist.join("index.html"));
+    }
+    StaticAnswer::File(file_path)
+}
+
+fn handle_static(request: Request, dist: &Path, pathname: &str) {
+    if *request.method() != Method::Get {
+        return send_json(request, 404, json!({ "error": "not found" }));
+    }
+    let file_path = match static_answer(dist, pathname) {
+        StaticAnswer::File(path) => path,
+        StaticAnswer::Folder(address) => {
+            let response = Response::empty(301).with_header(Header::from_bytes(&b"location"[..], address.as_bytes()).unwrap());
+            let _ = request.respond(cors(response));
+            return;
+        }
     };
     match fs::read(&file_path) {
         Ok(bytes) => {
@@ -2788,6 +2890,29 @@ mod tests {
 
     fn ip(text: &str) -> IpAddr {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn a_module_apps_folder_answers_with_its_own_page() {
+        let dist = std::env::temp_dir().join(format!("myroom-static-{}", std::process::id()));
+        fs::create_dir_all(dist.join("tasks")).unwrap();
+        fs::create_dir_all(dist.join("icons")).unwrap();
+        fs::write(dist.join("index.html"), "hub").unwrap();
+        fs::write(dist.join("tasks").join("index.html"), "tasks").unwrap();
+        fs::write(dist.join("icons").join("icon.svg"), "<svg/>").unwrap();
+
+        let file = |relative: &str| StaticAnswer::File(dist.join(relative));
+        assert_eq!(static_answer(&dist, "/"), file("index.html"));
+        assert_eq!(static_answer(&dist, "/tasks/"), file("tasks/index.html"));
+        assert_eq!(static_answer(&dist, "/tasks/index.html"), file("tasks/index.html"));
+        assert_eq!(static_answer(&dist, "/tasks"), StaticAnswer::Folder("/tasks/".into()));
+        assert_eq!(static_answer(&dist, "//tasks"), StaticAnswer::Folder("/tasks/".into()));
+        assert_eq!(static_answer(&dist, "/icons/icon.svg"), file("icons/icon.svg"));
+        // A folder with no page, an address that is nothing, one that climbs out: the app shell.
+        assert_eq!(static_answer(&dist, "/icons"), file("index.html"));
+        assert_eq!(static_answer(&dist, "/nowhere"), file("index.html"));
+        assert_eq!(static_answer(&dist, "/../tasks/"), file("index.html"));
+        fs::remove_dir_all(&dist).unwrap();
     }
 
     #[test]
@@ -3450,6 +3575,78 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
         assert!(head.starts_with("http/1.1 404"), "{head}");
         assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), json!({ "error": "no desktop picture" }));
+    }
+
+    #[test]
+    fn reminders_are_for_this_pcs_own_pages() {
+        assert_eq!(reminders_refusal(true, None), None);
+        assert_eq!(reminders_refusal(true, Some("http://127.0.0.1:13180")), None);
+        assert_eq!(reminders_refusal(true, Some("chrome-extension://abcdefghijklmnop")), None);
+        // A paired phone, right password or not: each device reminds for itself.
+        assert!(reminders_refusal(false, None).is_some());
+        // A sandboxed iframe on any website says Origin: null.
+        assert!(reminders_refusal(true, Some("null")).is_some());
+        assert!(!is_relayed("/api/reminders"));
+        assert!(!is_relayed("/api/reminders/plan"));
+    }
+
+    #[test]
+    fn keeps_this_pcs_reminders_choice_and_counts_what_changes_the_data() {
+        let dir = std::env::temp_dir().join(format!("myroom-reminders-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let store = Arc::new(Store::load(dir.join("data.json"), dir.clone()));
+        let listening = listen(&store, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = listening.port;
+        let ask = |method: &str, path: &str, extra: &str, body: &str| {
+            let request = format!(
+                "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let (head, answer) = exchange(port, &request);
+            (head, serde_json::from_slice::<Value>(&answer).unwrap_or(Value::Null))
+        };
+        let rev = || ask("GET", "/api/reminders", "", "").1["rev"].as_u64().unwrap();
+
+        // No choice yet: an empty one, with the revision a plan made now is made against.
+        let (head, state) = ask("GET", "/api/reminders", "", "");
+        assert!(head.starts_with("http/1.1 200") && head.contains("cache-control: no-store"), "{head}");
+        assert_eq!(state["prefs"], json!({}));
+        assert_eq!(state["supported"], true, "the Node script answers false: it can raise none");
+        let first = state["rev"].as_u64().unwrap();
+        assert_eq!(rev(), first, "reading changes nothing");
+
+        // A write to the data moves the revision; so does a delete.
+        let (head, _) = ask("PUT", "/api/collection/tasks.tasks/t1", "", r#"{"id":"t1","title":"Call the bank"}"#);
+        assert!(head.starts_with("http/1.1 200"), "{head}");
+        let written = rev();
+        assert!(written > first);
+        let (head, _) = ask("GET", "/api/collection/tasks.tasks", "", "");
+        assert!(head.starts_with("http/1.1 200"), "{head}");
+        assert_eq!(rev(), written);
+        let (head, _) = ask("DELETE", "/api/collection/tasks.tasks/t1", "", "");
+        assert!(head.starts_with("http/1.1 204"), "{head}");
+        let deleted = rev();
+        assert!(deleted > written);
+
+        // The choice is kept as the page stored it, in companion.json, and moves the revision too.
+        let (head, state) = ask("POST", "/api/reminders", "", r#"{"prefs":{"on":true,"leadMinutes":15}}"#);
+        assert!(head.starts_with("http/1.1 200"), "{head}");
+        assert_eq!(state["prefs"], json!({ "on": true, "leadMinutes": 15 }));
+        assert!(state["rev"].as_u64().unwrap() > deleted);
+        assert_eq!(store.setting(crate::reminders::SETTING), Some(json!({ "on": true, "leadMinutes": 15 })));
+        assert_eq!(ask("GET", "/api/reminders", "", "").1["prefs"]["on"], true);
+
+        // What is no choice, no plan, or no route is refused; nothing above is undone.
+        assert!(ask("POST", "/api/reminders", "", r#"{"prefs":3}"#).0.starts_with("http/1.1 400"));
+        assert!(ask("POST", "/api/reminders", "", "not json").0.starts_with("http/1.1 400"));
+        assert!(ask("PUT", "/api/reminders/plan", "", r#"{"rev":1,"entries":[{"id":"x"}]}"#).0.starts_with("http/1.1 400"));
+        assert!(ask("GET", "/api/reminders/nowhere", "", "").0.starts_with("http/1.1 404"));
+        assert!(ask("GET", "/api/reminders", "Origin: null\r\n", "").0.starts_with("http/1.1 403"));
+        assert!(ask("GET", "/api/reminders", "Origin: https://evil.example.com\r\n", "").0.starts_with("http/1.1 403"));
+        assert_eq!(ask("GET", "/api/reminders", "", "").1["prefs"]["leadMinutes"], 15);
+
+        listening.retire();
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

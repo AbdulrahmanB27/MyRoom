@@ -12,12 +12,23 @@ import type { AppSettings, StorageInterface, WallpaperMargins } from '../types'
  * edge — a floating dock, an info strip — or just breathing room. Applied
  * on top of the host's insets (core/runtime/WallpaperFrame).
  *
- * Kept per screen: what covers a screen's edges is that screen's own, and
- * the room is shared by every screen of every PC that shows it (a laptop
- * following a PC's room included). A screen's own margins sit under the
- * monitor key the desktop app tells its page (`AppSettings.screenMargins`);
- * `AppSettings.wallpaperMargins` is for every screen without its own.
+ * Kept per screen, and on the device: what covers a screen's edges is
+ * that screen's own, and the room is shared by every screen of every PC
+ * that shows it (a laptop following a PC's room included) — so the
+ * margins are no part of the room's settings. They live in this device's
+ * own storage (`localStorage`, which the app's window and its wallpaper
+ * layers share): each screen's under the monitor key the desktop app
+ * tells its page, and one set for every screen without its own. Until
+ * 0.1.19 they were in the shared settings and followed the room from PC
+ * to PC: a device that has none of its own yet takes those over, once.
  */
+export interface StoredMargins {
+  /** For every screen of this device without margins of its own. */
+  shared: WallpaperMargins
+  /** Each screen's own, by monitor key. */
+  screens: Record<string, WallpaperMargins>
+}
+
 interface WallpaperMarginsState {
   /** For every screen without margins of its own. */
   shared: WallpaperMargins
@@ -68,18 +79,43 @@ export function screenMargins(
 }
 
 /**
- * What to write for new margins on the screen `monitor`: that screen's own
- * (every other screen's kept as stored now) — or, with no screen to name
- * (the app's window, a browser tab), the shared ones.
+ * What is stored once the screen `monitor` has new margins: that screen's
+ * own (every other screen's kept) — or, with no screen to name (the app's
+ * window, a browser tab), the ones for every screen without its own.
  */
-export function marginsPatch(
-  current: Pick<AppSettings, 'screenMargins'>,
-  monitor: string | undefined,
-  margins: WallpaperMargins,
-): Partial<AppSettings> {
+export function withMargins(stored: StoredMargins, monitor: string | undefined, margins: WallpaperMargins): StoredMargins {
   const next = readMargins(margins)
-  if (!monitor) return { wallpaperMargins: next }
-  return { screenMargins: { ...readScreenMargins(current.screenMargins), [monitor]: next } }
+  return monitor ? { shared: stored.shared, screens: { ...stored.screens, [monitor]: next } } : { shared: next, screens: stored.screens }
+}
+
+/** Where this device keeps its margins. */
+const DEVICE_KEY = 'myroom.margins'
+
+/** This device's margins as it stored them, or undefined when it never has (or can't keep anything). */
+export function readDeviceMargins(raw: string | null): StoredMargins | undefined {
+  if (raw === null) return undefined
+  try {
+    const value = JSON.parse(raw) as { shared?: unknown; screens?: unknown } | null
+    return { shared: readMargins(value?.shared), screens: readScreenMargins(value?.screens) }
+  } catch {
+    return undefined
+  }
+}
+
+function loadDevice(): StoredMargins | undefined {
+  try {
+    return readDeviceMargins(localStorage.getItem(DEVICE_KEY))
+  } catch {
+    return undefined
+  }
+}
+
+function saveDevice(stored: StoredMargins): void {
+  try {
+    localStorage.setItem(DEVICE_KEY, JSON.stringify(stored))
+  } catch {
+    // Storage blocked: the margins hold for this page's life.
+  }
 }
 
 export const useWallpaperMargins = create<WallpaperMarginsState>((set) => ({
@@ -91,28 +127,46 @@ export const useWallpaperMargins = create<WallpaperMarginsState>((set) => ({
   setMonitor: (monitor) => set((state) => ({ monitor, margins: screenMargins(state, monitor) })),
 }))
 
-/**
- * New margins for the screen `monitor`, shown at once: the frame follows
- * before the write lands (the caller writes `marginsPatch`).
- */
-export function showMargins(monitor: string | undefined, margins: WallpaperMargins): void {
+/** New margins for the screen `monitor`: shown at once (the frame follows) and kept on this device. */
+export function setMargins(monitor: string | undefined, margins: WallpaperMargins): void {
   const { shared, screens, setStored } = useWallpaperMargins.getState()
-  const next = readMargins(margins)
-  if (monitor) setStored(shared, { ...screens, [monitor]: next })
-  else setStored(next, screens)
+  const next = withMargins({ shared, screens }, monitor, margins)
+  setStored(next.shared, next.screens)
+  saveDevice(next)
 }
 
-const applyMargins = (settings: AppSettings) =>
-  useWallpaperMargins
-    .getState()
-    .setStored(readMargins(settings.wallpaperMargins), readScreenMargins(settings.screenMargins))
+/**
+ * A device with no margins of its own yet takes over the ones the room's
+ * settings carried until 0.1.19 — its screens keep what they had — and
+ * from then on the settings' are never read again here.
+ */
+const takeOver = (settings: AppSettings) => {
+  if (loadDevice()) return
+  const stored = { shared: readMargins(settings.wallpaperMargins), screens: readScreenMargins(settings.screenMargins) }
+  saveDevice(stored)
+  useWallpaperMargins.getState().setStored(stored.shared, stored.screens)
+}
 
 /**
- * Mirrors the persisted margins (and follows changes from sibling windows),
- * and which screen this page is on; mounted by RuntimeProvider.
+ * Shows this device's margins, follows them as a sibling window changes
+ * them (the app's window, where Settings is comfortable, and each
+ * screen's wallpaper share the storage), and which screen this page is
+ * on; mounted by RuntimeProvider.
  */
 export function useWallpaperMarginsController(storage: StorageInterface): void {
-  useAppSettingsMirror(storage, applyMargins)
+  useEffect(() => {
+    const show = () => {
+      const stored = loadDevice()
+      if (stored) useWallpaperMargins.getState().setStored(stored.shared, stored.screens)
+    }
+    show()
+    const follow = (event: StorageEvent) => {
+      if (event.key === DEVICE_KEY) show()
+    }
+    window.addEventListener('storage', follow)
+    return () => window.removeEventListener('storage', follow)
+  }, [])
+  useAppSettingsMirror(storage, takeOver)
   const monitor = useHostProperties((state) => state.monitorKey)
   useEffect(() => useWallpaperMargins.getState().setMonitor(monitor), [monitor])
 }

@@ -10,7 +10,7 @@ import { createServer } from 'node:http'
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync, existsSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { hostname, networkInterfaces } from 'node:os'
-import { dirname, extname, join, normalize, resolve } from 'node:path'
+import { dirname, extname, join, normalize, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const DEFAULT_PORT = 13180
@@ -1407,6 +1407,14 @@ export function createCompanionServer({
     if (pathname === '/api/discover' && req.method === 'GET') {
       return json(res, 200, { found: await discover() })
     }
+    // Reminders (docs/COMPANION.md → "Reminders") are raised by the desktop
+    // app, which keeps a page's plan and shows Windows notifications. This
+    // script can show none, and says so: a page then raises its own while it
+    // is open. Like the app's routes, only for this PC and never relayed.
+    if (pathname === '/api/reminders') {
+      if (!local) return json(res, 403, { error: "reminders are each device's own" })
+      if (req.method === 'GET') return json(res, 200, { supported: false })
+    }
     // The desktop picture (clear mode) belongs to the PC it is on: never to
     // another device, however paired, and never relayed to a followed PC.
     if (pathname === '/api/desktop-picture' || pathname === '/api/desktop-picture/image') {
@@ -1518,8 +1526,21 @@ export function createCompanionServer({
   function handleStatic(req, res, pathname) {
     if (!staticDir || req.method !== 'GET') return json(res, 404, { error: 'not found' })
     const requested = pathname === '/' ? '/index.html' : decodeURIComponent(pathname)
-    const filePath = resolve(staticDir, `.${normalize(requested)}`)
-    if (!filePath.startsWith(resolve(staticDir)) || !existsSync(filePath)) {
+    const isFile = (path) => statSync(path, { throwIfNoEntry: false })?.isFile() === true
+    let filePath = resolve(staticDir, `.${normalize(requested)}`)
+    const inside = filePath.startsWith(resolve(staticDir))
+    // A folder with a page of its own is a module app (tasks/, written by
+    // the build — docs/DEVELOPING.md → "Module apps"): its address is the
+    // folder with its slash. Without the slash, everything the page loads
+    // from beside itself would be looked for one folder off.
+    if (inside && isFile(join(filePath, 'index.html'))) {
+      if (!pathname.endsWith('/')) {
+        res.writeHead(301, { location: `/${relative(resolve(staticDir), filePath).split(sep).join('/')}/` })
+        return res.end()
+      }
+      filePath = join(filePath, 'index.html')
+    }
+    if (!inside || !isFile(filePath)) {
       // Hash routing: any unknown path boots the app shell.
       const index = resolve(staticDir, 'index.html')
       if (existsSync(index)) {

@@ -8,6 +8,7 @@ import { comboAria, comboText, useEscapeLayer } from '@/design/keyboard'
 import { ShortcutSheetHost } from '@/features/keyboard/ShortcutSheet'
 import { useHubShortcuts } from '@/features/keyboard/useHubShortcuts'
 import { QuickAddHost } from '@/features/quickadd/QuickAddHost'
+import { RemindersHost } from '@/features/reminders/RemindersHost'
 import { useQuickAdd } from '@/features/quickadd/quickAddStore'
 import { useShownModules } from '@/features/room/useShownModules'
 import { searchFocusState } from '@/features/search/searchFocus'
@@ -199,6 +200,7 @@ export function SimpleShell() {
         <Plus className="size-6" />
       </button>
       <QuickAddHost />
+      <RemindersHost />
       <ShortcutSheetHost wallpaperNote />
     </div>
   )

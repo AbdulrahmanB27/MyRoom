@@ -1,16 +1,29 @@
-import { createHashRouter } from 'react-router-dom'
+import { createHashRouter, Navigate } from 'react-router-dom'
 import '@/modules'
 import { registry } from '@/core/registry/registry'
 import { LinksProvider } from '@/core/links/LinksProvider'
+import { moduleAppId } from '@/core/pwa/moduleApp'
 import { RuntimeProvider } from '@/core/runtime/RuntimeProvider'
+import type { ModuleManifest } from '@/core/types'
 import { HubIndexRedirect } from './HubIndexRedirect'
 import { RoomShell } from './shells/RoomShell'
 import { SimpleShell } from './shells/SimpleShell'
 import { StandaloneShell } from './shells/StandaloneShell'
+import { RemindersRefresh } from '@/features/reminders/RemindersHost'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { Dashboard } from './views/Dashboard'
 import { HubModuleView } from './views/HubModuleView'
 import { NotFound } from './views/NotFound'
+
+/** A module by itself, at /{basePath}: the standalone shell, no hub around it. */
+const standaloneRoute = (module: ModuleManifest) => ({
+  path: `/${module.basePath}/*`,
+  element: (
+    <RuntimeProvider shell="standalone">
+      <StandaloneShell module={module} />
+    </RuntimeProvider>
+  ),
+})
 
 /**
  * All routes derive from the registry: hub routes for hub-capable
@@ -19,6 +32,18 @@ import { NotFound } from './views/NotFound'
  */
 export function createAppRouter() {
   const modules = registry.getAll()
+
+  // A module's own app (tasks/index.html — src/core/pwa/moduleApp.ts) is
+  // that module and nothing else: the same standalone route, no hub to
+  // wander into, and every other address leads back to it.
+  const appId = moduleAppId()
+  const app = modules.find((module) => module.id === appId && module.supportsStandalone)
+  if (app) {
+    return createHashRouter([
+      standaloneRoute(app),
+      { path: '*', element: <Navigate to={`/${app.basePath}`} replace /> },
+    ])
+  }
 
   // Hash-based history so the same build runs on a web server, as the
   // new-tab extension and straight off file:// — none of which falls back
@@ -59,16 +84,16 @@ export function createAppRouter() {
         { path: '*', element: <NotFound inSimple /> },
       ],
     },
-    ...modules
-      .filter((module) => module.supportsStandalone)
-      .map((module) => ({
-        path: `/${module.basePath}/*`,
-        element: (
-          <RuntimeProvider shell="standalone">
-            <StandaloneShell module={module} />
-          </RuntimeProvider>
-        ),
-      })),
+    ...modules.filter((module) => module.supportsStandalone).map(standaloneRoute),
+    {
+      // Opened unseen by the desktop app to plan the reminders again (docs/COMPANION.md → "Reminders").
+      path: '/reminders',
+      element: (
+        <RuntimeProvider shell="simple">
+          <RemindersRefresh />
+        </RuntimeProvider>
+      ),
+    },
     { path: '*', element: <NotFound /> },
   ])
 }

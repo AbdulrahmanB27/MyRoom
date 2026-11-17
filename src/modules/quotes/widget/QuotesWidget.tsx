@@ -3,11 +3,14 @@ import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useWidgetValue } from '@/core/hooks/useWidgetValue'
 import { getQuotesBoard } from '../services/board'
 
+/** Given a tall place of its own (a 3D room's framed sheet, a size container), the quote takes more lines. */
+const TALL = '[@container(min-height:11rem)]:line-clamp-[9]'
+
 /** Long quotes trade size for room instead of losing their ending. */
 function fitText(text: string): string {
-  if (text.length > 220) return 'text-xs line-clamp-6'
-  if (text.length > 120) return 'text-[13px] line-clamp-4'
-  return 'text-sm line-clamp-3'
+  if (text.length > 220) return `text-xs line-clamp-6 ${TALL}`
+  if (text.length > 120) return `text-[13px] line-clamp-4 ${TALL}`
+  return `text-sm line-clamp-3 ${TALL}`
 }
 
 export function QuotesWidget() {

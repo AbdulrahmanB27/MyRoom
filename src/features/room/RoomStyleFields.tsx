@@ -155,7 +155,7 @@ export function RoomStyleFields({ value, onChange, onCardsSide, tone, disabled }
           label="Dock hiding"
           description={
             value.dockAutoHide
-              ? 'Slides out of sight, like an auto-hiding taskbar: move the pointer to its edge to bring it back.'
+              ? 'On the desktop wallpaper it slides out of sight, like an auto-hiding taskbar: move the pointer to its edge to bring it back. In a browser tab or the new tab it stays on screen.'
               : 'Always on screen.'
           }
         >

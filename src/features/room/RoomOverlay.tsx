@@ -2,6 +2,7 @@ import { LayoutGrid, Maximize2, Minimize2, Plus, Settings as SettingsIcon, X } f
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
+import { registry } from '@/core/registry/registry'
 import { FullViewContext, type FullViewSlot } from '@/core/runtime/fullView'
 import { StorageScope, useStorage } from '@/core/runtime/RuntimeProvider'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
@@ -15,6 +16,7 @@ import { useQuickAdd } from '@/features/quickadd/quickAddStore'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { getOverlayTheme, hasMaterial } from './overlayThemes'
 import { DASHBOARD_TARGET } from './roomConfig'
+import { useRoomScene } from './roomScene'
 import type { ModuleManifest, StorageInterface } from '@/core/types'
 import type { ReactNode, RefObject } from 'react'
 
@@ -78,13 +80,37 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
   const bodyRef = useRef<HTMLDivElement>(null)
   useEscapeLayer(true, close, { level: 'shell' })
 
-  // Full screen, the body's width decides whether a module's full view fits: measured before
-  // paint (going full screen never flashes the single view first) and as the window changes.
+  // At full screen an opaque panel hides the whole room: a 3D room stops drawing under it (roomScene.ts).
+  const setCovered = useRoomScene((state) => state.setCovered)
+  useEffect(() => {
+    setCovered(expanded && !glass)
+    return () => setCovered(false)
+  }, [expanded, glass, setCovered])
+
+  // In a 3D room a module opens on its object's face — the calendar's page, the monitor's screen —
+  // where the camera comes to a stop in front of it: the scene says where that is, and lays the panel
+  // on the face while the camera is on its way (scene3d/RoomScene). No such face, the usual panel.
+  const face = useRoomScene((state) => (glass ? undefined : state.panels[targetId]))
+  const onFace = face !== undefined && !expanded
+  useLayoutEffect(() => {
+    const panel = panelRef.current
+    if (!panel) return
+    if (onFace) useRoomScene.getState().place?.()
+    else {
+      // The scene's hand on it, let go: full screen and the edge panel lie flat.
+      panel.style.transform = ''
+      panel.style.visibility = ''
+    }
+  }, [onFace, targetId, face])
+
+  // Full screen — and on a face, which can be as wide — the body's width decides whether a module's
+  // full view fits: measured before paint (it never flashes the single view first) and as the window changes.
   const [fullWidth, setFullWidth] = useState<number | null>(null)
   const measured = typeof children === 'function'
+  const roomy = expanded || onFace
   useLayoutEffect(() => {
     const body = bodyRef.current
-    if (!expanded || !measured || !body) {
+    if (!roomy || !measured || !body) {
       setFullWidth(null)
       return
     }
@@ -93,9 +119,9 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
     const observer = new ResizeObserver(measure)
     observer.observe(body)
     return () => observer.disconnect()
-  }, [expanded, measured])
+  }, [roomy, measured])
   const { content, canvas }: FrameContent =
-    typeof children === 'function' ? children(expanded ? fullWidth : null) : { content: children, canvas: false }
+    typeof children === 'function' ? children(roomy ? fullWidth : null) : { content: children, canvas: false }
 
   // Focus moves into the panel (unless something in it took it) so Tab
   // starts here — the room behind is inert while the overlay is open.
@@ -119,23 +145,43 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
 
   return (
     <div className="absolute inset-0 z-20">
-      <div className="room-overlay-backdrop absolute inset-0 bg-black/30" onClick={close} />
+      {/* On a face the room stays lit round the panel — it is where you are — and only its far corners dim.
+          A click on another module's object that is in view goes to it; anywhere else, back to the room. */}
+      <div
+        className={cn('room-overlay-backdrop absolute inset-0', onFace ? 'room-face-backdrop' : 'bg-black/30')}
+        onClick={(event) => {
+          const other = onFace ? useRoomScene.getState().faceAt?.(event.clientX, event.clientY) : null
+          if (!other || other === targetId) close()
+          else navigate(other === DASHBOARD_TARGET ? '/room/dashboard' : `/room/${registry.get(other)?.basePath ?? other}`)
+        }}
+      />
       <aside
         ref={panelRef}
         tabIndex={-1}
         data-paper={theme.paper ? '' : undefined}
+        data-room-panel={onFace ? targetId : undefined}
         className={cn(
           'room-overlay-panel absolute flex flex-col text-ink outline-none',
+          // On a face the camera's own journey is the way in: no growing out of the hotspot as well.
+          onFace && 'room-face-panel overflow-hidden',
           expanded
             ? 'inset-0'
-            : cn(
-                'top-0 right-0 bottom-0 rounded-l-2xl',
-                wide ? 'w-[min(max(1000px,50vw),94vw)]' : 'w-[min(max(600px,34vw),94vw)]',
-              ),
+            : !onFace &&
+                cn(
+                  'top-0 right-0 bottom-0 rounded-l-2xl',
+                  wide ? 'w-[min(max(1000px,50vw),94vw)]' : 'w-[min(max(600px,34vw),94vw)]',
+                ),
           // Clear mode: the same glass as the dock, tiles and cards, not a room material over the picture.
-          glass ? 'room-overlay-glass glass' : cn('bg-canvas shadow-lift', expanded ? 'border-line' : 'border-l border-line'),
+          glass
+            ? 'room-overlay-glass glass'
+            : cn('bg-canvas', onFace ? 'shadow-soft' : 'shadow-lift', expanded ? 'border-line' : !onFace && 'border-l border-line'),
         )}
-        style={{ transformOrigin, ...theme.panel, ...theme.paper }}
+        style={{
+          transformOrigin: onFace ? '0 0' : transformOrigin,
+          ...(onFace ? { left: face.left, top: face.top, width: face.width, height: face.height } : undefined),
+          ...theme.panel,
+          ...theme.paper,
+        }}
         role="dialog"
         aria-label={title}
       >
@@ -144,7 +190,7 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
             'flex items-center justify-between gap-3 border-b border-line px-5 py-3 text-ink',
             // On glass the bar is the panel's own glass, ruled off by its line.
             !glass && 'bg-surface',
-            !expanded && 'rounded-tl-2xl',
+            !expanded && !onFace && 'rounded-tl-2xl',
           )}
           style={theme.header}
         >
@@ -179,8 +225,8 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
             className={
               canvas
                 ? 'mx-auto w-full max-w-[105rem] px-5 py-5 md:px-8 md:py-6'
-                : expanded
-                  ? cn('mx-auto p-5 md:p-8', wide ? 'max-w-7xl' : 'max-w-4xl')
+                : roomy
+                  ? cn('mx-auto p-5', expanded && 'md:p-8', wide ? 'max-w-7xl' : 'max-w-4xl')
                   : 'p-5'
             }
           >
@@ -211,12 +257,14 @@ export function RoomSettingsOverlay({ glass }: RoomOverlayProps) {
 const FULL_VIEW_MIN = 1100
 
 /**
- * A module opened in place, floating over the wallpaper. Full screen and
- * wide enough, a module with a full view (its manifest's `fullView`) shows
- * that at its home — its own dashboard, on a canvas the screen's width —
- * with its tabs above it led by Overview, and going full screen opens it
- * (docs/NAVIGATION_MODEL.md → "A module's overlay"). Its sections and items
- * show as they do anywhere; going back to its home returns to the full view.
+ * A module opened in place, floating over the wallpaper — or, in a 3D
+ * room, lying on its object's face. Full screen and wide enough, a module
+ * with a full view (its manifest's `fullView`) shows that at its home —
+ * its own dashboard, on a canvas the screen's width — with its tabs above
+ * it led by Overview, and going full screen opens it
+ * (docs/NAVIGATION_MODEL.md → "A module's overlay"); a face as wide (the
+ * cork board) shows it too. Its sections and items show as they do
+ * anywhere; going back to its home returns to the full view.
  */
 export function RoomModuleOverlay({ module, glass }: RoomOverlayProps & { module: ModuleManifest }) {
   const navigate = useNavigate()

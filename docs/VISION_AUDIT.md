@@ -313,7 +313,10 @@ Wallpaper margins), works without cloud [x] (local-first; Companion optional).
 - [x] Global quick add exists. — *Module chips + capture line, in simple mode
   and on the wallpaper.*
 - [x] Global and module settings are separated.
-- [ ] Notifications — deferred (was explicitly optional in the vision).
+- [x] Notifications. — *Opt-in reminders (2026-11-16): the morning's
+  tasks and events, an event ahead of its start, habits still open in
+  the evening — declared by the modules, raised by the desktop app
+  (docs/COMPANION.md → "Reminders").*
 - [-] Installed-module state manageable — wallpaper only (see §13).
 - Time/date format settings: [ ] — not built; nothing has needed them yet.
 
@@ -392,6 +395,7 @@ enable/disable — are done, and the daily bars now carry day-quality colors.)*
    of the Habits vision (day-color-tinted daily bars now cover the basic
    quality↔completion read).
 4. **Quotes personal-notes field** — small schema + editor addition.
-5. Notifications, gym, journal depth, custom modules, module builder,
+5. Gym, journal depth, custom modules, module builder,
    cloud sync — deferred by explicit decision, in the docs. (Schedule
-   left this list on 2026-07-19 — it shipped.)
+   left this list on 2026-07-19 — it shipped; notifications on
+   2026-11-16, as reminders.)

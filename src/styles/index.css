@@ -394,6 +394,207 @@
   }
 }
 
+/*
+ * A 3D room's faces (src/features/room/RoomFaces.tsx): each module's widget
+ * written on its object — a sheet of paper, the monitor's screen. The page's
+ * own elements, laid onto the picture in perspective (the transform is the
+ * scene's, or the preset's own measurements): dark ink on the paper, light
+ * on the screen, with nothing behind it. The tokens are re-pointed, so a
+ * widget re-skins without knowing.
+ *
+ * Each face is a layer of its own (`will-change: transform`): drawn once,
+ * then moved as a picture. That is not an optimisation to take out —
+ * Firefox draws text straight through a perspective transform in pieces
+ * (letters cut up, words missing), and so does any blend mode, which
+ * keeps it from caching the layer (tasks/lessons.md, 2026-11-16).
+ */
+.room-face {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  overflow: hidden;
+  /* A place with a size of its own: a widget may ask how tall it is (the quote takes more lines). */
+  container-type: size;
+  padding: 12px 12px 8px;
+  will-change: transform;
+  color: var(--color-ink);
+  transition: opacity 240ms ease-out;
+  --color-ink: #2f2318;
+  --color-ink-soft: #5a4733;
+  --color-ink-faint: #6d5943;
+  --color-line: rgb(74 58 44 / 0.26);
+  --color-line-strong: rgb(74 58 44 / 0.42);
+  --color-surface-2: rgb(74 58 44 / 0.13);
+  --color-danger: #a8321f;
+}
+.room-face[data-kind='screen'] {
+  padding: 16px 18px 14px;
+}
+.room-face[data-kind='screen'][data-ink='light'] {
+  text-shadow: 0 0 12px rgb(120 160 255 / 0.4);
+}
+/* Written in light: a screen, and any face that is dark at this hour (an uploaded model's: RoomFace.dark). */
+.room-face[data-ink='light'] {
+  --color-ink: #eef4fd;
+  --color-ink-soft: #b4c4dc;
+  --color-ink-faint: #b4c4dc;
+  --color-line: rgb(190 210 255 / 0.28);
+  --color-line-strong: rgb(190 210 255 / 0.45);
+  --color-surface-2: rgb(190 210 255 / 0.14);
+  --color-danger: #ff9d8f;
+}
+/* The modules' colours as the faces need them, mixed here — on the layer, where the theme's are
+   still its own: lifted towards white for a lit screen (the day's accents are too deep to glow),
+   and, in the dark theme, drawn towards the ink for paper (its pale accents would wash out). */
+.room-faces {
+  --lit-ideas: color-mix(in oklab, var(--color-ideas) 62%, white);
+  --lit-habits: color-mix(in oklab, var(--color-habits) 62%, white);
+  --lit-tasks: color-mix(in oklab, var(--color-tasks) 62%, white);
+  --lit-goals: color-mix(in oklab, var(--color-goals) 62%, white);
+  --lit-quotes: color-mix(in oklab, var(--color-quotes) 62%, white);
+  --lit-schedule: color-mix(in oklab, var(--color-schedule) 62%, white);
+  --lit-calendar: color-mix(in oklab, var(--color-calendar) 62%, white);
+  --lit-success: color-mix(in oklab, var(--color-success) 62%, white);
+}
+:root[data-theme='dark'] .room-faces {
+  --inked-ideas: color-mix(in oklab, var(--color-ideas) 45%, #2f2318);
+  --inked-habits: color-mix(in oklab, var(--color-habits) 45%, #2f2318);
+  --inked-tasks: color-mix(in oklab, var(--color-tasks) 45%, #2f2318);
+  --inked-goals: color-mix(in oklab, var(--color-goals) 45%, #2f2318);
+  --inked-quotes: color-mix(in oklab, var(--color-quotes) 45%, #2f2318);
+  --inked-schedule: color-mix(in oklab, var(--color-schedule) 45%, #2f2318);
+  --inked-calendar: color-mix(in oklab, var(--color-calendar) 45%, #2f2318);
+  --inked-success: color-mix(in oklab, var(--color-success) 45%, #2f2318);
+}
+.room-face[data-ink='light'] {
+  --color-ideas: var(--lit-ideas);
+  --color-habits: var(--lit-habits);
+  --color-tasks: var(--lit-tasks);
+  --color-goals: var(--lit-goals);
+  --color-quotes: var(--lit-quotes);
+  --color-schedule: var(--lit-schedule);
+  --color-calendar: var(--lit-calendar);
+  --color-success: var(--lit-success);
+}
+:root[data-theme='dark'] .room-face:not([data-ink='light']) {
+  --color-ideas: var(--inked-ideas);
+  --color-habits: var(--inked-habits);
+  --color-tasks: var(--inked-tasks);
+  --color-goals: var(--inked-goals);
+  --color-quotes: var(--inked-quotes);
+  --color-schedule: var(--inked-schedule);
+  --color-calendar: var(--inked-calendar);
+  --color-success: var(--inked-success);
+}
+/*
+ * A 3D room's objects answer the pointer themselves — no outline round
+ * anything (scene3d/RoomScene.tsx). The catcher lies over the picture and
+ * is switched on while the pointer is over an object, so a click there is
+ * the room's and one on the bare wall is not (the desktop app gives those
+ * to the desktop); the hotspots stay for the keyboard alone.
+ */
+.room-pick {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.room-pick[data-on] {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.room-pick-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  padding: 0.25rem 0.625rem;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.6);
+  color: var(--color-room-ink);
+  font-size: var(--text-2xs);
+  line-height: var(--text-2xs--line-height);
+  font-weight: 500;
+  letter-spacing: 0.025em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+.room-pick-label[data-on] {
+  opacity: 1;
+}
+[data-room-picks] button {
+  pointer-events: none;
+}
+/* The cat, petted: a few hearts go up from it. */
+@keyframes room-heart {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 0) scale(0.6);
+  }
+  18% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--drift, 0px)), -68px) scale(1.15);
+  }
+}
+@keyframes room-heart-still {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.room-heart {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  transform: translate(-50%, 0);
+  color: #ff7d8e;
+  font-size: 18px;
+  line-height: 1;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+  opacity: 0;
+  animation: room-heart 1400ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-heart {
+    animation-name: room-heart-still;
+  }
+}
+/* The module is open on this very face: its panel is there instead. */
+.room-face[data-open] {
+  opacity: 0;
+}
+.room-face-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+/* A module open on its face: the panel arrives with the camera (in place of growing out of its
+   hotspot, .room-overlay-panel's way in), and the room stays lit round it. */
+.room-overlay-panel.room-face-panel {
+  border-radius: 6px;
+  animation: room-fade-in 280ms ease-out both;
+}
+.room-face-backdrop {
+  background: radial-gradient(ellipse 80% 80% at 50% 50%, transparent 52%, rgb(0 0 0 / 0.42));
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-overlay-panel.room-face-panel {
+    animation: none;
+  }
+}
+
 /* Live hotspot glows (e.g. today's day color) breathe slowly. */
 @keyframes room-glow-pulse {
   0%,

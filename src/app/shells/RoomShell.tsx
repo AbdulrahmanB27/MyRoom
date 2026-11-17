@@ -9,6 +9,7 @@ import { cn } from '@/design/cn'
 import { ShortcutSheetHost } from '@/features/keyboard/ShortcutSheet'
 import { useHubShortcuts } from '@/features/keyboard/useHubShortcuts'
 import { QuickAddHost } from '@/features/quickadd/QuickAddHost'
+import { RemindersHost } from '@/features/reminders/RemindersHost'
 import { ClearBackdrop } from '@/features/room/clear/ClearBackdrop'
 import { readClearSettings } from '@/features/room/clear/clearLayout'
 import { ClearRoom } from '@/features/room/clear/ClearRoom'
@@ -17,11 +18,13 @@ import { overlayOriginFrom, RoomDashboardOverlay, RoomModuleOverlay, RoomSetting
 import { RoomClock } from '@/features/room/RoomClock'
 import { RoomControls } from '@/features/room/RoomControls'
 import { RoomEditor } from '@/features/room/RoomEditor'
-import { defaultRoomConfig, phaseScrims, resolveWallpaper, roomPhase } from '@/features/room/presets'
+import { RoomSceneLayer } from '@/features/room/RoomSceneLayer'
+import { useRoomScene } from '@/features/room/roomScene'
+import { defaultRoomConfig, heldPhase, phaseScrims, resolveWallpaper, roomPhase } from '@/features/room/presets'
 import { clipPathOf, shapeOf, svgPointsOf, withinBox } from '@/features/room/polygon'
-import { DASHBOARD_TARGET, type QuadPoint, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
+import { anchorOf, DASHBOARD_TARGET, type QuadPoint, type RoomConfig, type RoomHotspot } from '@/features/room/roomConfig'
 import { saveRoomConfig, updateRoomConfig, useRoomConfig, useRoomConfigLoad } from '@/features/room/roomConfigStore'
-import { getRoomTarget, type RoomTarget } from '@/features/room/targets'
+import { getRoomTarget, getRoomTargets, type RoomTarget } from '@/features/room/targets'
 import { useAutoWeather } from '@/features/room/useAutoWeather'
 import { useRoomCards } from '@/features/room/useRoomCards'
 import { GLOW_REASON, useRoomGlows } from '@/features/room/useRoomGlows'
@@ -33,9 +36,11 @@ import type { RoomCardContent } from '@/core/types'
 
 /**
  * Live cards shipped, then were retired by the owner (2026-07-17): text
- * chips never sat right over arbitrary artwork. The whole pipeline —
- * roomCard capability, useRoomCards, HotspotCard — stays dormant behind
- * this flag rather than deleted; flip it to revisit the idea.
+ * chips never sat right over arbitrary artwork. The chips — HotspotCard,
+ * and useRoomCards here — stay dormant behind this flag rather than
+ * deleted; flip it to revisit the idea. Where the artwork is known, the
+ * idea lives on: a 3D room writes each module's widget on its own object
+ * and the modules' roomCard lines on its monitor (RoomFaces).
  */
 const LIVE_CARDS = false
 
@@ -115,11 +120,12 @@ function HotspotLabel({ name, lit, within }: { name: string; lit: boolean; withi
  * ring too, as on a rectangle — is an SVG polygon that hugs the object,
  * no rectangle in sight.
  */
-function ShapedHotspotButton({ hotspot, shape, showHint, glow, onOpen }: {
+function ShapedHotspotButton({ hotspot, shape, showHint, glow, bare, onOpen }: {
   hotspot: RoomHotspot
   shape: QuadPoint[]
   showHint: boolean
   glow?: string
+  bare?: boolean
   onOpen: (origin: OverlayOrigin) => void
 }) {
   const target = getRoomTarget(hotspot.target)
@@ -129,6 +135,7 @@ function ShapedHotspotButton({ hotspot, shape, showHint, glow, onOpen }: {
   const points = svgPointsOf(within)
   return (
     <span
+      data-room-anchor={anchorOf(hotspot)}
       className="group pointer-events-none absolute"
       style={{
         left: `${hotspot.x}%`,
@@ -168,6 +175,7 @@ function ShapedHotspotButton({ hotspot, shape, showHint, glow, onOpen }: {
         preserveAspectRatio="none"
         className={cn(
           'absolute inset-0 h-full w-full overflow-visible transition-opacity duration-300',
+          bare && 'hidden',
           'group-hover:opacity-100 group-has-[:focus-visible]:opacity-100',
           glow ? 'room-glow-pulse opacity-50 group-hover:animate-none group-has-[:focus-visible]:animate-none' : 'opacity-0',
         )}
@@ -190,20 +198,26 @@ function ShapedHotspotButton({ hotspot, shape, showHint, glow, onOpen }: {
   )
 }
 
-function HotspotButton({ hotspot, showHint, glow, card, onOpen }: {
+function HotspotButton({ hotspot, showHint, glow, card, bare, onOpen }: {
   hotspot: RoomHotspot
   showHint: boolean
   /** Live tint from the module (roomGlow capability); keeps the outline softly visible. */
   glow?: string
   /** Live text from the module (roomCard capability), pinned onto the region. */
   card?: RoomCardContent
+  /**
+   * No outline, hint or glow drawn: a 3D room's objects are what is
+   * pointed at (they brighten themselves), so its hotspots are only where
+   * the keyboard lands — and, where the scene can't run, plain places to click.
+   */
+  bare?: boolean
   onOpen: (origin: OverlayOrigin) => void
 }) {
   const target = getRoomTarget(hotspot.target)
   if (!target) return null
   const shape = shapeOf(hotspot)
   if (shape) {
-    return <ShapedHotspotButton hotspot={hotspot} shape={shape} showHint={showHint} glow={glow} onOpen={onOpen} />
+    return <ShapedHotspotButton hotspot={hotspot} shape={shape} showHint={showHint} glow={glow} bare={bare} onOpen={onOpen} />
   }
   const accent = glow ?? target.accent
   return (
@@ -211,6 +225,7 @@ function HotspotButton({ hotspot, showHint, glow, card, onOpen }: {
       type="button"
       onClick={(event) => onOpen(overlayOriginFrom(event.currentTarget))}
       aria-label={`Open ${target.name}${glow ? ` — ${GLOW_REASON}` : ''}`}
+      data-room-anchor={anchorOf(hotspot)}
       className="group absolute rounded-xl outline-none focus-visible:opacity-100"
       style={{
         left: `${hotspot.x}%`,
@@ -232,6 +247,7 @@ function HotspotButton({ hotspot, showHint, glow, card, onOpen }: {
         aria-hidden
         className={cn(
           'absolute inset-0 rounded-xl border-2 transition-opacity duration-300',
+          bare && 'hidden',
           'group-hover:opacity-100 group-focus-visible:opacity-100',
           glow ? 'room-glow-pulse opacity-50 group-hover:animate-none group-focus-visible:animate-none' : 'opacity-0',
         )}
@@ -293,10 +309,21 @@ export function RoomShell() {
   const section = pathname.split('/')[2] ?? ''
   const overlayOpen =
     section === 'dashboard' || section === 'settings' || modules.some((module) => module.basePath === section)
+  // A 3D room's camera goes up to the object whose module is open, and it stops drawing under one at full screen.
+  const openTarget = section === 'dashboard' ? DASHBOARD_TARGET : modules.find((module) => module.basePath === section)?.id
+  const covered = useRoomScene((state) => state.covered)
+  // While a 3D room draws, its objects are what the pointer is on: the hotspots stand back.
+  const sceneLive = useRoomScene((state) => state.live)
+  const openTargetOf = (target: string, origin: OverlayOrigin) =>
+    navigate(target === DASHBOARD_TARGET ? '/room/dashboard' : `/room/${registry.get(target)?.basePath ?? target}`, {
+      state: { origin },
+    })
   const showClock = effectiveConfig.showClock ?? true
-  const clockHotspot = showClock
-    ? effectiveConfig.hotspots.find((hotspot) => hotspot.target === DASHBOARD_TARGET)
-    : undefined
+  // A room with faces tells the time on its monitor's own (RoomFaces).
+  const clockHotspot =
+    showClock && !wallpaper.faces
+      ? effectiveConfig.hotspots.find((hotspot) => hotspot.target === DASHBOARD_TARGET)
+      : undefined
   // Weather: explicit mode wins; unset falls to the wallpaper's own
   // default, if it has one. A condition the artwork doesn't support
   // clamps to that default too.
@@ -388,6 +415,7 @@ export function RoomShell() {
       </Routes>
 
       <QuickAddHost />
+      <RemindersHost />
       <ShortcutSheetHost wallpaperNote />
     </>
   )
@@ -445,31 +473,52 @@ export function RoomShell() {
             style={{ background: scrim }}
           />
         )}
-        {weatherKind && <WeatherLayer kind={weatherKind} regions={wallpaper.weather?.regions} />}
-        {config.hotspots.filter((hotspot) => !appHidden.includes(hotspot.target)).map((hotspot) => (
-          <HotspotButton
-            key={hotspot.id}
-            hotspot={hotspot}
-            showHint={config.showHints}
-            glow={glows[hotspot.target]}
-            card={LIVE_CARDS ? cards[hotspot.target] : undefined}
-            onOpen={(origin) =>
-              navigate(
-                hotspot.target === DASHBOARD_TARGET
-                  ? '/room/dashboard'
-                  : `/room/${registry.get(hotspot.target)?.basePath ?? hotspot.target}`,
-                { state: { origin } },
-              )
-            }
+        {wallpaper.scene ? (
+          <RoomSceneLayer
+            source={wallpaper.scene}
+            stage={stage}
+            phase={phase ?? heldPhase(config)}
+            weather={weatherKind}
+            open={openTarget ?? null}
+            covered={covered}
+            faces={wallpaper.faces}
+            modules={shownModules}
+            names={Object.fromEntries(
+              getRoomTargets()
+                .filter((target) => !appHidden.includes(target.id))
+                .map((target) => [target.id, glows[target.id] ? `${target.name} · ${GLOW_REASON}` : target.name]),
+            )}
+            onOpen={openTargetOf}
           />
-        ))}
+        ) : (
+          weatherKind && <WeatherLayer kind={weatherKind} regions={wallpaper.weather?.regions} />
+        )}
+        {/* With a 3D room's camera up at an open module's object the outlines drawn for the room at
+            rest fit nothing: away, and back once it has had the time to return. */}
+        <div
+          data-room-picks={sceneLive ? '' : undefined}
+          className={cn('transition-opacity duration-300', wallpaper.scene && (overlayOpen ? 'opacity-0' : 'delay-700'))}
+        >
+          {config.hotspots.filter((hotspot) => !appHidden.includes(hotspot.target)).map((hotspot) => (
+            <HotspotButton
+              key={hotspot.id}
+              hotspot={hotspot}
+              showHint={config.showHints && !wallpaper.scene}
+              glow={glows[hotspot.target]}
+              card={LIVE_CARDS ? cards[hotspot.target] : undefined}
+              bare={Boolean(wallpaper.scene)}
+              onOpen={(origin) => openTargetOf(hotspot.target, origin)}
+            />
+          ))}
+        </div>
         {clockHotspot && <RoomClock hotspot={clockHotspot} />}
       </div>
 
       {/* Global controls: quiet until hovered, outside the fiction of the room */}
       <RoomControls
         tone="room"
-        hints={{ shown: config.showHints, onToggle: () => void toggleHints() }}
+        // A 3D room draws no outlines to show or hide.
+        hints={wallpaper.scene ? undefined : { shown: config.showHints, onToggle: () => void toggleHints() }}
         onEdit={() => setEditing(true)}
         inert={overlayOpen}
       />

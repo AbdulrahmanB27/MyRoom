@@ -1,7 +1,7 @@
 import { DAY_STARTS, DUSK_STARTS, NIGHT_STARTS, THEME_DARK_STARTS, type DayPhase } from '@/core/theme/daylight'
 import type { AppliedTheme } from '@/core/theme/themeStore'
 import type { ThemeMode } from '@/core/types'
-import { DAY_PHASES, getPreset, heldPhase, resolveWallpaper, wallpaperPresets } from './presets'
+import { DAY_PHASES, getPreset, heldPhase, ownArt, resolveWallpaper, wallpaperPresets } from './presets'
 import type { ClearGlass, RoomConfig } from './roomConfig'
 
 /**
@@ -401,7 +401,7 @@ function roomHours(config: RoomConfig): RoomHour[] {
 }
 
 function handTuned(config: RoomConfig): Record<DayPhase, Palette> | undefined {
-  if (config.wallpaperId === 'custom' && config.customWallpaper) return undefined
+  if (ownArt(config)) return undefined
   return PRESET_LOOKS[(getPreset(config.wallpaperId) ?? wallpaperPresets[0]).id]
 }
 

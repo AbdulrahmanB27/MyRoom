@@ -131,6 +131,7 @@ Storage access always goes through the storage interface.
 /src/features
 /src/adapters
 /src/state
+/tools
 /docs
 /tasks
 ```
@@ -232,6 +233,10 @@ Examples:
 - quick add
 - export/import
 - keyboard (the hub's global keys and the shortcut sheet)
+- reminders (notifications for what is due: each module says what there
+  is to say through its manifest's `capabilities.reminders`, this gives
+  it a moment and has it raised — by the desktop app, or by the page
+  itself where there is none; docs/COMPANION.md → "Reminders")
 - room (everything room mode draws inside `RoomShell`)
 
 #### `/src/features/room`
@@ -244,7 +249,42 @@ window goes through — Settings → Room, the editor, the hints toggle —
 so the room behind an overlay follows at once; other windows reload it
 on the change feed. The illustrated room: `useRoomStage` (the
 cover-fit stage hotspots are placed on), `RoomStageEditor` (drawing
-hotspots), weather, day phases, overlays. `RoomEditor` is the editor's
+hotspots), weather, day phases, overlays. A 3D preset
+(`WallpaperPreset.scene`) adds `RoomSceneLayer` over the picture: a
+lazy boundary round `scene3d/`, the only place three.js is imported.
+A scene is whatever implements `sceneHandle.ts`: `bakedScene.ts` (the
+preset rooms' — the Study Loft, the Pine Cabin, the Seaside Studio: a
+folder's model, its baked lightmaps times textures drawn on canvases
+(`drawnTextures.ts`), the view from its window (`windowView.ts`), its
+lamps and its cat, all as its `room.json` lists them, nothing known by
+a room's name) and `modelScene.ts` (a model someone uploaded, drawn as
+it is under light of the hour). Both stand on
+`cameraRig.ts` (the camera at rest, its journeys to the faces, where a
+face and its panel are on the screen) and `frameLoop.ts` (when frames
+are drawn: half rate at rest, none when still or unseen, fewer pixels
+on a GPU that can't keep up). `RoomScene.tsx` drives either: it makes
+the page's own elements ride with their objects — the hotspots
+(`data-room-anchor`), the modules' widgets (`data-room-face`) and the
+open module's panel (`data-room-panel`) — and gives the pointer to the
+objects themselves (`objectAt`: the one under it lights, a click opens
+its module; the hotspots stay as the keyboard's buttons, drawn bare).
+An uploaded room (`RoomConfig.customRoom`, `wallpaperId: 'custom-3d'`)
+gets there through a check: `modelRequirements.ts` is the list (no
+three.js: the editor's dialog, `RoomModelUpload`, shows it before any
+file is chosen), `glbFile.ts` reads a file's header, `modelRoom.ts`
+reads the camera, the `hs_`/`face_`/`card_` parts and their corners
+out of the loaded model, and `modelCheck.ts` answers every requirement
+by drawing the model once from its own camera and measuring it there —
+then keeps what it measured (pictures at each hour, each object's
+outline, each face's quad and whether it is dark) as the room. Faces
+(`WallpaperPreset.faces`) are the sheets and screens the modules live
+on: `faces.ts` is the one piece of geometry both sides share (a box
+laid onto four points of the picture), `RoomFaces` draws each module's
+manifest widget on its face (a small lazy chunk of its own — it shows
+on the still picture too), and `roomScene.ts` is the store the scene
+and the overlays meet in (`covered`, `live`, `panels`): a module whose
+face has a panel there opens on it (`RoomOverlay`) instead of in the
+panel at the window's edge. `RoomEditor` is the editor's
 frame and toolbar for both looks, `RoomControls` the global controls,
 `RoomStyleFields` the background/layout/side choices shared by Settings
 and the editor. `clear/` is clear mode: `clearLayout.ts` (pure:
@@ -255,6 +295,13 @@ picture from the companion via `core/storage/desktopPicture.ts`, or a
 quiet gradient — marked on `<html data-backdrop>`), `ClearBackdrop`,
 and one component per layout (`ClearTiles`, `ClearDock`, `ClearCards`)
 plus `ClearRoom` and `ClearEditorSurface` choosing between them.
+
+### `/tools`
+What is built around the app rather than into it: `tools/mcp`, the MCP
+server for AI agents (docs/AGENT_ACCESS.md), and `tools/pwa`, the build's
+reading of the module registry into web-app files — MyRoom's manifest
+with a shortcut per module, and each standalone module as an installable
+app (below, "One Web App, Several Installable Apps").
 
 ### `/src/adapters`
 Concrete storage implementations.
@@ -321,6 +368,39 @@ on the same key within a window (`inTurn` in
 that storage), so two quick ones never decide from each other's half
 writes. Between realms the last writer wins, so such a change must only
 ever move records, never add or drop one.
+
+## One Web App, Several Installable Apps
+
+MyRoom is one build and one bundle, but not one page. The hub is
+`index.html`, with every hub address a hash route on it. Each module
+that supports standalone also has a page of its own — `tasks/index.html`
+and so on — that loads the same bundle from one folder up, links a
+manifest of its own (*MyRoom Tasks*, the module's accent, an icon drawn
+from the module's own) and names its module in a `<meta>`. A browser
+tells installable apps apart by path, so this is what makes a single
+module installable by itself; hash routes alone could only ever install
+"MyRoom".
+
+It stays inside the invariants:
+
+- **Manifest-driven.** The pages, their manifests and icons, and the
+  shortcuts in MyRoom's own manifest are generated at build time from the
+  module registry (`tools/pwa`, a Vite plugin). The registry is read from
+  its source, not run — docs/DEVELOPING.md → "Module apps" says why and
+  what that asks of a manifest.
+- **Same module, different shell.** A module's page boots the standalone
+  shell on that module's existing standalone route
+  (`src/core/pwa/moduleApp.ts` reads the page's mark,
+  `src/app/router.tsx` builds the one-module router). The module itself
+  does not know.
+- **Storage through the abstraction.** Nothing about storage changes:
+  the module's page is the same origin as the hub, so it resolves the
+  same adapter and the same data — IndexedDB on that device, or the
+  companion. A task added in the Tasks app is in the hub.
+
+`public/sw.js` serves every page offline, each under its own address.
+The new-tab extension and the desktop app's wallpaper are not web apps
+and get none of this: the extension build leaves the module pages out.
 
 ## Future Direction
 

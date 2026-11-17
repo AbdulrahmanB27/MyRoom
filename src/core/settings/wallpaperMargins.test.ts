@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { marginsPatch, readMargins, readScreenMargins, screenMargins } from './wallpaperMargins'
+import { readDeviceMargins, readMargins, readScreenMargins, screenMargins, withMargins } from './wallpaperMargins'
 
 const shared = { top: 0, right: 0, bottom: 10, left: 0 }
 const laptop = { top: 40, right: 0, bottom: 0, left: 0 }
@@ -13,11 +13,21 @@ describe('wallpaper margins per screen', () => {
     expect(screenMargins(stored, undefined)).toBe(shared)
   })
 
-  it("writes a screen's own margins beside the others', and the shared ones with no screen", () => {
+  it("keeps a screen's new margins beside the others', and the shared ones with no screen", () => {
     const pc = { top: 0, right: 0, bottom: 0, left: 64 }
-    expect(marginsPatch({ screenMargins: { laptop } }, 'pc', pc)).toEqual({ screenMargins: { laptop, pc } })
-    expect(marginsPatch({}, 'laptop', laptop)).toEqual({ screenMargins: { laptop } })
-    expect(marginsPatch({ screenMargins: { laptop } }, undefined, shared)).toEqual({ wallpaperMargins: shared })
+    const none = { top: 0, right: 0, bottom: 0, left: 0 }
+    expect(withMargins({ shared, screens: { laptop } }, 'pc', pc)).toEqual({ shared, screens: { laptop, pc } })
+    expect(withMargins({ shared: none, screens: {} }, 'laptop', laptop)).toEqual({ shared: none, screens: { laptop } })
+    expect(withMargins({ shared: none, screens: { laptop } }, undefined, shared)).toEqual({ shared, screens: { laptop } })
+  })
+
+  it('reads what the device stored, and knows a device that has stored nothing', () => {
+    // Nothing yet: the one case in which the room's old shared margins are taken over.
+    expect(readDeviceMargins(null)).toBeUndefined()
+    expect(readDeviceMargins('not json')).toBeUndefined()
+    // Zeros are margins too: a device that set none keeps none, whatever another PC has.
+    expect(readDeviceMargins('{}')).toEqual({ shared: { top: 0, right: 0, bottom: 0, left: 0 }, screens: {} })
+    expect(readDeviceMargins(JSON.stringify({ shared, screens: { laptop } }))).toEqual({ shared, screens: { laptop } })
   })
 
   it('reads whatever was stored as whole pixels from 0 to 600', () => {

@@ -1617,3 +1617,369 @@ page for it — a primary area, its secondaries, the numbers — never the
 existing pages repeated. And test with a companion whose data file sits
 in its own folder: a `companion.json` next to the data file (the
 scratchpad has one) makes the companion follow another room.
+
+## Two surfaces in the same plane baked black (2026-11-16)
+
+### Problem
+The first render of the 3D loft had pitch-black floor either side of the
+rug, though light plainly reached it.
+
+### Root Cause
+The floor the page draws and the unseen "shell" floor that bounces light
+were both at z = 0. A shadow ray leaving one surface hit the other at
+distance zero, so every point counted as in shadow. The rug, a
+centimetre higher, was fine — which is what gave it away.
+
+### Correct Solution
+The shell's floor only covers what the drawn floor doesn't.
+
+### Rule
+Geometry that exists only for the bake must never share a plane with
+geometry that is baked: leave a gap or cut it away.
+
+## An idle drift kept the 3D room at full frame rate (2026-11-16)
+
+### Problem
+At rest the loft was meant to draw 30 frames a second; measured, it drew
+60.
+
+### Root Cause
+"The camera moved this frame" both redrew the hotspots and renewed the
+window in which every frame is drawn. The camera's slow idle drift moves
+it a little every frame, so the window never closed. The first frame-rate
+number came from the browser's own counter, which says nothing about how
+often the scene draws.
+
+### Correct Solution
+Two thresholds: any movement repositions what rides on the room; only a
+real move (faster than the drift) asks for full rate. `stats` on the
+scene counts the frames it actually draws.
+
+### Rule
+Measure the thing itself: a throttle is verified by counting what it
+throttles, not the loop around it. And one flag must not carry two
+meanings with different thresholds.
+
+Again 2026-11-16: `npm install three` dropped the two `@emnapi` entries
+from the lock (see 2026-10-10). Fixed by taking the last good lock and
+adding only the new packages' entries; `check:lock` passed.
+
+## The new tab was a bare picture: a dock that hid itself where nothing could bring it back (2026-11-16)
+
+### Problem
+The owner: "either remove or fix clear mode for the browser extension".
+In the new tab their room showed the desktop picture and nothing else.
+
+### Root Cause
+One room config serves every surface, and theirs was set for the
+desktop wallpaper: clear, the dock on the top edge, auto-hide on.
+Auto-hide brings the dock back when the pointer is pushed against the
+screen's edge — but a tab's top edge is under the browser's toolbar, an
+8px strip nobody can find. Every part worked as written; the feature
+had only ever been looked at on the wallpaper.
+
+### Correct Solution
+The dock asks whether this page is a wallpaper layer (`useHosted`: the
+desktop app has pushed its properties; an extension page never is) and
+only then hides. Found by loading `dist-extension` in a real Chromium
+against the owner's own companion, read-only — the first screenshot
+showed it.
+
+### Rule
+A setting about the screen — its edges, what is behind the page, which
+monitor — belongs to the surface that has the screen: ask before acting
+on it anywhere else. And when someone says a surface is broken, load
+that surface with their data before reading code; the code was right.
+
+## The camera arrived, and never knew it (2026-11-16)
+
+### Problem
+On the leaning pads (Tasks, Ideas) the module's panel kept its
+perspective transform for good: almost the identity, never removed.
+
+### Root Cause
+"Arrived" was `quaternion.equals(goal)`. The goal came from a face's
+corners, rounded to a tenth of a millimetre in loft.json, so its axes
+were not quite square and its quaternion not quite unit; three's slerp
+normalises, and the two never matched bit for bit. On the wall the axes
+are whole numbers, so it had worked there.
+
+### Correct Solution
+Square the face's axes once (`up = normal × right`), and end a journey
+by copying the goal when the last step would reach it.
+
+### Rule
+An interpolation never lands exactly: decide arrival with a tolerance,
+then set the value. Test a pose that is not aligned with the axes.
+
+## The cork board's cards lost their ink (2026-11-16)
+
+### Problem
+Opened on the cork board, Goals' paper cards showed light text on light
+paper.
+
+### Root Cause
+The face panel swapped `room-overlay-panel` for a class of its own, to
+drop the grow-in animation. The paper rule that gives cards on a dark
+board their dark ink is keyed on `.room-overlay-panel[data-paper]`.
+
+### Correct Solution
+Keep the base class; add the modifier and override the animation there.
+
+### Rule
+A variant adds a class, it doesn't replace the one styles already hang
+from. Before removing a class, search the stylesheet for it.
+
+## Every word on the 3D room was cut up — in the one browser it wasn't tested in (2026-11-16)
+
+### Problem
+The owner opened the 3D room and the widgets on its objects were
+unreadable: letters sliced, words missing. It had been checked in
+Chromium at several zoom levels and after minutes of motion, and was
+perfect there.
+
+### Root Cause
+The owner uses Firefox. Gecko (WebRender, on the GPU) draws text in
+pieces under any transform that has perspective in it — `matrix3d` with
+a w term — whatever `will-change` or blending says. And it could not be
+seen from a test: headless Firefox and the browser's own screenshot
+(BiDi) re-render the page and come out clean. Only the window on the
+screen is wrong.
+
+### Correct Solution
+In Gecko, place each face by the nearest affine transform (`matrix()`,
+opposite edges averaged, the centre exact: `quadTransform` in
+faces.ts); anywhere, use it when the quad is within half a pixel of a
+parallelogram. Verified by capturing a visible Firefox window
+(`PrintWindow`), with a pointer moving over it.
+
+### Rule
+Ask, or find out, which browser the owner looks at the thing in, and
+look at it there — the real window, not a re-rendered screenshot. A
+first fix that "worked" on one face proved nothing: change one variable
+at a time and capture every face.
+
+## Dark ink on a sheet the night had made dark (2026-11-16)
+
+### Problem
+The starter 3D room read fine by day and was blank at night: the
+widgets were written in paper's dark ink on sheets the night light had
+turned dark blue.
+
+### Root Cause
+The ink was chosen by what the face *is* (paper: dark ink; a screen:
+light) — true in the Study Loft, whose sheets are lit to stay pale at
+every hour. An uploaded model's surfaces and light are its own; nothing
+says a face is pale.
+
+### Correct Solution
+Measure it. The check already draws the model from its camera at each
+hour for its pictures; it reads how light each face's surface is in
+each and records the hours it is dark (`RoomFace.dark`), and the page
+writes in light there (`data-ink`).
+
+### Rule
+What holds for the thing you built doesn't hold for what someone
+brings. Where their content decides whether yours can be read, measure
+their content — and look at every state it has (here: all three hours),
+not the one it loads in.
+
+## White sheets on a white wall; one lamp for a whole wall (2026-11-16)
+
+### Problem
+The Seaside Studio's first preview had whitewashed walls: the calendar
+and the habit sheet all but disappeared into them. And its night had a
+single hanging lamp over the window: the sheets at either end of the
+wall were too dark to read.
+
+### Root Cause
+The loft never raised either question — brick is dark, and its string of
+lights runs the wall's whole length — so neither was written down as
+something a room has to do. A room's faces are paper: they need a wall
+that is not, and light where they hang.
+
+### Correct Solution
+Sea-blue walls (the white went to the boards below the sill), and small
+lights along the bunting. Both are now said in docs/DEVELOPING.md → "A
+new room".
+
+### Rule
+When a second instance is built from a first, list what the first got
+for free. Look at every hour's preview before baking — twenty minutes
+of bake is the wrong place to find out.
+\n
+## The registry cannot be run outside a browser (2026-11-16)
+
+### Problem
+The build needed each module's name, colour and icon to write the web
+manifest's shortcuts and the module apps. Loading `src/modules/index.ts`
+in Node (Vite's SSR loader) failed at once: `window is not defined`, in
+`src/core/desktop/host.ts`, and behind it `changeFeed.ts` and
+`hostProperties.ts`.
+
+### Root Cause
+A manifest imports its views, so importing the registry imports the
+whole interface, and several files reach for `window` as they load.
+Guarding them one by one would have made every future top-level
+`window` a broken build.
+
+### Correct Solution
+`tools/pwa/registry.ts` reads the manifests' source with the TypeScript
+parser — which manifests `src/modules/index.ts` registers, in order, and
+seven plain fields from each — and never runs them. A test reads the
+real modules, so a field the build cannot read fails `npm test` first.
+
+### Rule
+A tool outside the browser never imports a manifest: it reads one. Keep
+a manifest's identity fields (`id`, `name`, `description`, `basePath`,
+`accentColor`, `icon`, `supportsStandalone`) plain values.
+
+## A manifest `id` is counted from the site's root (2026-11-16)
+
+### Problem
+Each module app was to have "its own `id`". Every other address in the
+build is relative, so that one `dist/` runs wherever it is served from.
+
+### Root Cause
+A web manifest's `id` is resolved against the *origin* of `start_url`,
+not against the manifest's own address like every other member. Written
+as `tasks/` it means `https://host/tasks/` even when the app lives at
+`https://host/myroom/tasks/`.
+
+### Correct Solution
+No `id`. Without one the identity is `start_url`, which is relative and
+so always the module's own folder. Chromium reports
+`id: http://localhost:5184/tasks/` for the Tasks app.
+
+### Rule
+In a build with a relative base, only write manifest members that
+resolve against the manifest. Changing a module's `basePath` changes its
+app's identity.
+
+## The Node companion read a folder as a file (2026-11-16)
+
+### Problem
+`GET /icons` (any folder of the web build) killed the companion script:
+`EISDIR`, and the process was gone. Found while adding folders that are
+meant to be opened — the module apps' `tasks/`.
+
+### Root Cause
+`handleStatic` asked `existsSync`, which is true for a folder, then
+`readFileSync`. The throw came before the request's promise existed, so
+nothing caught it. The Rust server asked `is_file()` and was never
+affected: the two had drifted on a line no test covered.
+
+### Correct Solution
+Both ask whether it is a file. A folder with a page of its own answers
+with that page (and is sent to its address with the slash); any other
+folder boots the app shell, like any address that is no file.
+`companionStatic.test.ts` and the Rust `static_answer` test say so.
+
+### Rule
+"Exists" is not "is a file". Where the Node and Rust servers mirror each
+other, a behaviour without a test on both sides is a place they differ.
+
+## A development build spoke to Windows as the installed app (2026-11-16)
+
+### Problem
+The first notification a development build raised had no icon in its
+header, and neither did any after it — still not once the path was put
+right, nor with the registry entry deleted again.
+
+### Root Cause
+The build registered the installed app's notification identity
+(`com.myroom.companion`) with its own icon, by the path a debug build
+has for the web build: `…\src-tauri\..\..\dist\icons\icon-192.png`.
+Windows reads no icon from a path it has to work out, and keeps what it
+found for an identity — name and icon — for the rest of the session once
+a notification has been shown under it. The notification database holds
+nothing of it; a fresh identity with the plain path showed the icon at
+once.
+
+### Correct Solution
+The icon is written by its canonical path (without the `\\?\` prefix).
+A development build raises under an identity of its own
+(`com.myroom.companion.dev`, "MyRoom (development)"), and takes the
+`myroom:` link only while no installed copy holds it.
+
+### Rule
+What a development build tells Windows about itself must not be said in
+the installed app's name: an identity, a login entry, a link scheme
+outlive the process and are cached where no file shows it. Give the
+development build its own, or have it register nothing.
+
+## Adding one plugin moved Tauri itself (2026-11-16)
+
+### Problem
+`cargo add tauri-plugin-notification` (for its click events, new in 2.6)
+rewrote a thousand lines of `Cargo.lock`: Tauri 2.11 → 2.12, wry 0.55 →
+0.57, and a second `webview2-com` beside the one `wallpaper.rs` casts
+WebView2's own objects with.
+
+### Root Cause
+The plugin's current release needs a newer Tauri than the lockfile had,
+and cargo satisfies that silently. Nothing failed: the diff was the only
+sign.
+
+### Correct Solution
+Reverted. Notifications are raised through the `windows` crate already
+in the tree (two more features), with the click arriving as a `myroom:`
+link — which also works from the notification centre and after a
+restart, where an in-process click handler does not.
+
+### Rule
+After adding a dependency, read `git diff --stat Cargo.lock` before
+anything else. A feature must not upgrade the runtime the wallpaper is
+built on as a side effect; that is a change of its own, with its own
+testing.
+
+## A page does not hear its own `storage` event (2026-11-16)
+
+### Problem
+Switching a kind of reminder off in Settings left the plan as it was for
+25 seconds, until the desktop app noticed and planned unseen.
+
+### Root Cause
+Saving the choice wrote a `localStorage` key so the page's planner would
+plan again — but a `storage` event fires in every window of the origin
+*except* the one that wrote. The page that made the change was the only
+one not told.
+
+### Correct Solution
+Saving also bumps a counter in the page's own store, which its planner
+follows; the key stays for the other windows.
+
+### Rule
+`storage` events are for siblings. Whatever in the same page must follow
+a change needs a signal of its own — the change feed already keeps the
+two apart (`data` for other windows, `written` for this one).
+
+## "The seaside wallpaper doesn't work": a preset in the list before its files existed (2026-11-16)
+
+### Problem
+The owner chose Seaside Studio 3D and got nothing: no picture in the
+editor, no room.
+
+### Root Cause
+The preset was added to `presets.ts` as soon as the model was built —
+to look at the cabin — while the seaside's light was still baking and
+its three still pictures had not been taken. The owner's own dev server
+serves the same working tree: the list offered a room whose files were
+not there yet. A 3D room without its light cannot start its scene, and
+without its still pictures it has nothing to show in the meantime.
+
+Found beside it: that bake had stored two atlases at the scale's
+ceiling (12), because the hanging lamp's shade — lit from inside — was
+the brightest thing in them by a factor of a hundred; everything else
+was left a few shades above black.
+
+### Correct Solution
+Still pictures taken, light rebaked. The bake's scale is now capped at
+32 times the atlas's median (`build.py`), so one lamp can't set it.
+
+### Rule
+A preset goes into the list last: after its model, its light at every
+hour and its still pictures are in its folder, and it has been opened
+in a browser. While someone else may be running the same tree, an entry
+in a list is a promise that the thing is whole. And read the numbers a
+bake prints — a scale at its limit is a result, not a detail.

@@ -20,7 +20,8 @@ actually went stays with Schedule; Calendar holds the days themselves.
 
 ## Deliberate exclusions
 
-No reminders or notifications, no invitations or other people, no
+No per-event reminders (one lead time serves every event — see
+"Reminders"), no invitations or other people, no
 external calendar sync or `.ics` import, no time zones (every date is
 the reader's local calendar day), no editing one occurrence of a series
 on its own (one can be deleted; changing one means changing the series).
@@ -231,6 +232,26 @@ repeat fields move as one with the days and times in the follow merge
 `repeatUntil` are read against `date`, so a series is never one PC's
 date with the other's rule. `skipDates` merges on its own, as a set.
 
+## Reminders
+
+What Calendar has to say to the hub's reminders (`reminders.ts`, the
+manifest's `capabilities.reminders` — docs/MODULE_CONTRACT.md →
+"Reminders"; who raises them and when: docs/COMPANION.md → "Reminders").
+Two kinds, each with its own switch under Settings → Reminders:
+
+- **The day's events, in the morning** (`day`): a line in the morning's
+  one notification naming the events that *start* that day, in calendar
+  order — all-day ones by name, timed ones with their time — the first
+  three, then `+2 more`: `Mum's birthday · Dentist 3:00 PM`. A trip is
+  named on its first day, not on every day it runs.
+- **Before an event starts** (`start`): each timed event again, the
+  user's lead time ahead of its start (15 minutes unless changed; one
+  lead for every event). Its text is the clock time (`3:00 PM – 4:00 PM`),
+  and a click opens the event. Every occurrence of a repeating event
+  reminds; one deleted from the series does not.
+
+Archived events say nothing.
+
 ## Settings
 
 | Key | Values | |
@@ -281,7 +302,8 @@ date with the other's rule. `skipDates` merges on its own, as a set.
   back), and "add to calendar" from them. Not built: a module never
   reads another's data directly.
 - A week view with timed events laid out by hour.
-- Reminders, once MyRoom has notifications at all.
+- A reminder of an event's own (the day before a birthday, an hour
+  before a flight), beyond the one lead time for all.
 - `.ics` import/export.
 - Editing one occurrence of a series on its own (moving just this
   week's book club), beyond deleting it.

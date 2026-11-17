@@ -22,8 +22,8 @@ export const scheduleManifest: ModuleManifest = {
   category: 'tracking',
   supportsStandalone: true,
   supportsHub: true,
-  // Off until the owner opts in from Settings — the module is young.
-  defaultEnabled: false,
+  // On from the start (since 2026-11-16; until then it shipped `defaultEnabled: false`): an install that
+  // never chose shows it after updating, one that switched it off in Settings keeps it off.
   basePath: 'schedule',
   collections: [SCHEDULE_CATEGORIES_COLLECTION, SCHEDULE_DAYS_COLLECTION, SCHEDULE_TEMPLATES_COLLECTION],
   navItems: [

@@ -6,6 +6,7 @@
     ["date", "endDate", "allDay", "startTime", "endTime"],
     ["date", "repeat", "repeatEvery", "repeatDays", "repeatMonthly", "repeatUntil", "repeatCount"],
     ["wallpaperId", "customWallpaper", "customAspect", "customKind"],
+    ["wallpaperId", "customRoom"],
     ["quad", "x", "y", "w", "h"],
     ["followDaylight", "fixedPhase"],
     ["customWallpaper", "customByPhase"],

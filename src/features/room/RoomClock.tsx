@@ -1,6 +1,6 @@
 import { cn } from '@/design/cn'
 import { useMinuteNow } from './useMinuteNow'
-import type { RoomHotspot } from './roomConfig'
+import { anchorOf, type RoomHotspot } from './roomConfig'
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 const shortDate = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
@@ -15,6 +15,7 @@ export function RoomClock({ hotspot }: { hotspot: RoomHotspot }) {
   return (
     <span
       aria-hidden
+      data-room-anchor={anchorOf(hotspot)}
       className="pointer-events-none absolute flex items-center justify-center"
       style={{
         left: `${hotspot.x}%`,

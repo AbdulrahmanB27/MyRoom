@@ -31,18 +31,13 @@ export interface AppSettings {
   /** Confetti when a task is completed or a habit checked off. Default on. */
   celebrations?: boolean
   /**
-   * Extra edge space (CSS px) kept clear when the app is a wallpaper, on
-   * top of the bars the host already reports — for docks and info strips
-   * Windows doesn't know about. Zero everywhere by default. Since 0.1.17
-   * for every screen without margins of its own (`screenMargins`).
+   * Wallpaper margins as they were kept until 0.1.19: here, in the room's
+   * shared settings, so they followed the room from PC to PC. Margins are
+   * a device's own now (core/settings/wallpaperMargins, which reads these
+   * once, for a device that has none yet) and nothing writes them.
    */
   wallpaperMargins?: WallpaperMargins
-  /**
-   * Each screen's own wallpaper margins, by the monitor key the desktop app
-   * tells its page (core/desktop/hostProperties): what covers a screen's
-   * edges is that screen's, and the room is shared by every screen of
-   * every PC that shows it (core/settings/wallpaperMargins).
-   */
+  /** The same, each screen's own by monitor key: read once, never written. */
   screenMargins?: Record<string, WallpaperMargins>
 }
 

@@ -1,4 +1,4 @@
-import type { InsightDefinition, ModuleManifest, WidgetDefinition } from '../types'
+import type { InsightDefinition, ModuleManifest, RemindersDefinition, WidgetDefinition } from '../types'
 
 export interface RegisteredWidget {
   module: ModuleManifest
@@ -10,6 +10,11 @@ export interface RegisteredInsight {
   insight: InsightDefinition
 }
 
+export interface RegisteredReminders {
+  module: ModuleManifest
+  reminders: RemindersDefinition
+}
+
 export interface ModuleRegistry {
   register(manifest: ModuleManifest): void
   getAll(): ModuleManifest[]
@@ -18,9 +23,13 @@ export interface ModuleRegistry {
   getWidgets(): RegisteredWidget[]
   /** The modules that declare a dashboard insight, in registration order (the caller leaves out hidden ones). */
   getInsights(): RegisteredInsight[]
+  /** The modules that can remind about something, in registration order (the caller leaves out hidden ones). */
+  getReminders(): RegisteredReminders[]
 }
 
 const BASE_PATH_PATTERN = /^[a-z][a-z0-9-]*$/
+/** A reminder kind's id: it is half of the key its switch is kept by (`<module id>.<id>`). */
+const REMINDER_KIND_PATTERN = /^[a-z][a-z0-9-]*$/
 
 export function validateManifest(manifest: Partial<ModuleManifest>): string[] {
   const errors: string[] = []
@@ -92,6 +101,32 @@ export function validateManifest(manifest: Partial<ModuleManifest>): string[] {
       }
     }
   }
+  // Optional, but declared reminders must be whole: Settings draws a switch per kind, by its id.
+  const reminders = manifest.capabilities?.reminders
+  if (reminders !== undefined) {
+    if (typeof reminders !== 'object' || reminders === null) {
+      errors.push('capabilities.reminders must be an object')
+    } else {
+      if (typeof reminders.plan !== 'function') errors.push('capabilities.reminders.plan is required')
+      if (!Array.isArray(reminders.kinds) || reminders.kinds.length === 0) {
+        errors.push('capabilities.reminders.kinds must list at least one kind')
+      } else {
+        const ids = new Set<string>()
+        for (const kind of reminders.kinds) {
+          const id = typeof kind?.id === 'string' ? kind.id : ''
+          if (!REMINDER_KIND_PATTERN.test(id)) {
+            errors.push(`capabilities.reminders.kinds: id must match ${REMINDER_KIND_PATTERN}: got "${id}"`)
+          } else if (ids.has(id)) {
+            errors.push(`capabilities.reminders.kinds: duplicate id "${id}"`)
+          }
+          ids.add(id)
+          if (typeof kind?.label !== 'string' || kind.label.trim() === '') {
+            errors.push(`capabilities.reminders.kinds: "${id}" needs a label`)
+          }
+        }
+      }
+    }
+  }
   return errors
 }
 
@@ -128,6 +163,11 @@ export function createModuleRegistry(): ModuleRegistry {
     },
     getInsights() {
       return [...modules.values()].flatMap((module) => (module.insight ? [{ module, insight: module.insight }] : []))
+    },
+    getReminders() {
+      return [...modules.values()].flatMap((module) =>
+        module.capabilities?.reminders ? [{ module, reminders: module.capabilities.reminders }] : [],
+      )
     },
   }
 }

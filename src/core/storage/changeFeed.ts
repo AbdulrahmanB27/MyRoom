@@ -21,9 +21,15 @@ interface RemoteChanges {
    * when this one announced a change of its own (announceLocalDataChange).
    */
   data: number
+  /**
+   * Bumped by every write this window itself makes through the companion —
+   * for what follows the data as such (the reminders plan), never for
+   * redrawing a view: those re-read after their own writes already.
+   */
+  written: number
 }
 
-export const useRemoteChanges = create<RemoteChanges>(() => ({ settings: 0, data: 0 }))
+export const useRemoteChanges = create<RemoteChanges>(() => ({ settings: 0, data: 0, written: 0 }))
 
 function announce(key: string, detail: string): void {
   try {
@@ -34,7 +40,10 @@ function announce(key: string, detail: string): void {
 }
 
 export const announceSettingsChange = () => announce(SETTINGS_KEY, String(Date.now()))
-export const announceDataChange = (collection: string) => announce(DATA_KEY, `${collection}@${Date.now()}`)
+export const announceDataChange = (collection: string) => {
+  announce(DATA_KEY, `${collection}@${Date.now()}`)
+  useRemoteChanges.setState((state) => ({ written: state.written + 1 }))
+}
 
 /**
  * A change made in this window that the room's live views — widget cards,

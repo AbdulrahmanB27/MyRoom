@@ -2,6 +2,7 @@ import { CalendarDays } from 'lucide-react'
 import { todayKey } from '@/core/utils/dates'
 import type { ModuleManifest } from '@/core/types'
 import { CalendarInsight, CalendarStat } from './insight/CalendarInsight'
+import { calendarReminders } from './reminders'
 import { createCalendarService } from './services/calendar.service'
 import { calendarSettings, type WeekStart } from './settings'
 import { CALENDAR_EVENTS_COLLECTION, type CalendarEvent } from './schema'
@@ -86,5 +87,6 @@ export const calendarManifest: ModuleManifest = {
       if (!featured) return undefined
       return { text: countdownLabel(featured), attribution: featured.event.title }
     },
+    reminders: calendarReminders,
   },
 }

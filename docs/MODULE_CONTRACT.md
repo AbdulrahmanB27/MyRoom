@@ -59,6 +59,13 @@ Required fields:
 - `supportsStandalone`
 - `supportsHub`
 
+`id`, `name`, `description`, `basePath`, `accentColor`, `icon` and
+`supportsStandalone` are also read by the build, from the manifest's
+source and without running it: it turns every standalone module into an
+installable app of its own (docs/DEVELOPING.md → "Module apps"). Write
+them as plain values — a string, `true` or `false`, an icon imported from
+`lucide-react`; the build names the field that is not.
+
 ### B. Entry Points
 Required fields:
 
@@ -197,6 +204,53 @@ counts at once. A read must never write on a re-read (a seed is written
 once, then found), or the announcement would chase itself. The same
 revision makes the lists follow another window's writes.
 
+### E4. Reminders (optional)
+A module may have something to remind about — what is due today, an
+event about to start, habits still open — and says so as
+`capabilities.reminders` on the manifest:
+
+```ts
+reminders: {
+  kinds: [{ id: 'due', label: 'Tasks to do today and overdue, in the morning' }],
+  plan: (storage, days) => Promise<ModuleReminder[]>,
+}
+```
+
+`kinds` is everything it can remind about: each gets a switch under
+Settings → Reminders, drawn from the manifest and kept by
+`<module id>.<kind id>`. `plan` answers, from the module's own data and
+through its own service, what there is to say on each of `days` (local
+`YYYY-MM-DD`, today first) — of every kind; the feature leaves out the
+ones switched off. It is asked again whenever the data changes, so it
+must only read. Each answer is one of three shapes, by when it is said:
+
+```ts
+{ kind, when: 'morning', day, text }                 // a line of that day's one morning notification
+{ kind, when: 'evening', day, text, path? }          // a notification of the module's own that evening
+{ kind, when: 'time', day, time, id, title, text, path? } // ahead of a time of that day ('HH:MM'): an event's start
+```
+
+That is all a module decides: what is worth saying, in its own words
+(Tasks: `3 tasks to do today, 1 overdue`). **When** it is raised — the
+morning's and the evening's hour, how long ahead of a time — whether at
+all, and by whom is the hub's and the user's: `src/features/reminders`
+asks every module the registry lists (`registry.getReminders()`; hidden
+modules are left out, as for widgets), gives each answer its moment, and
+has it raised by the desktop app, or by the page itself where there is
+none (docs/COMPANION.md → "Reminders"). `path` is where a click goes,
+relative to the module root (`event/<id>`); without one, the module's
+home. A morning line has none: the notification is the whole day's and
+opens the dashboard.
+
+Say a time as a clock time (`3:00 PM – 4:00 PM`), never as a distance
+(`in 15 minutes`): a notification may be shown late, and must still be
+true. Say nothing rather than nothing useful — a day with no tasks has
+no line. Only answer for a day what will still be true on it: Habits
+answers for today alone, since tomorrow's habits are all open until
+tomorrow. Registration rejects reminders without a `plan`, without
+kinds, or with a kind whose id is not `[a-z][a-z0-9-]*`, is there twice,
+or has no label.
+
 ### F. Search Definition
 If searchable, the module must declare:
 
@@ -228,11 +282,11 @@ A module may additionally support:
 - cross-module links
 - global search participation
 - shared dashboard summaries (`insight`, see E2)
-- room widget placement
-- room reactivity (`roomGlow`: a live color for the module's hotspot, e.g. Habits' day color; `roomCard`: live text pinned onto the hotspot, e.g. Quotes' board quote)
+- room widget placement (a 3D room writes the module's `widget` on its object's face — docs/NAVIGATION_MODEL.md → "Setting up the room" — so a widget must read on plain paper as well as on a card: ink and line tokens, no background of its own)
+- room reactivity (`roomGlow`: a live color for the module's hotspot, e.g. Habits' day color; `roomCard`: a line of live text — pinned onto the hotspot once, now what the 3D room's monitor says for the module, e.g. Tasks' "5 to do today")
 - unified reports
 - synced settings
-- notifications later
+- reminders (`capabilities.reminders`, see E4)
 
 These capabilities must be declared explicitly.
 

@@ -24,3 +24,9 @@ npm-debug.log*
 # release downloads, packaged by .github/workflows/release.yml
 MyRoom-setup.exe
 MyRoom-extension.zip
+
+# portfolio video, screenshots and their build scripts (/brag)
+brag-output/
+
+# Blender runs the 3D rooms' scripts (scripts/room3d)
+__pycache__/

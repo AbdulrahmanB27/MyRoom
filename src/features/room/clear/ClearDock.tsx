@@ -1,5 +1,6 @@
 import { LayoutGrid } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type FocusEvent } from 'react'
+import { useHosted } from '@/core/desktop/hostProperties'
 import { useScreenEdge } from '@/core/desktop/screenEdge'
 import { cn } from '@/design/cn'
 import { comboAria } from '@/design/keyboard'
@@ -97,7 +98,14 @@ export interface ClearDockProps {
   onOpen?: (target: string, element: HTMLElement) => void
   /** With it, the room's controls ride at the dock's far end. */
   onEdit?: () => void
-  /** Out of sight until the pointer reaches its edge (or focus comes in), like an auto-hiding taskbar. */
+  /**
+   * Out of sight until the pointer reaches its edge (or focus comes in),
+   * like an auto-hiding taskbar — on the desktop wallpaper, where that edge
+   * is the screen's. A browser tab, the new tab and the app's window stop
+   * short of the screen (a tab strip above, a frame round them): hidden
+   * there the dock would leave a bare picture and nothing to push against,
+   * so it stays put.
+   */
   autoHide?: boolean
 }
 
@@ -110,7 +118,10 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
   const [revealed, setRevealed] = useState(false)
   const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(hideTimer.current), [])
-  const shown = !autoHide || revealed
+  // Not known yet whether this is a wallpaper: hidden, as a wallpaper's would be, rather than shown and taken back.
+  const hosted = useHosted()
+  const hiding = autoHide && hosted !== false
+  const shown = !hiding || revealed
   function reveal() {
     clearTimeout(hideTimer.current)
     setRevealed(true)
@@ -128,7 +139,7 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
       reveal()
       hideSoon()
     },
-    autoHide,
+    hiding,
   )
   // Keyboard users bring it in by tabbing to it, and it stays while focus does.
   function focusLeft(event: FocusEvent<HTMLElement>) {
@@ -141,7 +152,7 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
 
   return (
     <>
-      {autoHide && (
+      {hiding && (
         // Bare desktop to the desktop app (a click here is the desktop's), but
         // the pointer arriving at the edge still reaches the page and reveals.
         // Outside the size container below: its containment would make it the
@@ -152,10 +163,10 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
       <div className="pointer-events-none absolute inset-0 [container-name:clear-dock] [container-type:size]">
         <nav
           aria-label="Modules"
-          onPointerEnter={autoHide ? reveal : undefined}
-          onPointerLeave={autoHide ? hideSoon : undefined}
-          onFocus={autoHide ? reveal : undefined}
-          onBlur={autoHide ? focusLeft : undefined}
+          onPointerEnter={hiding ? reveal : undefined}
+          onPointerLeave={hiding ? hideSoon : undefined}
+          onFocus={hiding ? reveal : undefined}
+          onBlur={hiding ? focusLeft : undefined}
           className={cn(
             'glass group pointer-events-auto absolute z-10 flex items-center gap-1 rounded-[1.25rem] p-1.5',
             PLACE[edge],

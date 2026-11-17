@@ -1,4 +1,4 @@
-import { Settings } from 'lucide-react'
+import { MonitorDown, Settings } from 'lucide-react'
 import { useState } from 'react'
 import { ExportImportButtons } from '@/features/transfer/ExportImportButtons'
 import { AppearanceRow } from '@/features/settings/AppearanceRow'
@@ -6,6 +6,8 @@ import { ModuleSettingsSection } from '@/features/settings/ModuleSettingsSection
 import { ErrorBoundary, IconButton, Modal } from '@/design/components'
 import { comboAria, comboText, useShortcut } from '@/design/keyboard'
 import { ShortcutSheetHost } from '@/features/keyboard/ShortcutSheet'
+import { install, useInstallOffer } from '@/core/pwa/installPrompt'
+import { moduleAppId } from '@/core/pwa/moduleApp'
 import type { ModuleManifest } from '@/core/types'
 
 /**
@@ -15,6 +17,9 @@ import type { ModuleManifest } from '@/core/types'
 export function StandaloneShell({ module }: { module: ModuleManifest }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const hasModuleFields = (module.settings.fields ?? []).length > 0
+  // On the module's own app page, while the browser offers to install it: one quiet
+  // action. At MyRoom's page the offer would be for all of MyRoom, so it is not made here.
+  const installable = useInstallOffer() && moduleAppId() === module.id
   // Only the module's own keys and these: no hub here to search, add to, or go to.
   useShortcut(',', () => setSettingsOpen(true), { label: `${module.name} settings` })
   return (
@@ -31,6 +36,11 @@ export function StandaloneShell({ module }: { module: ModuleManifest }) {
             <p className="hidden pl-7 text-xs text-ink-soft sm:block">{module.description}</p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            {installable && (
+              <IconButton label={`Install ${module.name} as an app`} onClick={() => void install()}>
+                <MonitorDown className="size-4" />
+              </IconButton>
+            )}
             <ExportImportButtons module={module} />
             <IconButton
               label={`${module.name} settings`}

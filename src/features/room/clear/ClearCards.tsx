@@ -12,50 +12,16 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
-import { useLocation } from 'react-router-dom'
 import { WidgetRefreshProvider } from '@/core/hooks/useWidgetValue'
-import { useRemoteChanges } from '@/core/storage/changeFeed'
-import { dateKey } from '@/core/utils/dates'
 import { ErrorBoundary, WidgetShell } from '@/design/components'
 import { cn } from '@/design/cn'
 import { comboAria } from '@/design/keyboard'
 import { DRAG_THRESHOLD_PX, useDragReorder } from '@/design/useDragReorder'
-import { useQuickAdd } from '@/features/quickadd/quickAddStore'
 import { ClockFace } from '../RoomClock'
 import { DASHBOARD_TARGET, type ClearPoint } from '../roomConfig'
-import { useMinuteNow } from '../useMinuteNow'
+import { useWidgetRefreshKey } from '../useWidgetRefreshKey'
 import { cardOrder, freePoint, nudge, tileTargets, type CardLayout, type Rect } from './clearLayout'
 import type { ModuleManifest } from '@/core/types'
-
-// Bursts (typing in another window, several quick adds) settle into one refresh.
-const REFRESH_DEBOUNCE_MS = 1000
-
-/**
- * When the cards should read their numbers again (useWidgetValue, in
- * place — the cards never remount): data written in another window or
- * announced here (a toast's Undo), a quick add here, every return to the
- * room from an overlay (where the data was probably just changed), and
- * midnight (today's counts start over).
- */
-function useRefreshKey(): string {
-  const { pathname } = useLocation()
-  const data = useRemoteChanges((state) => state.data)
-  const added = useQuickAdd((state) => state.added)
-  const day = dateKey(useMinuteNow())
-  const [returns, setReturns] = useState(0)
-  const last = useRef(pathname)
-  useEffect(() => {
-    if (pathname === '/room' && last.current !== '/room') setReturns((count) => count + 1)
-    last.current = pathname
-  }, [pathname])
-  const wanted = `${data}:${added}:${returns}:${day}`
-  const [key, setKey] = useState(wanted)
-  useEffect(() => {
-    const timer = setTimeout(() => setKey(wanted), REFRESH_DEBOUNCE_MS)
-    return () => clearTimeout(timer)
-  }, [wanted])
-  return key
-}
 
 /**
  * A placed free card: `point` of the way along the spare width and height
@@ -204,7 +170,7 @@ export interface ClearCardsProps {
  * widget costs its card, never the wallpaper.
  */
 export function ClearCards({ layout, modules, glows, showClock, onOpen, edit }: ClearCardsProps) {
-  const refreshKey = useRefreshKey()
+  const refreshKey = useWidgetRefreshKey()
   const free = layout.side === 'free'
   const ids = cardOrder(tileTargets(modules.map((module) => module.id)), layout.order, layout.hidden)
   const reorder = useDragReorder({ ids, onReorder: (order) => edit?.onReorder(order), disabled: !edit || free })

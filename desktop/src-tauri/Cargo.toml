@@ -55,7 +55,10 @@ webview2-com = "0.38"
 windows-core = "0.61"
 # Spelling suggestions for the wallpaper's text-field menu: Windows' spell
 # checker (COM), the one WebView2 itself uses. Already in the tree via webview2-com.
-windows = { version = "0.61", features = ["Win32_Globalization", "Win32_System_Com"] }
+# And Windows' notifications, for reminders (src/reminders.rs): the toast API
+# itself rather than tauri-plugin-notification, whose click events need a
+# newer Tauri and a second WebView2 binding than the wallpaper is built on.
+windows = { version = "0.61", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_Globalization", "Win32_System_Com"] }
 
 [profile.release]
 strip = true

@@ -1,4 +1,4 @@
-import { ArrowUpDown, Check, Clock3, HelpCircle, ImagePlus, Monitor, RotateCcw, X } from 'lucide-react'
+import { ArrowUpDown, Box, Check, Clock3, HelpCircle, ImagePlus, Monitor, RotateCcw, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useHostProperties } from '@/core/desktop/hostProperties'
 import { dayPhase, type DayPhase } from '@/core/theme/daylight'
@@ -29,10 +29,14 @@ import {
   roomPhase,
   sameShape,
   wallpaperPresets,
+  type ResolvedWallpaper,
 } from './presets'
-import { DASHBOARD_TARGET, type ClearScreens, type RoomConfig } from './roomConfig'
+import { CUSTOM_3D, DASHBOARD_TARGET, type ClearScreens, type RoomConfig, type RoomModel } from './roomConfig'
+import { RoomModelUpload } from './RoomModelUpload'
 import { RoomStageEditor, type EditorBox } from './RoomStageEditor'
 import { RoomStyleFields } from './RoomStyleFields'
+import { getRoomTarget } from './targets'
+import { useRoomStage } from './useRoomStage'
 import { useShownModules } from './useShownModules'
 import { FULL_SCENE_KINDS, type WeatherKind } from './WeatherLayer'
 
@@ -138,9 +142,57 @@ function sameRoom(a: RoomConfig, b: RoomConfig): boolean {
 }
 
 /**
+ * A 3D room in the editor: its picture, and what each object opens. There
+ * is nothing to map — the objects themselves are what is clicked, a
+ * preset's as it was built and an uploaded model's as its check found
+ * them — so there is nothing to drag here either.
+ */
+function ScenePicture({ draft, wallpaper, scrim, noteAtTop }: {
+  draft: RoomConfig
+  wallpaper: ResolvedWallpaper
+  scrim?: string
+  /** The toolbar is at the bottom: the note goes to the top. */
+  noteAtTop: boolean
+}) {
+  const { containerRef, stageStyle } = useRoomStage(wallpaper.aspect)
+  return (
+    <div ref={containerRef} className="absolute inset-0">
+      <div style={stageStyle}>
+        <img src={wallpaper.src} alt="" draggable={false} className="absolute inset-0 h-full w-full select-none" />
+        {scrim && <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: scrim }} />}
+        {draft.hotspots.map((hotspot) => {
+          const target = getRoomTarget(hotspot.target)
+          if (!target) return null
+          return (
+            <span
+              key={hotspot.id}
+              className="room-smoke absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border border-white/20 bg-black/60 px-2 py-0.5 text-xs whitespace-nowrap text-room-ink"
+              style={{ left: `${hotspot.x + hotspot.w / 2}%`, top: `${hotspot.y + hotspot.h / 2}%` }}
+            >
+              <target.icon aria-hidden className="size-3" style={{ color: target.accent }} />
+              {target.name}
+            </span>
+          )
+        })}
+      </div>
+      <p
+        className={cn(
+          'room-smoke absolute left-3 max-w-[min(24rem,calc(100%-1.5rem))] rounded-panel border border-white/15 bg-black/60 px-3 py-2 text-xs leading-relaxed text-room-ink-soft backdrop-blur-sm',
+          noteAtTop ? 'top-3' : 'bottom-3',
+        )}
+      >
+        In a 3D room the objects are what you click: each opens the module named on it, and there are no hotspots to
+        draw.
+      </p>
+    </div>
+  )
+}
+
+/**
  * Edit mode for the room. The illustrated room: pick a wallpaper (preset
  * or your own image), then drag directly on it to draw hotspot regions
- * (RoomStageEditor). Clear mode: pick the layout and its side, and drag
+ * (RoomStageEditor) — or, a 3D room, your own model, which is checked
+ * before it can be used (RoomModelUpload). Clear mode: pick the layout and its side, and drag
  * the glass tiles where you want them, or the widget cards into your
  * order (anywhere, in Free) — on a desktop-app wallpaper, this screen's
  * own cards if each screen has its own (ClearEditorSurface). Switching
@@ -157,6 +209,7 @@ export function RoomEditor({ config, onSave, onCancel }: {
   const [previewPhase, setPreviewPhase] = useState<DayPhase>(() => dayPhase())
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadTarget = useRef<'base' | DayPhase>('base')
+  const [modelUpload, setModelUpload] = useState(false)
   const tipsId = useId()
 
   // The desktop app's wallpaper says which monitor this is: with each
@@ -187,6 +240,8 @@ export function RoomEditor({ config, onSave, onCancel }: {
   // Only conditions this artwork can host (customs: the particle kinds).
   const weatherSupported = wallpaper.weather?.supported ?? FULL_SCENE_KINDS
   const weatherDefault = wallpaper.weather?.default
+  // A 3D room: its objects are its hotspots, and its own upload is a model's.
+  const scene = Boolean(wallpaper.scene)
   const clearSettings = readClearSettings(draft)
   const clear = clearSettings.background === 'clear'
   const cardsLayout = clear && clearSettings.layout === 'cards'
@@ -204,9 +259,25 @@ export function RoomEditor({ config, onSave, onCancel }: {
   const clearRef = useRef(clear)
   clearRef.current = clear
 
+  /** A model that passed its check becomes the room: its objects come with it, as the check found them. */
+  function showModel(room: RoomModel) {
+    setDraft((prev) => ({
+      ...prev,
+      wallpaperId: CUSTOM_3D,
+      customRoom: room,
+      hotspots: room.hotspots.map((h) => ({ ...h })),
+    }))
+  }
+
   function selectWallpaper(id: string) {
     if (id === 'custom') {
       pickFiles('base')
+      return
+    }
+    if (id === CUSTOM_3D) {
+      // The one already uploaded, or the way to upload one.
+      if (draft.customRoom) showModel(draft.customRoom)
+      else setModelUpload(true)
       return
     }
     const preset = getPreset(id)
@@ -384,6 +455,8 @@ export function RoomEditor({ config, onSave, onCancel }: {
     >
       {clear ? (
         <ClearEditorSurface draft={draft} setDraft={setDraft} cards={cards} changeCards={changeCards} />
+      ) : scene ? (
+        <ScenePicture draft={draft} wallpaper={wallpaper} scrim={scrim} noteAtTop={barAtBottom} />
       ) : (
         <RoomStageEditor draft={draft} setDraft={setDraft} wallpaper={wallpaper} scrim={scrim} toolbar={barBox} />
       )}
@@ -423,31 +496,48 @@ export function RoomEditor({ config, onSave, onCancel }: {
                 </option>
               ))}
               <option value="custom">{draft.customWallpaper ? 'Custom image' : 'Custom image…'}</option>
+              <option value={CUSTOM_3D}>{draft.customRoom ? 'Custom 3D room' : 'Custom 3D room…'}</option>
             </Select>
-            <Button
-              size="sm"
-              variant="ghost"
-              className={quiet}
-              data-tip="Your own picture or video — choose several at once (named day, dusk, night) to add a version for each time of day"
-              data-tip-side={barAtBottom ? 'top' : undefined}
-              onClick={() => pickFiles('base')}
-            >
-              <ImagePlus className="size-4" /> Upload
-            </Button>
+            {scene ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className={quiet}
+                data-tip="Your own 3D room: a .glb model with a camera, clickable objects and a readable face on each — checked before it is used"
+                data-tip-side={barAtBottom ? 'top' : undefined}
+                onClick={() => setModelUpload(true)}
+              >
+                <Box className="size-4" /> Upload 3D room
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="ghost"
+                className={quiet}
+                data-tip="Your own picture or video — choose several at once (named day, dusk, night) to add a version for each time of day"
+                data-tip-side={barAtBottom ? 'top' : undefined}
+                onClick={() => pickFiles('base')}
+              >
+                <ImagePlus className="size-4" /> Upload
+              </Button>
+            )}
             <TimeOfDaySelect config={draft} onChange={(patch) => setDraft((prev) => ({ ...prev, ...patch }))} />
           </>
         )}
-        <Button
-          size="sm"
-          variant="ghost"
-          data-tip={clear ? 'The time on the way to the dashboard' : 'Live clock on the monitor hotspot'}
-          data-tip-side={barAtBottom ? 'top' : undefined}
-          aria-pressed={draft.showClock ?? true}
-          className={cn(quiet, (draft.showClock ?? true) && pressed)}
-          onClick={() => setDraft((prev) => ({ ...prev, showClock: !(prev.showClock ?? true) }))}
-        >
-          <Clock3 className="size-4" /> Clock
-        </Button>
+        {/* A 3D room's monitor tells the time itself, on its screen. */}
+        {(clear || !wallpaper.faces) && (
+          <Button
+            size="sm"
+            variant="ghost"
+            data-tip={clear ? 'The time on the way to the dashboard' : 'Live clock on the monitor hotspot'}
+            data-tip-side={barAtBottom ? 'top' : undefined}
+            aria-pressed={draft.showClock ?? true}
+            className={cn(quiet, (draft.showClock ?? true) && pressed)}
+            onClick={() => setDraft((prev) => ({ ...prev, showClock: !(prev.showClock ?? true) }))}
+          >
+            <Clock3 className="size-4" /> Clock
+          </Button>
+        )}
         {clear && clearSettings.layout === 'tiles' && (
           <Button
             size="sm"
@@ -480,30 +570,33 @@ export function RoomEditor({ config, onSave, onCancel }: {
         )}
         {!clear && (
           <>
-            <Select
-              value={draft.weatherMode ?? 'default'}
-              onChange={(event) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  weatherMode:
-                    event.target.value === 'default' ? undefined : (event.target.value as RoomConfig['weatherMode']),
-                }))
-              }
-              aria-label="Weather"
-              tone="dark"
-            >
-              <option value="default">
-                {weatherDefault ? `Default (${WEATHER_LABELS[weatherDefault]})` : 'Default (clear)'}
-              </option>
-              <option value="off">No weather</option>
-              {weatherSupported.map((kind) => (
-                <option key={kind} value={kind}>
-                  {WEATHER_LABELS[kind]}
+            {/* A room that can show no weather (an uploaded model) isn't asked which. */}
+            {(weatherSupported.length > 0 || weatherDefault) && (
+              <Select
+                value={draft.weatherMode ?? 'default'}
+                onChange={(event) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    weatherMode:
+                      event.target.value === 'default' ? undefined : (event.target.value as RoomConfig['weatherMode']),
+                  }))
+                }
+                aria-label="Weather"
+                tone="dark"
+              >
+                <option value="default">
+                  {weatherDefault ? `Default (${WEATHER_LABELS[weatherDefault]})` : 'Default (clear)'}
                 </option>
-              ))}
-              <option value="auto">Real weather</option>
-            </Select>
-            {draft.weatherMode === 'auto' && (
+                <option value="off">No weather</option>
+                {weatherSupported.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {WEATHER_LABELS[kind]}
+                  </option>
+                ))}
+                <option value="auto">Real weather</option>
+              </Select>
+            )}
+            {draft.weatherMode === 'auto' && weatherSupported.length > 0 && (
               <span className="flex items-center gap-1">
                 <input
                   type="number"
@@ -559,7 +652,7 @@ export function RoomEditor({ config, onSave, onCancel }: {
                 ))}
               </div>
             )}
-            {activePreset && (
+            {activePreset && !scene && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -594,7 +687,9 @@ export function RoomEditor({ config, onSave, onCancel }: {
               )}
             >
               {!clear
-                ? 'Drag on the wallpaper to add a hotspot; click one to choose what it opens. Point at an edge of the selected one for a + that adds a point there; drag the points, and Delete or a double-click removes one. A focused hotspot moves with the arrow keys (Shift for bigger steps) and resizes with Alt. Paste (Ctrl+V) an image or video to make it the wallpaper.'
+                ? scene
+                  ? 'Click an object in the room to open its module — nothing to map here. Upload 3D room takes a model of your own (.glb) and checks it has what a room needs: a camera, clickable objects and a face to read on each.'
+                  : 'Drag on the wallpaper to add a hotspot; click one to choose what it opens. Point at an edge of the selected one for a + that adds a point there; drag the points, and Delete or a double-click removes one. A focused hotspot moves with the arrow keys (Shift for bigger steps) and resizes with Alt. Paste (Ctrl+V) an image or video to make it the wallpaper.'
                 : clearSettings.layout === 'dock'
                   ? 'The dock lines up along the edge you pick.'
                   : clearSettings.layout === 'tiles'
@@ -695,6 +790,16 @@ export function RoomEditor({ config, onSave, onCancel }: {
         show={confirmDiscard}
         tone="room"
         className={cn('absolute left-1/2 z-20 -translate-x-1/2', barAtBottom ? 'top-3' : 'bottom-3')}
+      />
+
+      <RoomModelUpload
+        open={modelUpload}
+        spare={MAX_ROOM_ART_BYTES - roomArtBytes({ ...draft, customRoom: undefined })}
+        onUse={(room) => {
+          showModel(room)
+          setModelUpload(false)
+        }}
+        onClose={() => setModelUpload(false)}
       />
 
       <input

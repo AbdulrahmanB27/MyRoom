@@ -2,6 +2,7 @@ import { createSettingsService } from '@/core/settings/settingsService'
 import { randomUUID } from '@/core/utils/uuid'
 import type { DayPhase } from '@/core/theme/daylight'
 import type { StorageInterface } from '@/core/types'
+import type { RoomFace } from './faces'
 
 /** What a hotspot opens: a module overlay or the widget dashboard. */
 export type HotspotTarget = string
@@ -39,6 +40,15 @@ export interface RoomHotspot {
    * an edit writes `points` and drops this.
    */
   quad?: Quad
+}
+
+/**
+ * A hotspot's centre, as the `data-room-anchor` its elements carry: in a
+ * 3D room they ride at the depth of what that point of the picture shows
+ * (scene3d/RoomScene.tsx). Nothing reads it in a flat one.
+ */
+export function anchorOf(hotspot: Pick<RoomHotspot, 'x' | 'y' | 'w' | 'h'>): string {
+  return `${hotspot.x + hotspot.w / 2},${hotspot.y + hotspot.h / 2}`
 }
 
 /**
@@ -86,8 +96,31 @@ export interface ClearScreenCards {
   points: Record<string, ClearPoint>
 }
 
+/** `wallpaperId` of a room that is the user's own 3D model (`customRoom`). */
+export const CUSTOM_3D = 'custom-3d'
+
+/**
+ * A 3D room of the user's own: a model that passed the editor's check
+ * (docs/CUSTOM_3D_ROOM.md), and what the check measured from its camera
+ * at rest — all a room needs where the model itself can't be drawn.
+ */
+export interface RoomModel {
+  /** This upload's own id: a model uploaded again is another room, whatever its size or name. */
+  id: string
+  /** The file's name, for the editor. */
+  name: string
+  /** The model: a .glb, as a data URL. */
+  model: string
+  /** The room from its camera at each hour: what shows until it is drawn, in the editor, and where it can't be. */
+  posters: Record<DayPhase, string>
+  /** Each module's object as the camera sees it: the keyboard's way to it, and where its panel opens from. */
+  hotspots: RoomHotspot[]
+  /** Each module's face (./faces): where its widget is written. */
+  faces: Record<string, RoomFace>
+}
+
 export interface RoomConfig {
-  /** Preset id, or 'custom' when the user supplied their own image. */
+  /** Preset id, 'custom' when the user supplied their own image, or CUSTOM_3D for their own 3D model. */
   wallpaperId: string
   /** Data URL of the user-supplied wallpaper (only when wallpaperId === 'custom'). */
   customWallpaper?: string
@@ -112,6 +145,8 @@ export interface RoomConfig {
    * each an image or a video — its own MIME type says which.
    */
   customByPhase?: { day?: string; dusk?: string; night?: string }
+  /** The user's own 3D room (shown when wallpaperId === CUSTOM_3D); kept while another wallpaper shows. */
+  customRoom?: RoomModel
   hotspots: RoomHotspot[]
   /** Faint outlines on interactive regions even without hover. */
   showHints: boolean

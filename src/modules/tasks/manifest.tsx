@@ -1,6 +1,7 @@
 import { ListTodo } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
 import { TasksInsight, TasksStat } from './insight/TasksInsight'
+import { tasksReminders } from './reminders'
 import { createTasksService } from './services/tasks.service'
 import { tasksSettings } from './settings'
 import { PRIORITY_LABELS, PROJECTS_COLLECTION, TASKS_COLLECTION, type Task } from './schema'
@@ -76,5 +77,6 @@ export const tasksManifest: ModuleManifest = {
       if (today === 0) return undefined
       return { text: `${today} to do today`, attribution: overdue > 0 ? `${overdue} overdue` : undefined }
     },
+    reminders: tasksReminders,
   },
 }

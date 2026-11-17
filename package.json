@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "build:extension": "tsc -b && vite build --outDir dist-extension && node scripts/make-extension.mjs",
+    "build:extension": "tsc -b && vite build --mode extension --outDir dist-extension && node scripts/make-extension.mjs",
     "build:mcp": "vite build --config vite.mcp.config.ts",
     "companion": "node companion/server.mjs",
     "companion:install": "powershell -NoProfile -ExecutionPolicy Bypass -File companion/install.ps1",
@@ -26,6 +26,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.6.0",
+    "three": "^0.187.0",
     "zustand": "^5.0.0"
   },
   "devDependencies": {
@@ -35,6 +36,7 @@
     "@types/node": "^24.0.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^5.0.0",
     "eslint": "^9.29.0",
     "eslint-plugin-react-hooks": "^5.2.0",

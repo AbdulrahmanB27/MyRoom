@@ -91,6 +91,22 @@ describe('manifest validation', () => {
     const narrow = validateManifest(makeManifest({ fullView: { Component: Null, minWidth: -1 } }))
     expect(narrow.some((e) => e.includes('fullView.minWidth'))).toBe(true)
   })
+
+  it('accepts reminders and rejects ones Settings could not draw a switch for', () => {
+    const plan = async () => []
+    const withKinds = (kinds: unknown) =>
+      // @ts-expect-error kinds deliberately off the contract in some cases
+      validateManifest(makeManifest({ capabilities: { reminders: { kinds, plan } } }))
+    expect(withKinds([{ id: 'due', label: 'Due today' }])).toEqual([])
+    expect(withKinds([]).some((e) => e.includes('at least one kind'))).toBe(true)
+    expect(withKinds([{ id: 'Due Today', label: 'Due today' }]).some((e) => e.includes('id must match'))).toBe(true)
+    expect(withKinds([{ id: 'due', label: ' ' }]).some((e) => e.includes('needs a label'))).toBe(true)
+    const twice = withKinds([{ id: 'due', label: 'Due' }, { id: 'due', label: 'Due again' }])
+    expect(twice.some((e) => e.includes('duplicate id'))).toBe(true)
+    // @ts-expect-error deliberately breaking the contract
+    const planless = validateManifest(makeManifest({ capabilities: { reminders: { kinds: [{ id: 'due', label: 'Due' }] } } }))
+    expect(planless.some((e) => e.includes('reminders.plan'))).toBe(true)
+  })
 })
 
 describe('module registry', () => {
@@ -129,6 +145,19 @@ describe('module registry', () => {
     expect(insights.map(({ module }) => module.id)).toEqual(['a', 'c'])
     expect(insights[1].insight.span).toBe(2)
     expect(registry.getWidgets()).toHaveLength(3)
+  })
+
+  it('lists reminders only for the modules that declare them, in registration order', () => {
+    const registry = createModuleRegistry()
+    const reminders = { kinds: [{ id: 'due', label: 'Due today' }], plan: async () => [] }
+    const module = (id: string, capabilities?: ModuleManifest['capabilities']) =>
+      makeManifest({ id, basePath: id, collections: [], capabilities })
+    registry.register(module('a', { reminders }))
+    registry.register(module('b', {}))
+    registry.register(module('c'))
+    registry.register(module('d', { reminders }))
+    expect(registry.getReminders().map(({ module }) => module.id)).toEqual(['a', 'd'])
+    expect(registry.getReminders()[0].reminders.kinds[0].id).toBe('due')
   })
 
   it('rejects invalid manifests at registration', () => {

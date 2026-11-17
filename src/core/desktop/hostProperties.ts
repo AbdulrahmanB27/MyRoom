@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 
 /**
@@ -81,6 +81,44 @@ function apply(properties: HostProperties) {
   const performance = value('performance')
   if (performance === 'reduced') document.documentElement.dataset.motion = 'reduced'
   else if (performance === 'full') delete document.documentElement.dataset.motion
+}
+
+/** A page no desktop app can host: a browser extension's (the new tab). */
+const NEVER_HOSTED = typeof window !== 'undefined' && /^(chrome|moz|safari-web)-extension:$/.test(window.location.protocol)
+/** The desktop app pushes as the page loads: this long after that with no push, there is no host. */
+const HOST_GRACE_MS = 1000
+/** When the page finished loading (0: before this module ran). Unset until it has — and where there is no page (tests). */
+let loadedAt: number | undefined
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'complete') loadedAt = 0
+  else window.addEventListener('load', () => (loadedAt = performance.now()), { once: true })
+}
+
+/**
+ * Whether this page is a desktop wallpaper layer — its edges the screen's
+ * own. True once the desktop app has pushed; false once it is plain it
+ * won't (at once on an extension page, elsewhere a moment after the page
+ * loaded with no push); undefined in between, so nothing that waits for a
+ * wallpaper's answer shows itself first and takes it back.
+ */
+export function useHosted(): boolean | undefined {
+  const hosted = useHostProperties((state) => state.hosted)
+  const [alone, setAlone] = useState(NEVER_HOSTED)
+  useEffect(() => {
+    if (hosted || alone) return
+    let timer = 0
+    const wait = () => {
+      const left = HOST_GRACE_MS - (performance.now() - (loadedAt ?? performance.now()))
+      timer = window.setTimeout(() => setAlone(true), Math.max(0, left))
+    }
+    if (document.readyState === 'complete') wait()
+    else window.addEventListener('load', wait, { once: true })
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('load', wait)
+    }
+  }, [hosted, alone])
+  return hosted ? true : alone ? false : undefined
 }
 
 /** Hear the desktop app's pushes: the ones before the app booted, then each as it comes. */

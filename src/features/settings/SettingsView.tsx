@@ -7,10 +7,9 @@ import { askEdgeCovers, hasHost } from '@/core/desktop/host'
 import { useHostProperties } from '@/core/desktop/hostProperties'
 import {
   clampMargin,
-  marginsPatch,
   MAX_MARGIN,
   screenMargins,
-  showMargins,
+  setMargins,
   useWallpaperMargins,
 } from '@/core/settings/wallpaperMargins'
 import { inModuleOrder, useModuleVisibility } from '@/core/settings/moduleVisibility'
@@ -22,6 +21,7 @@ import { Button, Input, Kbd, ReorderGrip, SectionHeader, Select, SettingRow, Swi
 import { useDragReorder } from '@/design/useDragReorder'
 import { cn } from '@/design/cn'
 import { useShortcutSheet } from '@/features/keyboard/shortcutSheetStore'
+import { RemindersSection } from '@/features/reminders/RemindersSection'
 import { AppearanceRow } from './AppearanceRow'
 import { ModuleSettingsSection } from './ModuleSettingsSection'
 import { RoomSection } from './RoomSection'
@@ -69,11 +69,11 @@ function RemoteCompanionRow() {
 /**
  * Edge space kept clear when the app is a wallpaper, beyond the bars the
  * host already knows about — this screen's own on a wallpaper (what covers
- * a screen's edges is that screen's), the shared ones anywhere else
- * (core/settings/wallpaperMargins). Shown at once, then written.
+ * a screen's edges is that screen's), the ones for every other screen of
+ * this device anywhere else (core/settings/wallpaperMargins). Kept on the
+ * device: another PC showing the same room has its own.
  */
 function WallpaperMarginsRow() {
-  const storage = useStorage()
   const hosted = useHostProperties((state) => state.hosted)
   const monitor = useHostProperties((state) => state.monitorKey)
   const monitorName = useHostProperties((state) => state.monitorName)
@@ -84,10 +84,7 @@ function WallpaperMarginsRow() {
   // The desktop app's wallpaper is the only place that can look at the screen's edges.
   const canDetect = hosted && hasHost()
 
-  function change(margins: WallpaperMargins) {
-    showMargins(monitor, margins)
-    void createSettingsService(storage).changeAppSettings((current) => marginsPatch(current, monitor, margins))
-  }
+  const change = (margins: WallpaperMargins) => setMargins(monitor, margins)
 
   async function detect() {
     setDetecting(true)
@@ -114,8 +111,8 @@ function WallpaperMarginsRow() {
         <>
           {monitor
             ? `Pixels kept clear at each edge of this screen${monitorName ? ` (${monitorName})` : ''} when MyRoom is your wallpaper, for docks and info bars.`
-            : 'Pixels kept clear at each edge when MyRoom is your wallpaper, for docks and info bars — on every screen without margins of its own (set those from Settings on that screen’s wallpaper).'}{' '}
-          The taskbar is handled on its own.
+            : 'Pixels kept clear at each edge when MyRoom is your wallpaper, for docks and info bars — on every screen of this PC without margins of its own (set those from Settings on that screen’s wallpaper).'}{' '}
+          The taskbar is handled on its own. Margins stay on this PC: another one showing the same room keeps its own.
           {found && (
             <span role="status" className="mt-0.5 block text-ink-faint">
               {found}
@@ -215,6 +212,7 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
     { id: 'settings-app', label: 'App' },
     { id: 'settings-room', label: 'Room' },
     { id: 'settings-modules', label: 'Modules' },
+    { id: 'settings-reminders', label: 'Reminders' },
     ...(showSync ? [{ id: 'settings-sync', label: 'Sync' }] : []),
     { id: 'settings-data', label: 'Your data' },
   ]
@@ -375,6 +373,8 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
                 )
               })}
             </SettingsSection>
+
+            <RemindersSection id="settings-reminders" />
 
             {showSync && <SyncCard id="settings-sync" onFollowingChange={setFollowing} />}
 

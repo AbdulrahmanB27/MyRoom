@@ -1,4 +1,5 @@
-import { DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from './roomConfig'
+import type { RoomFace } from './faces'
+import { CUSTOM_3D, DASHBOARD_TARGET, type RoomConfig, type RoomHotspot } from './roomConfig'
 import type { WeatherKind, WeatherRegion } from './WeatherLayer'
 import type { DayPhase } from '@/core/theme/daylight'
 
@@ -12,6 +13,9 @@ export interface PresetWeather {
   default?: WeatherKind
 }
 
+/** What draws a 3D room: a preset's baked scene (the folder its files are in), or a model someone uploaded (its file, as a URL). */
+export type SceneSource = { kind: 'baked'; base: string } | { kind: 'model'; url: string; id: string }
+
 export interface WallpaperPreset {
   id: string
   name: string
@@ -23,6 +27,21 @@ export interface WallpaperPreset {
   /** Hotspots aligned to this artwork, in percent of the image. */
   defaultHotspots: RoomHotspot[]
   weather?: PresetWeather
+  /**
+   * A 3D room: the folder (ending with a slash) its scene's files are in.
+   * `src` and `srcByPhase` are then still pictures of the scene from its
+   * camera at rest — what shows until the scene is ready, in the editor,
+   * and for good where it can't run — and the scene draws over them
+   * (RoomSceneLayer), its code and files loaded only for a room that
+   * shows this preset. It hosts its own weather: no `regions`.
+   */
+  scene?: string
+  /**
+   * A 3D room's faces: the sheet or screen each module's object shows its
+   * widget on, as the camera at rest sees it (./faces). Keyed by the
+   * module's id, or the dashboard's target.
+   */
+  faces?: Record<string, RoomFace>
 }
 
 function spots(list: [target: string, x: number, y: number, w: number, h: number][]): RoomHotspot[] {
@@ -65,6 +84,115 @@ export const wallpaperPresets: WallpaperPreset[] = [
     },
   },
 ]
+
+/**
+ * The rooms in three dimensions, each built and lit in Blender
+ * (scripts/room3d/rooms/<name>.py, docs/DEVELOPING.md → "The 3D rooms")
+ * and drawn by one scene. A room is its folder: the model, its light at
+ * each hour, and three still pictures of it from its camera at rest.
+ * `hotspots` are each object's outline and `faces` each face's card from
+ * there, as `build.py` prints them — paste them in when a room is rebuilt.
+ */
+function room3d(
+  id: string,
+  name: string,
+  hotspots: Parameters<typeof spots>[0],
+  faces: Record<string, RoomFace>,
+  weather?: WeatherKind,
+): WallpaperPreset {
+  const folder = `wallpapers/${id}/`
+  return {
+    id,
+    name,
+    src: `${folder}poster-dusk.webp`,
+    srcByPhase: { day: `${folder}poster-day.webp`, dusk: `${folder}poster-dusk.webp`, night: `${folder}poster-night.webp` },
+    aspect: 16 / 9,
+    defaultHotspots: spots(hotspots),
+    // The weather falls outside the room's own window: none of it is the flat layer's.
+    weather: { regions: [], supported: ['rain', 'snow', 'thunder', 'cloudy', 'sunny'], default: weather },
+    scene: folder,
+    faces,
+  }
+}
+
+wallpaperPresets.push(
+  // The loft again: brick, a steel window on the city.
+  room3d(
+    'study-loft-3d',
+    'Study Loft 3D',
+    [
+      [DASHBOARD_TARGET, 55.63, 45.88, 18.43, 19.61], // the monitor
+      ['tasks', 30.54, 55.95, 16.47, 22.32], // the to-do pad on its stand
+      ['ideas', 7.1, 55.16, 21.36, 23.32], // the sketchbook, the card box and the jar of notes
+      ['goals', 53.01, 8.97, 22.63, 28.48], // the cork board
+      ['quotes', 3.53, 13.87, 12.54, 25.53], // the framed quote
+      ['habits', 84.81, 42.31, 11.47, 24.31], // the habit clipboard
+      ['calendar', 85.79, 10.98, 11.3, 25.7], // the wall calendar: it shows the day
+      ['schedule', 74.79, 8.48, 11.4, 40.03], // the wall clock (it tells the time) and the planner under it
+    ],
+    {
+      quotes: { w: 167, h: 231, quad: [[5.28, 15.89], [14.06, 15.89], [14.55, 37.44], [5.89, 37.44]] },
+      goals: { w: 172, h: 213, quad: [[56.42, 13.52], [65.46, 13.52], [65.26, 33.47], [56.34, 33.47]] },
+      schedule: { w: 171, h: 216, quad: [[76.21, 26.82], [85.19, 26.82], [84.73, 46.88], [75.87, 46.88]] },
+      calendar: { w: 181, h: 192, quad: [[86.71, 18.01], [96.18, 18.01], [95.65, 35.97], [86.29, 35.97]] },
+      habits: { w: 169, h: 223, quad: [[86.41, 44.93], [95.28, 44.93], [94.68, 65.34], [85.93, 65.34]] },
+      [DASHBOARD_TARGET]: { w: 318, h: 184, quad: [[56.54, 47.19], [73.2, 47.19], [72.95, 64.03], [56.47, 64.03]] },
+      tasks: { w: 151, h: 197, quad: [[33.38, 57.66], [41.09, 57.89], [40.15, 75.7], [32.13, 75.31]] },
+      ideas: { w: 138, h: 184, quad: [[8.24, 56.43], [15.39, 56.27], [15.18, 72.81], [7.94, 73.08]] },
+    },
+  ),
+  // A cabin in the woods: pine boards, a lantern, firs and snow peaks outside — and, unless told otherwise, snow.
+  room3d(
+    'pine-cabin-3d',
+    'Pine Cabin 3D',
+    [
+      [DASHBOARD_TARGET, 22.22, 45.88, 18.48, 19.61],
+      ['tasks', 43.74, 55.97, 16.65, 22.31],
+      ['ideas', 5.69, 55.16, 9.15, 19.05],
+      ['goals', 16.7, 10.7, 22.87, 28.42],
+      ['quotes', 1.64, 14.73, 12.59, 25.5],
+      ['habits', 85.25, 43.14, 11.48, 24.29],
+      ['calendar', 86.23, 11.84, 11.3, 25.67],
+      ['schedule', 41.7, 6.74, 10.93, 40.95],
+    ],
+    {
+      quotes: { w: 167, h: 231, quad: [[3.41, 16.75], [12.18, 16.75], [12.7, 38.27], [4.05, 38.27]] },
+      goals: { w: 172, h: 213, quad: [[20.31, 15.24], [29.34, 15.24], [29.6, 35.15], [20.69, 35.15]] },
+      schedule: { w: 171, h: 216, quad: [[42.68, 25.97], [51.65, 25.97], [51.63, 46.05], [42.77, 46.05]] },
+      calendar: { w: 181, h: 192, quad: [[87.16, 18.87], [96.63, 18.87], [96.09, 36.81], [86.73, 36.81]] },
+      habits: { w: 169, h: 222, quad: [[86.86, 45.76], [95.72, 45.76], [95.12, 66.14], [86.37, 66.14]] },
+      [DASHBOARD_TARGET]: { w: 318, h: 184, quad: [[23.08, 47.19], [39.74, 47.19], [39.85, 64.03], [23.37, 64.03]] },
+      tasks: { w: 154, h: 200, quad: [[44.89, 57.87], [52.73, 57.67], [53.31, 75.34], [45.14, 75.67]] },
+      ideas: { w: 138, h: 184, quad: [[6.85, 56.43], [14.01, 56.27], [13.78, 72.81], [6.53, 73.08]] },
+    },
+    'snow',
+  ),
+  // A studio by the sea: an arched window on the water, a model boat on the sill, bunting.
+  room3d(
+    'seaside-studio-3d',
+    'Seaside Studio 3D',
+    [
+      [DASHBOARD_TARGET, 68.33, 45.88, 18.62, 22.61],
+      ['tasks', 56.53, 55.96, 17.25, 22.32],
+      ['ideas', 17.2, 55.17, 8.97, 19.0],
+      ['goals', 2.75, 8.1, 23.24, 28.51],
+      ['quotes', 1.86, 37.18, 12.42, 24.88],
+      ['habits', 85.94, 43.14, 11.49, 24.29],
+      ['calendar', 65.41, 11.84, 10.93, 25.67],
+      ['schedule', 76.71, 4.77, 11.46, 40.03],
+    ],
+    {
+      goals: { w: 172, h: 213, quad: [[13.12, 12.66], [22.16, 12.66], [22.52, 32.63], [13.59, 32.63]] },
+      quotes: { w: 165, h: 227, quad: [[3.6, 39.1], [12.25, 39.1], [12.76, 60.01], [4.23, 60.01]] },
+      calendar: { w: 181, h: 192, quad: [[66.1, 18.87], [75.56, 18.87], [75.27, 36.81], [65.91, 36.81]] },
+      schedule: { w: 172, h: 217, quad: [[78.17, 23.0], [87.17, 23.0], [86.69, 43.15], [77.81, 43.15]] },
+      habits: { w: 169, h: 222, quad: [[87.56, 45.76], [96.42, 45.76], [95.81, 66.14], [87.06, 66.14]] },
+      [DASHBOARD_TARGET]: { w: 318, h: 184, quad: [[69.44, 47.19], [86.1, 47.19], [85.7, 64.03], [69.22, 64.03]] },
+      tasks: { w: 151, h: 197, quad: [[57.48, 57.89], [65.2, 57.66], [66.39, 75.31], [58.35, 75.7]] },
+      ideas: { w: 131, h: 175, quad: [[18.53, 56.28], [25.32, 56.41], [24.87, 73.05], [18.0, 72.84]] },
+    },
+  ),
+)
 
 /**
  * Presets that have been retired for the study loft. A room still saved
@@ -121,6 +249,10 @@ export interface ResolvedWallpaper {
   phaseArt: boolean
   /** Preset weather rules; undefined = custom art (particle kinds, full scene). */
   weather?: PresetWeather
+  /** A 3D room's scene, drawn over the picture: a preset's (WallpaperPreset.scene) or an uploaded model. */
+  scene?: SceneSource
+  /** And its faces (WallpaperPreset.faces). */
+  faces?: Record<string, RoomFace>
 }
 
 /**
@@ -139,9 +271,20 @@ export function roomPhase(config: RoomConfig, clockPhase: DayPhase): DayPhase | 
  */
 export function heldPhase(config: RoomConfig): DayPhase {
   if (config.fixedPhase) return config.fixedPhase
-  const preset = config.wallpaperId === 'custom' ? undefined : (getPreset(config.wallpaperId) ?? wallpaperPresets[0])
+  const preset = ownArt(config) ? undefined : (getPreset(config.wallpaperId) ?? wallpaperPresets[0])
   const base = preset && Object.entries(preset.srcByPhase ?? {}).find(([, src]) => src === preset.src)
   return base ? (base[0] as DayPhase) : 'day'
+}
+
+/**
+ * The room shows art of the user's own — their picture or video, or their
+ * 3D model — rather than a preset (or, with the art gone, the preset it
+ * falls back to).
+ */
+export function ownArt(config: RoomConfig): 'picture' | 'model' | undefined {
+  if (config.wallpaperId === 'custom' && config.customWallpaper) return 'picture'
+  if (config.wallpaperId === CUSTOM_3D && config.customRoom) return 'model'
+  return undefined
 }
 
 /** A custom picture's kind, from its data URL's own MIME type. */
@@ -206,15 +349,22 @@ export function assignArt(names: string[]): ArtAssignment {
 
 /**
  * The most a custom room's pictures and videos may weigh together — the
- * main one and every hour's version. They live in the room's settings
- * record as data URLs, which every settings read carries and every save
- * of the companion's store writes out whole.
+ * main one and every hour's version, and a 3D room's model with them.
+ * They live in the room's settings record as data URLs, which every
+ * settings read carries and every save of the companion's store writes
+ * out whole.
  */
 export const MAX_ROOM_ART_BYTES = 100 * 1024 * 1024
 
 /** About what a custom room's art weighs as files (a data URL is base64: 4 characters for 3 bytes). */
-export function roomArtBytes(config: Pick<RoomConfig, 'customWallpaper' | 'customByPhase'>): number {
-  const urls = [config.customWallpaper, ...DAY_PHASES.map((phase) => config.customByPhase?.[phase])]
+export function roomArtBytes(config: Pick<RoomConfig, 'customWallpaper' | 'customByPhase' | 'customRoom'>): number {
+  const room = config.customRoom
+  const urls = [
+    config.customWallpaper,
+    ...DAY_PHASES.map((phase) => config.customByPhase?.[phase]),
+    room?.model,
+    ...DAY_PHASES.map((phase) => room?.posters[phase]),
+  ]
   return urls.reduce((sum, url) => sum + (url ? Math.ceil(((url.length - url.indexOf(',') - 1) * 3) / 4) : 0), 0)
 }
 
@@ -238,6 +388,20 @@ export function resolveWallpaper(config: RoomConfig, phase?: DayPhase): Resolved
       phaseArt: Boolean(phaseSrc),
     }
   }
+  if (config.wallpaperId === CUSTOM_3D && config.customRoom) {
+    const room = config.customRoom
+    return {
+      // Its own light changes with the hour: a picture of it for each.
+      src: room.posters[phase ?? 'day'],
+      aspect: 16 / 9,
+      kind: 'image',
+      phaseArt: true,
+      // A model has no window of ours to put weather behind.
+      weather: { regions: [], supported: [] },
+      scene: { kind: 'model', url: room.model, id: room.id },
+      faces: room.faces,
+    }
+  }
   const preset = getPreset(config.wallpaperId) ?? wallpaperPresets[0]
   const phaseSrc = phase ? preset.srcByPhase?.[phase] : undefined
   return {
@@ -246,6 +410,8 @@ export function resolveWallpaper(config: RoomConfig, phase?: DayPhase): Resolved
     kind: 'image',
     phaseArt: Boolean(phaseSrc),
     weather: preset.weather,
+    scene: preset.scene ? { kind: 'baked', base: preset.scene } : undefined,
+    faces: preset.faces,
   }
 }
 

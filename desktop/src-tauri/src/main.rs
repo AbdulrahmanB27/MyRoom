@@ -8,6 +8,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod edges;
+mod reminders;
 mod server;
 mod taskbar;
 mod wallpaper;
@@ -238,16 +239,31 @@ pub fn browser_args() -> String {
 
 /// The window, made when first wanted; closing it destroys it again.
 fn show_main(app: &tauri::AppHandle) {
-    let window = app.get_webview_window("main").or_else(|| {
-        let url = APP_URL.parse().ok()?;
-        WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-            .title("MyRoom")
-            .inner_size(1280.0, 800.0)
-            .additional_browser_args(&browser_args())
-            .build()
-            .map_err(|error| wallpaper::log(&format!("window: {error}")))
-            .ok()
-    });
+    open_main(app, None);
+}
+
+/// The window, in front — at `route` of the app when one is asked for (a
+/// reminder's click: src/reminders.rs), else wherever it already is.
+fn open_main(app: &tauri::AppHandle, route: Option<&str>) {
+    let address = route.map_or_else(|| APP_URL.to_string(), |route| format!("{APP_URL}/#{route}"));
+    let window = match app.get_webview_window("main") {
+        Some(window) => {
+            // Only the address after the # changes: the page stays, its router follows.
+            if let Some(url) = route.and_then(|_| address.parse().ok()) {
+                let _ = window.navigate(url);
+            }
+            Some(window)
+        }
+        None => address.parse().ok().and_then(|url| {
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                .title("MyRoom")
+                .inner_size(1280.0, 800.0)
+                .additional_browser_args(&browser_args())
+                .build()
+                .map_err(|error| wallpaper::log(&format!("window: {error}")))
+                .ok()
+        }),
+    };
     let Some(window) = window else { return };
     let _ = window.show();
     let _ = window.unminimize();
@@ -520,9 +536,13 @@ fn main() {
     tauri::Builder::default()
         // Opening MyRoom again brings the running copy's window forward —
         // unless it was Windows starting it again, which wants nothing shown.
+        // A click on a reminder arrives here too, as a `myroom:` link naming
+        // where in the app it opens.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if !args.iter().any(|arg| arg == QUIET_START) {
-                show_main(app);
+            match args.iter().find_map(|arg| reminders::link_path(arg)) {
+                Some(route) => open_main(app, Some(&route)),
+                None if !args.iter().any(|arg| arg == QUIET_START) => show_main(app),
+                None => {}
             }
         }))
         .plugin(tauri_plugin_autostart::init(
@@ -551,8 +571,13 @@ fn main() {
             let data_file = std::path::PathBuf::from(std::env::var("APPDATA")?)
                 .join("MyRoom")
                 .join("data.json");
+            // Reminders (src/reminders.rs): the plan is kept next to the data,
+            // and the web build's icon is the app's face on a notification.
+            let data_dir = data_file.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+            let icon = dist.join("icons").join("icon-192.png");
             let store = server::start(dist, data_file);
             let wallpaper_on = store.setting(WALLPAPER_SETTING).and_then(|value| value.as_bool()).unwrap_or(true);
+            reminders::start(app.handle().clone(), store.clone(), data_dir, Some(icon));
             app.manage(store);
             // Before any layer can say its look: a file left on while the item is off is put back to stock.
             taskbar::start(taskbar_wanted(app.handle()));
@@ -757,6 +782,10 @@ fn main() {
             // just waits for the next try (see below).
             if wallpaper_on && !start_wallpaper(app.handle()) && !started_quietly() {
                 show_main(app.handle());
+            }
+            // Started by a click on a reminder (MyRoom was not running): open where it points.
+            if let Some(route) = std::env::args().find_map(|arg| reminders::link_path(&arg)) {
+                open_main(app.handle(), Some(&route));
             }
 
             // Every 5 s: monitors come and go (docks, projectors) — keep the

@@ -42,6 +42,53 @@ export interface ModuleCapabilities {
    * board. Undefined means "nothing to show".
    */
   roomCard?: (storage: StorageInterface) => Promise<RoomCardContent | undefined>
+  /**
+   * Reminders: what the module has to say about the days ahead, for the
+   * hub's reminders feature to raise as notifications (features/reminders,
+   * docs/MODULE_CONTRACT.md → "Reminders").
+   */
+  reminders?: RemindersDefinition
+}
+
+/** One thing a module can remind about — one switch under Settings → Reminders. */
+export interface ReminderKind {
+  /** Unique within the module; the user's switch is kept by `<module id>.<id>`. */
+  id: string
+  /** What its switch says, e.g. 'Tasks to do today, in the morning'. */
+  label: string
+}
+
+/**
+ * One thing to say on a day. The module answers from its own data; when
+ * it is raised — the morning's and the evening's hour, how long ahead of
+ * a time — and whether at all is the user's (Settings → Reminders).
+ *
+ * - `morning`: a line of that day's one morning notification, which every
+ *   module's lines share.
+ * - `evening`: a notification of the module's own that evening.
+ * - `time`: a notification ahead of a time of that day (an event's start):
+ *   `time` is the moment itself, 'HH:MM'; `id` the item, so each of its
+ *   times is raised once.
+ *
+ * `path` is where a click goes, relative to the module root ('event/abc');
+ * absent, the module's home. A morning line has none: the notification is
+ * the whole day's, and opens the dashboard.
+ */
+export type ModuleReminder =
+  | { kind: string; when: 'morning'; day: string; text: string }
+  | { kind: string; when: 'evening'; day: string; text: string; path?: string }
+  | { kind: string; when: 'time'; day: string; time: string; id: string; title: string; text: string; path?: string }
+
+export interface RemindersDefinition {
+  /** Everything the module can remind about, each with its own switch. */
+  kinds: ReminderKind[]
+  /**
+   * What there is to say on each of `days` (local 'YYYY-MM-DD', today
+   * first), as the data stands now — of every kind: the feature leaves out
+   * the ones switched off. Asked again whenever the data changes, so it
+   * must only read.
+   */
+  plan: (storage: StorageInterface, days: string[]) => Promise<ModuleReminder[]>
 }
 
 /** What a roomCard-capable module pins onto its hotspot. */

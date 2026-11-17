@@ -435,6 +435,19 @@ export function createTasksService(storage: StorageInterface) {
     },
 
     /**
+     * What Today will ask on `day`, as the tasks stand now — the Today
+     * tab's rule read for that day: the titles in Today's own order, and
+     * how many of them are overdue by then. What the morning's reminder says.
+     */
+    async getDayLoad(day: string): Promise<{ titles: string[]; overdue: number }> {
+      const onDay = (await repository.listTasks(false)).filter((task) => whenOf(task, day) === 'today')
+      return {
+        titles: onDay.sort(todayOrder(day)).map((task) => task.title),
+        overdue: onDay.filter((task) => isOverdue(task, day)).length,
+      }
+    },
+
+    /**
      * How far through today you are: what you finished today — from Today,
      * Later or anywhere — against that plus what is still on Today. So the
      * bar fills as the list empties, and a task pulled in from Later grows

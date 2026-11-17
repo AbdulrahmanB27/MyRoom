@@ -497,12 +497,11 @@ unlike a web wallpaper in those, you can type into it. `desktop/src-tauri/src/wa
   screen by its monitor key: opened on a screen's wallpaper the row sets
   that screen's own (applied at once there), anywhere else the shared
   ones every screen without its own uses (docs/NAVIGATION_MODEL.md →
-  "Wallpaper margins"). Saved with the app settings, so a change of the
-  shared ones made in the desktop window reaches this PC's wallpaper at
-  once (windows of one origin nudge each other through a `storage` event
-  when app settings are saved) — but not another PC's that shows the
-  same room, which hears of it on its next load: why a screen keeps its
-  own. **Auto-detect** on that row asks the layer (`{ myroom: 'edges' }`
+  "Wallpaper margins"). Kept on this PC alone — the page's own
+  `localStorage`, never the shared settings: another PC's screens have
+  other edges — so a change made in the desktop window reaches this
+  PC's wallpaper at once (windows of one origin hear each other's
+  `storage` events) and no other PC's, ever. **Auto-detect** on that row asks the layer (`{ myroom: 'edges' }`
   through the binding, answered with an `edgecovers` push) what else
   hugs this monitor's edges beyond the work area: `src/edges.rs`.
 - **The host bridge.** Everything a layer tells its page — the insets,
@@ -960,6 +959,141 @@ screen (`MYROOM_FAKE_BLANK_SECS: this look is made to read BLANK`) — to
 watch a re-attach (hidden, a new window, shown once painted) without
 waiting for a real lost frame.
 
+### Reminders
+
+Settings → **Reminders** (off until turned on, per PC): Windows
+notifications for what is due — in the morning one notification with
+what is on Today and the day's events, each timed event again a while
+before it starts, and in the evening the habits still open. The app
+raises them because it is the one surface that is always running; what
+they say is still worked out by the modules.
+
+**Pages plan, the app rings.** A wallpaper page cannot be the one to
+fire: behind a maximized window it is parked at a breakpoint for most of
+a working day, and with the wallpaper off there may be no page at all.
+So the two halves are split the way the taskbar's look is:
+
+- **A page plans.** Each module that reminds about something says so in
+  its manifest (`capabilities.reminders`, docs/MODULE_CONTRACT.md →
+  "Reminders") and answers, from its own data, what there is to say on
+  the days ahead. `src/features/reminders` asks every one (the registry
+  is all it knows of them), gives each answer its moment — the morning's
+  and the evening's hour and the lead time are the user's — and hands
+  the app the plan: three days of `{ id, at, until, title, body, path }`.
+  Every hub page of this PC does this (each wallpaper layer, the window,
+  a browser tab, the new tab): at once, again a second and a half after
+  the data or the settings change in front of it, on coming back into
+  view, and when the day turns. They all make the same plan; the last
+  one stands.
+- **The app keeps it and raises it** (`desktop/src-tauri/src/reminders.rs`):
+  the plan lives in `%APPDATA%\MyRoom\reminders.json` with the ids
+  already raised, and every 5 s whatever has come due (`at` ≤ now ≤
+  `until`, never raised) becomes a Windows notification. An id is raised
+  once, ever — however many pages hand over the plan, across restarts —
+  and it names the thing, not its wording: `morning:<day>`,
+  `<module>.<kind>:<day>` (an evening one), `<module>.<kind>:<item>:<day>T<time>`
+  (a timed one; changing the lead time raises nothing twice, moving the
+  event does remind again). `until` is how late it is still worth
+  showing: a PC asleep at nine shows the morning's on waking, until the
+  day ends; an event's until five minutes after it began.
+
+**Keeping the plan true.** A plan is only as good as the data it was
+made from, and pages hear of each other's writes only within one origin
+— not of a phone's, another PC's or an AI agent's. So the store counts:
+`rev` moves on every write to the data, on every change the followed
+room is found to have, on joining or leaving a room, and when the
+reminders choice changes; a page reads `rev` *before* it reads the data
+and sends it back with its plan. A plan is out of date when its `rev` is
+not the store's, or it was made on a day now over, or it comes from
+before this start. Then:
+
+- an awake page usually brings a new one within seconds, by itself;
+- if none has for 20 s (3 s when something is due), the app opens MyRoom
+  **unseen** at `#/reminders` — a hidden window that plans once — and
+  closes it when the plan arrives, or after 40 s. A plan that is out of
+  date on arrival (a follower's reads can themselves bring news) is
+  asked for again at once, then after 30 s, 2 min, 10 min and every
+  half hour, so nothing can spin; the log says `reminders: no page of
+  this PC planned after a change; planning unseen` the first time;
+- something due is never raised from a plan known to be out of date —
+  the habits may have been ticked on the phone since — unless no newer
+  one comes for 45 s: late and possibly stale beats never.
+
+Only the companion that answers the port keeps a plan: an app riding on
+the Node script hears from no page.
+
+**The notification** is a Windows toast raised through the toast API
+itself (the `windows` crate already in the tree) — not
+`tauri-plugin-notification`, whose click events arrived in 2.6 and need
+a newer Tauri and a second WebView2 binding than the wallpaper is built
+on. Title, then up to two lines (a morning with more has the rest share
+the last). They are raised under the app's identity,
+`com.myroom.companion` — the one the installer's Start menu shortcut
+carries. At start the app also writes its name and icon for it
+(`HKCU\Software\Classes\AppUserModelId\com.myroom.companion`:
+MyRoom, and the web build's `icons/icon-192.png` by its plain path), so
+a toast says MyRoom even where the shortcut is gone, and logs whether
+Windows allows them (`reminders: on; Windows notifications: allowed` —
+or `switched off for MyRoom in Windows' notification settings`; `not
+asked about yet` before the first one under an identity). Do not disturb
+and focus sessions are Windows' own, and hold them back as for any app.
+A **development build** (run out of `target`) raises under an identity
+of its own, `com.myroom.companion.dev` — *MyRoom (development)*: Windows
+keeps an identity's name and icon for the session once it has shown a
+notification under it, and a build whose icon lives in the repository's
+`dist` must never speak as the installed app (the first test run did, by
+a path Windows could not read, and the installed identity's icon stayed
+blank until sign-out — tasks/lessons.md).
+
+**A click** opens MyRoom's window where the reminder points — the
+dashboard for the morning's, the event, Habits — in the shell the hub
+opens in. It arrives as a link: the toast is activated by protocol
+(`myroom:open?path=/simple/calendar/event/<id>`), Windows starts the
+app with it, and the single-instance guard hands it to the copy already
+running, so it works from the notification centre hours later and after
+a restart. The scheme is registered in
+`HKCU\Software\Classes\myroom`, pointed at this executable on every
+start of an installed copy, like the login entry; a development build
+registers itself only while nothing that still exists is registered.
+Only a route this app wrote is opened (`/…` in the characters routes are
+made of): anything else in a `myroom:` link is ignored. The uninstaller
+removes both keys (`windows/hooks.nsh`).
+
+**The routes** — desktop app only, and only for this PC: a remote caller
+gets 403 even with the right password (each device reminds for itself),
+a follower never relays them, and a page that says `Origin: null` gets
+403 too (a sandboxed iframe on any website does, and could plant
+notifications of its own wording).
+`GET /api/reminders` answers `{ supported: true, prefs, rev }` — `prefs`
+is this PC's choice exactly as a page stored it (`companion.json` →
+`reminders`; the app reads only its `on`).
+`POST /api/reminders` `{ prefs }` keeps it and answers the same.
+`PUT /api/reminders/plan` `{ rev, entries: [{ id, at, until, title,
+body, path }] }` replaces the plan: at most 200 entries, moments in ms
+since 1970, no id twice, `path` a route — anything else is 400 and the
+plan before stands.
+`POST /api/reminders/test` raises one notification now (Settings →
+Reminders → *Send a test*).
+The Node script cannot raise a notification and says so: its
+`GET /api/reminders` answers `{ supported: false }` (this PC only, 403
+to a paired device) and it has none of the other routes. A page takes
+that — or the 404 of a desktop app from before reminders — to mean it
+must raise its own, and does not ask that companion again while the page
+lives (`src/adapters/companion/companionReminders.test.ts`).
+
+**Without the desktop app** — a browser tab, the installed PWA, the new
+tab with no app running — the same plan is raised by the page itself
+with the browser's notifications, and so only while MyRoom is open in a
+tab: there is no push server (V1 is local-first), and Settings says so
+in as many words. The choice then lives in that browser
+(`localStorage`), one tab holds a lock and is the one that raises, and
+what was raised is written down for the others. A device that opened
+the room over the Wi-Fi gets none: browsers allow notifications on https
+and localhost only. Nor does a module's own page (the standalone shell,
+a module app): planning is the hub's, mounted by its two shells
+(`RemindersHost`) — with the desktop app that makes no difference, since
+the app plans unseen whenever no hub page does.
+
 If the API contract ever changes, change it in BOTH servers and in
 `src/adapters/companion/` (`companionStorage.ts` for records,
 `companionApi.ts` for ping, sharing and the desktop picture) — the conformance and auth
@@ -971,7 +1105,12 @@ one that routes out), the Node script lists every interface.
 
 - **Browser / PWA**: open `http://localhost:13180` — served by the
   companion, same-origin data. From another device, open the Wi-Fi
-  address shown in Settings and enter the sync password once.
+  address shown in Settings and enter the sync password once. Each
+  standalone module is also an app of its own at its folder
+  (`http://localhost:13180/tasks/` — docs/DEVELOPING.md → "Module
+  apps"), on the same data. Both servers answer a folder that has a page
+  with that page, send `/tasks` on to `/tasks/`, and boot the app shell
+  for any other address that is no file.
 - **Extension**: nothing to do — the new tab pings the companion and
   connects when it's running (falls back to its own local data when
   not). The manifest grants `host_permissions` for localhost.

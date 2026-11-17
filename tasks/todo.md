@@ -1002,6 +1002,227 @@ keyboard, and MyRoom's own desktop app is the wallpaper now.
   on both sides — boot.js's alias and `host_push`'s fallback (kept one
   release so a 0.1.14 app and a 0.1.15 page still reach each other)
 
+## Completed: Study Loft 3D — a second preset, in three dimensions (2026-11-16)
+
+The owner asked for another preset wallpaper: 3D, interactable, more
+immersive than the drawn loft, never the default, and free when unused.
+
+- [x] `scripts/loft3d/build.py` (Blender, headless): the loft from code,
+  two lightmap atlases packed by our own shelf packer, diffuse light
+  baked per hour on the GPU, `loft.glb` + `loft.json`, hotspot outlines
+  printed for the preset
+- [x] `src/features/room/scene3d`: unlit materials (drawn texture ×
+  baked light, crossfading between hours), sky and three depths of
+  skyline, weather outside the glass, dust, steam, the string of lights,
+  the wall clock's hands, this month on the calendar
+- [x] Pointer parallax, hover brightening, the camera turning to the
+  open module's object; hotspots and the monitor's clock are the room's
+  own elements, riding at their objects' depth (`data-room-anchor`)
+- [x] Lazy: `RoomSceneLayer` is the only import in the main bundle; the
+  chunk and the folder's files load only for a room on this preset.
+  30 fps at rest, still on reduce-motion / battery, stopped when hidden
+  or under a full-screen module
+- [x] Still pictures of the scene as the preset's art (editor, loading,
+  no-WebGL fallback); `?poster=<hour>` to make them
+- [x] Tests (presets), docs (CLAUDE.md, NAVIGATION_MODEL, ARCHITECTURE,
+  DEVELOPING, README)
+- [ ] Not seen yet on the real desktop wallpaper (the installed app
+  serves its own bundled page): check input forwarding moves the camera
+  and the room survives a freeze/thaw there, at the next desktop build
+
+## Completed: the 3D loft's objects are the modules; the new tab's dock (2026-11-16)
+
+The owner, on first seeing Study Loft 3D: "make it so you zoom in and
+look at the thing physically for each section. The dashboard would open
+on the screen and I'd look at it from there, the calendar would zoom
+into the calendar. You are allowed to redesign models to fit that. And
+if possible I want them to show the stuff even when not zoomed in." And:
+"either remove or fix clear mode for the browser extension".
+
+- [x] The model redesigned round *faces* (`FACES` in build.py →
+  `loft.json`, their outlines at rest → presets.ts): every module a flat
+  sheet or screen big enough to read from across the room — the quote's
+  frame, a card on the cork board, a planner under the clock (Schedule),
+  the calendar's page, the habit clipboard, a bigger monitor, a taller
+  to-do pad, a sketchbook leant on the wall (Ideas). The camera closer
+  and tighter (4.3 m, 53°) so they are; the sheets' textures stationery
+  only; plants moved out of every face and out of the camera's way
+- [x] At rest each face carries its module's own manifest widget
+  (`RoomFaces`, a lazy chunk; `faces.ts` lays a box on four points):
+  the page's elements, in perspective, multiplied into the lit paper
+  (added on the screen). The monitor: the time and the modules'
+  `roomCard` lines — the dormant live-card pipeline, used where it fits
+- [x] Opening a module: the camera travels to its face (~1.1 s, exact on
+  arrival) and the module's panel lies on it (`roomScene.ts`: the scene
+  says where; `RoomOverlay` opens there; `RoomScene` lays it in
+  perspective on the way). Wide faces give the full view; a small
+  window runs the sheet off the bottom; full screen, switching and
+  closing as before
+- [x] Reduce motion: a cut instead of a journey. No WebGL: the widgets
+  on the still picture from the preset's own numbers, the usual panel
+- [x] Clear mode in the new tab, found by loading the built extension
+  against the owner's own room (clear, dock on the top edge, auto-hide
+  on): a bare desktop picture and no way in. The dock now auto-hides
+  only on the desktop wallpaper (`useHosted`, hostProperties.ts)
+- [x] Tests (faces, presets), docs (CLAUDE.md, NAVIGATION_MODEL,
+  ARCHITECTURE, DEVELOPING, BROWSER_EXTENSION, MODULE_CONTRACT, README)
+- [ ] Still not seen on the real desktop wallpaper: besides input
+  forwarding and freeze/thaw, check there that the widgets blend into
+  the canvas (WebView2) and the camera's journey holds its frame rate
+
+## Completed: the 3D room after the owner used it — text, objects, the cat, uploads (2026-11-16)
+
+Asked for, after opening it in their own browser (Firefox): "All of the
+text is cut off. The plant model is moving weirdly. The cat should do
+something when clicked. There doesnt have to be boxes around the
+objects anymore like in the 2d mode. Just clicking the object should be
+enough to take you to it. Also make the uploading for this 3d mode
+different, make it have to meet all the requirements of having
+clickable objects and a readable form and whatever else is necessary.
+Separate unrelated quick fix, margins shouldnt sync between devices."
+
+- [x] The text: Gecko draws text in pieces under any transform with
+  perspective in it. Faces are placed there by the nearest affine
+  transform (`quadTransform`, faces.ts), each a layer of its own, no
+  blend mode. Seen right in a real Firefox window (PrintWindow)
+- [x] The plant: the sill cactus shared the swaying leaves' material;
+  it has its own now, and the leaves sway less. Same lightmap layout
+  (build.py prints a fingerprint), so nothing was baked again
+- [x] The cat: a body, a head and a tail of its own; clicked, it lifts
+  its head, swishes its tail and gets three hearts
+- [x] No boxes: the objects are what is clicked (`objectAt`, a ray into
+  the scene); the one under the pointer lights and says its name. The
+  hotspots stay, bare, as the keyboard's buttons; the editor shows a 3D
+  room's picture with its objects named and nothing to draw
+- [x] Uploading a 3D room is a check (docs/CUSTOM_3D_ROOM.md): one
+  .glb, a camera, an `hs_<module>` object per module, a flat
+  `face_<module>` on each, every face readable from the camera, light
+  enough to run all day — each answered for the file, with what to
+  change; *Use this room* only when all are met. `modelCheck.ts` draws
+  the model once from its own camera and measures it there, and keeps
+  the pictures, outlines and faces as the room (`RoomConfig.customRoom`).
+  `modelScene.ts` draws it (the loft's camera and frame loop, shared:
+  `cameraRig.ts`, `frameLoop.ts`). A starter room is a download in the
+  dialog (`scripts/room3d/template.py`)
+- [x] What is written on an uploaded room's faces is dark on a light
+  surface and light on a dark one, measured at each hour — found when
+  the starter room's sheets went dark at night under dark ink
+- [x] Margins: each device's own (`localStorage`), never in the shared
+  settings; the old shared ones are taken over once
+- [x] Posters retaken; tests (model file and names, presets, margins);
+  docs (CLAUDE.md, NAVIGATION_MODEL, ARCHITECTURE, DEVELOPING, COMPANION,
+  README, CUSTOM_3D_ROOM)
+- [ ] Not tried with a model made by hand in Blender's UI (only the
+  script-built starter and variants of it broken on purpose), nor with a
+  heavy one: the limits (24 MB, 500k triangles) are judgement, not
+  measurement
+- [ ] Still not seen on the real desktop wallpaper (WebView2): object
+  clicks through the catcher, the cat, an uploaded room
+
+## Completed: two more rooms in 3D, built the loft's way (2026-11-16)
+
+Asked for: "make a couple more preset options for 3d wallpapers because
+those are harder to import and make" (concept images from Codex offered,
+"if needed"; not needed — Cycles previews at each hour did that job).
+And: "Schedule should be on by default".
+
+- [x] One pipeline for any room: `scripts/loft3d/build.py` split into
+  `scripts/room3d/` — `kit.py` (parts, shapes, charts), `build.py` (the
+  commands, `--room`), `rooms/loft.py` (its own lines, untouched: the
+  rebuilt loft has the same layout fingerprints, model size and
+  manifest as before), `rooms/common.py` (the modules' objects and the
+  usual props, for the rooms after it). `build` now also checks that
+  every face is seen whole from the camera; `spots` prints the preset's
+  lines without building
+- [x] One scene for any room: `loftScene/Sky/Textures` became
+  `bakedScene`, `windowView`, `drawnTextures` — what a room has (lamps,
+  glows, a screen) and how it looks by the hour come from its
+  `room.json`; textures are drawn the first time a room uses them; the
+  window's view is a kind of scenery (`city`, `forest`, `sea`), each
+  three layered pictures and a sky per hour
+- [x] Pine Cabin 3D: pine boards, a beam with lights strung under it, a
+  wooden window on firs and snow peaks (a lit cabin across the valley),
+  a lantern, firewood under the desk, the cat on the sill; snow falls
+  unless other weather is chosen
+- [x] Seaside Studio 3D: sea-blue walls over white boards, an arched
+  window with a fanlight on the sea (a headland and its lighthouse,
+  sails, the harbour's roofs), a model boat, a rattan lamp, bunting
+  with small lights, an oak desk on white trestles
+- [x] Schedule on by default (manifest); an install that switched it
+  off keeps it off
+- [x] The owner found the seaside "doesn't work": it was in the list
+  before its light and still pictures existed (tasks/lessons.md). Made
+  whole; and the bake now caps its scale at 32 times an atlas's median
+  and smooths the grain out of dim light (the seaside's plain wall
+  showed both)
+- [x] Presets through one helper (`room3d`), tests for all three,
+  still pictures, docs (DEVELOPING → "The 3D rooms", ARCHITECTURE,
+  NAVIGATION_MODEL, README, CLAUDE.md, CUSTOM_3D_ROOM, Schedule's spec)
+- [ ] Not seen on the real desktop wallpaper (WebView2), like the rest
+  of the 3D work
+
+## Completed: every module an app of its own (2026-11-16)
+
+Asked for: "I'm thinking of allowing every module to be downloadable
+standalone as a PWA". Two steps: shortcuts on MyRoom's own install, then
+each standalone module installable by itself.
+
+- [x] `tools/pwa`: the registry read from its source (`registry.ts`),
+  app icons drawn from each module's lucide icon on its accent, PNG
+  written in the build (`icons.ts`), manifests and pages (`apps.ts`),
+  the Vite plugin for build and dev (`plugin.ts`)
+- [x] Step 1: MyRoom's manifest gets a shortcut per standalone module,
+  in registry order (`./#/tasks`); the hand-written part moved to
+  `tools/pwa/hub.webmanifest`
+- [x] Step 2: `tasks/index.html` + `tasks/manifest.webmanifest` + icons
+  per module; the bundle boots straight into the module
+  (`src/core/pwa/moduleApp.ts`, the one-module router in
+  `src/app/router.tsx`); one quiet install action in the standalone
+  shell (`src/core/pwa/installPrompt.ts`)
+- [x] `public/sw.js`: each page kept under its own address
+- [x] Both companions answer a module's folder with its page and send
+  `/tasks` on to `/tasks/` (Node `handleStatic`, Rust `static_answer`,
+  a test each)
+- [x] Extension build leaves all of it out (`--mode extension`)
+- [x] Seen in Chromium against `npm run preview`, the dev server and the
+  Node companion: both manifests parse with no errors and nothing keeps
+  either from being installed, `/tasks/` opens Tasks, the install action
+  shows and goes once asked, the page works offline, a task added there
+  is in the hub
+- [ ] Not done: an actual install on this PC (it adds an app to Windows),
+  so the shortcut menu on a real icon and the installed window were not
+  looked at. Not seen on a phone. The desktop app needs a release before
+  `http://localhost:13180/tasks/` works on an installed copy.
+
+## Completed: Reminders (2026-11-16)
+
+Opt-in notifications for what is due. Decided with the owner: the app
+plans in the page and rings from the desktop app, refreshing unseen when
+no page is awake; one morning notification (09:00) with tasks and the
+day's events; an event 15 minutes ahead of its start; a habits nudge at
+20:00; per device, off by default.
+
+- [x] `capabilities.reminders` on the manifest, validated by the registry (`registry.getReminders()`)
+- [x] Tasks, Calendar and Habits declare theirs (`src/modules/*/reminders.ts`), each with tests
+- [x] `src/features/reminders`: the pure plan (`plan.ts`, tested), the planner mounted by both hub shells, the `#/reminders` page the app opens unseen, Settings → Reminders
+- [x] Desktop app: `reminders.rs` (plan kept in `reminders.json`, raised once by id, the unseen refresh, Windows toasts, the `myroom:` link a click arrives by) and the `/api/reminders` routes, this PC only; the store counts its writes (`rev`)
+- [x] Browser without the app: the page raises its own while open (Web Notifications, one raising tab)
+- [x] Docs: COMPANION.md → "Reminders", MODULE_CONTRACT.md → E4, the three module specs, README, DEVELOPING.md
+
+Verified on Windows with a development build on scratch data: the
+morning notification, the habits nudge and an event's (exactly 15
+minutes ahead) appeared on screen; a real click on one opened the
+window at the event; each id was raised once across two restarts and
+with a wallpaper layer, the window and a browser page all live. In a
+browser against the Node script: raised once on switching on, nothing
+again after a reload or in a second tab.
+
+Not done, on purpose: a reminder of an event's or a task's own (one lead
+time serves all); snoozing; reminders in standalone module pages; a tray
+item. Not verified: an installed (release) build — the dev build raises
+under its own identity — and two monitors' wallpaper layers at once (one
+monitor here).
+
 ## Active Task Template
 
 ### Task

@@ -103,7 +103,9 @@ It should feel useful, clear, and calm.
 - correlation engine
 - wearable integrations
 - automated sleep import
-- reminders and notification engine
+- a reminder per habit, at its own hour (one evening nudge names what
+  is still open — `src/modules/habits/reminders.ts`,
+  docs/MODULE_CONTRACT.md → "Reminders")
 - mood wheel or detailed emotional analytics
 - social or accountability features
 
@@ -656,6 +658,15 @@ The hub may add:
 
 But the hub must not redefine how daily logging works.
 
+### Reminders
+
+One kind, **Habits still open, in the evening** (`open`,
+`src/modules/habits/reminders.ts` — docs/MODULE_CONTRACT.md →
+"Reminders"): a notification of Habits' own at the evening's hour, only
+while today's habits are not all ticked — `2 of 5 habits still open
+today`, the last one by name (`One habit left today: Read`). About today
+alone: tomorrow's habits are all open until tomorrow.
+
 ---
 
 ## Cross-Module Links
@@ -863,7 +874,7 @@ Possible later improvements:
 - goal linking
 - mood and energy dimensions
 - richer note history
-- reminders
+- a reminder per habit, at its own hour
 - sleep insights
 - automatic reports
 

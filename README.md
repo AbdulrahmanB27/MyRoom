@@ -62,7 +62,17 @@ A new room starts *clear*: your usual desktop picture — Windows
 Spotlight, a slideshow, a photo — stays, with your modules on a glass
 dock along the left edge. **Settings → Room → Background → Illustrated
 room** swaps in the Study Loft instead: a drawn study at day, dusk and
-night whose objects open your modules. In clear mode the modules can
+night whose objects open your modules. The pencil's *Wallpaper* list
+also has rooms with real depth — **Study Loft 3D**, the same study;
+**Pine Cabin 3D**, a desk in the woods with snow at the window; and
+**Seaside Studio 3D**, an arched window on the sea. Their objects
+show your day — the calendar on the wall, your tasks on the pad, the
+dashboard on the monitor — and opening one takes you up to it: click
+the object, and the module opens on it. You can also bring a 3D room of
+your own: *Upload 3D room* takes a model (`.glb`) and checks it has what
+a room needs — somewhere to stand, objects to click, something to read
+on each — telling you what to change if it doesn't
+([how to make one](docs/CUSTOM_3D_ROOM.md)). In clear mode the modules can
 also sit on small glass tiles (drag them
 where you like with the pencil), a tidy dock along one edge, or live
 widget cards — down the left or right side in the order you drag them
@@ -85,6 +95,22 @@ Without the app, the extension keeps its own separate data.
 
 You can keep the app for that alone, without its live wallpaper: tray
 icon → untick **Run as wallpaper**.
+
+### One module as an app of its own
+
+While MyRoom for Windows is running, your room is also a page in your
+browser, at `http://localhost:13180` — and each module has an address of
+its own: `http://localhost:13180/tasks/`, and the same for `ideas`,
+`habits`, `goals`, `quotes`, `schedule` and `calendar`.
+
+Open one in Chrome or Edge and press **Install … as an app** at the top
+of the page (or the install button in the browser's address bar). You
+get *MyRoom Tasks* — its own window, its own icon in the Start menu and
+on the taskbar — that opens straight into Tasks and nothing else. It is
+the same data as your room: a task added there is on your wallpaper.
+
+Install `http://localhost:13180` itself the same way and you have all of
+MyRoom as an app; right-click its icon for a shortcut to each module.
 
 ### Another PC, or your phone
 
@@ -132,6 +158,30 @@ and asks for the new one.
 A phone on the same Wi-Fi opens the address shown under *Share this
 room* in its browser, and enters the code once. Use the PC that holds the
 room — a PC that joined another one sends the phone on to that room.
+
+## Reminders
+
+MyRoom can remind you of what is due with Windows notifications. They
+are off until you turn them on: **Settings → Reminders → Remind me on
+this device**.
+
+- **In the morning**, one notification with the day: how many tasks are
+  on Today (and how many are overdue), and the day's events, birthdays
+  included. If your PC is asleep at that hour, it shows when it wakes.
+- **Before an event starts** — 15 minutes ahead, or as long as you
+  choose.
+- **In the evening**, a nudge if some of today's habits are still open.
+
+Each has its own switch there, with the morning's and the evening's
+hour. Click a notification to open MyRoom at that event, at Habits, or
+at your dashboard. *Send a test* shows you one now; if nothing appears,
+check that Windows' Do not disturb is off.
+
+MyRoom for Windows raises them, so they come while its window is closed
+and your wallpaper is hidden behind other windows. Each PC has its own
+switch — turn them on where you want to be reminded. In a browser
+without the app (or the app installed from a browser), MyRoom can only
+remind you while it is open in a tab.
 
 ## Keyboard
 

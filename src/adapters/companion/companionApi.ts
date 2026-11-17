@@ -243,3 +243,69 @@ export async function getDesktopPicture(base: string): Promise<DesktopPictureInf
 export function desktopPictureUrl(base: string, version: string): string {
   return `${base}/api/desktop-picture/image?v=${encodeURIComponent(version)}`
 }
+
+/**
+ * The desktop app's reminders (docs/COMPANION.md → "Reminders"): pages
+ * plan what to say and when, the app keeps the plan and raises each
+ * notification once. Only ever answered to this PC.
+ */
+export interface RemindersState {
+  /** This PC's choice, kept by the app for every page on it (features/reminders reads it). */
+  prefs: unknown
+  /**
+   * Bumped by every write to the data and every change of the choice. A
+   * plan names the one it was made against, so the app knows a plan made
+   * before a change from one made after it.
+   */
+  rev: number
+}
+
+/** A notification as the app keeps it (features/reminders/plan.ts, `PlannedReminder`). */
+export interface ReminderEntry {
+  id: string
+  at: number
+  until: number
+  title: string
+  body: string
+  path: string
+}
+
+/**
+ * This PC's reminders as the desktop app has them — or undefined when
+ * this companion raises none: the Node script (which says `supported:
+ * false`), or a desktop app from before reminders (which has no such route).
+ */
+export async function getReminders(base: string): Promise<RemindersState | undefined> {
+  const response = await fetch(`${base}/api/reminders`, { signal: AbortSignal.timeout(5_000) })
+  if (response.status === 404) return undefined
+  if (!response.ok) throw new Error(`companion /api/reminders: HTTP ${response.status}`)
+  const state = (await response.json()) as Partial<RemindersState> & { supported?: boolean }
+  return state.supported === true && typeof state.rev === 'number' ? { prefs: state.prefs, rev: state.rev } : undefined
+}
+
+/** Keep this PC's choice; the app stops or starts raising at once. */
+export async function saveReminderPrefs(base: string, prefs: object): Promise<RemindersState> {
+  const response = await fetch(`${base}/api/reminders`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ prefs }),
+  })
+  if (!response.ok) throw new Error(`companion /api/reminders: HTTP ${response.status}`)
+  return (await response.json()) as RemindersState
+}
+
+/** Hand the app a plan, made against the data as it was at `rev`. It replaces the one before. */
+export async function putReminderPlan(base: string, plan: { rev: number; entries: ReminderEntry[] }): Promise<void> {
+  const response = await fetch(`${base}/api/reminders/plan`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(plan),
+  })
+  if (!response.ok) throw new Error(`companion /api/reminders/plan: HTTP ${response.status}`)
+}
+
+/** Have the app raise one notification now, to see what they look like. */
+export async function testReminder(base: string): Promise<void> {
+  const response = await fetch(`${base}/api/reminders/test`, { method: 'POST' })
+  if (!response.ok) throw new Error(`companion /api/reminders/test: HTTP ${response.status}`)
+}

@@ -18,6 +18,9 @@ Edge, and other Chromium browsers; Firefox also supports
   `index.html`. Keep it that way.
 - The service worker is **not** registered here (extension pages are
   already local); registration is gated to http(s) in `src/main.tsx`.
+- The build runs with `--mode extension`, which leaves out what only a
+  web app has: the module apps' pages (`tasks/` and so on) and the
+  shortcuts in the web manifest (docs/DEVELOPING.md → "Module apps").
 
 ## Data
 
@@ -33,7 +36,11 @@ IndexedDB:
 - In clear mode (Settings → Room → Background → Clear) the new tab
   shows your desktop picture behind the modules, borrowed from that
   same companion (`/api/desktop-picture`, docs/COMPANION.md). Without a
-  companion it can't see the picture and shows a quiet gradient.
+  companion it can't see the picture and shows a quiet gradient. The
+  dock stays on screen here even when it is set to auto-hide: that is
+  for the desktop wallpaper, where the dock's edge is the screen's — a
+  new tab with its dock hidden was a bare picture
+  (docs/NAVIGATION_MODEL.md → "Clear mode").
 - Its data survives "clear browsing data" by default (extension storage
   is only removed when the extension is uninstalled), which makes the
   new-tab copy one of the most durable homes for local data.
