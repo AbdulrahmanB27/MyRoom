@@ -130,7 +130,7 @@ def build_wall(props):
     pinboard(-1.30, 1.96, PAINT, LINEN, uv=1.0, card_dx=0.14)
     quote_frame(-1.60, 1.31, WOOD_LIGHT)
     wall_calendar(props, 1.08, 1.90, WOOD_LIGHT)
-    clock_and_planner(1.58, 2.215, 1.72, NAVY, NAVY)
+    wall_clock(1.60, 1.94, NAVY)
     clipboard(props, 2.00, 1.17, PAINT)
 
     # Bunting along the top of the wall.
@@ -142,7 +142,8 @@ def build_wall(props):
             line.append((x0 + (x1 - x0) * t, -0.018, z0 + (z1 - z0) * t - 0.04 * sin(pi * t)))
     line.append((hooks[-1][0], -0.018, hooks[-1][1]))
     tube(props, line, 0.002, SAND, 4, d=0.4)
-    flags = Part('bunting', density=0.9)
+    flags = Part('do_bunting', origin=(0.2, -0.018, 2.455), density=0.9)
+    thing('bunting', 'flutter')
     for k in range(1, len(line) - 1, 2):
         x, y, z = line[k]
         colour = (NAVY, SAIL, CORAL, SAND, GLAZE)[(k // 2) % 5]
@@ -154,6 +155,7 @@ def build_wall(props):
     FX['bulbs'] = [(x, y - 0.012, z - 0.014) for x, y, z in line[2:-1:4]]
     for b in FX['bulbs']:
         ball(lights, T(*b), 0.009, 0.009, 0.012, BULB, 8, 5)
+    string_switch(FX['bulbs'])
 
 
 def build_desk_things(props):
@@ -161,45 +163,57 @@ def build_desk_things(props):
     monitor(1.32, -0.26, Z, PAINT, ALU, chin=0.07)
     keyboard(props, 1.32, Z, mat_under=FELT, body=PAINT)
     pad_on_stand(0.70, -0.36, Z, NAVY, WOOD_LIGHT, turn=6)
-    sketchbook(-1.02, Z, SAND, turn=-4)
+    idea_box(-0.95, -0.24, Z, turn=-4)
 
-    plants = Part('plants', density=0.8)
-    potted(props, plants, -0.40, -0.28, Z, pot=PAINT, count=18, reach=(0.12, 0.18), sway=0.4)
-    mug(props, -0.70, -0.52, Z, body=PAINT, band=GLAZE)
+    potted(-0.40, -0.28, Z, pot=PAINT, count=18, reach=(0.12, 0.18), sway=0.4)
+    mug(-0.62, -0.56, Z, body=PAINT, band=GLAZE)
+    pen_cup(0.34, -0.40, Z, cup=GLAZE)
     top = book_stack(props, 2.02, -0.30, Z, ((BOOKS[6], -5, 0.25), (BOOKS[7], 4, 0.22)))
-    ball(props, T(2.02, -0.30, top + 0.042), 0.042, 0.042, 0.042, GLAZE, 14, 8)
+    ball(Part('do_float', origin=(2.02, -0.30, top)), T(2.02, -0.30, top + 0.042), 0.042, 0.042, 0.042, GLAZE, 14, 8)
+    thing('float', 'hop')
     # Shells and a starfish, brought up from the beach.
-    for x, y, turn, r in ((-0.06, -0.60, 20, 0.03), (0.06, -0.52, -40, 0.022), (0.17, -0.63, 80, 0.026)):
-        lathe(props, T(x, y, Z, rz=turn) @ Matrix.Diagonal((1, 0.8, 1, 1)), [(r, 0), (r * 0.8, r * 0.35), (0.0, r * 0.6)], SHELL, 10)
+    thing('shells', 'hop')
+    for k, (x, y, turn, r) in enumerate(((-0.06, -0.60, 20, 0.03), (0.06, -0.52, -40, 0.022), (0.17, -0.63, 80, 0.026))):
+        lathe(Part(f'do_shells_{k}', origin=(x, y, Z)), T(x, y, Z, rz=turn) @ Matrix.Diagonal((1, 0.8, 1, 1)), [(r, 0), (r * 0.8, r * 0.35), (0.0, r * 0.6)], SHELL, 10)
     star = (-0.26, -0.62)
+    starfish = Part('do_star', origin=(*star, Z))
+    thing('star', 'spin')
     for k in range(5):
         a = 2 * pi * k / 5 + 0.3
-        box(props, T(star[0] + 0.026 * cos(a), star[1] + 0.026 * sin(a), Z + 0.006, rz=a * 180 / pi), 0.05, 0.017, 0.011, CORAL, 'xXyYZ', d=0.8)
+        box(starfish, T(star[0] + 0.026 * cos(a), star[1] + 0.026 * sin(a), Z + 0.006, rz=a * 180 / pi), 0.05, 0.017, 0.011, CORAL, 'xXyYZ', d=0.8)
 
-    # On the sill: a model boat under sail, and two candles.
+    # On the sill: a model boat under sail — it rocks on its stand — and two candles, lit and blown out together.
     sx, sy, sz = -0.20, 0.07, WZ0
-    box(props, T(sx, sy, sz + 0.014), 0.20, 0.06, 0.028, WOOD_LIGHT, 'xXyYZ')
-    ball(props, T(sx, sy, sz + 0.066), 0.19, 0.046, 0.038, NAVY, 14, 6)
-    box(props, T(sx, sy, sz + 0.09), 0.32, 0.07, 0.007, WOOD_LIGHT, 'xXyYZ')
-    cyl(props, T(sx + 0.012, sy, sz + 0.09), 0.005, 0.40, WOOD_DARK, 6)
-    sails = Part('sails', density=1.2)
+    boat = Part('do_boat', origin=(sx, sy, sz), density=1.1)
+    thing('boat', 'wobble', slow=True)
+    box(boat, T(sx, sy, sz + 0.014), 0.20, 0.06, 0.028, WOOD_LIGHT, 'xXyYZ')
+    ball(boat, T(sx, sy, sz + 0.066), 0.19, 0.046, 0.038, NAVY, 14, 6)
+    box(boat, T(sx, sy, sz + 0.09), 0.32, 0.07, 0.007, WOOD_LIGHT, 'xXyYZ')
+    cyl(boat, T(sx + 0.012, sy, sz + 0.09), 0.005, 0.40, WOOD_DARK, 6)
     for pts in ([(sx + 0.024, sy, sz + 0.125), (sx + 0.17, sy, sz + 0.125), (sx + 0.024, sy, sz + 0.47)],
                 [(sx + 0.0, sy, sz + 0.125), (sx - 0.14, sy, sz + 0.125), (sx + 0.0, sy, sz + 0.42)]):
-        sails.face(pts, SAIL, [(0, 0), (1, 0), (0, 1)], sails.chart(0.17, 0.36, 1.2), [(abs(p[0] - pts[0][0]), p[2] - sz - 0.125) for p in pts])
+        boat.face(pts, SAIL, [(0, 0), (1, 0), (0, 1)], boat.chart(0.17, 0.36, 1.2), [(abs(p[0] - pts[0][0]), p[2] - sz - 0.125) for p in pts])
+    candles = Part('do_candles')
+    thing('candles', 'switch', lamp='candles')
+    lamp('candles', candle_lights, colour=(1.0, 0.62, 0.30), dusk=0.75)
     for cx_, cy_ in CANDLES:
         tall = 0.07 if cx_ < 0.5 else 0.045
-        cyl(props, T(cx_, cy_, sz), 0.022, tall, WAX, 12)
-        glow((cx_, cy_, sz + tall + 0.02), 0.26, 0.3, '#ff9a4a')
-        glow((cx_, cy_, sz + tall + 0.022), 0.032, 1.0, '#ffe2a0', flame=True)
+        cyl(candles, T(cx_, cy_, sz), 0.022, tall, WAX, 12)
+        glow((cx_, cy_, sz + tall + 0.02), 0.26, 0.3, '#ff9a4a', lamp='candles')
+        glow((cx_, cy_, sz + tall + 0.022), 0.032, 1.0, '#ffe2a0', flame=True, lamp='candles')
 
     # The rattan lamp, hanging in front of the fanlight.
     px, py, pz = PENDANT
-    lathe(props, T(px, py, pz), [(0.175, 0), (0.17, 0.05), (0.13, 0.15), (0.06, 0.215), (0.022, 0.235)], RATTAN, 20, cap_top=RATTAN)
-    lathe(props, T(px, py, pz), [(0.168, 0.004), (0.124, 0.15), (0.056, 0.21)], SHADE_IN, 20, flip=True)
-    tube(props, [(px, py, pz + 0.235), (px, py, ROOM_H)], 0.004, WIRE, 4, d=0.4)
+    shade = Part('do_pendant', origin=(px, py, ROOM_H))
+    thing('pendant', 'switch', lamp='pendant')
+    lamp('pendant', lambda fx: add_light('pendant', 'POINT', (px, py, pz + 0.03), 20, WARM, shadow_soft_size=0.04),
+         nodes=['pendant_bulb', 'do_pendant'], dusk=0.7)
+    lathe(shade, T(px, py, pz), [(0.175, 0), (0.17, 0.05), (0.13, 0.15), (0.06, 0.215), (0.022, 0.235)], RATTAN, 20, cap_top=RATTAN)
+    lathe(shade, T(px, py, pz), [(0.168, 0.004), (0.124, 0.15), (0.056, 0.21)], SHADE_IN, 20, flip=True)
+    tube(shade, [(px, py, pz + 0.235), (px, py, ROOM_H)], 0.004, WIRE, 4, d=0.4)
     bulb = Part('pendant_bulb', bake=False, shadow=False)
     ball(bulb, T(px, py, pz + 0.07), 0.034, 0.034, 0.042, BULB, 10, 6)
-    glow((px, py, pz + 0.05), 0.7, 0.3, '#ffb868')
+    glow((px, py, pz + 0.05), 0.7, 0.3, '#ffb868', lamp='pendant')
 
     # The cat, at the quiet end of the desk.
     cat(-1.40, -0.50, Z)
@@ -216,12 +230,13 @@ def build():
 LIGHTS = {
     # sky: colour, strength.  sun: the way its light travels, strength, colour, angle.  fill: watts, colour.
     'day': dict(sky=((0.70, 0.86, 1.0), 2.8), sun=((0.30, -0.74, -0.60), 6.0, (1.0, 0.97, 0.90), 2.0),
-                fill=(360, (1.0, 0.98, 0.95)), pendant=0, string=0, candles=0, screen=2.5),
+                fill=(360, (1.0, 0.98, 0.95)), screen=2.5),
     'dusk': dict(sky=((1.0, 0.62, 0.42), 3.6), sun=((-0.22, -0.90, -0.22), 6.0, (1.0, 0.52, 0.24), 3.0),
-                 fill=(44, (1.0, 0.74, 0.62)), pendant=14, string=0.10, candles=0.5, screen=3.0),
-    # Night: the moon on the water, the lamp over the window, the lights on the bunting, two candles.
+                 fill=(44, (1.0, 0.74, 0.62)), screen=3.0),
+    # Night: the moon on the water. (The lamp over the window, the lights on the bunting and the candles are
+    # LAMPS: baked by themselves.)
     'night': dict(sky=((0.16, 0.25, 0.55), 0.6), sun=((-0.25, -0.75, -0.60), 0.55, (0.62, 0.74, 1.0), 4.0),
-                  fill=(20, (0.60, 0.70, 1.0)), pendant=20, string=0.40, candles=0.7, screen=4.0),
+                  fill=(20, (0.60, 0.70, 1.0)), screen=4.0),
 }
 
 
@@ -230,11 +245,8 @@ def light(phase, fx):
     window_light(fx, WALL_T, spec['sky'], spec['sun'])
     room_fill(*spec['fill'])
     screen_light(fx, spec['screen'])
-    if spec['string']:
-        bulb_lights(fx, spec['string'])
-    if spec['pendant']:
-        px, py, pz = PENDANT
-        add_light('pendant', 'POINT', (px, py, pz + 0.03), spec['pendant'], WARM, shadow_soft_size=0.04)
-    if spec['candles']:
-        for i, (cx_, cy_) in enumerate(CANDLES):
-            add_light(f'candle{i}', 'POINT', (cx_, cy_, WZ0 + 0.10), spec['candles'], (1.0, 0.62, 0.30), shadow_soft_size=0.01)
+
+
+def candle_lights(fx):
+    for i, (cx_, cy_) in enumerate(CANDLES):
+        add_light(f'candle{i}', 'POINT', (cx_, cy_, WZ0 + 0.10), 0.7, (1.0, 0.62, 0.30), shadow_soft_size=0.01)

@@ -14,7 +14,7 @@ export interface ScenePick {
 export interface SceneObject {
   /** Its node in the model: what `setHover` and `touch` take. */
   node: string
-  /** The module it is (or the dashboard's target) — none for a thing that is only itself (the cat). */
+  /** The module it is (or the dashboard's target) — none for a thing that is only itself (the cat, a lamp). */
   target?: string
 }
 
@@ -44,7 +44,7 @@ export interface SceneHandle {
   objectAt(x: number, y: number): SceneObject | null
   /** Brighten an object (the pointer is on it), or none. */
   setHover(node: string | null): void
-  /** An object that is no module's was clicked: it does its thing (the cat looks up). True when it did. */
+  /** An object that is no module's was clicked: it does its thing (the cat looks up, a lamp goes out). True when it did. */
   touch(node: string): boolean
   setStill(still: boolean): void
   setRunning(running: boolean): void

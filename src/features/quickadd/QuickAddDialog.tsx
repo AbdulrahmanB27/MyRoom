@@ -53,7 +53,8 @@ export function QuickAddDialog({ open, onClose, onAdded }: {
   )
 }
 
-function QuickAddForm({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
+/** The dialog's inside, for a place that is a dialog already: the dock over your windows (DockShell). */
+export function QuickAddForm({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
   const storage = useStorage()
   const navigate = useNavigate()
   const { pathname } = useLocation()

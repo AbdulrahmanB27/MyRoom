@@ -43,6 +43,12 @@ export interface ModuleCapabilities {
    */
   roomCard?: (storage: StorageInterface) => Promise<RoomCardContent | undefined>
   /**
+   * How many of its things the module holds, and what to call that many:
+   * all a 3D room writes on an object too small for the widget (the label
+   * on its box of ideas).
+   */
+  roomCount?: (storage: StorageInterface) => Promise<{ count: number; label: string }>
+  /**
    * Reminders: what the module has to say about the days ahead, for the
    * hub's reminders feature to raise as notifications (features/reminders,
    * docs/MODULE_CONTRACT.md → "Reminders").

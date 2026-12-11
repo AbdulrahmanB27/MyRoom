@@ -115,13 +115,17 @@ describe.each(['study-loft-3d', 'pine-cabin-3d', 'seaside-studio-3d'])('the 3D r
     expect(weather?.supported).toEqual(['rain', 'snow', 'thunder', 'cloudy', 'sunny'])
   })
 
-  it('has a face for the dashboard and every module, on its object and inside the picture', () => {
+  it('has a face for the dashboard and every module but the clock, on its object and inside the picture', () => {
     const { faces } = resolveWallpaper(room, 'day')
-    expect(Object.keys(faces ?? {}).sort()).toEqual(room.hotspots.map((hotspot) => hotspot.target).sort())
-    for (const hotspot of room.hotspots) {
+    // The clock tells the time: nothing is written on it.
+    const written = room.hotspots.filter((hotspot) => hotspot.target !== 'schedule')
+    expect(Object.keys(faces ?? {}).sort()).toEqual(written.map((hotspot) => hotspot.target).sort())
+    for (const hotspot of written) {
       const face = faces![hotspot.target]
+      // The box of ideas only says how many are in it: its label is small.
+      expect(face.count).toBe(hotspot.target === 'ideas' ? true : undefined)
       expect(face.w).toBeGreaterThan(100)
-      expect(face.h).toBeGreaterThan(100)
+      expect(face.h).toBeGreaterThan(face.count ? 45 : 100)
       for (const [x, y] of face.quad) {
         // A face is part of its object: within the hotspot's outline (a point of slack for rounding).
         expect(x).toBeGreaterThanOrEqual(hotspot.x - 1)

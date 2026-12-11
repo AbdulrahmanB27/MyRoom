@@ -20,6 +20,7 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { DayPhase } from '@/core/theme/daylight'
 import { createCameraRig, type FaceCorners } from './cameraRig'
 import { createFrameLoop } from './frameLoop'
+import { createModelAnimation } from './modelAnimation'
 import { readRoomModel, type ModelParts } from './modelRoom'
 import type { SceneHandle } from './sceneHandle'
 
@@ -86,6 +87,7 @@ export async function createModelScene(options: ModelSceneOptions): Promise<Mode
   const model = readRoomModel(gltf)
   if (!model.camera) return fail(new Error('the model has no camera'))
   const root = model.root
+  const animation = createModelAnimation(model, gltf.animations)
   const scene = new Scene()
   scene.add(root)
 
@@ -178,6 +180,7 @@ export async function createModelScene(options: ModelSceneOptions): Promise<Mode
   // ---- the loop -----------------------------------------------------------------------
   let disposed = false
   let still = false
+  let running = true
   let viewWidth = 0
   let viewHeight = 0
   const started = performance.now()
@@ -192,6 +195,7 @@ export async function createModelScene(options: ModelSceneOptions): Promise<Mode
 
   function step(now: number, dt: number): boolean {
     const { travelling, hurrying } = rig.step(dt, (now - started) / 1000)
+    if (running && !still) animation?.update(dt)
     for (const [target, entry] of boost) {
       if (entry.now === entry.goal) continue
       entry.now += (entry.goal - entry.now) * (still ? 1 : Math.min(1, dt * 9))
@@ -286,6 +290,7 @@ export async function createModelScene(options: ModelSceneOptions): Promise<Mode
       options.onFrame?.()
     },
     setRunning(next) {
+      running = next
       if (loop.setRunning(next) && next) loop.renderOnce()
     },
     pick(xPercent, yPercent) {
@@ -303,6 +308,7 @@ export async function createModelScene(options: ModelSceneOptions): Promise<Mode
     dispose() {
       disposed = true
       loop.dispose()
+      animation?.dispose()
       canvas.removeEventListener('webglcontextlost', lost)
       canvas.removeEventListener('webglcontextrestored', restored)
       root.traverse((object) => {

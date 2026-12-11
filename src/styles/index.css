@@ -213,6 +213,30 @@
   --color-glass: rgb(24 20 15 / 0.82);
   --color-glass-hover: rgb(34 28 21 / 0.9);
 }
+/* The desktop app's dock window: any window at all may be behind it, not a
+   picture someone chose, so its glass is nearly the plain surface. */
+:root[data-dock-window][data-backdrop='see-through'] {
+  --color-glass: rgb(255 253 248 / 0.95);
+  --color-glass-hover: rgb(255 253 248 / 0.98);
+}
+:root[data-dock-window][data-theme='dark'][data-backdrop='see-through'] {
+  --color-glass: rgb(24 20 15 / 0.95);
+  --color-glass-hover: rgb(34 28 21 / 0.98);
+}
+.dock-window-in {
+  animation: dock-window-in 140ms ease-out;
+}
+@keyframes dock-window-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock-window-in {
+    animation: none;
+  }
+}
 /* Neutral glass (Settings → Room → Glass): clear, colourless frosted glass
    that takes on the picture's own colours, the same in light and dark —
    white ink, lifted off the photo by a soft shadow. Set on <html> by
@@ -428,14 +452,41 @@
   --color-surface-2: rgb(74 58 44 / 0.13);
   --color-danger: #a8321f;
 }
+/* By lamplight the paper is dimmer: blacker ink. */
+.room-faces:not([data-hour='day']) .room-face {
+  --color-ink: #1d130a;
+  --color-ink-soft: #34261a;
+  --color-ink-faint: #3f2f21;
+  --color-danger: #7d1c0d;
+}
 .room-face[data-kind='screen'] {
   padding: 16px 18px 14px;
 }
 .room-face[data-kind='screen'][data-ink='light'] {
   text-shadow: 0 0 12px rgb(120 160 255 / 0.4);
 }
+/* The label on a box: how many, and of what. */
+.room-face[data-kind='count'] {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 4px;
+  line-height: 52px;
+  white-space: nowrap;
+}
+.room-face-count {
+  font-size: 34px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.room-face-counted {
+  color: var(--color-ink-soft);
+  font-size: 13px;
+  font-weight: 500;
+}
 /* Written in light: a screen, and any face that is dark at this hour (an uploaded model's: RoomFace.dark). */
-.room-face[data-ink='light'] {
+.room-faces .room-face[data-ink='light'][data-ink] {
   --color-ink: #eef4fd;
   --color-ink-soft: #b4c4dc;
   --color-ink-faint: #b4c4dc;
@@ -467,6 +518,16 @@
   --inked-calendar: color-mix(in oklab, var(--color-calendar) 45%, #2f2318);
   --inked-success: color-mix(in oklab, var(--color-success) 45%, #2f2318);
 }
+:root .room-faces:not([data-hour='day']) {
+  --inked-ideas: color-mix(in oklab, var(--color-ideas) 38%, #1d130a);
+  --inked-habits: color-mix(in oklab, var(--color-habits) 38%, #1d130a);
+  --inked-tasks: color-mix(in oklab, var(--color-tasks) 38%, #1d130a);
+  --inked-goals: color-mix(in oklab, var(--color-goals) 38%, #1d130a);
+  --inked-quotes: color-mix(in oklab, var(--color-quotes) 38%, #1d130a);
+  --inked-schedule: color-mix(in oklab, var(--color-schedule) 38%, #1d130a);
+  --inked-calendar: color-mix(in oklab, var(--color-calendar) 38%, #1d130a);
+  --inked-success: color-mix(in oklab, var(--color-success) 38%, #1d130a);
+}
 .room-face[data-ink='light'] {
   --color-ideas: var(--lit-ideas);
   --color-habits: var(--lit-habits);
@@ -477,7 +538,8 @@
   --color-calendar: var(--lit-calendar);
   --color-success: var(--lit-success);
 }
-:root[data-theme='dark'] .room-face:not([data-ink='light']) {
+:root[data-theme='dark'] .room-face:not([data-ink='light']),
+.room-faces:not([data-hour='day']) .room-face:not([data-ink='light']) {
   --color-ideas: var(--inked-ideas);
   --color-habits: var(--inked-habits);
   --color-tasks: var(--inked-tasks);

@@ -108,16 +108,26 @@ saved on one shows the Study Loft instead. It keeps the room's rules — hours, 
   the room's controls have no *Hotspot outlines* toggle. The hotspots
   are still there, unseen, for the keyboard — Tab reaches each object
   in turn, and it lights as the pointer would light it — and as where
-  clear mode's tiles start. The cat asleep on the desk is nobody's
-  module: click it and it looks up.
-- **Every object shows its module.** Each module has a *face* in the
+  clear mode's tiles start.
+- **The rest of the room answers too.** The cat looks up, the pens go
+  round their cup, the mug rocks and steams, the plants rustle, pine
+  cones and shells hop, the bunting flutters, the little boat rocks at
+  its mooring — and the lamps are lamps: the desk lamp, the string of
+  bulbs, the picture light, the lantern, the pendant and the candles go
+  on and off, and what they light goes with them. Left alone they follow
+  the hour (out by day, lit from dusk); one that was switched stays as
+  it was left until the hour changes, on that device only
+  (`scene3d/lamps.ts`). With *reduce motion* on the lamps still switch;
+  nothing moves.
+- **Most objects show their module.** Those have a *face* in the
   room: the framed sheet (Quotes), the card on the cork board (Goals),
-  the planner under the wall clock (Schedule), the wall calendar's page
-  under its picture and the day's date, the habit clipboard, the to-do
-  pad on its stand, the sketchbook leant on the wall (Ideas), and the
-  monitor's screen (the dashboard: the time and, in a line each, what
-  the modules have to say — their `roomCard`). From across the room a
-  face carries the module's own widget — the one Home and clear mode's
+  the wall calendar's page under its picture and the day's date, the
+  habit clipboard, the to-do pad on its stand, and the monitor's screen
+  (the dashboard: the time and, in a line each, what the modules have to
+  say — their `roomCard`). Two are only what they are: the Ideas are a
+  box with a pile in it, and what it says is how many there are (the
+  module's `roomCount`); the Schedule is the clock on the wall. From
+  across the room a face carries the module's own widget — the one Home and clear mode's
   cards draw, from its manifest — written on the object: ink on its
   paper, light on the screen, in perspective, as current as widgets are
   anywhere. A module hidden in Settings leaves its sheet blank.
@@ -302,9 +312,13 @@ the companion; anything else shows a quiet gradient.
 
 On the desktop app's wallpaper every shell sits inside a frame
 (`src/core/runtime/WallpaperFrame.tsx`): the bands the taskbar and app
-bars reserve, which the desktop app reports, plus **Settings → App →
-Wallpaper margins** — pixels per edge for whatever else covers it: a
-floating dock, an info strip, PowerToys' dock when it reserves no space.
+bars reserve, which the desktop app reports while a bar can be seen
+there (docs/COMPANION.md → "Screen edges"; **Stop at other apps' bars**
+off lets the room run under those that aren't the taskbar), plus
+**Settings → App → Wallpaper margins** — pixels per edge for whatever
+else covers it: a floating dock, an info strip, PowerToys' dock when it
+reserves no space. At 0 with no bar in sight the room goes to the very
+edge.
 
 Margins belong to a screen and stay on its PC, not with the room: the
 room is shared by every screen of every PC that shows it (a laptop
@@ -319,9 +333,10 @@ the moment a field changes. A screen without margins of its own uses the
 device's shared ones, which are what the row edits anywhere else — the
 app's window, a browser tab — where there is no screen to name. (Until
 0.1.19 margins lived in the shared settings, `AppSettings.wallpaperMargins`
-and `screenMargins`, and followed the room from PC to PC; a device with
-none of its own yet takes those over once, and they are never written
-again.) A number field
+and `screenMargins`, and followed the room from PC to PC; a screen named
+in the second takes its own over once. The first, which said nothing of
+whose they were, are not taken over: they were another PC's as likely as
+this one's.) A number field
 selects what it holds when it takes the focus, so typing replaces the 0.
 
 **Auto-detect** (on the wallpaper only — elsewhere the button is off and
@@ -521,6 +536,9 @@ task), elsewhere on the one picked last; the chosen module's chip is drawn
 in its accent. `Alt+1`–`9` picks a module while typing (not on a Mac,
 where Option with a digit types a symbol). After adding, a toast says
 *Added to Tasks · Open*.
+
+On the desktop app it is also there over any other window: the dock's
+shortcut, Ctrl+Alt+M (docs/COMPANION.md → "The dock over your windows").
 
 ### Module Quick Add
 Inside each module and optionally on room objects.

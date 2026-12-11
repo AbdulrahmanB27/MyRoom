@@ -22,7 +22,12 @@ try {
 //    see-through once, until the room sets the mark.
 try {
   const background = localStorage.getItem('myroom-room-background')
-  if ((background === 'clear' || background === null) && /^#\/room(\/|$)/.test(location.hash)) {
+  if (/[?&]dock\b/.test(location.search)) {
+    // The desktop app's dock window (src/core/desktop/dockWindow.ts): your
+    // other windows show through it, from the first frame on.
+    document.documentElement.dataset.backdrop = 'see-through'
+    document.documentElement.dataset.dockWindow = ''
+  } else if ((background === 'clear' || background === null) && /^#\/room(\/|$)/.test(location.hash)) {
     document.documentElement.dataset.backdrop = 'boot'
   }
 } catch (e) {

@@ -1,6 +1,8 @@
-import { Eye, EyeOff, LayoutList, Pencil, Plus, Settings } from 'lucide-react'
+import { Ellipsis, Eye, EyeOff, LayoutList, Pencil, Plus, Settings, type LucideIcon } from 'lucide-react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { cn } from '@/design/cn'
+import { Popover } from '@/design/components/Popover'
 import { comboAria } from '@/design/keyboard'
 import { useQuickAdd } from '@/features/quickadd/quickAddStore'
 
@@ -20,6 +22,110 @@ export interface RoomControlsProps {
   onEdit: () => void
   /** Behind an open overlay the controls are scenery. */
   inert?: boolean
+  /** Custom models can place the floating actions in one menu. */
+  compact?: boolean
+}
+
+interface RoomAction {
+  label: string
+  tip: string
+  icon: LucideIcon
+  run: () => void
+  shortcut?: string
+  pressed?: boolean
+  alignTip?: boolean
+}
+
+function RoomActionMenu({ actions, button, inert }: { actions: RoomAction[]; button: string; inert?: boolean }) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const first = useRef(0)
+  const menuId = useId()
+  const [open, setOpen] = useState(false)
+  if (inert && open) setOpen(false)
+
+  useLayoutEffect(() => {
+    if (!open || inert) return
+    const items = panel.current?.querySelectorAll('button')
+    if (items) items[first.current < 0 ? items.length - 1 : 0]?.focus()
+  }, [open, inert])
+
+  function close(restoreFocus = false) {
+    setOpen(false)
+    if (restoreFocus) trigger.current?.focus()
+  }
+
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        aria-label="Room menu"
+        aria-haspopup="menu"
+        aria-expanded={open && !inert}
+        aria-controls={open && !inert ? menuId : undefined}
+        data-tip="Room menu"
+        data-tip-align="end"
+        className={button}
+        onClick={() => { first.current = 0; setOpen(!open) }}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+          event.preventDefault()
+          first.current = event.key === 'ArrowUp' ? -1 : 0
+          setOpen(true)
+        }}
+      >
+        <Ellipsis aria-hidden="true" className="size-5" />
+      </button>
+      <Popover
+        ref={panel}
+        id={menuId}
+        role="menu"
+        aria-label="Room menu"
+        open={open && !inert}
+        anchorRef={trigger}
+        align="end"
+        shape="list"
+        onDismiss={() => close()}
+        className="room-smoke min-w-44 border-white/20 bg-black/85 p-1 text-room-ink backdrop-blur-sm"
+        onKeyDown={(event) => {
+          if (event.key === 'Tab') {
+            close(true)
+            return
+          }
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            close(true)
+            return
+          }
+          const direction = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+          if (!direction && event.key !== 'Home' && event.key !== 'End') return
+          const items = [...event.currentTarget.querySelectorAll('button')]
+          const here = items.findIndex((item) => item === document.activeElement)
+          const next = direction ? (here + direction + items.length) % items.length : event.key === 'End' ? items.length - 1 : 0
+          event.preventDefault()
+          items[next]?.focus()
+        }}
+      >
+        {actions.map(({ label, tip, icon: Icon, run, shortcut, pressed }) => (
+          <button
+            key={label}
+            type="button"
+            role={pressed === undefined ? 'menuitem' : 'menuitemcheckbox'}
+            tabIndex={-1}
+            aria-checked={pressed}
+            aria-keyshortcuts={shortcut}
+            className="flex items-center gap-2.5 rounded-control px-3 py-2 text-left text-sm hover:bg-white/10 focus-visible:bg-white/15 focus-visible:outline-none"
+            onClick={() => { close(true); run() }}
+          >
+            <Icon aria-hidden="true" className="size-4" />
+            {tip}
+          </button>
+        ))}
+      </Popover>
+    </>
+  )
 }
 
 /**
@@ -38,6 +144,7 @@ export function RoomControls({
   hints,
   onEdit,
   inert,
+  compact,
 }: RoomControlsProps) {
   const navigate = useNavigate()
   const showQuickAdd = useQuickAdd((state) => state.show)
@@ -52,6 +159,19 @@ export function RoomControls({
   // The cluster's last buttons sit at the right edge: their tips grow leftward.
   const endAlign = float ? 'end' : undefined
   const side = float ? undefined : tipSide
+  const actions: RoomAction[] = [
+    { label: 'Quick add', tip: 'Quick add', icon: Plus, shortcut: comboAria('n'), run: showQuickAdd },
+    { label: 'Edit room', tip: 'Edit room', icon: Pencil, run: onEdit },
+    ...(hints ? [{
+      label: 'Hotspot outlines',
+      tip: hints.shown ? 'Hide hotspot outlines' : 'Show hotspot outlines',
+      icon: hints.shown ? Eye : EyeOff,
+      pressed: hints.shown,
+      run: hints.onToggle,
+    }] : []),
+    { label: 'Open settings', tip: 'Settings', icon: Settings, alignTip: true, shortcut: comboAria(','), run: () => navigate('/room/settings') },
+    { label: 'Open simple mode', tip: 'Simple mode', icon: LayoutList, alignTip: true, shortcut: comboAria('m'), run: () => navigate('/simple') },
+  ]
 
   return (
     <div
@@ -64,64 +184,22 @@ export function RoomControls({
         !float && vertical && 'flex-col',
       )}
     >
-      <button
-        type="button"
-        data-tip="Quick add"
-        data-tip-side={side}
-        aria-label="Quick add"
-        aria-keyshortcuts={comboAria('n')}
-        onClick={showQuickAdd}
-        className={button}
-      >
-        <Plus className="size-4" />
-      </button>
-      <button
-        type="button"
-        data-tip={tone === 'room' ? 'Edit room — wallpaper and hotspots' : 'Edit room — layout and tiles'}
-        data-tip-side={side}
-        aria-label="Edit room"
-        onClick={onEdit}
-        className={button}
-      >
-        <Pencil className="size-4" />
-      </button>
-      {hints && (
+      {compact && float ? <RoomActionMenu actions={actions} button={button} inert={inert} /> : actions.map(({ label, tip, icon: Icon, run, shortcut, pressed, alignTip }) => (
         <button
+          key={label}
           type="button"
-          data-tip={hints.shown ? 'Hide hotspot outlines' : 'Show hotspot outlines'}
+          data-tip={label === 'Edit room' ? `Edit room — ${tone === 'room' ? 'wallpaper and hotspots' : 'layout and tiles'}` : tip}
+          data-tip-align={alignTip ? endAlign : undefined}
           data-tip-side={side}
-          aria-label="Hotspot outlines"
-          aria-pressed={hints.shown}
-          onClick={hints.onToggle}
+          aria-label={label}
+          aria-pressed={pressed}
+          aria-keyshortcuts={shortcut}
+          onClick={run}
           className={button}
         >
-          {hints.shown ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
+          <Icon className="size-4" />
         </button>
-      )}
-      <button
-        type="button"
-        data-tip="Settings"
-        data-tip-align={endAlign}
-        data-tip-side={side}
-        aria-label="Open settings"
-        aria-keyshortcuts={comboAria(',')}
-        onClick={() => navigate('/room/settings')}
-        className={button}
-      >
-        <Settings className="size-4" />
-      </button>
-      <button
-        type="button"
-        data-tip="Simple mode"
-        data-tip-align={endAlign}
-        data-tip-side={side}
-        aria-label="Open simple mode"
-        aria-keyshortcuts={comboAria('m')}
-        onClick={() => navigate('/simple')}
-        className={button}
-      >
-        <LayoutList className="size-4" />
-      </button>
+      ))}
     </div>
   )
 }

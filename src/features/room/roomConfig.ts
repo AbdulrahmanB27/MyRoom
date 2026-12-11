@@ -109,6 +109,8 @@ export interface RoomModel {
   id: string
   /** The file's name, for the editor. */
   name: string
+  /** Opt-in for the imported model's room controls. */
+  controls?: 'menu'
   /** The model: a .glb, as a data URL. */
   model: string
   /** The room from its camera at each hour: what shows until it is drawn, in the editor, and where it can't be. */

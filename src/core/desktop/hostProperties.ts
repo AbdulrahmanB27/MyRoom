@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
+import type { EdgeSpans } from './host'
 
 /**
  * What the desktop app tells a wallpaper page about its layer
@@ -21,6 +22,8 @@ interface HostPropertiesState {
   insetRight: number
   insetBottom: number
   insetLeft: number
+  /** The part of each strip that is another app's bar rather than the taskbar (none from an app before 0.1.21). */
+  bars: EdgeSpans
   /**
    * The host draws the desktop's own wallpaper behind this page: the
    * desktop app's wallpaper layer, when its see-through check passed.
@@ -37,12 +40,15 @@ interface HostPropertiesState {
   monitorName?: string
 }
 
+const NO_BARS: EdgeSpans = { top: 0, right: 0, bottom: 0, left: 0 }
+
 export const useHostProperties = create<HostPropertiesState>(() => ({
   hosted: false,
   insetTop: 0,
   insetRight: 0,
   insetBottom: 0,
   insetLeft: 0,
+  bars: NO_BARS,
   seeThrough: false,
 }))
 
@@ -65,12 +71,14 @@ function apply(properties: HostProperties) {
     const seeThrough = value('seethrough')
     const monitorKey = value('monitorkey')
     const monitorName = value('monitorname')
+    const bars = value('bars')
     return {
       hosted: true,
       insetTop: number('insettop') ?? state.insetTop,
       insetRight: number('insetright') ?? state.insetRight,
       insetBottom: number('insetbottom') ?? state.insetBottom,
       insetLeft: number('insetleft') ?? state.insetLeft,
+      bars: typeof bars === 'object' && bars !== null ? { ...NO_BARS, ...bars } : state.bars,
       seeThrough: typeof seeThrough === 'boolean' ? seeThrough : state.seeThrough,
       monitorKey: typeof monitorKey === 'string' ? monitorKey || undefined : state.monitorKey,
       monitorName: typeof monitorName === 'string' ? monitorName || undefined : state.monitorName,

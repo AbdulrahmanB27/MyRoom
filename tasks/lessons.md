@@ -1983,3 +1983,32 @@ hour and its still pictures are in its folder, and it has been opened
 in a browser. While someone else may be running the same tree, an entry
 in a list is a promise that the thing is whole. And read the numbers a
 bake prints — a scale at its limit is a result, not a detail.
+
+## The strip Windows keeps is not the bar (2026-12-11)
+
+### Problem
+With the wallpaper margins at 0 the room stopped 24 px short of the top
+of the owner's screen. Auto-detect and calibration had both been worked
+on before; neither was the cause.
+
+### Root Cause
+The room was inset by the work area — what Windows has *reserved* for
+bars. *Show desktop* raises the desktop in front of PowerToys' dock, so
+the bar is gone from view while its 48 px stay reserved. The band was
+only ever there with the desktop showing, which is when anyone looks.
+
+Fixing it live turned up two more: the measurement changes at the very
+moment the page is thawed, and what is said to a page parked at a
+breakpoint is lost; and one app's 1 px line along the top counted as a
+bar.
+
+### Correct Solution
+A strip counts while a window lies on it in front of the desktop
+(`edges.rs`), four px deep or more; and a page is told everything again
+at each thaw (`Gate::tell_again`).
+
+### Rule
+Measure what is seen, not what is reserved for it. And look in the state
+the owner looks in — the desktop showing — not in the one the tools
+happen to be running under. Anything pushed to a wallpaper page has to
+survive the page being frozen at the time: push it again at the thaw.

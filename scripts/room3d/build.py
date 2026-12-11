@@ -4,6 +4,7 @@ Run with Blender (5.x), headless. See docs/DEVELOPING.md -> "The 3D rooms".
 
   blender -b -P scripts/room3d/build.py -- build --room loft
   blender -b <work>/loft.blend -P scripts/room3d/build.py -- bake --room loft --phase dusk
+  blender -b <work>/loft.blend -P scripts/room3d/build.py -- bake --room loft --lamp lamp
   blender -b <work>/loft.blend -P scripts/room3d/build.py -- preview --room loft --phase dusk
   blender -b -P scripts/room3d/build.py -- spots --room loft
 
@@ -12,7 +13,8 @@ hour, written with the shapes in kit.py. `build` makes every object from that co
 atlases (A: the room and its furniture, B: everything on it), writes room.glb and room.json into the
 room's folder under public/wallpapers, and saves <room>.blend for the other two. `bake` lights the room
 for one hour and bakes its diffuse light (no colour) into both atlases; the page multiplies it with each
-surface's own colour or drawn texture. `preview` renders the camera's view with Cycles for a look at
+surface's own colour or drawn texture. A lamp that can be turned on and off (LAMPS) is no hour's: its
+light is baked by itself, in grey, and the page adds it while the lamp is on. `preview` renders the camera's view with Cycles for a look at
 geometry and light before any of it reaches the page. `spots` builds nothing: it prints, again, where the
 camera sees each object and face (the lines for presets.ts) and whether every face is seen whole.
 """
@@ -41,6 +43,7 @@ COMMAND = argv[0] if argv else 'build'
 ROOM = arg('--room', 'loft')
 WORK = arg('--work', os.path.join(os.environ.get('TEMP', '/tmp'), 'room3d'))
 PHASE = arg('--phase', 'dusk')
+LAMP = arg('--lamp')
 SIZE = int(arg('--size', '2048'))
 SAMPLES = int(arg('--samples', '160'))
 BLEND = os.path.join(WORK, f'{ROOM}.blend')
@@ -49,7 +52,7 @@ BLEND = os.path.join(WORK, f'{ROOM}.blend')
 random.seed(20261116)
 
 import kit  # noqa: E402
-from kit import PARTS, MATERIALS, FX, FACES, HOTSPOT_BOUNDS, lin  # noqa: E402
+from kit import PARTS, MATERIALS, FX, FACES, THINGS, LAMPS, HOTSPOT_BOUNDS, lin, set_sky  # noqa: E402
 
 room = importlib.import_module(f'rooms.{ROOM}')
 OUT = os.path.join(REPO, 'public', 'wallpapers', room.FOLDER)
@@ -189,6 +192,10 @@ def write_manifest(update):
     for key, value in update.items():
         if isinstance(value, dict) and isinstance(data.get(key), dict) and key == 'light':
             data[key].update(value)
+        elif key == 'lamps':
+            # What is baked of a lamp stays with it when the room is built again.
+            before = data.get('lamps', {})
+            data['lamps'] = {name: {**{k: v for k, v in before.get(name, {}).items() if k in ('light', 'colour')}, **lamp} for name, lamp in value.items()}
         else:
             # Replaced whole, not merged: a face or a lamp that is gone must not linger.
             data[key] = value
@@ -281,6 +288,8 @@ def command_build():
     update = {
         'camera': {'position': three(room.CAM_POS), 'target': three(room.CAM_TARGET), 'hfov': room.CAM_HFOV},
         'fx': {key: page(value) for key, value in FX.items()},
+        'things': {name: page(value) for name, value in THINGS.items()},
+        'lamps': {name: {'hours': each['hours'], 'nodes': each['nodes']} for name, each in LAMPS.items()},
         'faces': {target: {key: [three(p) for p in quad] for key, quad in face.items()} for target, face in FACES.items()},
     }
     # What the page should know about the room besides its shape: the view from its window, its look by the hour.
@@ -308,7 +317,12 @@ def light_phase(phase):
         bpy.data.objects.remove(obj, do_unlink=True)
     with open(MANIFEST) as f:
         fx = json.load(f)['fx']
-    room.light(phase, fx)
+    if LAMP:
+        # The lamp by itself, in the dark.
+        set_sky((0, 0, 0), 0)
+        LAMPS[LAMP]['light'](fx)
+    else:
+        room.light(phase, fx)
 
 
 def cycles(samples):
@@ -347,8 +361,15 @@ def see_through(obj):
 
 
 def command_preview():
+    room.build()  # for what its lamps are: the meshes are in the .blend
     scene = cycles(int(arg('--samples', '48')))
     light_phase(PHASE)
+    if not LAMP and PHASE != 'day':
+        with open(MANIFEST) as f:
+            fx = json.load(f)['fx']
+        for each in LAMPS.values():
+            if each['light']:
+                each['light'](fx)
     for obj in scene.objects:
         if see_through(obj):
             obj.hide_render = True
@@ -386,6 +407,7 @@ def smooth(np, rgb):
 
 def command_bake():
     import numpy as np
+    room.build()  # for what its lamps are: the meshes are in the .blend
     scene = cycles(SAMPLES)
     light_phase(PHASE)
     baked = [o for o in scene.objects if o.type == 'MESH' and o.get('room_bake')]
@@ -395,7 +417,7 @@ def command_bake():
     scene.render.bake.margin = 6
     scene.render.bake.margin_type = 'EXTEND'
     scene.render.bake.use_selected_to_active = False
-    phases = {}
+    phases, tints = {}, []
     for atlas in 'AB':
         image = bpy.data.images.new(f'light-{atlas}', SIZE, SIZE, alpha=False, float_buffer=True)
         image.colorspace_settings.name = 'Linear Rec.709'
@@ -416,11 +438,19 @@ def command_bake():
         rgb = smooth(np, despeckle(np, pixels.reshape(SIZE, SIZE, 4)[:, :, :3]))
         lum = rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
         lit = lum[lum > 1e-5]
+        if LAMP:
+            # One colour for all of it — the lamp's, as the room gives it back — and the rest in grey.
+            tint = rgb[lum > 1e-5].mean(axis=0)
+            tints.append(tint / float(tint @ np.array([0.2126, 0.7152, 0.0722])))
+            rgb = np.repeat(lum[:, :, None], 3, axis=2)
         # What the picture's white stands for: nearly the brightest texel — but never so far above the
         # rest that everything else is left a few shades of black. (A lamp's own shade, lit from inside
         # at a hand's width, is hundreds of times brighter than the wall: let it clip.)
         top = float(np.percentile(lit, 99.7)) * 1.15
         scale = float(np.clip(min(top, float(np.median(lit)) * 32), 0.5, 12.0))
+        if LAMP:
+            # A lamp lights a corner and leaves the rest in the dark: what is nearest it says what white is.
+            scale = float(np.clip(top, 0.1, 6.0))
         out = np.ones((SIZE, SIZE, 4), dtype=np.float32)
         out[:, :, :3] = np.clip(rgb / scale, 0, 1)
         result = bpy.data.images.new(f'out-{atlas}', SIZE, SIZE, alpha=False, float_buffer=True)
@@ -429,11 +459,17 @@ def command_bake():
         scene.render.image_settings.file_format = 'WEBP'
         scene.render.image_settings.color_mode = 'RGB'
         scene.render.image_settings.quality = 92
-        path = os.path.join(OUT, f'light-{atlas}-{PHASE}.webp')
+        path = os.path.join(OUT, f'lamp-{LAMP}-{atlas}.webp' if LAMP else f'light-{atlas}-{PHASE}.webp')
         result.save_render(path, scene=scene)
         phases[atlas] = round(scale, 4)
         print(f'[room] baked {path}: scale {scale:.3f}, median {float(np.median(lit)):.3f}')
-    write_manifest({'light': {PHASE: phases}})
+    if LAMP:
+        with open(MANIFEST) as f:
+            lamps = json.load(f)['lamps']
+        lamps[LAMP].update(light=phases, colour=[round(float(c), 4) for c in sum(tints) / len(tints)])
+        write_manifest({'lamps': lamps})
+    else:
+        write_manifest({'light': {PHASE: phases}})
 
 
 if COMMAND == 'build':

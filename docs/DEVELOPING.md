@@ -219,7 +219,9 @@ that builds them. Each part is rebuilt on its own:
 **A room's model and its light** come from [Blender](https://www.blender.org)
 (5.x), headless. `build.py` makes every object from code, packs two
 lightmap atlases, and bakes the room's diffuse light — no colour — once
-per hour with Cycles; the page multiplies that light with each
+per hour with Cycles, and once more for each lamp that can be switched,
+alone; the page adds the lamps that are on to the hour's light and
+multiplies that with each
 surface's own colour or a texture it draws on a canvas
 (`drawnTextures.ts`), so nothing blurs at 4K and the calendar can show
 today. Materials are matched by name (`RULES` in `bakedScene.ts`).
@@ -233,11 +235,12 @@ foreach ($hour in 'day','dusk') {
   & $blender -b $env:TEMP\room3d\$room.blend -P scripts/room3d/build.py -- bake --room $room --phase $hour  # about 7 minutes each on a laptop GPU
 }
 & $blender -b $env:TEMP\room3d\$room.blend -P scripts/room3d/build.py -- bake --room $room --phase night --samples 240   # dim light is grainy: more samples
+& $blender -b $env:TEMP\room3d\$room.blend -P scripts/room3d/build.py -- bake --room $room --lamp lantern   # each lamp with a light of its own
 & $blender -b -P scripts/room3d/build.py -- spots --room $room      # the lines for presets.ts again, nothing written
 ```
 
 `build` changes the lightmap layout whenever an object is added or
-resized, so all three hours are baked again after it — but not after a
+resized, so all three hours and every lamp are baked again after it — but not after a
 change that leaves every surface where it was (a colour, an object
 split into parts, how far a leaf sways): it prints a `layout`
 fingerprint for each atlas, and while both are what they were, the
@@ -261,8 +264,8 @@ is a name and the colour it bounces, a `Part` is one exported object,
 and `box`, `lathe`, `tube`, `leaf`… add faces to one, each with a place
 in a lightmap chart. `rooms/common.py` is the furniture the rooms after
 the loft share: every module's object with its face (`quote_frame`,
-`pinboard`, `clock_and_planner`, `wall_calendar`, `clipboard`,
-`monitor`, `pad_on_stand`, `sketchbook`), the cat, a mug, lights on a
+`pinboard`, `wall_clock`, `wall_calendar`, `clipboard`, `monitor`,
+`pad_on_stand`, `idea_box`), the cat, a mug, a cup of pens, lights on a
 string, and the lights every bake needs (the window's sky and sun, the
 room behind the camera). `rooms/loft.py` keeps its own lines, exactly as
 they were when it was the only room: its baked light depends on them.
@@ -285,7 +288,8 @@ at `preview` at all three hours before baking. Two things a room owes
 its faces are easy to miss there: a wall darker than paper (sheets
 vanish into a white one), and something that lights the wall after dark
 (lights on a string do it evenly; one lamp leaves the far sheets
-unreadable). Then: bake, add the `room3d(...)` preset, take its still
+unreadable — `PhaseLook.sheets` gives the paper that is read a least
+light of its own after dark, for when someone turns the lights off). Then: bake, add the `room3d(...)` preset, take its still
 pictures.
 
 **Faces** are what makes an object a module's: the flat sheet or screen
@@ -302,9 +306,26 @@ is a straight line from wherever it is, so keep that line clear too.
 
 **What answers the pointer** is decided by name: every `hs_<module>`
 node is that module's object (it lights, says its name, opens the
-module), and the nodes whose names start with `cat` are the cat — a
-body, a head hinged at the neck and a tail hinged at its base, so
-`bakedScene.ts` can lift one and swish the other when it is clicked.
+module), every `do_<thing>` is something to play with, and the nodes
+whose names start with `cat` are the cat — a body, a head hinged at the
+neck and a tail hinged at its base, so `bakedScene.ts` can lift one and
+swish the other when it is clicked.
+
+**A thing** is made in the room module with `thing(name, does=…)`
+(`kit.py`): parts named `do_<thing>`, or `do_<thing>_<n>` for pieces
+that move apart (the pens; the cup they stand in is a part of its own),
+each turning about its own origin, and the rule written to `room.json`
+(`things`) — `swirl`, `spin`, `wobble`, `swing`, `flutter`, `hop`,
+`slide`, `rustle` or `switch`, which `scene3d/things.ts` carries out.
+Keep the moves small: the light on a thing and the shadow under it are
+baked where it stands.
+
+**A lamp** is a `switch` thing and a `lamp(name, light, nodes=…)`
+(`kit.py`): the Blender lights it is, how bright it is at each hour and
+the parts that glow with it. Its light is baked by itself (`bake --lamp <name>` → `lamp-<name>-A/B.webp`, grey, its scale and
+colour in `room.json`), and the hours are baked without it; up to three
+of a room's lamps can be (the shader adds them). One without a light — a
+candle — is only its flame: no bake.
 Nothing is outlined; a preset's hotspots (printed by `build`) are the
 keyboard's buttons and what rides on the room is anchored to.
 

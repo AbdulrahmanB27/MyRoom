@@ -10,7 +10,9 @@ import type { AppSettings, StorageInterface, WallpaperMargins } from '../types'
  * synchronously. Bars Windows knows about (taskbar, app bars) are reported
  * by the host as insets already; this is for anything else that covers an
  * edge — a floating dock, an info strip — or just breathing room. Applied
- * on top of the host's insets (core/runtime/WallpaperFrame).
+ * on top of the host's insets (core/runtime/WallpaperFrame) — of which a
+ * screen may be told to leave out other apps' bars (`underBars`): the
+ * room then reaches the edge underneath them.
  *
  * Kept per screen, and on the device: what covers a screen's edges is
  * that screen's own, and the room is shared by every screen of every PC
@@ -20,25 +22,29 @@ import type { AppSettings, StorageInterface, WallpaperMargins } from '../types'
  * layers share): each screen's under the monitor key the desktop app
  * tells its page, and one set for every screen without its own. Until
  * 0.1.19 they were in the shared settings and followed the room from PC
- * to PC: a device that has none of its own yet takes those over, once.
+ * to PC: a device that has none of its own yet keeps the ones set for its
+ * own screens there, and never the ones that were for every screen of
+ * every PC.
  */
 export interface StoredMargins {
   /** For every screen of this device without margins of its own. */
   shared: WallpaperMargins
   /** Each screen's own, by monitor key. */
   screens: Record<string, WallpaperMargins>
+  /** The screens, by monitor key, whose room runs under other apps' bars instead of stopping at them. */
+  underBars: string[]
 }
 
 interface WallpaperMarginsState {
-  /** For every screen without margins of its own. */
-  shared: WallpaperMargins
-  /** Each screen's own, by monitor key. */
-  screens: Record<string, WallpaperMargins>
+  /** What this device keeps. */
+  stored: StoredMargins
   /** This page's screen, when the desktop app said which. */
   monitor?: string
   /** This page's screen's margins: what WallpaperFrame applies. */
   margins: WallpaperMargins
-  setStored: (shared: WallpaperMargins, screens: Record<string, WallpaperMargins>) => void
+  /** Whether this page's screen runs under other apps' bars. */
+  underBars: boolean
+  setStored: (stored: StoredMargins) => void
   setMonitor: (monitor: string | undefined) => void
 }
 
@@ -72,7 +78,7 @@ export function readScreenMargins(value: unknown): Record<string, WallpaperMargi
  * app's wallpaper): its own, else the shared ones.
  */
 export function screenMargins(
-  stored: { shared: WallpaperMargins; screens: Record<string, WallpaperMargins> },
+  stored: Pick<StoredMargins, 'shared' | 'screens'>,
   monitor: string | undefined,
 ): WallpaperMargins {
   return monitor && Object.hasOwn(stored.screens, monitor) ? stored.screens[monitor] : stored.shared
@@ -85,7 +91,13 @@ export function screenMargins(
  */
 export function withMargins(stored: StoredMargins, monitor: string | undefined, margins: WallpaperMargins): StoredMargins {
   const next = readMargins(margins)
-  return monitor ? { shared: stored.shared, screens: { ...stored.screens, [monitor]: next } } : { shared: next, screens: stored.screens }
+  return monitor ? { ...stored, screens: { ...stored.screens, [monitor]: next } } : { ...stored, shared: next }
+}
+
+/** What is stored once the screen `monitor` is to run under other apps' bars, or to stop at them. */
+export function withUnderBars(stored: StoredMargins, monitor: string, under: boolean): StoredMargins {
+  const others = stored.underBars.filter((key) => key !== monitor)
+  return { ...stored, underBars: under ? [...others, monitor] : others }
 }
 
 /** Where this device keeps its margins. */
@@ -95,8 +107,9 @@ const DEVICE_KEY = 'myroom.margins'
 export function readDeviceMargins(raw: string | null): StoredMargins | undefined {
   if (raw === null) return undefined
   try {
-    const value = JSON.parse(raw) as { shared?: unknown; screens?: unknown } | null
-    return { shared: readMargins(value?.shared), screens: readScreenMargins(value?.screens) }
+    const value = JSON.parse(raw) as { shared?: unknown; screens?: unknown; underBars?: unknown } | null
+    const underBars = Array.isArray(value?.underBars) ? value.underBars.filter((key) => typeof key === 'string') : []
+    return { shared: readMargins(value?.shared), screens: readScreenMargins(value?.screens), underBars }
   } catch {
     return undefined
   }
@@ -118,33 +131,51 @@ function saveDevice(stored: StoredMargins): void {
   }
 }
 
+const NONE: StoredMargins = { shared: NO_MARGINS, screens: {}, underBars: [] }
+
+/** What a screen's page follows of what is stored. */
+const forScreen = (stored: StoredMargins, monitor: string | undefined) => ({
+  margins: screenMargins(stored, monitor),
+  underBars: monitor !== undefined && stored.underBars.includes(monitor),
+})
+
 export const useWallpaperMargins = create<WallpaperMarginsState>((set) => ({
-  shared: NO_MARGINS,
-  screens: {},
+  stored: NONE,
   margins: NO_MARGINS,
-  setStored: (shared, screens) =>
-    set((state) => ({ shared, screens, margins: screenMargins({ shared, screens }, state.monitor) })),
-  setMonitor: (monitor) => set((state) => ({ monitor, margins: screenMargins(state, monitor) })),
+  underBars: false,
+  setStored: (stored) => set((state) => ({ stored, ...forScreen(stored, state.monitor) })),
+  setMonitor: (monitor) => set((state) => ({ monitor, ...forScreen(state.stored, monitor) })),
 }))
 
-/** New margins for the screen `monitor`: shown at once (the frame follows) and kept on this device. */
+/** Shown at once (the frame follows), and kept on this device. */
+function keep(stored: StoredMargins): void {
+  useWallpaperMargins.getState().setStored(stored)
+  saveDevice(stored)
+}
+
+/** New margins for the screen `monitor`. */
 export function setMargins(monitor: string | undefined, margins: WallpaperMargins): void {
-  const { shared, screens, setStored } = useWallpaperMargins.getState()
-  const next = withMargins({ shared, screens }, monitor, margins)
-  setStored(next.shared, next.screens)
-  saveDevice(next)
+  keep(withMargins(useWallpaperMargins.getState().stored, monitor, margins))
+}
+
+/** Whether the screen `monitor` runs under other apps' bars. */
+export function setUnderBars(monitor: string, under: boolean): void {
+  keep(withUnderBars(useWallpaperMargins.getState().stored, monitor, under))
 }
 
 /**
- * A device with no margins of its own yet takes over the ones the room's
- * settings carried until 0.1.19 — its screens keep what they had — and
- * from then on the settings' are never read again here.
+ * What a device with nothing stored keeps of the margins the room's
+ * settings carried until 0.1.19: those set for screens — each its own
+ * device's, by a key no other has. The ones that were for every screen
+ * came from whichever PC set them last, and stay behind.
  */
+export function leftOver(settings: Pick<AppSettings, 'screenMargins'>): StoredMargins {
+  return { ...NONE, screens: readScreenMargins(settings.screenMargins) }
+}
+
+/** A device with no margins of its own yet takes those over, once; the settings' are never read again here. */
 const takeOver = (settings: AppSettings) => {
-  if (loadDevice()) return
-  const stored = { shared: readMargins(settings.wallpaperMargins), screens: readScreenMargins(settings.screenMargins) }
-  saveDevice(stored)
-  useWallpaperMargins.getState().setStored(stored.shared, stored.screens)
+  if (!loadDevice()) keep(leftOver(settings))
 }
 
 /**
@@ -157,7 +188,7 @@ export function useWallpaperMarginsController(storage: StorageInterface): void {
   useEffect(() => {
     const show = () => {
       const stored = loadDevice()
-      if (stored) useWallpaperMargins.getState().setStored(stored.shared, stored.screens)
+      if (stored) useWallpaperMargins.getState().setStored(stored)
     }
     show()
     const follow = (event: StorageEvent) => {

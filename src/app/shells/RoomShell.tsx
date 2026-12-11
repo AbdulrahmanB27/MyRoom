@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { useHosted } from '@/core/desktop/hostProperties'
+import { useLiveWallpaper } from '@/core/desktop/liveWallpaper'
 import { registry } from '@/core/registry/registry'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
@@ -15,6 +17,7 @@ import { readClearSettings } from '@/features/room/clear/clearLayout'
 import { ClearRoom } from '@/features/room/clear/ClearRoom'
 import { backdropPending, rememberRoomBackground, unmarkBackdrop } from '@/features/room/clear/useClearBackdrop'
 import { overlayOriginFrom, RoomDashboardOverlay, RoomModuleOverlay, RoomSettingsOverlay, type OverlayOrigin } from '@/features/room/RoomOverlay'
+import { LiveWallpaperLayer } from '@/features/room/LiveWallpaperLayer'
 import { RoomClock } from '@/features/room/RoomClock'
 import { RoomControls } from '@/features/room/RoomControls'
 import { useInstalledRoom } from '@/features/room/installedRooms'
@@ -277,6 +280,10 @@ export function RoomShell() {
   const storage = useStorage()
   // Shared with Settings → Room and the editor, so a change there shows here at once.
   const config = useRoomConfig((state) => state.config)
+  const hosted = useHosted()
+  const liveWallpaper = useLiveWallpaper(hosted !== false)
+  const livePackage = hosted && liveWallpaper?.enabled ? liveWallpaper.wallpaper : null
+  const checkingWallpaper = liveWallpaper === undefined || (liveWallpaper?.enabled && hosted === undefined)
   const [editing, setEditing] = useState(false)
   const glows = useRoomGlows(storage)
   const cards = useRoomCards(storage, LIVE_CARDS)
@@ -297,10 +304,10 @@ export function RoomShell() {
   const clear = clearSettings.background === 'clear'
   // Clear mode has no artwork to light: no day phases, no weather, no polling for either.
   // Otherwise the hour is the clock's, or the one the room was set to (Set time of day).
-  const clockPhase = useDayPhase(effectiveConfig.followDaylight && !clear)
+  const clockPhase = useDayPhase(effectiveConfig.followDaylight && !clear && !livePackage)
   const phase = clear ? undefined : roomPhase(effectiveConfig, clockPhase)
   // The taskbar and Start menu in the room's colours (desktop app + Windhawk; nothing elsewhere).
-  useTaskbarLook(config === null ? null : effectiveConfig, clear, clearSettings.glass)
+  useTaskbarLook(config === null || livePackage ? null : effectiveConfig, clear, clearSettings.glass)
   const wallpaper = resolveWallpaper(effectiveConfig, phase)
   const scrim = phase && !wallpaper.phaseArt ? phaseScrims[phase] : undefined
   // Clear mode measures the stage too: undragged tiles sit where the hotspots are.
@@ -330,7 +337,7 @@ export function RoomShell() {
   // default, if it has one. A condition the artwork doesn't support
   // clamps to that default too.
   const weatherMode = effectiveConfig.weatherMode
-  const autoKind = useAutoWeather(weatherMode === 'auto' && !clear, effectiveConfig.weatherLat, effectiveConfig.weatherLon)
+  const autoKind = useAutoWeather(weatherMode === 'auto' && !clear && !livePackage, effectiveConfig.weatherLat, effectiveConfig.weatherLon)
   const supportedKinds = wallpaper.weather?.supported ?? FULL_SCENE_KINDS
   const requestedKind =
     weatherMode === 'auto' ? autoKind : weatherMode === 'off' ? undefined : (weatherMode ?? wallpaper.weather?.default)
@@ -376,20 +383,6 @@ export function RoomShell() {
     return <Navigate to="/simple" replace />
   }
 
-  // Hold a calm blank until the stored room arrives — never flash the
-  // default wallpaper (or its clock) before the real one on a new tab.
-  if (config === null) {
-    return (
-      <div data-desktop="" className={cn('flex h-full items-end justify-center p-12', !bootClear && 'bg-room-bg')}>
-        {waiting && (
-          <p role="status" className="glass max-w-md rounded-2xl px-4 py-2.5 text-center text-sm text-ink">
-            Can't reach your room yet — trying again. If it's shared from another PC, is that PC awake?
-          </p>
-        )}
-      </div>
-    )
-  }
-
   if (editing) {
     return (
       <>
@@ -421,6 +414,32 @@ export function RoomShell() {
       <ShortcutSheetHost wallpaperNote />
     </>
   )
+
+  if (livePackage && liveWallpaper) {
+    return (
+      <LiveWallpaperLayer name={livePackage.name} revision={liveWallpaper.revision} covered={overlayOpen}>
+        {overlays}
+      </LiveWallpaperLayer>
+    )
+  }
+
+  // Hold a calm blank until the stored room arrives — never flash the
+  // default wallpaper (or its clock) before the real one on a new tab.
+  if (checkingWallpaper || config === null) {
+    return (
+      <div
+        data-desktop=""
+        data-live-wallpaper-checking={checkingWallpaper ? '' : undefined}
+        className={cn('flex h-full items-end justify-center p-12', !bootClear && 'bg-room-bg')}
+      >
+        {waiting && (
+          <p role="status" className="glass max-w-md rounded-2xl px-4 py-2.5 text-center text-sm text-ink">
+            Can't reach your room yet — trying again. If it's shared from another PC, is that PC awake?
+          </p>
+        )}
+      </div>
+    )
+  }
 
   if (clear) {
     return (
@@ -519,6 +538,7 @@ export function RoomShell() {
       {/* Global controls: quiet until hovered, outside the fiction of the room */}
       <RoomControls
         tone="room"
+        compact={wallpaper.scene?.kind === 'model' && effectiveConfig.customRoom?.controls === 'menu'}
         // A 3D room draws no outlines to show or hide.
         hints={wallpaper.scene ? undefined : { shown: config.showHints, onToggle: () => void toggleHints() }}
         onEdit={() => setEditing(true)}

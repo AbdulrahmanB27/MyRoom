@@ -449,15 +449,6 @@ const goal: Draw = (ctx, w, h) => {
   ctx.fillRect(0, h * 0.16, w, Math.max(2, h * 0.005))
 }
 
-/** The day's planner under the clock: the hours ticked down its edge. */
-const planner: Draw = (ctx, w, h) => {
-  paper(ctx, w, h, '#eef2ec')
-  ctx.fillStyle = 'rgb(47 111 120 / 0.5)'
-  ctx.fillRect(0, h * 0.15, w, Math.max(2, h * 0.005))
-  ctx.fillStyle = 'rgb(47 111 120 / 0.28)'
-  for (let i = 0; i < 24; i++) ctx.fillRect(w * 0.035, h * (0.2 + i * 0.032), w * (i % 6 === 0 ? 0.04 : 0.022), Math.max(2, h * 0.004))
-}
-
 const clockFace: Draw = (ctx, w) => {
   ctx.fillStyle = '#f2ecdf'
   ctx.fillRect(0, 0, w, w)
@@ -554,41 +545,6 @@ const note: Draw = (ctx, w, h) => {
   ctx.lineWidth = Math.max(2, h * 0.03)
   ctx.lineCap = 'round'
   for (let i = 0; i < 3; i++) scribble(ctx, w * 0.1, h * (0.42 + i * 0.2), w * (0.5 + rnd() * 0.3), rnd, 4)
-}
-
-/** The sketchbook's page: a dot grid, a lightbulb doodled in its corner. */
-const idea: Draw = (ctx, w, h) => {
-  paper(ctx, w, h, '#f6edd6')
-  ctx.fillStyle = 'rgb(74 58 44 / 0.16)'
-  const step = w / 15
-  for (let y = step; y < h; y += step) {
-    for (let x = step; x < w; x += step) ctx.fillRect(x - 1.5, y - 1.5, 3, 3)
-  }
-  const cx = w * 0.8
-  const cy = h * 0.82
-  const r = w * 0.065
-  ctx.strokeStyle = '#d99a2b'
-  ctx.lineWidth = Math.max(3, w * 0.012)
-  ctx.lineCap = 'round'
-  ctx.fillStyle = '#fbe6a0'
-  ctx.beginPath()
-  ctx.arc(cx, cy, r, Math.PI * 0.75, Math.PI * 0.25)
-  ctx.lineTo(cx + r * 0.42, cy + r * 1.25)
-  ctx.lineTo(cx - r * 0.42, cy + r * 1.25)
-  ctx.closePath()
-  ctx.fill()
-  ctx.stroke()
-  ctx.beginPath()
-  ctx.moveTo(cx - r * 0.36, cy + r * 1.55)
-  ctx.lineTo(cx + r * 0.36, cy + r * 1.55)
-  ctx.stroke()
-  for (let i = 0; i < 7; i++) {
-    const a = Math.PI + (i / 6) * Math.PI
-    ctx.beginPath()
-    ctx.moveTo(cx + Math.cos(a) * r * 1.45, cy + Math.sin(a) * r * 1.45)
-    ctx.lineTo(cx + Math.cos(a) * r * 1.85, cy + Math.sin(a) * r * 1.85)
-    ctx.stroke()
-  }
 }
 
 const keyboard: Draw = (ctx, w, h) => {
@@ -1017,12 +973,10 @@ export function createDrawnTextures(anisotropy: number, dated: boolean): DrawnTe
     label_tasks: sheet(528, 688, tasks),
     label_habits: sheet(532, 700, habits),
     label_goal: sheet(532, 658, goal),
-    label_schedule: sheet(532, 672, planner),
     label_clock: sheet(512, 512, clockFace),
     label_photo_a: sheet(260, 300, photo(['#f0a868', '#f6d9a0'], '#7a4a58', false)),
     label_photo_b: sheet(280, 260, photo(['#8a6ac8', '#d8b8e8'], '#4a3a78', true)),
     label_note: sheet(300, 200, note),
-    label_idea: sheet(480, 640, idea),
     label_keyboard: sheet(880, 280, keyboard),
   }
   const layer = (draw: Draw) => textureOf(canvasOf(2048, 512, draw), false, 1)

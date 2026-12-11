@@ -1,8 +1,10 @@
 import {
   AdditiveBlending,
+  Box3,
   BufferAttribute,
   BufferGeometry,
   Color,
+  DataTexture,
   DoubleSide,
   GLSL3,
   ImageBitmapLoader,
@@ -12,6 +14,7 @@ import {
   Points,
   RawShaderMaterial,
   Raycaster,
+  RedFormat,
   SRGBColorSpace,
   Scene,
   Texture,
@@ -21,6 +24,7 @@ import {
   type IUniform,
   type Material,
   type Object3D,
+  type Ray,
 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { DayPhase } from '@/core/theme/daylight'
@@ -28,7 +32,9 @@ import { createCameraRig, type FaceCorners } from './cameraRig'
 import { createFrameLoop } from './frameLoop'
 import { createWindowView, type SceneryKind, type WindowFrame } from './windowView'
 import { createDrawnTextures } from './drawnTextures'
+import { createLampSwitches } from './lamps'
 import type { SceneHandle } from './sceneHandle'
+import { createThings, type ThingRule } from './things'
 
 /**
  * A preset room in three dimensions: the Study Loft, the Pine Cabin, the
@@ -46,8 +52,10 @@ import type { SceneHandle } from './sceneHandle'
  * object shows it on (`faces` in room.json). Opening a module, the camera
  * goes up to its face and stops square in front of it (cameraRig.ts): the
  * page then lays the module on it (RoomScene). The objects themselves are
- * what the pointer is on (`objectAt`) — and the cat, which is no module's,
- * looks up when it is petted.
+ * what the pointer is on (`objectAt`) — and so is whatever else does
+ * something when it is clicked: the cat looks up when it is petted, the
+ * pens go round their cup (things.ts), the lamps go on and off — each
+ * one's light baked by itself, and added while it is on.
  *
  * Framework-free on purpose: RoomScene.tsx is the only React here.
  */
@@ -77,9 +85,17 @@ interface Manifest {
     candle?: Point
     steam?: Point
     picture_light?: Point
-    /** Any other lamp or fire: where its glow hangs, how large (m) and strong, its colour — and, a flame, its flicker. */
-    glows?: { pos: Point; size: number; strength: number; colour: string; flame?: boolean }[]
+    /** Any other lamp or fire: where its glow hangs, how large (m) and strong, its colour — and, a flame, its flicker; whose it is, if a lamp's. */
+    glows?: { pos: Point; size: number; strength: number; colour: string; flame?: boolean; lamp?: string }[]
   }
+  /** What answers a click besides the modules' objects and the cat (things.ts). */
+  things?: Record<string, ThingRule>
+  /**
+   * The lamps that can be turned on and off: how bright each is at an
+   * hour, what of it glows — and, baked by itself, the light it gives:
+   * its colour, and what white stands for in each atlas's grey picture.
+   */
+  lamps?: Record<string, { hours: Record<DayPhase, number>; nodes: string[]; colour?: Point; light?: { A: number; B: number } }>
 }
 
 /** What changes with the hour besides the baked light. */
@@ -90,6 +106,8 @@ interface PhaseLook {
   screen: number
   /** The clock's hands are not in the bake: lit by hand. */
   hands: number
+  /** The least light a sheet that is read has: after dark the lamps leave some too dim for what is written on them. */
+  sheets: number
   dust: [string, number]
   glass: number
   /** The haze of light in front of the window, and of the screen. */
@@ -98,9 +116,9 @@ interface PhaseLook {
 }
 
 const LOOK: Record<DayPhase, PhaseLook> = {
-  day: { exposure: 1.0, lamps: 0, screen: 0.85, hands: 0.9, dust: ['#fff4dc', 0.5], glass: 0.1, bloom: ['#fff1d8', 0.2], screenBloom: 0.04 },
-  dusk: { exposure: 1.3, lamps: 1, screen: 1.0, hands: 0.55, dust: ['#ffc890', 0.75], glass: 0.07, bloom: ['#ff9e5e', 0.3], screenBloom: 0.1 },
-  night: { exposure: 1.9, lamps: 1, screen: 1.1, hands: 0.3, dust: ['#aab8ff', 0.22], glass: 0.05, bloom: ['#7088e8', 0.1], screenBloom: 0.17 },
+  day: { exposure: 1.0, lamps: 0, screen: 0.85, hands: 0.9, sheets: 0, dust: ['#fff4dc', 0.5], glass: 0.1, bloom: ['#fff1d8', 0.2], screenBloom: 0.04 },
+  dusk: { exposure: 1.3, lamps: 1, screen: 1.0, hands: 0.55, sheets: 0.15, dust: ['#ffc890', 0.75], glass: 0.07, bloom: ['#ff9e5e', 0.3], screenBloom: 0.1 },
+  night: { exposure: 1.9, lamps: 1, screen: 1.1, hands: 0.3, sheets: 0.115, dust: ['#aab8ff', 0.22], glass: 0.05, bloom: ['#7088e8', 0.1], screenBloom: 0.17 },
 }
 
 const VERTEX = /* glsl */ `
@@ -114,6 +132,7 @@ uniform mat4 projectionMatrix;
 uniform vec2 uUvScale;
 uniform float uTime;
 uniform float uSway;
+uniform float uRustle;
 out vec2 vUv;
 out vec2 vUv1;
 void main() {
@@ -127,6 +146,9 @@ void main() {
   world.x += sin(uTime * 1.1 + beat) * 0.011 * reach;
   world.y += sin(uTime * 0.83 + beat * 1.3) * 0.006 * reach;
   world.z += cos(uTime * 0.7 + beat) * 0.008 * reach;
+  // Brushed: shaken quickly, and dying down.
+  world.x += sin(uTime * 13.0 + beat * 2.0) * 0.03 * reach * uRustle;
+  world.y += sin(uTime * 17.0 + beat * 3.0) * 0.016 * reach * uRustle;
 #endif
   gl_Position = projectionMatrix * viewMatrix * world;
 }`
@@ -140,7 +162,12 @@ uniform float uEmissive;
 uniform sampler2D uMap;
 uniform sampler2D uLightA;
 uniform sampler2D uLightB;
-uniform float uScaleA, uScaleB, uMix, uLit, uBoost, uExposure, uOpacity;
+uniform float uScaleA, uScaleB, uMix, uLit, uBoost, uExposure, uOpacity, uSheet;
+#ifdef LAMPS
+// Each lamp's own light, in grey, and the colour and strength it is at now.
+uniform sampler2D uLamp0, uLamp1, uLamp2;
+uniform vec3 uLampLight[3];
+#endif
 out vec4 outColor;
 // A filmic curve that keeps colour in the lights (Narkowicz's ACES fit, eased).
 vec3 tonemap(vec3 x) {
@@ -153,6 +180,12 @@ void main() {
   albedo *= texture(uMap, vUv).rgb;
 #endif
   vec3 light = mix(texture(uLightA, vUv1).rgb * uScaleA, texture(uLightB, vUv1).rgb * uScaleB, uMix);
+#ifdef LAMPS
+  vec3 lamps = pow(vec3(texture(uLamp0, vUv1).r, texture(uLamp1, vUv1).r, texture(uLamp2, vUv1).r), vec3(2.2));
+  light += uLampLight[0] * lamps.x + uLampLight[1] * lamps.y + uLampLight[2] * lamps.z;
+#endif
+  vec3 least = uSheet * vec3(1.0, 0.86, 0.68);
+  light = sqrt(light * light + least * least);
   vec3 c = albedo * (light * uLit + uEmissive) * uBoost;
   c = tonemap(c * uExposure);
   c = pow(c, vec3(1.0 / 2.2));
@@ -166,9 +199,11 @@ precision highp float;
 in vec3 position;
 in vec4 aLook;   // size (m), kind, seed, strength
 in vec3 aColour;
+in float aLamp;  // whose glow it is: the hour's own (0), or a lamp's (1, 2 …)
 uniform mat4 modelViewMatrix;
 uniform mat4 projectionMatrix;
-uniform float uTime, uScale, uLamps, uDust;
+uniform float uTime, uScale, uDust, uSteam;
+uniform float uLamps[LAMP_COUNT];
 uniform vec3 uDustColour;
 out vec4 vColour;
 void main() {
@@ -177,9 +212,10 @@ void main() {
   float alpha = aLook.w;
   vec3 colour = aColour;
   float size = aLook.x;
+  float lamp = uLamps[int(aLamp + 0.5)];
   if (aLook.y < 0.5) {
     // A lamp's glow: breathing a little, each to its own beat.
-    alpha *= uLamps * (0.86 + 0.14 * sin(uTime * (1.2 + seed * 2.0) + seed * 30.0));
+    alpha *= lamp * (0.86 + 0.14 * sin(uTime * (1.2 + seed * 2.0) + seed * 30.0));
   } else if (aLook.y < 1.5) {
     // Dust, adrift in the window's light.
     float t = uTime * 0.02 + seed * 17.0;
@@ -191,10 +227,11 @@ void main() {
     float life = fract(uTime * 0.11 + seed);
     p += vec3(sin(life * 5.0 + seed * 20.0) * 0.02 * life, life * 0.2, 0.0);
     size *= 0.5 + life * 1.3;
-    alpha *= sin(life * 3.1416) * (0.6 + 0.4 * sin(seed * 90.0));
+    alpha *= sin(life * 3.1416) * (0.6 + 0.4 * sin(seed * 90.0)) * (1.0 + uSteam * 3.5);
+    size *= 1.0 + uSteam * 0.5;
   } else {
     // A flame: quick, small flickers.
-    alpha *= uLamps * (0.82 + 0.18 * sin(uTime * 9.0 + sin(uTime * 23.0) * 1.4));
+    alpha *= lamp * (0.82 + 0.18 * sin(uTime * 9.0 + sin(uTime * 23.0) * 1.4));
     size *= 0.92 + 0.08 * sin(uTime * 13.0);
   }
   vColour = vec4(colour, alpha);
@@ -288,6 +325,9 @@ const RULES: Record<string, MaterialRule> = {
   glass: { opacity: 0.13 },
 }
 
+/** What a module's widget is written on. */
+const SHEETS = new Set(['label_quote', 'label_goal', 'label_calendar', 'label_habits', 'label_tasks', 'plate', 'label_clock'])
+
 const ruleOf = (name: string): MaterialRule => RULES[name] ?? (name.startsWith('label_') ? { map: name } : {})
 
 export interface BakedSceneOptions {
@@ -307,20 +347,38 @@ export interface BakedSceneOptions {
   poster?: boolean
 }
 
+/**
+ * A picture of light. Once the graphics card has it, the copy it came
+ * from is let go — 16 MB each, eight of them in a room at night — so it
+ * is fetched again should the card lose it (`relight`).
+ */
+async function lightPicture(loader: ImageBitmapLoader, url: string): Promise<Texture> {
+  const bitmap = await loader.loadAsync(url)
+  const texture = new Texture(bitmap)
+  texture.flipY = false
+  // No mipmaps: light is smooth, and a mip would bleed one chart's into the next.
+  texture.generateMipmaps = false
+  texture.minFilter = texture.magFilter = LinearFilter
+  texture.needsUpdate = true
+  texture.onUpdate = () => bitmap.close()
+  return texture
+}
+
 async function loadLight(loader: ImageBitmapLoader, base: string, phase: DayPhase): Promise<{ A: Texture; B: Texture }> {
   const one = async (atlas: 'A' | 'B') => {
-    const bitmap = await loader.loadAsync(`${base}light-${atlas}-${phase}.webp`)
-    const texture = new Texture(bitmap)
+    const texture = await lightPicture(loader, `${base}light-${atlas}-${phase}.webp`)
     texture.colorSpace = SRGBColorSpace
-    texture.flipY = false
-    // No mipmaps: light is smooth, and a mip would bleed one chart's into the next.
-    texture.generateMipmaps = false
-    texture.minFilter = texture.magFilter = LinearFilter
-    texture.needsUpdate = true
     return texture
   }
   const [A, B] = await Promise.all([one('A'), one('B')])
   return { A, B }
+}
+
+/** A lamp's own light in one atlas: grey, so one channel of it is kept. */
+async function loadLampLight(loader: ImageBitmapLoader, base: string, lamp: string, atlas: 'A' | 'B'): Promise<Texture> {
+  const texture = await lightPicture(loader, `${base}lamp-${lamp}-${atlas}.webp`)
+  texture.format = RedFormat
+  return texture
 }
 
 export async function createBakedScene(options: BakedSceneOptions): Promise<SceneHandle> {
@@ -354,14 +412,32 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
   const time: IUniform<number> = { value: 0 }
   const mix: IUniform<number> = { value: 0 }
   const exposure: IUniform<number> = { value: looks[phase].exposure }
+  const sheets: IUniform<number> = { value: looks[phase].sheets }
+  const none: IUniform<number> = { value: 0 }
   const lightUniforms = {
     A: { a: { value: firstLight.A }, b: { value: firstLight.A }, scaleA: { value: 1 }, scaleB: { value: 1 } },
     B: { a: { value: firstLight.B }, b: { value: firstLight.B }, scaleA: { value: 1 }, scaleB: { value: 1 } },
   }
   const scaleOf = (which: DayPhase, atlas: 'A' | 'B') => manifest.light[which]?.[atlas] ?? 1
   for (const atlas of ['A', 'B'] as const) lightUniforms[atlas].scaleA.value = lightUniforms[atlas].scaleB.value = scaleOf(phase, atlas)
-  // What unlit things show: the screen, a bulb (dim glass when off), the clock's hands; and how lit the lamps are.
-  const glowUniforms = { screen: { value: 0 }, bulb: { value: 0 }, hands: { value: 0 }, lamps: { value: 0 } }
+  // What unlit things show: the screen, a bulb (dim glass when off), the clock's hands.
+  const glowUniforms = { screen: { value: 0 }, bulb: { value: 0 }, hands: { value: 0 } }
+
+  // ---- the lamps -----------------------------------------------------------
+  // Each with how on it is now (0 to 1), and what that lights: its bulb, the inside of its shade, the room.
+  const lampList = Object.entries(manifest.lamps ?? {}).map(([name, lamp]) => ({ ...lamp, name, level: 0, bulb: { value: 0 }, shade: { value: 0 } }))
+  const lampNames = lampList.map((lamp) => lamp.name)
+  const litLamps = lampList.filter((lamp) => lamp.light && lamp.colour).slice(0, 3)
+  const lampOfNode = (node: string) => lampList.find((lamp) => lamp.nodes.includes(node))
+  const switches = createLampSwitches(base, phase, (hour) => looks[hour].lamps > 0)
+  const dark = new DataTexture(new Uint8Array(4), 1, 1)
+  dark.needsUpdate = true
+  const lampUniforms = {
+    A: { maps: [0, 1, 2].map((): IUniform<Texture> => ({ value: dark })), light: { value: [new Vector3(), new Vector3(), new Vector3()] } },
+    B: { maps: [0, 1, 2].map((): IUniform<Texture> => ({ value: dark })), light: { value: [new Vector3(), new Vector3(), new Vector3()] } },
+  }
+  /** The glows' strengths: the hour's own first, then each lamp's (the sprites' `aLamp`). */
+  const spriteLamps: IUniform<number[]> = { value: [0, ...lampNames.map(() => 0)] }
 
   // ---- materials -----------------------------------------------------------
   const scene = new Scene()
@@ -370,17 +446,20 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
   const boostTargets = new Map<string, number>()
   const materials: Material[] = []
 
-  function surface(name: string, colour: Color, atlas: 'A' | 'B' | '', boost: IUniform<number>): RawShaderMaterial {
+  function surface(name: string, colour: Color, atlas: 'A' | 'B' | '', boost: IUniform<number>, node: string): RawShaderMaterial {
     const rule = ruleOf(name)
     const map = rule.map ? textures.map(rule.map) : undefined
     const light = lightUniforms[atlas || 'B']
     const unlit = rule.glow !== undefined || atlas === ''
     const glow = rule.glow ?? (atlas === '' && rule.opacity === undefined ? 'hands' : undefined)
+    const lamp = lampOfNode(node)
+    const lamplit = !unlit && litLamps.length > 0
+    const lampLight = lampUniforms[atlas || 'B']
     const material = new RawShaderMaterial({
       glslVersion: GLSL3,
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
-      defines: { ...(map || name === 'screen' ? { USE_MAP: '' } : {}), ...(rule.sway ? { SWAY: '' } : {}) },
+      defines: { ...(map || name === 'screen' ? { USE_MAP: '' } : {}), ...(rule.sway ? { SWAY: '' } : {}), ...(lamplit ? { LAMPS: '' } : {}) },
       uniforms: {
         uColor: { value: map || name === 'screen' ? white : colour },
         uMap: { value: name === 'screen' ? textures.screen : (map ?? null) },
@@ -392,12 +471,17 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
         uMix: mix,
         uLit: { value: unlit ? 0 : 1 },
         // An unlit material's light is one of the phase's values; glass shows a constant sheen.
-        uEmissive: glow ? glowUniforms[glow] : { value: rule.opacity !== undefined ? 0.7 : 0 },
+        uEmissive: glow === 'bulb' && lamp ? lamp.bulb : glow ? glowUniforms[glow] : { value: rule.opacity !== undefined ? 0.7 : 0 },
         uBoost: boost,
         uExposure: exposure,
+        uSheet: SHEETS.has(name) ? sheets : none,
         uOpacity: { value: rule.opacity ?? 1 },
         uTime: time,
         uSway: { value: rule.sway ?? 0 },
+        uRustle: rustleOf(things.idOf(node)),
+        ...(lamplit
+          ? { uLamp0: lampLight.maps[0], uLamp1: lampLight.maps[1], uLamp2: lampLight.maps[2], uLampLight: lampLight.light }
+          : {}),
       },
       side: DoubleSide,
       transparent: rule.opacity !== undefined,
@@ -408,20 +492,41 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
     return material
   }
 
-  // The shade's inside is lit by the bake and by its own bulb.
-  const shadeGlow: IUniform<number> = { value: 0 }
-
   const root = gltf.scene
   const nodes = new Map<string, Object3D>()
   for (const node of root.children) nodes.set(node.name, node)
+  const things = createThings(root.children, manifest.things ?? {}, (lamp) => {
+    switches.toggle(lamp)
+    lampHurry = 9
+    void loadLamps()
+  })
+  // How hard each plant is being shaken.
+  const rustles = new Map<string, IUniform<number>>()
+  const unmoved: IUniform<number> = { value: 0 }
+  const rustleOf = (id: string | undefined) => {
+    if (!id || things.ruleOf(id)?.does !== 'rustle') return unmoved
+    const uniform = rustles.get(id) ?? { value: 0 }
+    rustles.set(id, uniform)
+    return uniform
+  }
+  /** What a node of the model is to the pointer: a module's object, the cat (its three parts as one), a thing — or nothing. */
+  const answering = (name: string): string | undefined => {
+    if (name.startsWith('hs_')) return name
+    if (/^cat(_head|_tail)?$/.test(name)) return 'cat'
+    const own = things.idOf(name)
+    if (own) return own
+    // A lamp's bulb is its lamp.
+    const lamp = lampOfNode(name)?.name
+    return lamp && things.ids.find((id) => things.ruleOf(id)?.lamp === lamp)
+  }
   /** Objects that are glass through and through: looked through, not at. */
   const seeThrough = new Set<string>()
   const one: IUniform<number> = { value: 1 }
   for (const node of root.children) {
     let solid = false
     const atlas = ((node.userData.atlas as string | undefined) ?? '') as 'A' | 'B' | ''
-    // What the pointer can light: a module's object, and the cat — its three parts as one.
-    const lit = node.name.startsWith('hs_') ? node.name : node.name.startsWith('cat') ? 'cat' : ''
+    // What the pointer can light.
+    const lit = answering(node.name)
     const boost = lit ? (boosts.get(lit) ?? { value: 1 }) : one
     if (lit) boosts.set(lit, boost)
     node.traverse((object) => {
@@ -430,8 +535,9 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
       const name = source.name
       if (ruleOf(name).opacity === undefined) solid = true
       if (node.name === 'glass' && name === 'glass') return
-      const material = surface(name, source.color?.clone() ?? white, atlas, boost)
-      if (name === 'shade_inner') material.uniforms.uEmissive = shadeGlow
+      const material = surface(name, source.color?.clone() ?? white, atlas, boost, node.name)
+      // A shade's inside is lit by the bake and by its own bulb.
+      if (name === 'shade_inner') material.uniforms.uEmissive = lampOfNode(node.name)?.shade ?? unmoved
       object.material = material
       // Sheets of paper lie on boards: drawn after them, never fighting for depth.
       if (name.startsWith('label_')) object.renderOrder = 1
@@ -460,9 +566,9 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
 
   // ---- glows, dust and steam: one cloud of points ---------------------------
   const spriteRows: number[][] = []
-  const sprite = (p: [number, number, number], size: number, kind: number, seed: number, strength: number, hex: string) => {
+  const sprite = (p: [number, number, number], size: number, kind: number, seed: number, strength: number, hex: string, lamp?: string) => {
     const c = new Color(hex)
-    spriteRows.push([p[0], p[1], p[2], size, kind, seed, strength, c.r, c.g, c.b])
+    spriteRows.push([p[0], p[1], p[2], size, kind, seed, strength, c.r, c.g, c.b, lamp ? lampNames.indexOf(lamp) + 1 : 0])
   }
   let seedState = 7
   const seeded = () => {
@@ -471,16 +577,16 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
   }
   const fx = manifest.fx
   for (const bulb of fx.bulbs ?? []) {
-    sprite(bulb, 0.2, 0, seeded(), 0.5, '#ffb86a')
-    sprite(bulb, 0.05, 0, seeded(), 1, '#fff2d0')
+    sprite(bulb, 0.2, 0, seeded(), 0.5, '#ffb86a', 'string')
+    sprite(bulb, 0.05, 0, seeded(), 1, '#fff2d0', 'string')
   }
-  if (fx.lamp) sprite(fx.lamp.pos, 0.55, 0, 0.3, 0.3, '#ffb060')
+  if (fx.lamp) sprite(fx.lamp.pos, 0.55, 0, 0.3, 0.3, '#ffb060', 'lamp')
   if (fx.candle) {
-    sprite(fx.candle, 0.3, 0, 0.6, 0.35, '#ff9a4a')
-    sprite([fx.candle[0], fx.candle[1] + 0.012, fx.candle[2]], 0.035, 3, 0.1, 1, '#ffe2a0')
+    sprite(fx.candle, 0.3, 0, 0.6, 0.35, '#ff9a4a', 'candle')
+    sprite([fx.candle[0], fx.candle[1] + 0.012, fx.candle[2]], 0.035, 3, 0.1, 1, '#ffe2a0', 'candle')
   }
-  if (fx.picture_light) sprite(fx.picture_light, 0.3, 0, 0.8, 0.22, '#ffc078')
-  for (const glow of fx.glows ?? []) sprite(glow.pos, glow.size, glow.flame ? 3 : 0, seeded(), glow.strength, glow.colour)
+  if (fx.picture_light) sprite(fx.picture_light, 0.3, 0, 0.8, 0.22, '#ffc078', 'picture')
+  for (const glow of fx.glows ?? []) sprite(glow.pos, glow.size, glow.flame ? 3 : 0, seeded(), glow.strength, glow.colour, glow.lamp)
   const w = fx.window
   for (let i = 0; i < 150; i++) {
     sprite([w.x0 - 0.1 + seeded() * (w.x1 - w.x0 + 0.7), 0.85 + seeded() * 1.5, 0.15 + seeded() * 2.2], 0.006 + seeded() * 0.008, 1, seeded(), 0.35 + seeded() * 0.45, '#ffffff')
@@ -491,12 +597,14 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
   spriteGeometry.setAttribute('position', column(0, 3))
   spriteGeometry.setAttribute('aLook', column(3, 4))
   spriteGeometry.setAttribute('aColour', column(7, 3))
+  spriteGeometry.setAttribute('aLamp', column(10, 1))
   const spriteUniforms = {
-    uTime: time, uScale: { value: 800 }, uLamps: glowUniforms.lamps, uDust: { value: looks[phase].dust[1] },
+    uTime: time, uScale: { value: 800 }, uLamps: spriteLamps, uSteam: { value: 0 }, uDust: { value: looks[phase].dust[1] },
     uDustColour: { value: new Color(looks[phase].dust[0]) }, uMap: { value: textures.glow },
   }
   const spriteMaterial = new RawShaderMaterial({
     glslVersion: GLSL3, vertexShader: SPRITE_VERTEX, fragmentShader: SPRITE_FRAGMENT, uniforms: spriteUniforms,
+    defines: { LAMP_COUNT: spriteLamps.value.length },
     transparent: true, depthWrite: false, blending: AdditiveBlending, premultipliedAlpha: true,
   })
   materials.push(spriteMaterial)
@@ -544,16 +652,81 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
   let wanted = phase
   let loading: DayPhase | null = null
 
+  let blendNow = 1
+  /** How quickly the lamps come to what they were set to, per second: a click's, or an hour's. */
+  let lampHurry = 9
+  let lampsMoving = false
+  let thingsMoving = false
+
+  /** What each lamp lights, as on as it is now. */
+  function applyLamps() {
+    lampList.forEach((lamp, i) => {
+      lamp.bulb.value = 0.22 + lamp.level * 1.5
+      lamp.shade.value = lamp.level * 2.2
+      spriteLamps.value[i + 1] = lamp.level
+    })
+    litLamps.forEach((lamp, i) => {
+      const bright = lamp.level * (lamp.hours[from] + (lamp.hours[phase] - lamp.hours[from]) * blendNow)
+      const [r, g, b] = lamp.colour!
+      for (const atlas of ['A', 'B'] as const) {
+        // A lamp whose light is still on its way has none yet.
+        const given = lampUniforms[atlas].maps[i].value === dark ? 0 : bright * lamp.light![atlas]
+        lampUniforms[atlas].light.value[i].set(r * given, g * given, b * given)
+      }
+    })
+  }
+
+  /** Every lamp a little nearer to on, or off. */
+  function stepLamps(dt: number) {
+    lampsMoving = false
+    for (const lamp of lampList) {
+      const goal = switches.isOn(lamp.name) ? 1 : 0
+      if (lamp.level === goal) continue
+      const next = lamp.level + (goal - lamp.level) * (still ? 1 : 1 - Math.exp(-dt * lampHurry))
+      lamp.level = Math.abs(goal - next) < 0.004 ? goal : next
+      lampsMoving = true
+    }
+    if (lampsMoving) applyLamps()
+  }
+
+  /** Fetch the light of the lamps that are on. (A room by day may never need any of it.) */
+  const lampsAsked = new Set<string>()
+  async function loadLamps() {
+    await Promise.all(
+      litLamps.map(async (lamp, i) => {
+        if (lampsAsked.has(lamp.name) || !switches.isOn(lamp.name)) return
+        lampsAsked.add(lamp.name)
+        try {
+          const [A, B] = await Promise.all([loadLampLight(bitmaps, base, lamp.name, 'A'), loadLampLight(bitmaps, base, lamp.name, 'B')])
+          if (disposed) {
+            A.dispose()
+            B.dispose()
+            return
+          }
+          lampUniforms.A.maps[i].value = A
+          lampUniforms.B.maps[i].value = B
+          applyLamps()
+          wake()
+        } catch (error) {
+          lampsAsked.delete(lamp.name)
+          console.warn('[room] the room could not load the light of its', lamp.name, error)
+        }
+      }),
+    )
+  }
+
   function applyLook(blend: number) {
     const a = looks[from]
     const b = looks[phase]
     const lerp = (x: number, y: number) => x + (y - x) * blend
     exposure.value = lerp(a.exposure, b.exposure)
-    glowUniforms.lamps.value = lerp(a.lamps, b.lamps)
+    sheets.value = lerp(a.sheets, b.sheets)
+    spriteLamps.value[0] = lerp(a.lamps, b.lamps)
     glowUniforms.bulb.value = 0.22 + lerp(a.lamps, b.lamps) * 1.5
     glowUniforms.screen.value = lerp(a.screen, b.screen) * screenPower
     glowUniforms.hands.value = lerp(a.hands, b.hands)
-    shadeGlow.value = lerp(a.lamps, b.lamps) * 2.2
+    blendNow = blend
+    applyLamps()
     spriteUniforms.uDust.value = lerp(a.dust[1], b.dust[1])
     spriteUniforms.uDustColour.value.set(a.dust[0]).lerp(new Color(b.dust[0]), blend)
     pane.uStrength.value = lerp(a.glass, b.glass)
@@ -568,6 +741,7 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
   // The monitor comes on like a tube: a flash, a dip, then steady.
   let screenPower = 0
   let screenAge = -0.6
+  for (const lamp of lampList) lamp.level = switches.isOn(lamp.name) ? 1 : 0
   applyLook(1)
 
   async function goTo(next: DayPhase) {
@@ -583,6 +757,10 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
       }
       from = phase
       phase = next
+      // A new hour: the lamps are as they are at it.
+      switches.setPhase(next)
+      lampHurry = 1.4
+      void loadLamps()
       for (const atlas of ['A', 'B'] as const) {
         lightUniforms[atlas].b.value = light[atlas]
         lightUniforms[atlas].scaleB.value = scaleOf(next, atlas)
@@ -622,6 +800,8 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
   let petted = 1e9
   const PET_SECONDS = 3.4
   let disposed = false
+  /** The graphics card has lost what it was given, and does not have it all back yet. */
+  let gone = false
   let lastDay = ''
   let viewWidth = 0
   let viewHeight = 0
@@ -655,6 +835,14 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
       screenPower = t <= 0 ? 0 : t < 0.08 ? 1.7 : t < 0.2 ? 0.45 : t < 0.32 ? 1.2 : Math.min(1, 0.8 + (t - 0.32) * 0.5)
       if (!fading) applyLook(1)
     }
+
+    stepLamps(dt)
+    if (still) {
+      things.settle()
+      thingsMoving = false
+    } else thingsMoving = things.step(dt)
+    spriteUniforms.uSteam.value = things.steam()
+    for (const [id, uniform] of rustles) uniform.value = things.rustle(id)
 
     // What the pointer is on brightens. (It stays where it is: the page's words lie on it.)
     for (const [name, boost] of boosts) {
@@ -691,7 +879,7 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
     }
 
     sky.update(seconds, dt)
-    renderer.render(scene, camera)
+    if (!gone) renderer.render(scene, camera)
     if (travelling) options.onFrame?.()
     return hurrying
   }
@@ -703,7 +891,7 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
 
   const loop = createFrameLoop({
     step,
-    busy: () => fading || screenAge < 1 || boostsMoving() || petted < PET_SECONDS,
+    busy: () => fading || screenAge < 1 || boostsMoving() || petted < PET_SECONDS || lampsMoving || thingsMoving,
     ready: () => !disposed && viewWidth > 0,
     onSlow: resize,
     calls: () => renderer.info.render.calls,
@@ -726,21 +914,73 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
     while (node && node.parent !== root) node = node.parent
     return node
   }
-  // What answers the pointer: the modules' objects, and the cat.
-  const pickable = root.children.filter((node) => node.name.startsWith('hs_') || node.name.startsWith('cat'))
+  // What answers the pointer.
+  const pickable = root.children.filter((node) => answering(node.name))
+  // The small things are easier to hit than they are large: a little room round each.
+  const around: { id: string; box: Box3 }[] = []
+  for (const id of things.ids) {
+    const box = new Box3()
+    for (const node of root.children) if (things.idOf(node.name) === id) box.expandByObject(node)
+    if (!box.isEmpty() && box.getSize(new Vector3()).length() < 0.5) around.push({ id, box: box.expandByScalar(0.014) })
+  }
+  const nearby = things.ids.flatMap((id) => (things.ruleOf(id)?.near ?? []).map((p) => ({ id, p: new Vector3(...p), reach: things.ruleOf(id)?.reach ?? 0.05 })))
+  /** What of the small things a ray passes close by. */
+  function closeTo(ray: Ray): string | undefined {
+    const at = new Vector3()
+    let nearest = Infinity
+    let found: string | undefined
+    for (const { id, box } of around) {
+      const distance = ray.intersectBox(box, at) ? at.distanceTo(ray.origin) : Infinity
+      if (distance < nearest) [nearest, found] = [distance, id]
+    }
+    return found ?? nearby.find(({ p, reach }) => ray.distanceSqToPoint(p) < reach * reach)?.id
+  }
 
-  // After standby or a driver restart the context can go; three.js rebuilds everything when it returns.
+  /** The light, fetched again: the card lost it, and it was the only copy. */
+  async function relight() {
+    for (const atlas of ['A', 'B'] as const) for (const map of lampUniforms[atlas].maps) map.value = dark
+    lampsAsked.clear()
+    const hour = phase
+    const [light] = await Promise.all([loadLight(bitmaps, base, hour), loadLamps()])
+    if (disposed || phase !== hour) {
+      light.A.dispose()
+      light.B.dispose()
+      return
+    }
+    for (const atlas of ['A', 'B'] as const) {
+      lightUniforms[atlas].b.value = light[atlas]
+      lightUniforms[atlas].scaleB.value = scaleOf(hour, atlas)
+    }
+    endFade()
+  }
+
+  // After standby or a driver restart the context can go; when it returns
+  // three.js rebuilds everything but the light.
   const lost = (event: Event) => {
     event.preventDefault()
+    gone = true
+    // Let go of now: once the context is back, these are no longer its own.
+    for (const atlas of ['A', 'B'] as const) {
+      lightUniforms[atlas].a.value.dispose()
+      lightUniforms[atlas].b.value.dispose()
+      for (const map of lampUniforms[atlas].maps) map.value.dispose()
+    }
     if (!disposed) options.onLost?.(true)
   }
   const restored = () => {
-    resize()
-    loop.renderOnce()
-    options.onFrame?.()
-    options.onLost?.(false)
+    relight()
+      .then(() => {
+        gone = false
+        if (disposed) return
+        resize()
+        loop.renderOnce()
+        options.onFrame?.()
+        options.onLost?.(false)
+      })
+      .catch((error: unknown) => console.warn('[room] the room could not load its light again', error))
   }
   canvas.addEventListener('webglcontextlost', lost)
+  void loadLamps()
   canvas.addEventListener('webglcontextrestored', restored)
 
   return {
@@ -779,11 +1019,17 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
       raycaster.setFromCamera(ndc, camera)
       const hit = raycaster.intersectObjects(pickable, true)[0]
       const node = hit && topOf(hit.object)
-      if (!node) return null
-      return node.name.startsWith('hs_') ? { node: node.name, target: node.name.slice(3) } : { node: 'cat' }
+      const id = node ? answering(node.name) : closeTo(raycaster.ray)
+      if (!id) return null
+      return id.startsWith('hs_') ? { node: id, target: id.slice(3) } : { node: id }
     },
     touch(node) {
-      if (node !== 'cat') return false
+      if (node !== 'cat') {
+        if (!things.touch(node)) return false
+        thingsMoving = true
+        wake()
+        return true
+      }
       // Petted again while it is still looking: it keeps looking.
       petted = petted < PET_SECONDS ? Math.min(petted, 0.5) : 0
       wake()
@@ -814,7 +1060,7 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
         return { point: [far.x, far.y, far.z], node: null }
       }
       const node = topOf(hit.object)
-      const lit = node && (node.name.startsWith('cat') ? 'cat' : node.name)
+      const lit = node && answering(node.name)
       return { point: [hit.point.x, hit.point.y, hit.point.z], node: lit && boosts.has(lit) ? lit : null }
     },
     project: rig.project,
@@ -833,6 +1079,7 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
       for (const atlas of ['A', 'B'] as const) {
         lightUniforms[atlas].a.value.dispose()
         lightUniforms[atlas].b.value.dispose()
+        for (const map of lampUniforms[atlas].maps) map.value.dispose()
       }
       canvas.removeEventListener('webglcontextlost', lost)
       canvas.removeEventListener('webglcontextrestored', restored)

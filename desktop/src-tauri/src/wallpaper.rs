@@ -140,6 +140,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::edges::Strips;
 use serde_json::json;
 use tauri::{webview::PageLoadEvent, AppHandle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use webview2_com::{
@@ -561,6 +562,9 @@ struct Layer {
     rect: RECT,
     /// The part of it not under the taskbar or app bars.
     work: RECT,
+    /// The strips its page keeps clear: those of the taskbar and app bars
+    /// that can be seen (src/edges.rs).
+    strips: Strips,
     /// Physical pixels per CSS pixel on this monitor.
     scale: f64,
     /// Frozen because nobody can see it (see `Cover`, the lock screen), since when,
@@ -1412,9 +1416,9 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
     }
     log(&format!("attaching {} monitor(s) to WorkerW {worker:#x}", layers.len()));
     for (layer, (monitor, _)) in layers.iter().zip(&monitors) {
-        let (rect, work) = (layer.rect, layer.work);
+        let rect = layer.rect;
         log(&format!(
-            "{} ({}): window {:#x} at ({},{}) {}x{} insets {}/{}/{}/{}",
+            "{} ({}): window {:#x} at ({},{}) {}x{} insets {}",
             layer.window.label(),
             monitor.name().map(String::as_str).unwrap_or("?"),
             layer.hwnd,
@@ -1422,10 +1426,7 @@ pub fn attach(app: &AppHandle, chosen: Option<&[String]>, policy: PowerPolicy) -
             rect.top,
             rect.right - rect.left,
             rect.bottom - rect.top,
-            work.top - rect.top,
-            rect.right - work.right,
-            rect.bottom - work.bottom,
-            work.left - rect.left
+            strips_text(&layer.strips)
         ));
     }
     // A fresh attach answers every re-attach asked for before it.
@@ -1574,8 +1575,9 @@ fn make_layer(
         right: work.position.x + work.size.width as i32,
         bottom: work.position.y + work.size.height as i32,
     };
-    let layer_properties = layer_push(&monitor_rect, &work_rect, scale, screen.as_ref());
+    let strips = unsafe { strips_now(&monitor_rect, &work_rect, scale) };
     let gate = Arc::new(Gate::default());
+    gate.tell(&layer_push(&strips, scale, screen.as_ref()));
     let load_gate = gate.clone();
 
     let label = format!("wallpaper-{generation}-{index}");
@@ -1606,13 +1608,11 @@ fn make_layer(
                 return;
             }
             // WebView2 says so on the main thread: see `relay`.
-            let (layer_properties, load_gate) = (layer_properties.clone(), load_gate.clone());
+            let load_gate = load_gate.clone();
             let load_reveal = load_reveal.clone();
             relay(move || {
-                let _ = window.eval(&layer_properties);
-                // Battery state is pushed on change; a page that (re)loads
-                // afterwards must still hear it.
-                let _ = window.eval(&performance_push(REDUCED.load(Ordering::SeqCst)));
+                // As things are now, not as they were when the layer was made.
+                load_gate.tell_again(&window);
                 // What is under the pointer, for the hooks (see `PAGE_SCRIPT`).
                 // The browser's own context menu never shows: `watch_page`
                 // turns a text field's into one the page draws, and drops
@@ -1653,6 +1653,7 @@ fn make_layer(
         hwnd,
         rect: monitor_rect,
         work: work_rect,
+        strips,
         scale,
         paused: false,
         paused_since: None,
@@ -1758,13 +1759,15 @@ fn power_tick(generation: u32, ticks: &mut Ticks, early: bool) -> Option<Vec<Pro
         // monitor changing shape re-attaches — but not on the lock screen,
         // where displays power down and up, and only once the new shape
         // has held (see `reshape_settled`).
+        // A strip counts while its bar can be seen, and Show desktop hides
+        // one without a word to anybody (src/edges.rs): looked at on every
+        // tick, the early ones after the desktop came to the front included.
         if locked {
             layer.reshaped = None;
-        } else if early {
-            // An early tick is for the covers alone: a new shape has to hold
-            // for `RESHAPE_TICKS` whole seconds, not a few quick looks.
         } else if let Some((rect, work)) = unsafe { monitor_of(layer.hwnd) } {
-            if reshape_settled(&layer.rect, &rect, &mut layer.reshaped) {
+            // An early tick is no measure of a new shape: that has to hold
+            // for `RESHAPE_TICKS` whole seconds, not a few quick looks.
+            if !early && reshape_settled(&layer.rect, &rect, &mut layer.reshaped) {
                 // A monitor change, like main.rs's: not held back by the pace.
                 request_reattach_now(&format!(
                     "{}: its monitor is now {}, was {}",
@@ -1772,10 +1775,16 @@ fn power_tick(generation: u32, ticks: &mut Ticks, early: bool) -> Option<Vec<Pro
                     rect_text(&rect),
                     rect_text(&layer.rect)
                 ));
-            } else if same_rect(&rect, &layer.rect) && !same_rect(&work, &layer.work) {
+            } else if same_rect(&rect, &layer.rect) {
                 layer.work = work;
-                let _ = layer.window.eval(&layer_push(&rect, &work, layer.scale, layer.screen.as_ref()));
-                log(&format!("{}: insets now {}/{}/{}/{}", layer.window.label(), work.top - rect.top, rect.right - work.right, rect.bottom - work.bottom, work.left - rect.left));
+                let strips = unsafe { strips_now(&rect, &work, layer.scale) };
+                if strips != layer.strips {
+                    layer.strips = strips;
+                    let push = layer_push(&strips, layer.scale, layer.screen.as_ref());
+                    layer.gate.tell(&push);
+                    let _ = layer.window.eval(&push);
+                    log(&format!("{}: insets now {}", layer.window.label(), strips_text(&strips)));
+                }
             }
         }
         let cover = if locked { Cover::Fullscreen } else { unsafe { cover_of(&layer.rect, &layer.work, layer.hwnd) } };
@@ -3644,25 +3653,46 @@ unsafe fn monitor_of(hwnd: isize) -> Option<(RECT, RECT)> {
 
 /// What the page is told about its layer, through its desktop-host bridge
 /// (`host_push`): the strips the taskbar and app bars cover on each
-/// side (CSS pixels), that the layer is see-through — Windows' own
+/// side (CSS pixels) and what part of each is another app's bar, which a
+/// screen may be told to run under; that the layer is see-through — Windows' own
 /// wallpaper shows wherever the page paints nothing (see `make_layer`), so
 /// clear mode draws no backdrop of its own — and which monitor it is on
 /// (`Screen`), so each screen can keep widget cards of its own. On every
 /// page load, and again whenever the work area changes.
-fn layer_push(rect: &RECT, work: &RECT, scale: f64, screen: Option<&Screen>) -> String {
+fn layer_push(strips: &Strips, scale: f64, screen: Option<&Screen>) -> String {
     let css = |pixels: i32| (pixels as f64 / scale).round().max(0.0);
+    let (inset, bars) = (&strips.inset, &strips.bars);
     // JSON strings are JS strings: the device id's backslashes arrive intact.
     let screen = screen.map_or(String::new(), |screen| {
         format!(", monitorkey: {{ value: {} }}, monitorname: {{ value: {} }}", json!(screen.key), json!(screen.name))
     });
     host_push(&format!(
         "{{ insettop: {{ value: {} }}, insetright: {{ value: {} }}, insetbottom: {{ value: {} }}, insetleft: {{ value: {} }}, \
-         seethrough: {{ value: true }}{screen} }}",
-        css(work.top - rect.top),
-        css(rect.right - work.right),
-        css(rect.bottom - work.bottom),
-        css(work.left - rect.left)
+         bars: {{ value: {{ top: {}, right: {}, bottom: {}, left: {} }} }}, seethrough: {{ value: true }}{screen} }}",
+        css(inset.top),
+        css(inset.right),
+        css(inset.bottom),
+        css(inset.left),
+        css(bars.top),
+        css(bars.right),
+        css(bars.bottom),
+        css(bars.left)
     ))
+}
+
+/// The strips along `monitor`'s edges right now (src/edges.rs). With none
+/// reserved there is no need to look through the windows.
+unsafe fn strips_now(monitor: &RECT, work: &RECT, scale: f64) -> Strips {
+    if same_rect(monitor, work) {
+        return Strips::default();
+    }
+    crate::edges::strips(monitor, work, &crate::edges::windows_now(), scale)
+}
+
+/// Insets for the log: top/right/bottom/left, in physical px.
+fn strips_text(strips: &Strips) -> String {
+    let inset = &strips.inset;
+    format!("{}/{}/{}/{}", inset.top, inset.right, inset.bottom, inset.left)
 }
 
 /// A push through the page's desktop-host bridge (public/boot.js,
@@ -3850,9 +3880,28 @@ fn set_frozen(window: &WebviewWindow, gate: &Arc<Gate>, frozen: bool) {
 struct Gate {
     frozen: AtomicBool,
     busy: AtomicBool,
+    /// What its page was last told of its layer (`layer_push`). Said to a
+    /// frozen page it is lost, so it is said again at every thaw, as it is
+    /// to a page that has just loaded.
+    told: Mutex<String>,
 }
 
 impl Gate {
+    fn tell(&self, push: &str) {
+        if let Ok(mut told) = self.told.lock() {
+            *told = push.to_string();
+        }
+    }
+
+    /// Everything the page was told that it may not have heard: of its
+    /// layer, and whether the PC is on battery.
+    fn tell_again(&self, window: &WebviewWindow) {
+        if let Ok(told) = self.told.lock() {
+            let _ = window.eval(told.as_str());
+        }
+        let _ = window.eval(&performance_push(REDUCED.load(Ordering::SeqCst)));
+    }
+
     /// Wish for a state; true when the caller is to start the chain (none
     /// was running — one that is applies the wish when it ends).
     fn want(&self, frozen: bool) -> bool {
@@ -3895,6 +3944,9 @@ impl Drop for ChainEnd {
     fn drop(&mut self) {
         if let Some(next) = self.gate.ended(self.applied) {
             start_chain(&self.window, &self.gate, next);
+        } else if !self.applied {
+            let (window, gate) = (self.window.clone(), self.gate.clone());
+            relay(move || gate.tell_again(&window));
         }
     }
 }
@@ -4341,7 +4393,7 @@ fn failure_reason_name(reason: COREWEBVIEW2_PROCESS_FAILED_REASON) -> &'static s
 /// Tauri's IPC: Tauri's handler, called first, fails on anything but its
 /// own messages and WebView2 then calls no other handler; a string it
 /// can't parse comes back as a console error, once per message.
-const HOST_BINDING: &str = "myroomHost";
+pub const HOST_BINDING: &str = "myroomHost";
 
 /// Put into every page a layer loads: tells the host what is under the
 /// pointer as it changes, and at every press — bare desktop (the page's
@@ -4364,6 +4416,13 @@ const PAGE_SCRIPT: &str = r#"(() => {
     return 'room';
   };
   let last = '';
+  // The room shell checks the iframe window and its isolated origin before relaying.
+  addEventListener('myroom-live-wallpaper-pointer', (event) => {
+    const {phase, what} = event.detail || {};
+    if (!['desktop', 'room', 'text'].includes(what) || !['over', 'down'].includes(phase)) return;
+    last = what;
+    send({myroom: phase, what});
+  });
   addEventListener('pointermove', (event) => {
     const what = under(event.target);
     if (what !== last) { last = what; send({ myroom: 'over', what }); }
@@ -4489,7 +4548,7 @@ fn watch_page(window: &WebviewWindow, reveal: Arc<Reveal>, index: usize, generat
 
 /// What the page passed to its binding, out of `Runtime.bindingCalled`'s
 /// parameters — only calls of ours (another binding's are not).
-fn binding_payload(event: &str) -> Option<String> {
+pub fn binding_payload(event: &str) -> Option<String> {
     let event: serde_json::Value = serde_json::from_str(event).ok()?;
     (event.get("name")?.as_str()? == HOST_BINDING).then(|| event.get("payload")?.as_str().map(str::to_string))?
 }
@@ -4554,7 +4613,9 @@ fn page_said(index: usize, json: &str, reveal: &Reveal) {
                 });
                 let Some((window, hwnd, scale)) = layer else { return };
                 if let Some((monitor, work)) = unsafe { monitor_of(hwnd) } {
-                    let found = crate::edges::covers(&monitor, &work, &unsafe { crate::edges::windows_now() });
+                    let windows = unsafe { crate::edges::windows_now() };
+                    let clear = crate::edges::strips(&monitor, &work, &windows, scale).clear(&monitor);
+                    let found = crate::edges::covers(&monitor, &clear, &windows, scale);
                     let _ = window.eval(host_push(&crate::edges::push(found, scale)));
                 }
             });
@@ -4952,7 +5013,7 @@ unsafe fn stacked(hwnd: HWND, layer: isize, monitor: &RECT, work: &RECT, foregro
 /// Fire a DevTools-protocol method at a layer's page. Runs on the webview's
 /// thread; the answer is not needed. Through `relay`: script answers and
 /// page loads ask for these too.
-fn protocol(window: &WebviewWindow, method: &'static str, params: serde_json::Value) {
+pub fn protocol(window: &WebviewWindow, method: &'static str, params: serde_json::Value) {
     let params = params.to_string();
     let page = window.clone();
     relay(move || {
@@ -4984,7 +5045,7 @@ fn protocol(window: &WebviewWindow, method: &'static str, params: serde_json::Va
 /// borrowed") inside a callback that cannot unwind, and the app was gone —
 /// 0.1.7, re-attaching a black layer after standby (tasks/lessons.md).
 /// From any other thread, Tauri queues the same call for its event loop.
-fn relay(call: impl FnOnce() + Send + 'static) {
+pub fn relay(call: impl FnOnce() + Send + 'static) {
     type Call = Box<dyn FnOnce() + Send>;
     static RELAY: OnceLock<Sender<Call>> = OnceLock::new();
     let sender = RELAY.get_or_init(|| {
@@ -6038,6 +6099,7 @@ fn dispatch_key(window: &WebviewWindow, down: bool, repeat: bool, vk: u32, scan:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::edges::Covers;
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT { left, top, right, bottom }
@@ -6959,14 +7021,19 @@ mod tests {
     #[test]
     fn every_page_hears_its_insets_and_that_it_is_see_through() {
         // The owner's monitor at 200%: a 76 px bar on top, the 96 px taskbar below.
-        let pushed = layer_push(&rect(0, 0, 2880, 1800), &rect(0, 76, 2880, 1704), 2.0, None);
+        let pushed = layer_push(&strips_of(Covers { top: 76, bottom: 96, ..Covers::default() }, 76), 2.0, None);
         assert_eq!(
             pushed,
             host_push(
                 "{ insettop: { value: 38 }, insetright: { value: 0 }, insetbottom: { value: 48 }, insetleft: { value: 0 }, \
-                 seethrough: { value: true } }"
+                 bars: { value: { top: 38, right: 0, bottom: 0, left: 0 } }, seethrough: { value: true } }"
             )
         );
+    }
+
+    /// Strips `inset` deep, of which another app's bar is `bar` at the top.
+    fn strips_of(inset: Covers, bar: i32) -> Strips {
+        Strips { inset, bars: Covers { top: bar, ..Covers::default() } }
     }
 
     #[test]
@@ -6987,16 +7054,16 @@ mod tests {
             key: r"\\?\DISPLAY#DEL41A8#5&2b3c4d&0&UID4357#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}".into(),
             name: monitor_label(2, 2560, 1440, false),
         };
-        let pushed = layer_push(&rect(2880, 0, 5440, 1440), &rect(2880, 0, 5440, 1392), 1.0, Some(&screen));
+        let pushed = layer_push(&strips_of(Covers { bottom: 48, ..Covers::default() }, 0), 1.0, Some(&screen));
         assert_eq!(
             pushed,
             host_push(
-                r#"{ insettop: { value: 0 }, insetright: { value: 0 }, insetbottom: { value: 48 }, insetleft: { value: 0 }, seethrough: { value: true }, monitorkey: { value: "\\\\?\\DISPLAY#DEL41A8#5&2b3c4d&0&UID4357#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}" }, monitorname: { value: "Monitor 2 · 2560×1440" } }"#
+                r#"{ insettop: { value: 0 }, insetright: { value: 0 }, insetbottom: { value: 48 }, insetleft: { value: 0 }, bars: { value: { top: 0, right: 0, bottom: 0, left: 0 } }, seethrough: { value: true }, monitorkey: { value: "\\\\?\\DISPLAY#DEL41A8#5&2b3c4d&0&UID4357#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}" }, monitorname: { value: "Monitor 2 · 2560×1440" } }"#
             )
         );
         // A name with a quote in it still makes one string, not broken script.
         let odd = Screen { key: "DISPLAY\"1".into(), name: "x".into() };
-        assert!(layer_push(&rect(0, 0, 10, 10), &rect(0, 0, 10, 10), 1.0, Some(&odd)).contains(r#"{ value: "DISPLAY\"1" }"#));
+        assert!(layer_push(&Strips::default(), 1.0, Some(&odd)).contains(r#"{ value: "DISPLAY\"1" }"#));
     }
 
     #[test]

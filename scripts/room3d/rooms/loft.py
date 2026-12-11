@@ -7,6 +7,7 @@ import random
 from math import sin, cos, pi, radians, sqrt
 from mathutils import Vector, Matrix
 from kit import *
+from rooms.common import idea_box, wall_clock, pen_cup, mug, string_switch
 
 FOLDER = 'study-loft-3d'
 
@@ -69,8 +70,7 @@ BOOKS = [mat(f'book_{i}', h) for i, h in enumerate(
 # Sheets the page draws a picture on (drawnTextures.ts), named `label_*`: here, the colour each bounces.
 for name, hex_ in {
     'label_quote': '#efe4cc', 'label_calendar': '#f1e8d6', 'label_tasks': '#f4ecda', 'label_habits': '#f1e6cf',
-    'label_clock': '#f2ecdf', 'label_photo_a': '#e6c9a8', 'label_photo_b': '#c7b6e0', 'label_idea': '#f6edd6',
-    'label_note': '#f1e6cf', 'label_goal': '#f3e9d2', 'label_schedule': '#eef1ea',
+    'label_clock': '#f2ecdf', 'label_photo_a': '#e6c9a8', 'label_photo_b': '#c7b6e0', 'label_note': '#f1e6cf', 'label_goal': '#f3e9d2',
 }.items():
     mat(name, hex_)
 
@@ -191,8 +191,11 @@ def build_wall(props):
         box(quote, T(qx + dx, -0.016, qz + dz), sx, 0.032, sz, WOOD_DARK, 'xXyzZ')
     label(quote, T(qx, -0.008, qz), qw, qh, 'label_quote')
     FACES['quotes'] = {'panel': face_rect(T(qx, -0.008, qz), qw - 0.03, qh - 0.03)}
-    box(props, T(qx, -0.05, qz + qh / 2 + 0.13), 0.02, 0.10, 0.02, BRASS, 'xXyzZ')
-    cyl(props, T(qx - 0.12, -0.105, qz + qh / 2 + 0.13, ry=90), 0.017, 0.24, BRASS, 10, bottom=True)
+    picture = Part('do_picture')
+    thing('picture', 'switch', lamp='picture')
+    lamp('picture', picture_light, dusk=0.85)
+    box(picture, T(qx, -0.05, qz + qh / 2 + 0.13), 0.02, 0.10, 0.02, BRASS, 'xXyzZ')
+    cyl(picture, T(qx - 0.12, -0.105, qz + qh / 2 + 0.13, ry=90), 0.017, 0.24, BRASS, 10, bottom=True)
     FX['picture_light'] = (qx, -0.10, qz + qh / 2 + 0.105)
 
     # The cork board: the goals on a card in its middle, photos and notes round it, a thread climbing between pins.
@@ -229,23 +232,7 @@ def build_wall(props):
     thread.sort(key=lambda p: p.z)
     tube(goals, thread, 0.0025, PAPER_PURPLE, 4)
 
-    # The schedule: the wall clock (the page draws its face and turns its hands) and the day's planner under it.
-    clock = Part('hs_schedule', origin='center')
-    cx, cz, cr = 1.50, 2.13, 0.125
-    lathe(clock, T(cx, 0, cz, rx=90), [(cr + 0.012, 0), (cr + 0.012, 0.045), (cr - 0.012, 0.05)], TEAL, 32, cap_top=None)
-    ring = [(cx + cr * 0.93 * cos(2 * pi * i / 32), -0.034, cz + cr * 0.93 * sin(2 * pi * i / 32)) for i in range(32)]
-    face_uv = [(0.5 + 0.5 * cos(2 * pi * i / 32), 0.5 + 0.5 * sin(2 * pi * i / 32)) for i in range(32)]
-    clock.face(ring, 'label_clock', face_uv, clock.chart(cr * 2, cr * 2, 1.6), [(u * cr * 2, v * cr * 2) for u, v in face_uv])
-    for name, length, width in (('hour', 0.062, 0.010), ('minute', 0.096, 0.007), ('second', 0.104, 0.003)):
-        hand = Part(f'dyn_clock_{name}', bake=False, origin=(cx, -0.040 - 0.002 * ('hms'.index(name[0])), cz), shadow=False)
-        box(hand, T(cx, hand.origin[1], cz + length / 2 - 0.010), width, 0.002, length + 0.010, PIN_RED if name == 'second' else IRON, 'y')
-    cyl(clock, T(cx, -0.040, cz, rx=90), 0.008, 0.008, BRASS, 10)
-    FX['clock'] = (cx, -0.04, cz, cr)
-    pz, pw, ph = 1.63, 0.38, 0.50
-    box(clock, T(cx, -0.008, pz), pw + 0.04, 0.016, ph + 0.05, TEAL, 'xXyzZ')
-    label(clock, T(cx, -0.018, pz - 0.012), pw, ph - 0.02, 'label_schedule')
-    FACES['schedule'] = {'panel': face_rect(T(cx, -0.018, pz - 0.012), pw, ph - 0.02)}
-    box(clock, T(cx, -0.022, pz + ph / 2 + 0.008), 0.11, 0.02, 0.035, STEEL, 'xXyzZ')
+    wall_clock(1.50, 1.94, TEAL)
 
     # The wall calendar: a picture over the page the module writes on.
     calendar = Part('hs_calendar', origin='center')
@@ -285,6 +272,7 @@ def build_wall(props):
         ball(lights, T(*b), 0.012, 0.012, 0.016, BULB, 8, 5)
         box(props, T(b[0], b[1], b[2] + 0.017), 0.008, 0.008, 0.012, WIRE, 'xXy', d=0.5)
     FX['bulbs'] = bulbs
+    string_switch(bulbs)
     return quote
 
 
@@ -306,7 +294,8 @@ def build_desk_things(props):
     # Keyboard, mouse and the mat under them.
     box(props, T(mx, -0.57, Z + 0.002), 0.80, 0.30, 0.004, MAT_DESK, 'xXyZ')
     box(props, T(mx - 0.06, -0.57, Z + 0.012), 0.44, 0.14, 0.018, BEZEL, 'xXyZ', mats={'Z': KEYS}, d=1.6)
-    ball(props, T(mx + 0.30, -0.57, Z + 0.016), 0.032, 0.052, 0.018, BEZEL, 12, 6)
+    ball(Part('do_mouse', origin=(mx + 0.30, -0.57, Z)), T(mx + 0.30, -0.57, Z + 0.016), 0.032, 0.052, 0.018, BEZEL, 12, 6)
+    thing('mouse', 'slide', by=(-0.035, 0.03, 0))
 
     # The to-do pad on its little stand: the tasks.
     tasks = Part('hs_tasks', origin='center')
@@ -324,27 +313,10 @@ def build_desk_things(props):
     box(tasks, T(tx, ty - 0.012, Z + 0.008, rz=-6), 0.40, 0.035, 0.016, WOOD_MID, 'xXyYZ')
     cyl(tasks, T(tx + 0.27, ty - 0.14, Z + 0.006, rz=28, ry=90), 0.0045, 0.17, PENCIL, 6, bottom=True)
 
-    # The ideas: a sketchbook leant on the wall, the card box and the jar of notes beside it.
-    ideas = Part('hs_ideas', origin='center')
-    kx_, kw_, kh_, ktilt = -1.44, 0.30, 0.40, 76
-    prop = T(kx_, -0.115, Z + 0.003, rz=5, rx=-(90 - ktilt))
-    box(ideas, prop @ T(0, 0.010, kh_ / 2 + 0.006), kw_ + 0.02, 0.014, kh_ + 0.02, KRAFT, 'xXyYzZ')
-    label(ideas, prop @ T(0, 0.002, kh_ / 2 + 0.006), kw_, kh_, 'label_idea', d=1.8)
-    FACES['ideas'] = {'panel': face_rect(prop @ T(0, 0.002, kh_ / 2 + 0.006), kw_, kh_)}
-    for k in range(11):  # the rings down its left side
-        z = 0.03 + k * 0.035
-        tube(ideas, [prop @ Vector((-kw_ / 2 - 0.004, -0.002, z)), prop @ Vector((-kw_ / 2 - 0.016, 0.010, z)),
-                     prop @ Vector((-kw_ / 2 - 0.004, 0.022, z))], 0.002, STEEL, 4, d=0.5)
-    ix, iy = -0.97, -0.42
-    for dx, dy, sx, sy in ((0, -0.085, 0.28, 0.012), (0, 0.085, 0.28, 0.012), (-0.134, 0, 0.012, 0.16), (0.134, 0, 0.012, 0.16)):
-        box(ideas, T(ix + dx, iy + dy, Z + 0.065), sx, sy, 0.13, WOOD_LIGHT, 'xXyYZ')
-    box(ideas, T(ix, iy, Z + 0.006), 0.26, 0.16, 0.012, WOOD_LIGHT, 'Z')
-    box(ideas, T(ix, iy - 0.093, Z + 0.062), 0.085, 0.006, 0.04, BRASS, 'xXyzZ')
-    for k in range(9):
-        material = PAPER_YELLOW if k in (2, 6) else PAPER
-        box(ideas, T(ix - 0.005 + random.uniform(-0.006, 0.006), iy - 0.062 + k * 0.016, Z + 0.085 + random.uniform(0, 0.012),
-                     rx=random.uniform(-9, -2)), 0.235, 0.0016, 0.13, material, 'yYZxX')
-    jx, jy = -0.74, -0.32
+    # The ideas: the box of them, and a jar of more.
+    idea_box(-1.17, -0.30, Z, turn=5)
+    ideas = next(part for part in PARTS if part.name == 'hs_ideas')
+    jx, jy = -0.80, -0.28
     cyl(ideas, T(jx, jy, Z + 0.168), 0.045, 0.022, WOOD_LIGHT, 16)
     for k in range(11):
         box(ideas, T(jx + random.uniform(-0.028, 0.028), jy + random.uniform(-0.028, 0.028), Z + 0.02 + k * 0.011,
@@ -355,9 +327,10 @@ def build_desk_things(props):
     FX['jar'] = (jx, jy, Z + 0.08)
 
     # A plant in a terracotta pot, its vines over the desk's edge.
-    plants = Part('plants', density=0.8)
-    px, py = -1.76, -0.56
-    lathe(props, T(px, py, Z), [(0.052, 0), (0.07, 0.10), (0.076, 0.10), (0.076, 0.125)], TERRACOTTA, 18, cap_top=SOIL, d=1.0)
+    plants = Part('do_plant', origin=(-1.62, -0.54, Z), density=0.9)
+    thing('plant', 'rustle')
+    px, py = -1.62, -0.54
+    lathe(plants, T(px, py, Z), [(0.052, 0), (0.07, 0.10), (0.076, 0.10), (0.076, 0.125)], TERRACOTTA, 18, cap_top=SOIL, d=1.0)
     for k in range(16):
         a = 2 * pi * k / 16 + random.uniform(-0.3, 0.3)
         up = random.uniform(0.35, 1.1)
@@ -376,49 +349,38 @@ def build_desk_things(props):
             leaf(plants, p, (s * 0.8, -0.5, -0.35), (0, -1, 0.3), 0.07, 0.045, random.choice([LEAF_A, LEAF_B]), droop=0.15,
                  sway=0.4)
 
-    # The mug, steaming.
-    cx_, cy_ = 0.33, -0.48
-    lathe(props, T(cx_, cy_, Z), [(0.036, 0), (0.042, 0.012), (0.042, 0.095)], WHITE, 20, cap_top=None)
-    lathe(props, T(cx_, cy_, Z), [(0.038, 0.012), (0.038, 0.095)], WHITE, 20, flip=True)
-    ring = [(cx_ + 0.038 * cos(2 * pi * i / 20), cy_ + 0.038 * sin(2 * pi * i / 20), Z + 0.082) for i in range(20)]
-    props.face(ring, COFFEE, [(0, 0)] * 20, props.chart(0.08, 0.08), [(p[0] - cx_ + 0.04, p[1] - cy_ + 0.04) for p in ring])
-    lathe(props, T(cx_, cy_, Z + 0.030), [(0.0425, 0), (0.0425, 0.018)], TEAL, 20)
-    handle = [(cx_ + 0.040 + 0.028 * sin(pi * k / 8), cy_ - 0.004, Z + 0.075 - 0.05 * k / 8) for k in range(9)]
-    tube(props, handle, 0.006, WHITE, 6)
-    FX['steam'] = (cx_, cy_, Z + 0.10)
-
-    # A cup of pens.
-    ux_, uy_ = -0.63, -0.56
-    lathe(props, T(ux_, uy_, Z), [(0.036, 0), (0.038, 0.10)], TEAL, 16, cap_bottom=None)
-    lathe(props, T(ux_, uy_, Z), [(0.033, 0.004), (0.035, 0.10)], WOOD_DARK, 16, flip=True)
-    for k, (material, lean_x, lean_y) in enumerate(((PENCIL, 9, 5), (PIN_RED, -7, 8), (BLUE, 4, -9), (IRON, -10, -4))):
-        cyl(props, T(ux_ + 0.012 * cos(k * 1.7), uy_ + 0.012 * sin(k * 1.7), Z + 0.012, rx=lean_x, ry=lean_y), 0.0042,
-            0.155 + 0.012 * k, material, 6)
+    mug(0.33, -0.48, Z)
+    pen_cup(-0.63, -0.56, Z)
 
     # Books, and a succulent on top of them.
     sx_, sy_ = 0.07, -0.30
     for k, (material, rot, w) in enumerate(((BOOKS[1], 4, 0.27), (BOOKS[0], -5, 0.25), (BOOKS[7], 2, 0.22))):
         box(props, T(sx_, sy_, Z + 0.02 + k * 0.04, rz=rot), w, 0.19, 0.038, material, 'xXyYZ')
         box(props, T(sx_ - 0.004, sy_, Z + 0.02 + k * 0.04, rz=rot), w - 0.012, 0.185, 0.028, PAPER, 'y')
-    lathe(props, T(sx_ + 0.02, sy_, Z + 0.12), [(0.03, 0), (0.042, 0.055)], WHITE, 14, cap_top=SOIL)
+    succulent = Part('do_succulent', origin=(sx_ + 0.02, sy_, Z + 0.12))
+    thing('succulent', 'wobble')
+    lathe(succulent, T(sx_ + 0.02, sy_, Z + 0.12), [(0.03, 0), (0.042, 0.055)], WHITE, 14, cap_top=SOIL)
     for k in range(14):
         a = 2 * pi * k / 14 * 2.4
         tilt_up = 0.35 + 0.9 * (k / 14)
-        leaf(plants, (sx_ + 0.02, sy_, Z + 0.175), (cos(a), sin(a), tilt_up), (0, 0, 1), 0.05 - 0.015 * k / 14, 0.03, LEAF_C,
+        leaf(succulent, (sx_ + 0.02, sy_, Z + 0.175), (cos(a), sin(a), tilt_up), (0, 0, 1), 0.05 - 0.015 * k / 14, 0.03, LEAF_C,
              droop=0.1, fold=0.25, sway=0.1)
 
-    # The desk lamp, bent over the right of the desk.
+    # The desk lamp, bent over the right of the desk: it goes on and off at a click.
+    desk_lamp = Part('do_lamp')
+    thing('lamp', 'switch', lamp='lamp')
+    lamp('lamp', lamp_light, nodes=['lamp_bulb', 'do_lamp'])
     lx, ly = 1.52, -0.28
-    cyl(props, T(lx, ly, Z), 0.085, 0.018, LAMP, 20)
+    cyl(desk_lamp, T(lx, ly, Z), 0.085, 0.018, LAMP, 20)
     elbow = (lx + 0.07, ly, Z + 0.34)
     head = (lx - 0.24, ly - 0.05, Z + 0.47)
-    tube(props, [(lx, ly, Z + 0.018), elbow], 0.008, LAMP, 6)
-    tube(props, [elbow, head], 0.008, LAMP, 6)
-    ball(props, T(*elbow), 0.016, 0.016, 0.016, BRASS, 8, 5)
+    tube(desk_lamp, [(lx, ly, Z + 0.018), elbow], 0.008, LAMP, 6)
+    tube(desk_lamp, [elbow, head], 0.008, LAMP, 6)
+    ball(desk_lamp, T(*elbow), 0.016, 0.016, 0.016, BRASS, 8, 5)
     aim = Vector((-0.42, -0.10, -0.90)).normalized()
     shade = Matrix.Translation(head) @ aim.to_track_quat('Z', 'Y').to_matrix().to_4x4()
-    lathe(props, shade, [(0.028, -0.03), (0.035, 0.02), (0.085, 0.13)], LAMP, 20, cap_bottom=LAMP)
-    lathe(props, shade, [(0.033, 0.022), (0.083, 0.13)], SHADE_IN, 20, flip=True)
+    lathe(desk_lamp, shade, [(0.028, -0.03), (0.035, 0.02), (0.085, 0.13)], LAMP, 20, cap_bottom=LAMP)
+    lathe(desk_lamp, shade, [(0.033, 0.022), (0.083, 0.13)], SHADE_IN, 20, flip=True)
     bulb = Part('lamp_bulb', bake=False, shadow=False)
     ball(bulb, shade @ T(0, 0, 0.075), 0.026, 0.026, 0.034, BULB, 10, 6)
     FX['lamp'] = {'pos': tuple(Vector(head) + aim * 0.10), 'dir': tuple(aim)}
@@ -445,28 +407,35 @@ def build_desk_things(props):
         tube(cat, arc, 0.006, CAT_DARK, 4, d=0.6)
     FX['cat'] = (kx_, ky_, Z)
 
-    # On the sill: a candle in a glass.
+    # On the sill: a candle in a glass, to light and blow out.
     sx0 = WX0 + 0.17
-    cyl(props, T(sx0, 0.02, WZ0), 0.026, 0.05, WAX, 12)
+    wick = Part('do_candle', origin=(sx0, 0.02, WZ0))
+    thing('candle', 'switch', lamp='candle')
+    lamp('candle')
+    cyl(wick, T(sx0, 0.02, WZ0), 0.026, 0.05, WAX, 12)
     lathe(Part('candle_glass', bake=False, shadow=False), T(sx0, 0.02, WZ0), [(0.034, 0), (0.036, 0.075)], GLASS, 14)
     FX['candle'] = (sx0, 0.02, WZ0 + 0.068)
     # And a small cactus further along.
-    lathe(props, T(WX1 - 0.2, 0.06, WZ0), [(0.035, 0), (0.045, 0.06)], TERRACOTTA, 14, cap_top=SOIL)
-    ball(props, T(WX1 - 0.2, 0.06, WZ0 + 0.105), 0.028, 0.028, 0.055, CACTUS, 10, 6)
-    ball(props, T(WX1 - 0.165, 0.06, WZ0 + 0.10), 0.014, 0.014, 0.028, CACTUS, 8, 5)
-    return plants
+    cactus = Part('do_cactus', origin=(WX1 - 0.2, 0.06, WZ0))
+    thing('cactus', 'wobble')
+    lathe(cactus, T(WX1 - 0.2, 0.06, WZ0), [(0.035, 0), (0.045, 0.06)], TERRACOTTA, 14, cap_top=SOIL)
+    ball(cactus, T(WX1 - 0.2, 0.06, WZ0 + 0.105), 0.028, 0.028, 0.055, CACTUS, 10, 6)
+    ball(cactus, T(WX1 - 0.165, 0.06, WZ0 + 0.10), 0.014, 0.014, 0.028, CACTUS, 8, 5)
 
 
-def build_floor_things(props, plants):
+def build_floor_things(props):
     # The basket of rolled plans.
     bx_, by_ = 0.10, -0.46
     lathe(props, T(bx_, by_, 0.012), [(0.14, 0), (0.175, 0.30), (0.18, 0.31)], WICKER, 20)
     lathe(props, T(bx_, by_, 0.012), [(0.135, 0.02), (0.168, 0.30)], WICKER, 20, flip=True, cap_bottom=WICKER)
-    for dx, dy, lean_x, lean_y, material in ((-0.04, 0.02, -9, 6, PAPER), (0.05, -0.02, 8, 10, WOOD_LIGHT), (0.0, 0.06, 3, -8, PAPER)):
-        cyl(props, T(bx_ + dx, by_ + dy, 0.05, rx=lean_x, ry=lean_y), 0.026, 0.46, material, 10)
+    thing('plans', 'hop')
+    for k, (dx, dy, lean_x, lean_y, material) in enumerate(((-0.04, 0.02, -9, 6, PAPER), (0.05, -0.02, 8, 10, WOOD_LIGHT), (0.0, 0.06, 3, -8, PAPER))):
+        cyl(Part(f'do_plans_{k}', origin=(bx_ + dx, by_ + dy, 0.05)), T(bx_ + dx, by_ + dy, 0.05, rx=lean_x, ry=lean_y), 0.026, 0.46, material, 10)
 
     # The rubber plant, close to the camera on the left.
     fx_, fy_ = -2.28, -0.95
+    props = plants = Part('do_rubber', origin=(fx_, fy_, 0), density=0.8)
+    thing('rubber', 'rustle')
     lathe(props, T(fx_, fy_, 0.0), [(0.15, 0), (0.20, 0.34), (0.21, 0.36)], POT_DARK, 22, cap_top=SOIL)
     stems = [((0.0, 0.0), (-0.04, 0.03), 1.22), ((0.03, -0.02), (-0.22, -0.05), 1.00), ((-0.02, 0.02), (0.16, 0.10), 0.86)]
     for (ox, oy), (tx_, ty_), height in stems:
@@ -482,8 +451,10 @@ def build_floor_things(props, plants):
             leaf(plants, base, direction, (0, 0, 1), random.uniform(0.24, 0.32), random.uniform(0.12, 0.15),
                  LEAF_A if k % 3 else LEAF_C, droop=0.30, fold=0.10, sway=0.7, d=0.9)
 
-    # The hanging plant in the right corner.
+    # The hanging plant in the right corner: it swings from its hook.
     hx_, hy_, hz_ = 0.265, -0.15, 2.17
+    props = plants = Part('do_fern', origin=(hx_, hy_, ROOM_H), density=0.85)
+    thing('fern', 'swing')
     lathe(props, T(hx_, hy_, hz_), [(0.045, 0), (0.066, 0.075), (0.07, 0.09)], WHITE, 18, cap_top=SOIL)
     for a in (0.5, 2.6, 4.7):
         tube(props, [(hx_ + 0.066 * cos(a), hy_ + 0.066 * sin(a), hz_ + 0.085), (hx_, hy_, hz_ + 0.40)], 0.0018, WIRE, 4, d=0.4)
@@ -510,20 +481,21 @@ def build():
     build_room()
     props = Part('props')
     build_wall(props)
-    plants = build_desk_things(props)
-    build_floor_things(props, plants)
+    build_desk_things(props)
+    build_floor_things(props)
 
 
 # ---- light, by the hour -------------------------------------------------------
 LIGHTS = {
     # sky: colour, strength.  sun: travel direction, strength, colour, angle.  fill: watts, colour (the loft behind the camera).
     'day': dict(sky=((0.62, 0.78, 1.0), 2.4), sun=((0.42, -0.72, -0.62), 5.5, (1.0, 0.95, 0.86), 2.0),
-                fill=(340, (1.0, 0.97, 0.93)), lamp=0, string=0, screen=2.5, candle=0, picture=0),
+                fill=(340, (1.0, 0.97, 0.93)), screen=2.5),
     'dusk': dict(sky=((1.0, 0.50, 0.30), 4.0), sun=((0.50, -0.80, -0.30), 6.0, (1.0, 0.48, 0.20), 3.0),
-                 fill=(42, (1.0, 0.70, 0.56)), lamp=16, string=0.10, screen=3.0, candle=0.6, picture=2.5),
-    # Night keeps enough on the wall to read what is written there: the string of lights does that work.
+                 fill=(42, (1.0, 0.70, 0.56)), screen=3.0),
+    # Night keeps enough on the wall to read what is written there: the string of lights does that work —
+    # one of the LAMPS, like the desk's and the picture's: baked by themselves.
     'night': dict(sky=((0.16, 0.24, 0.52), 0.55), sun=((-0.40, -0.70, -0.60), 0.45, (0.62, 0.74, 1.0), 4.0),
-                  fill=(19, (0.62, 0.70, 1.0)), lamp=20, string=0.44, screen=4.0, candle=0.8, picture=3.0),
+                  fill=(19, (0.62, 0.70, 1.0)), screen=4.0),
 }
 WARM = (1.0, 0.70, 0.40)
 
@@ -539,19 +511,15 @@ def light(phase, fx):
     portal.data.cycles.is_portal = True
     watts, colour = spec['fill']
     add_light('fill', 'AREA', (0.4, -6.2, 1.9), watts, colour, aim=(0, 1, -0.08), shape='RECTANGLE', size=5.5, size_y=2.2)
-    if spec['lamp']:
-        lamp = fx['lamp']
-        add_light('lamp', 'SPOT', blender(lamp['pos']), spec['lamp'], WARM, aim=blender(lamp['dir']),
-                  spot_size=radians(118), spot_blend=0.5, shadow_soft_size=0.03)
-    if spec['string']:
-        for i, b in enumerate(fx['bulbs']):
-            p = blender(b)
-            add_light(f'bulb{i}', 'POINT', (p[0], p[1] - 0.02, p[2]), spec['string'], WARM, shadow_soft_size=0.02)
     s = fx['screen']
     add_light('screen', 'AREA', ((s['x0'] + s['x1']) / 2, -s['z'] - 0.01, (s['y0'] + s['y1']) / 2), spec['screen'], (0.62, 0.74, 1.0),
               aim=(0, -1, 0), shape='RECTANGLE', size=s['x1'] - s['x0'], size_y=s['y1'] - s['y0'])
-    if spec['candle']:
-        add_light('candle', 'POINT', blender(fx['candle']), spec['candle'], (1.0, 0.62, 0.30), shadow_soft_size=0.01)
-    if spec['picture']:
-        add_light('picture', 'AREA', blender(fx['picture_light']), spec['picture'], WARM, aim=(0, 0.35, -1), shape='RECTANGLE',
-                  size=0.2, size_y=0.03)
+
+
+def lamp_light(fx):
+    at = fx['lamp']
+    add_light('lamp', 'SPOT', blender(at['pos']), 20, WARM, aim=blender(at['dir']), spot_size=radians(118), spot_blend=0.5, shadow_soft_size=0.03)
+
+
+def picture_light(fx):
+    add_light('picture', 'AREA', blender(fx['picture_light']), 3.0, WARM, aim=(0, 0.35, -1), shape='RECTANGLE', size=0.2, size_y=0.03)

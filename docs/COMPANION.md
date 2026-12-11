@@ -464,7 +464,7 @@ The installer lands in `desktop/src-tauri/target/release/bundle/nsis/`.
 hooks (`desktop/src-tauri/windows/hooks.nsh`), and its first page is
 one of ours: *Choose what to install*, with **3D rooms** ticked. The 3D
 rooms are files of their own — `dist\wallpapers\<room>-3d\`, a model,
-its light and three pictures each, about 12 MB together — so they are
+its light and three pictures each, about 8 MB together — so they are
 the one part of the app that can be left out: unticked, the hook removes
 every `*-3d` folder once Tauri has copied the app's files. The app finds
 out by asking for a room's `room.json` (`src/features/room/installedRooms.ts`):
@@ -485,7 +485,7 @@ that makes a few `dist\wallpapers\*-3d` folders and inserts
 `NSIS_HOOK_POSTINSTALL` — with `MYROOM_CHOICES_KEY` defined to a key of
 its own first, so the real app's is never touched — using the
 `makensis.exe` Tauri keeps in `%LOCALAPPDATA%\tauri\NSIS`.
-Tray menu: Open MyRoom / Run as wallpaper / Wallpaper on / Performance /
+Tray menu: Open MyRoom / Bring up the dock / Run as wallpaper / Wallpaper on / Performance /
 Match the taskbar to the room / Start with Windows / Quit.
 Closing the window hides to the tray — the server keeps running.
 **Run one autostart, not both**: if you install the desktop app, run
@@ -503,6 +503,12 @@ unlike a web wallpaper in those, you can type into it. `desktop/src-tauri/src/wa
   `WorkerW` (message `0x052C`) makes it spawn one behind the icon view;
   each chosen monitor gets a borderless window parented into that layer
   and sized to the monitor, loading `http://127.0.0.1:13180/#/room`.
+- **Chaos Tracker.** In the Windows desktop app, use **Settings → Room →
+  Live wallpaper → Choose ZIP** to import the packaged live scene. Use
+  **Return to Room** on the wallpaper or **Use Room** in settings to
+  switch back. The tracker keeps its lists and countdowns in a local
+  wallpaper profile. Use its **Edit world → Data** controls to move a
+  backup between the browser and wallpaper views.
 - **Which monitors.** Tray → **Wallpaper on** lists every monitor with a
   check; untick one to leave it to another wallpaper app or a plain picture
   (remembered in `companion.json` as `wallpaperMonitors`; absent = all).
@@ -514,8 +520,19 @@ unlike a web wallpaper in those, you can type into it. `desktop/src-tauri/src/wa
   device id, so the choice follows the monitor. (Lists saved by earlier
   versions are slot names and still work; ticking that monitor again
   writes its identity.)
-- **Screen edges.** The strips Windows reports as taken — taskbar, app
-  bars — on all four sides are passed to the page as insets, and the app
+- **Screen edges.** The strips Windows keeps for bars — the taskbar, app
+  bars — on all four sides are passed to the page as insets, for as long
+  as a bar can be seen there. Windows goes on keeping a bar's strip when
+  the bar itself is out of sight: *Show desktop* puts PowerToys' Command
+  Palette dock behind the desktop while its 48 pixels stay kept, which
+  left the room a band short of the top with the margins at 0. So a strip
+  counts only while a window lies on it in front of the desktop
+  (`src/edges.rs`, `strips`), and one only a few pixels deep — an
+  auto-hide taskbar's line — never does. Said to a frozen page (the room
+  is covered) it would be lost, so a page is told again at every thaw. The page is also told which of
+  the insets are bars other than the taskbar (`bars`), and **Settings →
+  App → Stop at other apps' bars** — there when one of them holds an
+  edge — lets the room run underneath those. Then the app
   letterboxes *every* shell (room, simple, standalone) inside them via
   the frame in `src/core/runtime/WallpaperFrame.tsx`. Anything Windows
   doesn't know about — a floating dock, an info strip — gets **Settings
@@ -689,7 +706,7 @@ unlike a web wallpaper in those, you can type into it. `desktop/src-tauri/src/wa
   passing through other sizes while waking used to re-attach the room
   twice over). Bars that come and go (a
   dock that starts later, an auto-hide taskbar) are followed live: the
-  insets track the work area every second. Quitting puts Windows'
+  insets are worked out again every second. Quitting puts Windows'
   wallpaper back on show (`restore_by`): a plain picture or solid colour
   on the old desktop layout is re-applied, since its WorkerW would keep
   the room's last frame otherwise; Spotlight, a slideshow, an unreadable
@@ -984,6 +1001,71 @@ makes the first look 30 s after the start read BLANK whatever is on
 screen (`MYROOM_FAKE_BLANK_SECS: this look is made to read BLANK`) — to
 watch a re-attach (hidden, a new window, shown once painted) without
 waiting for a real lost frame.
+
+### The dock over your windows
+
+**Ctrl+Alt+M**, anywhere in Windows, brings MyRoom's dock up in front of
+whatever is open (tray → **Bring up the dock** does too): the modules
+along the edge clear mode keeps its dock on, and a line to jot something
+down in, with the keyboard already in it. Enter adds the line and, a
+moment later, puts the dock away; Esc, the shortcut again, a click beside
+it or another window puts it away as it is — what was typed is still
+there next time — and the window it was called from has the keyboard
+back. A module opened from it lies over your windows as it does over the
+room.
+
+- **Settings → App → Dock shortcut** turns it off or changes the keys
+  (press the button, then the keys). It says so when another app has
+  them already: Windows gives a combination to whoever asked first. Kept
+  on this PC (`dockShortcut` in `companion.json`, `{ on, keys }`);
+  `GET` and `POST /api/dock` are for this PC's own pages, as the
+  reminders routes are, and answer 404 in the Node script, where the row
+  is not shown.
+- **The window** (`desktop/src-tauri/src/dock.rs`) is see-through and
+  always on top, covers the part of the pointer's monitor the taskbar
+  leaves, and shows the same web build at `/?dock#/room`, where the room's
+  place is taken by `src/app/shells/DockShell.tsx`. It is made when first
+  wanted, kept hidden for ten minutes after it was last put away (the
+  second time it is there at once), and then taken down: it costs nothing
+  while it isn't used. The page says `{ myroom: 'away' }` through the
+  host bridge when it is done; the app fires `myroom-dock` at the page
+  each time it comes up.
+- It is the hub's own data, through the same storage: a line added there
+  is on every device the way any other is.
+
+### Updates
+
+The app keeps itself up to date (`desktop/src-tauri/src/updates.rs`):
+three minutes after it starts and every six hours from then on it asks
+GitHub for the latest release. A newer one's `MyRoom-setup.exe` is
+fetched with Windows' own `curl`, held to the size and SHA-256 GitHub
+gives for it, and run unseen (`/S /UPDATE`) at a quiet moment — nobody
+has touched the PC for five minutes and no MyRoom window is open; the
+wallpaper doesn't count. The room is gone for a few seconds and comes
+back; what the installer asked last time (the 3D rooms) it does again.
+
+**Settings → App → Updates** says which version this is and what is
+waiting, checks or installs now, and **Install updates by itself** off
+leaves the installing to that button. Both are this PC's own
+(`updatesInstall` in `companion.json`; `GET` and `POST /api/updates`,
+404 in the Node script). A version that was tried and didn't take
+(`updatesTried`) is left to the button, rather than tried again all day.
+
+- **The releases are private**, as the repository is, and stay so
+  (owner's decision, 2026-12-11). The app asks GitHub as anyone would
+  first, and sends nothing but the request; told "not found", it asks
+  again through GitHub's own command-line tool — `gh api` for what is
+  newest, `gh release download` for the installer, held to the same size
+  and SHA-256. So each PC that is to update itself needs
+  [GitHub CLI](https://cli.github.com) installed and `gh auth login` done
+  once, as an account that can see the repository. The sign-in is `gh`'s,
+  in Windows' credential store: the app never asks for it or reads it,
+  and no token is in `companion.json`. Settings says which of the three
+  is missing — no `gh`, nobody signed in to it, or an account that can't
+  see the releases.
+- **A release's files are never swapped** once it is out: an app that has
+  that version already will not look at it again.
+- A copy run out of `target\` looks only when asked and installs nothing.
 
 ### Reminders
 

@@ -1245,6 +1245,36 @@ not from the installer during the installation process? On by default"
   owner's own MyRoom): the page inside Tauri's template is compiled, not
   seen
 
+## Completed: lamps and pens, a dock over your windows, updates, the gap at the top (2026-12-11)
+
+Asked for, in one message: 3D rooms that answer ("clicking the pen cup
+should swirl the pens… turn on and off the lamp"), fewer live displays
+("the ideas can just be the pile and the number… the schedule module can
+just be the clock"), the gap at the top of the screen with the margins
+at 0, margins not syncing, "a shortcut to bring up the dock over other
+screens so that I can quickly jot something down", "an auto updater?".
+
+- [x] **Things and lamps** in the three baked rooms (`things.ts`,
+  `lamps.ts`; `thing(...)`, `lamp(...)` in `scripts/room3d/kit.py`):
+  pens, mug, plants, pine cones, shells, bunting, boat — and every lamp
+  on a switch, its light baked by itself. All three rooms re-baked
+- [x] **Ideas are a box and a number, the Schedule is the clock**
+  (`roomCount` on the manifest; `count` faces)
+- [x] **Sheets can be read after dark**: a reading light on them and
+  blacker ink — in 0.1.20 their small print was lost at night
+- [x] **The gap**: Show desktop puts PowerToys' dock behind the desktop
+  and Windows keeps its 48 px reserved. A strip now counts only while its
+  bar can be seen (`edges.rs`), with a switch for other apps' bars
+- [x] **Margins** were this device's own since 0.1.20; the one way left
+  they came from another PC — the one-time take-over — is closed
+- [x] **The dock over your windows**: Ctrl+Alt+M (`dock.rs`, `DockShell`)
+- [x] **Updates** (`updates.rs`, Settings → App → Updates)
+- [x] **The repository stays private** (owner, 2026-12-11), so the app
+  fetches updates through the GitHub sign-in `gh` has on that PC —
+  found and fetched 0.1.20, as if it were 0.1.19
+- [ ] Not seen: a real update installing itself (the next release
+  will be the first), the dock on two monitors
+
 ## Active Task Template
 
 ### Task

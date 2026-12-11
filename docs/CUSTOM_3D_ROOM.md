@@ -141,6 +141,14 @@ separate pieces — join meshes that share a material.
 - **Flies to them.** Opening a module sends the camera up to its face to
   stop square in front of it, the module laid on it. The way there is a
   straight line from where the camera stands, so keep that line clear.
+- **Loops scenery animation.** Standard glTF clips play while the live
+  room is visible. MyRoom keeps the camera, hotspot objects, and their
+  widget faces fixed in the model so they can be clicked and read. A poster
+  shows the first frame. Reduced motion and desktop battery mode hold the
+  scene still.
+- **Offers one room menu on request.** Put `myroomControls: "menu"` in
+  the active glTF scene's `extras` to group Quick add, Edit room, Settings
+  and Simple mode into a single top-right control for that room.
 - **No weather.** A model has no window of ours to put rain behind.
 
 The model lives in the room's settings with its pictures, like a custom
@@ -160,7 +168,8 @@ back.
    surface.
 3. *File → Export → glTF 2.0*: Format **glTF Binary (.glb)**; under
    *Include* tick **Cameras** (and *Punctual Lights* if the room has its
-   own); under *Data → Compression* leave it **off**.
+   own); under *Data → Compression* leave it **off**. Enable animation
+   export for moving scenery.
 4. Upload it. If a requirement isn't met the dialog says which object,
    and what to do; fix it, export again, choose the new file.
 

@@ -145,7 +145,8 @@ Contains:
 
 - hub
 - standalone
-- shell layouts
+- shell layouts (and `DockShell`: the room's dock on its own, in the
+  window the desktop app brings up over the others)
 - shell routes
 
 ### `/src/core`
@@ -256,8 +257,9 @@ A scene is whatever implements `sceneHandle.ts`: `bakedScene.ts` (the
 preset rooms' — the Study Loft, the Pine Cabin, the Seaside Studio: a
 folder's model, its baked lightmaps times textures drawn on canvases
 (`drawnTextures.ts`), the view from its window (`windowView.ts`), its
-lamps and its cat, all as its `room.json` lists them, nothing known by
-a room's name) and `modelScene.ts` (a model someone uploaded, drawn as
+lamps (`lamps.ts`: which are on, kept by this device), its cat and
+whatever else answers a click (`things.ts`: pens, a mug, a switch), all
+as its `room.json` lists them, nothing known by a room's name) and `modelScene.ts` (a model someone uploaded, drawn as
 it is under light of the hour). Both stand on
 `cameraRig.ts` (the camera at rest, its journeys to the faces, where a
 face and its panel are on the screen) and `frameLoop.ts` (when frames

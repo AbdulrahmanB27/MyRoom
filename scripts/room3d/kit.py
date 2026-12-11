@@ -206,11 +206,27 @@ def leaf(part, base, direction, normal, length, width, material, droop=0.25, fol
 
 # ---- what a room tells the page ----------------------------------------------------
 FX = {}                                         # places the page animates (Blender coordinates)
+# What answers a click besides the modules' objects and the cat (scene3d/things.ts): the Part `do_<name>`,
+# and any `do_<name>_<n>` that move with it, each turning on its own origin.
+THINGS = {}
+# The lamps someone can turn on and off. Each one's light is baked by itself (build.py bake --lamp), so the
+# room can be drawn with or without it: what it is brightest at (1) and how bright at each hour; `nodes`,
+# the parts of it that glow; `light`, what adds it to the scene (none: too small to light anything but itself).
+LAMPS = {}
 HOTSPOT_BOUNDS = {}                             # a hotspot outlined by other points than its whole object
 # Each module's face: the flat sheet or screen its object shows it on. `panel` is where the module
 # opens when the camera has come up to it; `card` (the same, unless given) is where its widget
 # shows from across the room. Corners: top left, top right, bottom right, bottom left.
 FACES = {}
+
+
+def thing(name, does, **more):
+    """The Part `do_<name>` answers a click: `does` is how it moves (or, 'switch', the `lamp` it turns on and off)."""
+    THINGS[name] = {'does': does, **more}
+
+
+def lamp(name, light=None, nodes=(), colour=(1.0, 0.70, 0.40), day=0.8, dusk=0.8, night=1.0):
+    LAMPS[name] = {'light': light, 'nodes': list(nodes), 'colour': colour, 'hours': {'day': day, 'dusk': dusk, 'night': night}}
 
 
 def face_rect(m, w, h):

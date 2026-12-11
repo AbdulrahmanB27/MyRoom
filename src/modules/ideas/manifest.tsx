@@ -77,5 +77,10 @@ export const ideasManifest: ModuleManifest = {
       if (inboxCount === 0) return undefined
       return { text: `${inboxCount} ${inboxCount === 1 ? 'idea' : 'ideas'} to sort` }
     },
+    /** Every idea still open: what is in the box. */
+    async roomCount(storage) {
+      const { openCount } = await createIdeasService(storage).getOverview()
+      return { count: openCount, label: openCount === 1 ? 'Idea' : 'Ideas' }
+    },
   },
 }

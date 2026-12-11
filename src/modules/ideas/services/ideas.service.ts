@@ -30,6 +30,8 @@ export interface IdeasOverview {
   inboxCount: number
   /** Ideas whose status is Active — the inbox is counted on its own. */
   activeCount: number
+  /** Every idea not yet completed or put away. */
+  openCount: number
   latestTitle?: string
 }
 
@@ -280,6 +282,7 @@ export function createIdeasService(storage: StorageInterface) {
       return {
         inboxCount: open.filter((idea) => idea.status === 'inbox').length,
         activeCount: open.filter((idea) => idea.status === 'active').length,
+        openCount: open.length,
         latestTitle: latest?.title,
       }
     },

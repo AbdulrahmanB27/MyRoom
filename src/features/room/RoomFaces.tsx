@@ -6,7 +6,7 @@ import { quadTransform, restQuad, type RoomFace } from './faces'
 import { DASHBOARD_TARGET } from './roomConfig'
 import { useRoomScene } from './roomScene'
 import { useMinuteNow } from './useMinuteNow'
-import { useRoomCards } from './useRoomCards'
+import { useRoomCards, useRoomCounts } from './useRoomCards'
 import { useWidgetRefreshKey } from './useWidgetRefreshKey'
 import type { StageBox } from './useRoomStage'
 import type { ModuleManifest, RoomCardContent } from '@/core/types'
@@ -85,7 +85,9 @@ function inkOf(face: RoomFace, phase: DayPhase, screen: boolean): 'light' | unde
  * stand, the monitor's screen — where clear mode would put it on a glass
  * card. They are the page's own elements, laid onto the picture in
  * perspective and blended into it (ink on the lit paper, light on the
- * screen), so they are sharp at any size and always current.
+ * screen), so they are sharp at any size and always current. Not every
+ * object carries one: a clock only tells the time (its module has no face
+ * here), and the label on the box of ideas only says how many are in it.
  *
  * Placed here from the preset's own measurements — which is all a room
  * that can't run its scene (the still picture) ever needs — and by the
@@ -95,6 +97,7 @@ export default function RoomFaces({ faces, stage, modules, open, phase }: RoomFa
   const storage = useStorage()
   const refreshKey = useWidgetRefreshKey()
   const cards = useRoomCards(storage)
+  const counts = useRoomCounts(storage)
   const live = useRoomScene((state) => state.live)
   const layerRef = useRef<HTMLDivElement>(null)
   const shown = modules.filter((module) => faces[module.id])
@@ -119,7 +122,7 @@ export default function RoomFaces({ faces, stage, modules, open, phase }: RoomFa
   }, [faces, stage, ids, live])
 
   return (
-    <div ref={layerRef} aria-hidden className="room-faces pointer-events-none absolute inset-0">
+    <div ref={layerRef} aria-hidden data-hour={phase} className="room-faces pointer-events-none absolute inset-0">
       <WidgetRefreshProvider value={refreshKey}>
         {screen && (
           <div
@@ -135,6 +138,22 @@ export default function RoomFaces({ faces, stage, modules, open, phase }: RoomFa
         )}
         {shown.map((module) => {
           const face = faces[module.id]
+          if (face.count) {
+            const held = counts[module.id]
+            return (
+              <div
+                key={module.id}
+                data-room-face={module.id}
+                data-kind="count"
+                data-open={open === module.id ? '' : undefined}
+                className="room-face"
+                style={{ width: face.w, height: face.h }}
+              >
+                {held && <span className="font-display room-face-count">{held.count}</span>}
+                <span className="room-face-counted">{held?.label ?? module.name}</span>
+              </div>
+            )
+          }
           return (
             <div
               key={module.id}

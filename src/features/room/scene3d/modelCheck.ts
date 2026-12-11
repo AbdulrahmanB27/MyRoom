@@ -267,8 +267,8 @@ export async function checkRoomModel(file: File, targets: ModelTarget[]): Promis
     return report
   }
   try {
-    scene.setView({ left: 0, top: 0, width: WIDTH, height: HEIGHT }, WIDTH, HEIGHT)
     scene.setStill(true)
+    scene.setView({ left: 0, top: 0, width: WIDTH, height: HEIGHT }, WIDTH, HEIGHT)
     const rest = scene.rest
     const eye = rest.position.clone()
     const local = new Vector3()
@@ -441,6 +441,7 @@ export async function checkRoomModel(file: File, targets: ModelTarget[]): Promis
     report.room = {
       id: randomUUID(),
       name: file.name,
+      controls: gltf.scene.userData.myroomControls === 'menu' ? 'menu' : undefined,
       model: await dataUrlOf(new Blob([bytes], { type: 'model/gltf-binary' })),
       posters,
       hotspots,

@@ -7,10 +7,13 @@
 // action; closing the window keeps everything alive.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod dock;
 mod edges;
+mod live_wallpaper;
 mod reminders;
 mod server;
 mod taskbar;
+mod updates;
 mod wallpaper;
 
 use std::{
@@ -272,7 +275,7 @@ fn open_main(app: &tauri::AppHandle, route: Option<&str>) {
 
 /// What Windows passes when it starts the app itself — at login, or after
 /// a crash — as opposed to someone opening it from the Start menu.
-const QUIET_START: &str = "--autostart";
+pub const QUIET_START: &str = "--autostart";
 
 /// Started by Windows rather than by a person: nobody is waiting for a window.
 fn started_quietly() -> bool {
@@ -575,9 +578,12 @@ fn main() {
             // and the web build's icon is the app's face on a notification.
             let data_dir = data_file.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
             let icon = dist.join("icons").join("icon-192.png");
+            live_wallpaper::start(&data_dir);
             let store = server::start(dist, data_file);
             let wallpaper_on = store.setting(WALLPAPER_SETTING).and_then(|value| value.as_bool()).unwrap_or(true);
             reminders::start(app.handle().clone(), store.clone(), data_dir, Some(icon));
+            dock::start(app.handle().clone(), store.clone());
+            updates::start(app.handle().clone(), store.clone(), is_development_build());
             app.manage(store);
             // Before any layer can say its look: a file left on while the item is off is put back to stock.
             taskbar::start(taskbar_wanted(app.handle()));
@@ -638,6 +644,7 @@ fn main() {
             }
             let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
             let open = MenuItem::with_id(app, "open", "Open MyRoom", true, None::<&str>)?;
+            let dock = MenuItem::with_id(app, "dock", "Bring up the dock", true, None::<&str>)?;
             let as_wallpaper =
                 CheckMenuItem::with_id(app, "wallpaper", "Run as wallpaper", true, wallpaper_on, None::<&str>)?;
             // One check per monitor: leave the others to another wallpaper or a picture.
@@ -668,6 +675,7 @@ fn main() {
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = MenuBuilder::new(app)
                 .item(&open)
+                .item(&dock)
                 .item(&as_wallpaper)
                 .item(&monitors)
                 .item(&performance)
@@ -691,6 +699,7 @@ fn main() {
                 })
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "open" => show_main(app),
+                    "dock" => dock::toggle(app),
                     "wallpaper" => {
                         // The tick is the wish, not whether the room is up
                         // this second: a wallpaper waiting for its next try

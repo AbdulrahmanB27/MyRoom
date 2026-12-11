@@ -12,7 +12,7 @@
 ; ---- what to install ---------------------------------------------------------
 ; The 3D rooms (Study Loft 3D, Pine Cabin 3D, Seaside Studio 3D) are files of
 ; their own under dist\wallpapers\<room>-3d - a model, its light at three hours
-; and three pictures each, about 12 MB together - so they can be left out. The
+; and three pictures each, about 8 MB together - so they can be left out. The
 ; setup asks on a page of its own, ticked unless it was unticked the last time;
 ; left out, their folders are not kept, and the app offers and shows only the
 ; rooms that are there (src/features/room/installedRooms.ts).
@@ -58,7 +58,7 @@ Function ChoicesPage
   ${If} $Rooms3D == "1"
     ${NSD_Check} $Rooms3DCheckbox
   ${EndIf}
-  ${NSD_CreateLabel} 12u 20u -12u 44u "Study Loft 3D, Pine Cabin 3D and Seaside Studio 3D: wallpapers with real depth, whose objects are your modules. About 12 MB.$\r$\n$\r$\nLeft out, they are not in the room editor's Wallpaper list. Run this setup again to add them."
+  ${NSD_CreateLabel} 12u 20u -12u 44u "Study Loft 3D, Pine Cabin 3D and Seaside Studio 3D: wallpapers with real depth, whose objects are your modules. About 8 MB.$\r$\n$\r$\nLeft out, they are not in the room editor's Wallpaper list. Run this setup again to add them."
   Pop $0
   nsDialogs::Show
 FunctionEnd
@@ -73,6 +73,13 @@ Function ChoicesPageLeave
 FunctionEnd
 
 Page custom ChoicesPage ChoicesPageLeave
+
+!macro NSIS_HOOK_PREINSTALL
+  ; Every build names its files anew, and an install over an older one leaves that one's
+  ; behind. (Not under a running app: Tauri closes it anyway, a line later.)
+  !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  RMDir /r "$INSTDIR\dist\assets"
+!macroend
 
 !macro NSIS_HOOK_POSTINSTALL
   ; Tauri has copied every file by now: take away what was not wanted, and remember the choice.

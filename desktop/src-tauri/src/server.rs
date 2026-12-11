@@ -2241,6 +2241,16 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
     }
     let local = auth == Auth::Local;
 
+    if pathname == "/api/live-wallpaper" {
+        if !local
+            || header(&request, "origin") == Some("null")
+            || header(&request, "sec-fetch-site").is_some_and(|site| !matches!(site, "same-origin" | "none"))
+        {
+            return send_json(request, 403, json!({ "error": "Live wallpapers are managed on this MyRoom desktop." }));
+        }
+        return crate::live_wallpaper::serve_api(request);
+    }
+
     // Discovery stays open: it tells a device whether it still owes the
     // password, and reveals nothing but "a MyRoom companion lives here, on
     // this PC" — the name another PC's sweep lists it by.
@@ -2457,7 +2467,7 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
     // page that says Origin: null: a sandboxed iframe on any website does,
     // and could plant notifications of its own wording.
     if pathname == "/api/reminders" || pathname.starts_with("/api/reminders/") {
-        if let Some(error) = reminders_refusal(local, header(&request, "origin")) {
+        if let Some(error) = own_pages_refusal(local, header(&request, "origin"), "reminders are each device's own") {
             return send_json(request, 403, json!({ "error": error }));
         }
         let body = match read_body(&mut request) {
@@ -2466,6 +2476,29 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
         };
         let (status, answer) = reminders_answer(store, &method, pathname, body.as_ref());
         return send_json(request, status, answer);
+    }
+    // The dock's shortcut (src/dock.rs) and the app's own updates
+    // (src/updates.rs) are this PC's as well.
+    if pathname == "/api/dock" || pathname == "/api/updates" {
+        if let Some(error) = own_pages_refusal(local, header(&request, "origin"), "that is each PC's own") {
+            return send_json(request, 403, json!({ "error": error }));
+        }
+        let body = match read_body(&mut request) {
+            Ok(body) => body,
+            Err(error) => return send_json(request, 400, json!({ "error": error })),
+        };
+        let dock = pathname == "/api/dock";
+        let done = match method {
+            Method::Get if dock => Ok(crate::dock::state(store)),
+            Method::Get => Ok(crate::updates::state(store)),
+            Method::Post if dock => crate::dock::set(store, body.as_ref()),
+            Method::Post => crate::updates::ask(store, body.as_ref()),
+            _ => return send_json(request, 404, json!({ "error": "unknown api route" })),
+        };
+        return match done {
+            Ok(answer) => send_json(request, 200, answer),
+            Err(error) => send_json(request, 400, json!({ "error": error })),
+        };
     }
     if pathname == "/api/firewall" && !local {
         return send_json(request, 403, json!({ "error": "the firewall is managed on this PC" }));
@@ -2618,13 +2651,14 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
     send_json(request, 404, json!({ "error": "unknown api route" }))
 }
 
-/// Why a caller may not use the reminders routes, if it may not: they are
-/// for this PC's own pages.
-fn reminders_refusal(local: bool, origin: Option<&str>) -> Option<&'static str> {
+/// Why a caller may not use the routes that are for this PC's own pages
+/// (reminders, the dock's shortcut), if it may not; `elsewhere` is what
+/// another device is told.
+fn own_pages_refusal(local: bool, origin: Option<&str>, elsewhere: &'static str) -> Option<&'static str> {
     if !local {
-        return Some("reminders are each device's own");
+        return Some(elsewhere);
     }
-    (origin == Some("null")).then_some("reminders are managed from MyRoom's own pages")
+    (origin == Some("null")).then_some("this is managed from MyRoom's own pages")
 }
 
 /// What the reminders routes answer (docs/COMPANION.md → "Reminders"): the
@@ -3579,13 +3613,13 @@ mod tests {
 
     #[test]
     fn reminders_are_for_this_pcs_own_pages() {
-        assert_eq!(reminders_refusal(true, None), None);
-        assert_eq!(reminders_refusal(true, Some("http://127.0.0.1:13180")), None);
-        assert_eq!(reminders_refusal(true, Some("chrome-extension://abcdefghijklmnop")), None);
+        assert_eq!(own_pages_refusal(true, None, "elsewhere"), None);
+        assert_eq!(own_pages_refusal(true, Some("http://127.0.0.1:13180"), "elsewhere"), None);
+        assert_eq!(own_pages_refusal(true, Some("chrome-extension://abcdefghijklmnop"), "elsewhere"), None);
         // A paired phone, right password or not: each device reminds for itself.
-        assert!(reminders_refusal(false, None).is_some());
+        assert!(own_pages_refusal(false, None, "elsewhere").is_some());
         // A sandboxed iframe on any website says Origin: null.
-        assert!(reminders_refusal(true, Some("null")).is_some());
+        assert!(own_pages_refusal(true, Some("null"), "elsewhere").is_some());
         assert!(!is_relayed("/api/reminders"));
         assert!(!is_relayed("/api/reminders/plan"));
     }

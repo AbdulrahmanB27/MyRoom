@@ -7,6 +7,7 @@ import { cardsPatch, readClearSettings, screenCards, withCardsSide } from '@/fea
 import { useClearBackdrop, type ClearBackdropState } from '@/features/room/clear/useClearBackdrop'
 import { loadRoomConfig, updateRoomConfig, useRoomConfig } from '@/features/room/roomConfigStore'
 import { RoomStyleFields } from '@/features/room/RoomStyleFields'
+import { LiveWallpaperRow } from './LiveWallpaperRow'
 import { SettingsSection } from './SettingsSection'
 
 function statusText(backdrop: ClearBackdropState): string {
@@ -70,6 +71,7 @@ export function RoomSection({ id }: { id: string }) {
         }
       />
       {settings.background === 'clear' && <BackdropStatus />}
+      <LiveWallpaperRow />
     </SettingsSection>
   )
 }

@@ -1,11 +1,13 @@
 import { createHashRouter, Navigate } from 'react-router-dom'
 import '@/modules'
 import { registry } from '@/core/registry/registry'
+import { DOCK_WINDOW } from '@/core/desktop/dockWindow'
 import { LinksProvider } from '@/core/links/LinksProvider'
 import { moduleAppId } from '@/core/pwa/moduleApp'
 import { RuntimeProvider } from '@/core/runtime/RuntimeProvider'
 import type { ModuleManifest } from '@/core/types'
 import { HubIndexRedirect } from './HubIndexRedirect'
+import { DockShell } from './shells/DockShell'
 import { RoomShell } from './shells/RoomShell'
 import { SimpleShell } from './shells/SimpleShell'
 import { StandaloneShell } from './shells/StandaloneShell'
@@ -57,7 +59,8 @@ export function createAppRouter() {
         <RuntimeProvider shell="room">
           {/* Hub shells provide cross-module linking; standalone never does. */}
           <LinksProvider manifests={modules} pathPrefix="/room">
-            <RoomShell />
+            {/* In the desktop app's dock window, the dock over the windows in the room's place. */}
+            {DOCK_WINDOW ? <DockShell /> : <RoomShell />}
           </LinksProvider>
         </RuntimeProvider>
       ),

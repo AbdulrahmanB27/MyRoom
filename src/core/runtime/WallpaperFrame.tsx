@@ -5,9 +5,10 @@ import type { ShellKind } from '../types'
 
 /**
  * The band around every shell when the app is a wallpaper: the host's
- * insets (the desktop app's work-area strips for the taskbar and app
- * bars) plus the user's own margins keep the interface out from under
- * whatever covers the screen edges. Only a hosted page (one the desktop
+ * insets (the desktop app's strips for the taskbar and the app bars that
+ * can be seen) plus the user's own margins keep the interface out from
+ * under whatever covers the screen edges — less the bars this screen was
+ * told to run under. Only a hosted page (one the desktop
  * app's wallpaper layer has pushed properties to) gets the
  * margins, so browser tabs, the extension and the desktop app's window
  * never shrink. The band is also published as CSS variables for fixed
@@ -19,11 +20,15 @@ export function WallpaperFrame({ shell, children }: { shell: ShellKind; children
   const insetRight = useHostProperties((state) => state.insetRight)
   const insetBottom = useHostProperties((state) => state.insetBottom)
   const insetLeft = useHostProperties((state) => state.insetLeft)
+  const bars = useHostProperties((state) => state.bars)
   const margins = useWallpaperMargins((state) => state.margins)
-  const top = insetTop + (hosted ? margins.top : 0)
-  const right = insetRight + (hosted ? margins.right : 0)
-  const bottom = insetBottom + (hosted ? margins.bottom : 0)
-  const left = insetLeft + (hosted ? margins.left : 0)
+  const underBars = useWallpaperMargins((state) => state.underBars)
+  const band = (inset: number, side: keyof typeof margins) =>
+    Math.max(0, inset - (underBars ? bars[side] : 0)) + (hosted ? margins[side] : 0)
+  const top = band(insetTop, 'top')
+  const right = band(insetRight, 'right')
+  const bottom = band(insetBottom, 'bottom')
+  const left = band(insetLeft, 'left')
 
   useEffect(() => {
     const root = document.documentElement.style

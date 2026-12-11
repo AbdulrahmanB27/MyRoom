@@ -10,6 +10,7 @@ import {
   MAX_MARGIN,
   screenMargins,
   setMargins,
+  setUnderBars,
   useWallpaperMargins,
 } from '@/core/settings/wallpaperMargins'
 import { inModuleOrder, useModuleVisibility } from '@/core/settings/moduleVisibility'
@@ -23,10 +24,12 @@ import { cn } from '@/design/cn'
 import { useShortcutSheet } from '@/features/keyboard/shortcutSheetStore'
 import { RemindersSection } from '@/features/reminders/RemindersSection'
 import { AppearanceRow } from './AppearanceRow'
+import { DockShortcutRow } from './DockShortcutRow'
 import { ModuleSettingsSection } from './ModuleSettingsSection'
 import { RoomSection } from './RoomSection'
 import { SettingsIndex, SettingsSection, type SettingsIndexEntry } from './SettingsSection'
 import { SyncCard } from './SyncCard'
+import { UpdatesRow } from './UpdatesRow'
 import type { AppSettings, ExportBundle, ModuleManifest, WallpaperMargins } from '@/core/types'
 import { DEFAULT_APP_SETTINGS } from '@/core/types'
 import { showNotice } from '@/design/dialogs'
@@ -77,7 +80,7 @@ function WallpaperMarginsRow() {
   const hosted = useHostProperties((state) => state.hosted)
   const monitor = useHostProperties((state) => state.monitorKey)
   const monitorName = useHostProperties((state) => state.monitorName)
-  const value = useWallpaperMargins((state) => screenMargins(state, monitor))
+  const value = useWallpaperMargins((state) => screenMargins(state.stored, monitor))
   const [detecting, setDetecting] = useState(false)
   const [found, setFound] = useState<string>()
   const sides: Array<keyof WallpaperMargins> = ['top', 'right', 'bottom', 'left']
@@ -149,6 +152,33 @@ function WallpaperMarginsRow() {
           </Button>
         </span>
       </span>
+    </SettingRow>
+  )
+}
+
+/**
+ * Other apps' bars along this screen's edges — PowerToys' dock, say — that
+ * Windows keeps windows clear of. The room stops at them too, unless this
+ * screen is told not to. Shown while there is one to see, or once told.
+ */
+function OtherBarsRow() {
+  const monitor = useHostProperties((state) => state.monitorKey)
+  const bars = useHostProperties((state) => state.bars)
+  const under = useWallpaperMargins((state) => state.underBars)
+  const taken = (['top', 'right', 'bottom', 'left'] as const).filter((side) => bars[side] > 0)
+  if (!monitor || (taken.length === 0 && !under)) return null
+  const where = taken.map((side) => `${bars[side]} px at the ${side}`).join(' and ')
+  return (
+    <SettingRow
+      as="label"
+      label="Stop at other apps’ bars"
+      description={
+        taken.length > 0
+          ? `Another app’s bar takes ${where} of this screen. Off, the room runs to the edge underneath it.`
+          : 'Off: the room runs to the edge of this screen, underneath any bar of another app.'
+      }
+    >
+      <Switch checked={!under} onChange={(stop) => setUnderBars(monitor, !stop)} />
     </SettingRow>
   )
 }
@@ -323,6 +353,8 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
                 />
               </SettingRow>
               <WallpaperMarginsRow />
+              <OtherBarsRow />
+              <DockShortcutRow />
               <SettingRow
                 label="Keyboard shortcuts"
                 description={
@@ -336,6 +368,7 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
                   <Keyboard className="size-4" /> Show
                 </Button>
               </SettingRow>
+              <UpdatesRow />
             </SettingsSection>
 
             <RoomSection id="settings-room" />

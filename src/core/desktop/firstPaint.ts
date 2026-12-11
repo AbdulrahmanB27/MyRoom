@@ -11,8 +11,8 @@ import { HOST_READY_EVENT, hasHost, tellHost } from './host'
  * - on the room (`#/room`): its artwork up — an image or video covering
  *   most of the screen, decoded — or, in clear mode, what lies behind the
  *   modules decided (`<html data-backdrop>`: see-through, the quiet
- *   gradient, or the borrowed desktop picture once it has loaded). The
- *   room's calm blank while its settings load is neither, so it waits;
+ *   gradient, or the borrowed desktop picture once it has loaded). A live
+ *   wallpaper's own document signals when it is ready. The room's calm blank while its settings load is neither, so it waits;
  * - anywhere else in the app: as soon as something is rendered;
  * - always with every image and video on screen loaded and the fonts in.
  *
@@ -87,6 +87,13 @@ function settled(recheck: () => void): boolean {
   }
   if (!ready) return false
   if (!ROOM_ROUTE.test(location.hash)) return true
+  if (document.querySelector('[data-live-wallpaper-checking]')) return false
+  const liveFrame = document.querySelector<HTMLIFrameElement>('iframe[data-live-wallpaper]')
+  if (liveFrame) {
+    const rect = onScreen(liveFrame)
+    return liveFrame.dataset.liveWallpaperReady === 'true' && rect !== null &&
+      rect.width * rect.height >= innerWidth * innerHeight * COVERS
+  }
   const backdrop = document.documentElement.dataset.backdrop
   return backdrop === 'see-through' || backdrop === 'quiet' || art
 }
@@ -151,7 +158,7 @@ export function watchFirstPaint(): () => void {
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ['data-backdrop', 'src'],
+    attributeFilter: ['data-backdrop', 'data-live-wallpaper-ready', 'src'],
   })
   // Image loads and video data don't bubble; caught on the way down — at
   // the document, which an element's load event never passes beyond.

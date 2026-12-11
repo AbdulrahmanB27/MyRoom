@@ -1,6 +1,6 @@
 """What the rooms after the loft are furnished from: the modules' objects — each with its face — and the
-things that sit round them, placed and coloured by the room. (The loft keeps its own lines in loft.py, as
-they were written: its baked light depends on them to the millimetre.)
+things that sit round them, placed and coloured by the room. (The loft, written before there was
+a second room, still has most of its own lines in loft.py.)
 
 Every module's object is a Part named `hs_<module>`; its face goes into FACES, what the page animates
 into FX. A room calls these with where and in what material, then adds what is its own.
@@ -46,13 +46,13 @@ PIN_RED = mat('pin_red', '#c9483f')
 PIN_GOLD = mat('pin_gold', '#e0b257')
 PENCIL = mat('pencil', '#d9a441')
 GLASS = mat('glass', '#9fb4c4')
+PLATE = mat('plate', '#f4ead2')                  # the card on the box of ideas: how many is written on it
 BOOKS = [mat(f'book_{i}', h) for i, h in enumerate(
     ['#b5543f', '#3f6b6b', '#d9b25f', '#5a4a78', '#7d8f5a', '#c98a6a', '#2f4858', '#e8dcc0', '#8a3a44'])]
 # Sheets the page draws a picture on (drawnTextures.ts), named `label_*`: here, the colour each bounces.
 for name, hex_ in {
     'label_quote': '#efe4cc', 'label_calendar': '#f1e8d6', 'label_tasks': '#f4ecda', 'label_habits': '#f1e6cf',
-    'label_clock': '#f2ecdf', 'label_photo_a': '#e6c9a8', 'label_photo_b': '#c7b6e0', 'label_idea': '#f6edd6',
-    'label_note': '#f1e6cf', 'label_goal': '#f3e9d2', 'label_schedule': '#eef1ea',
+    'label_clock': '#f2ecdf', 'label_photo_a': '#e6c9a8', 'label_photo_b': '#c7b6e0', 'label_note': '#f1e6cf', 'label_goal': '#f3e9d2',
 }.items():
     mat(name, hex_)
 
@@ -166,22 +166,21 @@ def pinboard(x, z, frame, board, uv=4.0, w=0.84, h=0.60, card_dx=-0.14):
     return part
 
 
-def clock_and_planner(x, z_clock, z_planner, rim, back, r=0.125, w=0.38, h=0.50):
-    """Schedule: a wall clock (the page draws its face and turns its hands) over the day's planner."""
+def wall_clock(x, z, rim, r=0.19, w=0.38, h=0.48):
+    """Schedule: a wall clock, the page drawing its face and turning its hands. Nothing is written on it: it
+    tells the time, and the module opens in front of it."""
     part = Part('hs_schedule', origin='center')
-    lathe(part, T(x, 0, z_clock, rx=90), [(r + 0.012, 0), (r + 0.012, 0.045), (r - 0.012, 0.05)], rim, 32, cap_top=None)
+    z_clock, k = z, r / 0.125
+    lathe(part, T(x, 0, z, rx=90), [(r + 0.016, 0), (r + 0.016, 0.045), (r - 0.012, 0.052)], rim, 40, cap_top=None)
     ring = [(x + r * 0.93 * cos(2 * pi * i / 32), -0.034, z_clock + r * 0.93 * sin(2 * pi * i / 32)) for i in range(32)]
     face_uv = [(0.5 + 0.5 * cos(2 * pi * i / 32), 0.5 + 0.5 * sin(2 * pi * i / 32)) for i in range(32)]
     part.face(ring, 'label_clock', face_uv, part.chart(r * 2, r * 2, 1.6), [(u * r * 2, v * r * 2) for u, v in face_uv])
-    for name, length, width in (('hour', 0.062, 0.010), ('minute', 0.096, 0.007), ('second', 0.104, 0.003)):
+    for name, length, width in (('hour', 0.062 * k, 0.010 * k), ('minute', 0.096 * k, 0.007 * k), ('second', 0.104 * k, 0.003 * k)):
         hand = Part(f'dyn_clock_{name}', bake=False, origin=(x, -0.040 - 0.002 * ('hms'.index(name[0])), z_clock), shadow=False)
-        box(hand, T(x, hand.origin[1], z_clock + length / 2 - 0.010), width, 0.002, length + 0.010, PIN_RED if name == 'second' else IRON, 'y')
-    cyl(part, T(x, -0.040, z_clock, rx=90), 0.008, 0.008, BRASS, 10)
+        box(hand, T(x, hand.origin[1], z_clock + length / 2 - 0.010 * k), width, 0.002, length + 0.010 * k, PIN_RED if name == 'second' else IRON, 'y')
+    cyl(part, T(x, -0.040, z_clock, rx=90), 0.008 * k, 0.008, BRASS, 10)
     FX['clock'] = (x, -0.04, z_clock, r)
-    box(part, T(x, -0.008, z_planner), w + 0.04, 0.016, h + 0.05, back, 'xXyzZ')
-    label(part, T(x, -0.018, z_planner - 0.012), w, h - 0.02, 'label_schedule')
-    FACES['schedule'] = {'panel': face_rect(T(x, -0.018, z_planner - 0.012), w, h - 0.02)}
-    box(part, T(x, -0.022, z_planner + h / 2 + 0.008), 0.11, 0.02, 0.035, STEEL, 'xXyzZ')
+    FACES['schedule'] = {'panel': face_rect(T(x, -0.07, z), w, h)}
     return part
 
 
@@ -228,7 +227,9 @@ def keyboard(props, x, desk_z, mat_under=MAT_DESK, body=BEZEL):
     if mat_under:
         box(props, T(x, -0.57, desk_z + 0.002), 0.80, 0.30, 0.004, mat_under, 'xXyZ')
     box(props, T(x - 0.06, -0.57, desk_z + 0.012), 0.44, 0.14, 0.018, body, 'xXyZ', mats={'Z': KEYS}, d=1.6)
-    ball(props, T(x + 0.30, -0.57, desk_z + 0.016), 0.032, 0.052, 0.018, body, 12, 6)
+    mouse = Part('do_mouse', origin=(x + 0.30, -0.57, desk_z))
+    ball(mouse, T(x + 0.30, -0.57, desk_z + 0.016), 0.032, 0.052, 0.018, body, 12, 6)
+    thing('mouse', 'slide', by=(-0.035, 0.03, 0))
 
 
 def pad_on_stand(x, y, desk_z, back, stand, turn=-6, tilt=60, w=0.33, h=0.43):
@@ -248,23 +249,57 @@ def pad_on_stand(x, y, desk_z, back, stand, turn=-6, tilt=60, w=0.33, h=0.43):
     return part
 
 
-def sketchbook(x, desk_z, cover, turn=5, tilt=76, w=0.30, h=0.40, y=-0.115):
-    """Ideas: a sketchbook leant on the wall, its rings down the left side."""
+def crumple(part, m, r):
+    """A sheet of paper screwed up into a ball: a ball's points pushed about, its faces flat."""
+    base, first = len(part.verts), len(part.faces)
+    ball(part, m, r, r * 0.9, r * 0.8, PAPER, 7, 5)
+    centre, pushed = m @ Vector((0, 0, 0)), {}
+    for i in range(base, len(part.verts)):
+        key = tuple(round(c, 4) for c in part.verts[i])
+        if key not in pushed:
+            pushed[key] = tuple(centre + (Vector(part.verts[i]) - centre) * random.uniform(0.78, 1.16))
+        part.verts[i] = pushed[key]
+    for f in range(first, len(part.faces)):
+        part.fsmooth[f] = False
+
+
+def idea_box(x, y, desk_z, wood=WOOD_LIGHT, turn=4, w=0.40, d=0.23, h=0.165):
+    """Ideas: a box with a pile of notes in it, heaped over its rim. How many is written on its front — the
+    face's card; the module opens on the sheet that comes up out of it."""
     part = Part('hs_ideas', origin='center')
-    prop = T(x, y, desk_z + 0.003, rz=turn, rx=-(90 - tilt))
-    box(part, prop @ T(0, 0.010, h / 2 + 0.006), w + 0.02, 0.014, h + 0.02, cover, 'xXyYzZ')
-    label(part, prop @ T(0, 0.002, h / 2 + 0.006), w, h, 'label_idea', d=1.8)
-    FACES['ideas'] = {'panel': face_rect(prop @ T(0, 0.002, h / 2 + 0.006), w, h)}
+    at = T(x, y, desk_z, rz=turn)
+    for dx, dy, sx, sy in ((0, -d / 2 + 0.006, w, 0.012), (0, d / 2 - 0.006, w, 0.012), (-w / 2 + 0.006, 0, 0.012, d - 0.024), (w / 2 - 0.006, 0, 0.012, d - 0.024)):
+        box(part, at @ T(dx, dy, h / 2), sx, sy, h, wood, 'xXyYZ')
+    # The notes: cards standing in it, sheets dropped on top every which way, a few screwed up and put back.
     for k in range(11):
-        z = 0.03 + k * 0.035
-        tube(part, [prop @ Vector((-w / 2 - 0.004, -0.002, z)), prop @ Vector((-w / 2 - 0.016, 0.010, z)), prop @ Vector((-w / 2 - 0.004, 0.022, z))],
-             0.002, STEEL, 4, d=0.5)
+        box(part, at @ T(random.uniform(-0.008, 0.008), -d / 2 + 0.030 + k * (d - 0.06) / 10, h - 0.02 + random.uniform(-0.006, 0.012), rx=random.uniform(-9, 4)),
+            w - 0.05, 0.0016, 0.10, PAPER_YELLOW if k in (2, 7) else PAPER, 'yYZxX')
+    for k in range(9):
+        box(part, at @ T(random.uniform(-w / 2 + 0.07, w / 2 - 0.07), random.uniform(-d / 2 + 0.06, d / 2 - 0.05), h + 0.030 + k * 0.006,
+                         rz=random.uniform(-70, 70), rx=random.uniform(-16, 16), ry=random.uniform(-14, 14)),
+            0.12, 0.085, 0.0016, random.choice([PAPER, PAPER, PAPER_YELLOW, PAPER_PURPLE]), 'xXyYzZ', d=0.8)
+    for dx, dy, dz, r in ((-0.10, -0.02, 0.085, 0.030), (0.09, 0.01, 0.095, 0.034), (0.0, 0.04, 0.11, 0.028), (0.035, -0.04, 0.09, 0.024)):
+        crumple(part, at @ T(dx, dy, h + dz, rz=random.uniform(0, 90), rx=random.uniform(0, 60)), r)
+    # Two that did not make it.
+    box(part, at @ T(w / 2 + 0.07, -d / 2 + 0.02, 0.0012, rz=24), 0.12, 0.085, 0.0016, PAPER_YELLOW, 'xXyYZ')
+    crumple(part, at @ T(w / 2 + 0.045, 0.055, 0.020, rz=40), 0.026)
+    # The label on its front.
+    plate = at @ T(0, -d / 2 - 0.003, h / 2 - 0.004)
+    box(part, plate @ T(0, 0.0015, 0), 0.240, 0.003, 0.126, BRASS, 'xXyzZ')
+    front = plate @ T(0, -0.0012, 0)
+    pw, ph = 0.226, 0.112
+    pts = face_rect(front, pw, ph)
+    part.face([pts[3], pts[2], pts[1], pts[0]], PLATE, [(0, 0), (1, 0), (1, 1), (0, 1)], part.chart(pw, ph, 1.8), [(0, 0), (pw, 0), (pw, ph), (0, ph)])
+    FACES['ideas'] = {'panel': face_rect(at @ T(0, -d / 2 - 0.03, 0.245, rx=-6), 0.34, 0.46), 'card': pts}
+    HOTSPOT_BOUNDS['ideas'] = [at @ Vector((sx * w / 2, -d / 2, z)) for sx in (-1, 1) for z in (0, h + 0.11)]
     return part
 
 
 # ---- what sits round them ---------------------------------------------------------------------------------
-def mug(props, x, y, z, body=WHITE, band=TEAL):
-    """A mug, steaming (the page's steam rises from FX['steam'])."""
+def mug(x, y, z, body=WHITE, band=TEAL):
+    """A mug, steaming (the page's steam rises from FX['steam']). Nudged, it rocks and steams the more."""
+    props = Part('do_mug', origin=(x, y, z))
+    thing('mug', 'wobble', steam=True)
     lathe(props, T(x, y, z), [(0.036, 0), (0.042, 0.012), (0.042, 0.095)], body, 20, cap_top=None)
     lathe(props, T(x, y, z), [(0.038, 0.012), (0.038, 0.095)], body, 20, flip=True)
     ring = [(x + 0.038 * cos(2 * pi * i / 20), y + 0.038 * sin(2 * pi * i / 20), z + 0.082) for i in range(20)]
@@ -275,11 +310,20 @@ def mug(props, x, y, z, body=WHITE, band=TEAL):
     FX['steam'] = (x, y, z + 0.10)
 
 
-def pen_cup(props, x, y, z, cup=TEAL):
-    lathe(props, T(x, y, z), [(0.036, 0), (0.038, 0.10)], cup, 16, cap_bottom=None)
-    lathe(props, T(x, y, z), [(0.033, 0.004), (0.035, 0.10)], WOOD_DARK, 16, flip=True)
-    for k, (material, lean_x, lean_y) in enumerate(((PENCIL, 9, 5), (PIN_RED, -7, 8), (BLUE, 4, -9), (IRON, -10, -4))):
-        cyl(props, T(x + 0.012 * cos(k * 1.7), y + 0.012 * sin(k * 1.7), z + 0.012, rx=lean_x, ry=lean_y), 0.0042, 0.155 + 0.012 * k, material, 6)
+def pen_cup(x, y, z, cup=TEAL):
+    """A cup of pens, each leaning on the rim its own way: stirred, they go round (each turns on the cup's middle)."""
+    part = Part('do_pens', origin=(x, y, z))
+    lathe(part, T(x, y, z), [(0.040, 0), (0.044, 0.10)], cup, 18, cap_bottom=None)
+    lathe(part, T(x, y, z), [(0.037, 0.004), (0.041, 0.10)], WOOD_DARK, 18, flip=True, cap_bottom=WOOD_DARK)
+    for k, (material, length) in enumerate(((PENCIL, 0.185), (PIN_RED, 0.168), (BLUE, 0.196), (IRON, 0.176), (PIN_GOLD, 0.160), (WHITE, 0.190))):
+        pen = Part(f'do_pens_{k}', origin=(x, y, z))
+        a = k * pi / 3 + 0.3
+        # Its foot on the floor across from where it leans.
+        foot = Vector((x - 0.018 * cos(a), y - 0.018 * sin(a), z + 0.008))
+        lean = Vector((0.052 * cos(a + 0.5), 0.052 * sin(a + 0.5), 0.10)).normalized()
+        at = Matrix.Translation(foot) @ lean.to_track_quat('Z', 'Y').to_matrix().to_4x4()
+        cyl(pen, at, 0.0052, length, material, 7, cap=PAPER if k in (0, 4) else material)
+    thing('pens', 'swirl')
 
 
 def book_stack(props, x, y, z, books):
@@ -290,8 +334,10 @@ def book_stack(props, x, y, z, books):
     return z + len(books) * 0.04
 
 
-def potted(props, plants, x, y, z, pot=TERRACOTTA, leaves=(LEAF_A, LEAF_B), count=16, reach=(0.09, 0.14), sway=0.35):
-    """A pot of leaves, up and outward."""
+def potted(x, y, z, pot=TERRACOTTA, leaves=(LEAF_A, LEAF_B), count=16, reach=(0.09, 0.14), sway=0.35, name='plant'):
+    """A pot of leaves, up and outward: brushed, they rustle."""
+    props = plants = Part(f'do_{name}', origin=(x, y, z), density=0.9)
+    thing(name, 'rustle')
     lathe(props, T(x, y, z), [(0.052, 0), (0.07, 0.10), (0.076, 0.10), (0.076, 0.125)], pot, 18, cap_top=SOIL, d=1.0)
     for k in range(count):
         a = 2 * pi * k / count + random.uniform(-0.3, 0.3)
@@ -317,7 +363,14 @@ def string_lights(props, hooks, y=-0.035, sag=0.07):
         ball(lights, T(*b), 0.012, 0.012, 0.016, BULB, 8, 5)
         box(props, T(b[0], b[1], b[2] + 0.017), 0.008, 0.008, 0.012, WIRE, 'xXy', d=0.5)
     FX['bulbs'] = bulbs
+    string_switch(bulbs)
     return bulbs
+
+
+def string_switch(bulbs):
+    """The string of lights goes on and off at any of its bulbs."""
+    lamp('string', lambda fx: bulb_lights(fx, 0.44), nodes=['bulbs'], day=0.3, dusk=0.25)
+    thing('string', 'switch', lamp='string', near=[tuple(b) for b in bulbs], reach=0.05)
 
 
 def cat(x, y, z):
@@ -343,9 +396,10 @@ def cat(x, y, z):
     return body
 
 
-def glow(pos, size, strength, colour, flame=False):
-    """A lamp or a fire the page should hang a glow on (FX['glows'])."""
-    FX.setdefault('glows', []).append({'pos': tuple(pos), 'size': size, 'strength': strength, 'colour': colour, **({'flame': True} if flame else {})})
+def glow(pos, size, strength, colour, flame=False, lamp=None):
+    """A lamp or a fire the page should hang a glow on (FX['glows']): out when its `lamp` is off."""
+    FX.setdefault('glows', []).append({'pos': tuple(pos), 'size': size, 'strength': strength, 'colour': colour,
+                                       **({'flame': True} if flame else {}), **({'lamp': lamp} if lamp else {})})
 
 
 # ---- light every room has ---------------------------------------------------------------------------------

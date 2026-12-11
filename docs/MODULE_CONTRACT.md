@@ -109,6 +109,11 @@ If the module appears in room mode or dashboard mode, it must define:
 - click behavior
 - quick actions if supported
 
+A 3D room writes the widget on the module's object — or, where its
+object is a thing rather than a sheet (the Ideas' box), only how many
+there are: `roomCount`, a function of the module's storage that answers
+a number and what to call that many (`{ count: 1, label: 'Idea' }`).
+
 ### E2. Dashboard Insight (optional)
 A module may give simple mode's dashboard a stats panel of its own — its
 charts and numbers, from its own data — as `insight` on the manifest:

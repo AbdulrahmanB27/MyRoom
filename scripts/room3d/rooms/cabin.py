@@ -99,7 +99,7 @@ def build_room():
 def build_wall(props):
     quote_frame(-1.58, 1.84, TIMBER)
     pinboard(-0.72, 1.90, TIMBER, CORK)
-    clock_and_planner(0.08, 2.17, 1.65, ENAMEL, ENAMEL)
+    wall_clock(0.08, 1.93, ENAMEL)
     wall_calendar(props, 1.97, 1.90, TIMBER)
     clipboard(props, 1.97, 1.17, WOOD_LIGHT)
     # Lights strung under the beam.
@@ -111,36 +111,41 @@ def build_desk_things(props):
     monitor(-0.55, -0.26, Z, BEZEL, IRON)
     keyboard(props, -0.55, Z, mat_under=LEATHER)
     pad_on_stand(0.17, -0.36, Z, ENAMEL, WOOD_MID, turn=5)
-    sketchbook(-1.50, Z, KRAFT, turn=5)
+    idea_box(-1.15, -0.28, Z, turn=4)
 
-    plants = Part('plants', density=0.8)
-    potted(props, plants, -1.66, -0.52, Z)
-    pen_cup(props, -1.10, -0.50, Z, cup=ENAMEL)
-    book_stack(props, -1.13, -0.24, Z, ((BOOKS[6], 5, 0.26), (BOOKS[4], -4, 0.24), (BOOKS[2], 3, 0.21)))
-    mug(props, 0.52, -0.52, Z, body=ENAMEL, band=WOOL)
+    potted(-1.66, -0.50, Z)
+    pen_cup(1.14, -0.44, Z, cup=ENAMEL)
+    book_stack(props, -1.56, -0.20, Z, ((BOOKS[6], 5, 0.26), (BOOKS[4], -4, 0.24), (BOOKS[2], 3, 0.21)))
+    mug(0.52, -0.52, Z, body=ENAMEL, band=WOOL)
 
-    # The lantern: a flame behind glass, a wire to carry it by.
+    # The lantern: a flame behind glass, a wire to carry it by. It lights at a touch.
     lx, ly, lz = LANTERN_AT[0], LANTERN_AT[1], Z
-    cyl(props, T(lx, ly, lz), 0.055, 0.035, LANTERN, 16)
-    lathe(props, T(lx, ly, lz + 0.155), [(0.052, 0), (0.05, 0.012), (0.018, 0.05), (0.018, 0.062)], LANTERN, 16, cap_top=LANTERN)
+    lantern = Part('do_lantern', origin=(lx, ly, lz))
+    lamp('lantern', lambda fx: add_light('lantern', 'POINT', LANTERN_AT, 13, WARM, shadow_soft_size=0.02), nodes=['lantern_flame'], dusk=0.7)
+    thing('lantern', 'switch', lamp='lantern')
+    cyl(lantern, T(lx, ly, lz), 0.055, 0.035, LANTERN, 16)
+    lathe(lantern, T(lx, ly, lz + 0.155), [(0.052, 0), (0.05, 0.012), (0.018, 0.05), (0.018, 0.062)], LANTERN, 16, cap_top=LANTERN)
     for a in (0.6, 2.7, 4.8):
-        tube(props, [(lx + 0.047 * cos(a), ly + 0.047 * sin(a), lz + 0.035), (lx + 0.047 * cos(a), ly + 0.047 * sin(a), lz + 0.155)], 0.003, LANTERN, 4, d=0.5)
+        tube(lantern, [(lx + 0.047 * cos(a), ly + 0.047 * sin(a), lz + 0.035), (lx + 0.047 * cos(a), ly + 0.047 * sin(a), lz + 0.155)], 0.003, LANTERN, 4, d=0.5)
     handle = [(lx + 0.06 * cos(pi * k / 8), ly, lz + 0.20 + 0.075 * sin(pi * k / 8)) for k in range(9)]
-    tube(props, handle, 0.003, LANTERN, 4, d=0.5)
+    tube(lantern, handle, 0.003, LANTERN, 4, d=0.5)
     lathe(Part('lantern_glass', bake=False, shadow=False), T(lx, ly, lz + 0.035), [(0.043, 0), (0.046, 0.06), (0.043, 0.12)], GLASS, 16)
     flame = Part('lantern_flame', bake=False, shadow=False)
     ball(flame, T(lx, ly, lz + 0.085), 0.011, 0.011, 0.024, EMBER, 8, 5)
-    glow((lx, ly, lz + 0.09), 0.42, 0.34, '#ffac58')
-    glow((lx, ly, lz + 0.095), 0.045, 1.0, '#ffe2a0', flame=True)
+    glow((lx, ly, lz + 0.09), 0.42, 0.34, '#ffac58', lamp='lantern')
+    glow((lx, ly, lz + 0.095), 0.045, 1.0, '#ffe2a0', flame=True, lamp='lantern')
 
     # A little fir in a pot, and cones someone brought in.
     fx, fy = 1.60, -0.30
-    lathe(props, T(fx, fy, Z), [(0.045, 0), (0.058, 0.085), (0.062, 0.085), (0.062, 0.10)], TERRACOTTA, 16, cap_top=SOIL)
-    cyl(props, T(fx, fy, Z + 0.10), 0.008, 0.06, BARK, 6)
+    fir = Part('do_fir', origin=(fx, fy, Z))
+    thing('fir', 'wobble')
+    lathe(fir, T(fx, fy, Z), [(0.045, 0), (0.058, 0.085), (0.062, 0.085), (0.062, 0.10)], TERRACOTTA, 16, cap_top=SOIL)
+    cyl(fir, T(fx, fy, Z + 0.10), 0.008, 0.06, BARK, 6)
     for k, (r, base, tall) in enumerate(((0.085, 0.14, 0.13), (0.068, 0.22, 0.12), (0.048, 0.30, 0.11), (0.028, 0.37, 0.09))):
-        lathe(props, T(fx, fy, Z + base), [(r, 0), (r * 0.55, tall * 0.45), (0.0, tall)], CONIFER, 12, cap_bottom=CONIFER)
-    for x, y, turn in ((1.90, -0.50, 20), (2.01, -0.42, -35), (2.09, -0.55, 70)):
-        ball(props, T(x, y, Z + 0.022, rz=turn), 0.04, 0.024, 0.022, BARK, 8, 5)
+        lathe(fir, T(fx, fy, Z + base), [(r, 0), (r * 0.55, tall * 0.45), (0.0, tall)], CONIFER, 12, cap_bottom=CONIFER)
+    thing('cones', 'hop')
+    for k, (x, y, turn) in enumerate(((1.90, -0.50, 20), (2.01, -0.42, -35), (2.09, -0.55, 70))):
+        ball(Part(f'do_cones_{k}', origin=(x, y, Z)), T(x, y, Z + 0.022, rz=turn), 0.04, 0.024, 0.022, BARK, 8, 5)
 
     # The cat, where the day's warmth comes in.
     cat(1.26, 0.01, WIN[2])
@@ -157,12 +162,13 @@ def build():
 LIGHTS = {
     # sky: colour, strength.  sun: the way its light travels, strength, colour, angle.  fill: watts, colour.
     'day': dict(sky=((0.74, 0.86, 1.0), 2.6), sun=((-0.34, -0.72, -0.60), 5.0, (1.0, 0.96, 0.90), 2.0),
-                fill=(330, (1.0, 0.95, 0.88)), lantern=0, string=0, hearth=0, screen=2.5),
+                fill=(330, (1.0, 0.95, 0.88)), hearth=0, screen=2.5),
     'dusk': dict(sky=((1.0, 0.56, 0.36), 3.6), sun=((-0.50, -0.82, -0.26), 5.5, (1.0, 0.50, 0.22), 3.0),
-                 fill=(40, (1.0, 0.72, 0.56)), lantern=9, string=0.11, hearth=42, screen=3.0),
-    # Night: the moon on the snow outside, and inside the lantern, the string of lights and a fire off to the left.
+                 fill=(40, (1.0, 0.72, 0.56)), hearth=42, screen=3.0),
+    # Night: the moon on the snow outside, and inside a fire off to the left. (The lantern and the string of
+    # lights are LAMPS: baked by themselves.)
     'night': dict(sky=((0.16, 0.24, 0.52), 0.6), sun=((0.30, -0.72, -0.60), 0.5, (0.62, 0.74, 1.0), 4.0),
-                  fill=(17, (0.60, 0.70, 1.0)), lantern=13, string=0.44, hearth=52, screen=4.0),
+                  fill=(17, (0.60, 0.70, 1.0)), hearth=52, screen=4.0),
 }
 
 
@@ -171,10 +177,6 @@ def light(phase, fx):
     window_light(fx, WALL_T, spec['sky'], spec['sun'])
     room_fill(*spec['fill'])
     screen_light(fx, spec['screen'])
-    if spec['string']:
-        bulb_lights(fx, spec['string'])
-    if spec['lantern']:
-        add_light('lantern', 'POINT', LANTERN_AT, spec['lantern'], WARM, shadow_soft_size=0.02)
     if spec['hearth']:
         # The stove is out of the picture, to the left: its light is not.
         add_light('hearth', 'AREA', (-3.5, -1.8, 0.75), spec['hearth'], (1.0, 0.50, 0.22), aim=(1, 0.44, 0.10), shape='RECTANGLE', size=0.9, size_y=0.7)

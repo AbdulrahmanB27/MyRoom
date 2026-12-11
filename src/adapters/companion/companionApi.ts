@@ -304,6 +304,79 @@ export async function putReminderPlan(base: string, plan: { rev: number; entries
   if (!response.ok) throw new Error(`companion /api/reminders/plan: HTTP ${response.status}`)
 }
 
+/** The desktop app's shortcut for the dock over your windows, on this PC. */
+export interface DockShortcut {
+  on: boolean
+  /** 'Ctrl+Alt+M'. */
+  keys: string
+  /** Another app has those keys: MyRoom couldn't have them. */
+  taken: boolean
+}
+
+/** This PC's dock shortcut — or undefined when this companion has none: the Node script, or a desktop app from before it. */
+export async function getDockShortcut(base: string): Promise<DockShortcut | undefined> {
+  const response = await fetch(`${base}/api/dock`, { signal: AbortSignal.timeout(5_000) })
+  if (response.status === 404) return undefined
+  if (!response.ok) throw new Error(`companion /api/dock: HTTP ${response.status}`)
+  return (await response.json()) as DockShortcut
+}
+
+/** Change it; the answer says whether the keys were free. */
+export async function saveDockShortcut(base: string, change: Partial<Pick<DockShortcut, 'on' | 'keys'>>): Promise<DockShortcut> {
+  const response = await fetch(`${base}/api/dock`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(change),
+  })
+  if (!response.ok) throw new Error(`companion /api/dock: HTTP ${response.status}`)
+  return (await response.json()) as DockShortcut
+}
+
+/** The desktop app keeping itself up to date, on this PC. */
+export interface UpdateState {
+  version: string
+  /** Installs a newer version by itself, at a quiet moment. */
+  auto: boolean
+  phase: 'idle' | 'checking' | 'downloading' | 'ready' | 'installing'
+  /** The newer version whose installer is here. */
+  ready: string | null
+  /** It was tried before and did not take. */
+  failed: boolean
+  checkedAt: number | null
+  /**
+   * Why the last look came to nothing: the releases are private and this
+   * PC has no GitHub CLI ('private'), it is there but signed out
+   * ('signed-out') or its account can't see them ('no-access');
+   * 'offline'; or in words.
+   */
+  problem: string | null
+}
+
+export interface UpdateAsk {
+  auto?: boolean
+  check?: boolean
+  install?: boolean
+}
+
+/** Where this PC's app stands — or undefined when it doesn't update itself: the Node script, or a desktop app from before it did. */
+export async function getUpdates(base: string): Promise<UpdateState | undefined> {
+  const response = await fetch(`${base}/api/updates`, { signal: AbortSignal.timeout(5_000) })
+  if (response.status === 404) return undefined
+  if (!response.ok) throw new Error(`companion /api/updates: HTTP ${response.status}`)
+  return (await response.json()) as UpdateState
+}
+
+export async function askUpdates(base: string, ask: UpdateAsk): Promise<UpdateState> {
+  const response = await fetch(`${base}/api/updates`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(ask),
+    signal: AbortSignal.timeout(5_000),
+  })
+  if (!response.ok) throw new Error(`companion /api/updates: HTTP ${response.status}`)
+  return (await response.json()) as UpdateState
+}
+
 /** Have the app raise one notification now, to see what they look like. */
 export async function testReminder(base: string): Promise<void> {
   const response = await fetch(`${base}/api/reminders/test`, { method: 'POST' })

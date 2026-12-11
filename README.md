@@ -33,7 +33,7 @@ to GitHub.
    PC"* — the installer isn't code-signed. Choose **More info → Run
    anyway**.
 2. Its first page asks what to install. **3D rooms** is ticked: the three
-   wallpapers with real depth (about 12 MB). Untick it if you won't use
+   wallpapers with real depth (about 8 MB). Untick it if you won't use
    them — they then aren't in the room editor's list — and run the
    installer again whenever you want them back; it remembers your choice.
 3. That's it. A glass dock of your modules appears over your own desktop
@@ -47,7 +47,18 @@ and **Match the taskbar to the room** — the taskbar and Start menu take
 the room's colours, changing with its hour. That one needs
 [Windhawk](https://windhawk.net) and the two MyRoom mods from the
 `windhawk/` folder; [docs/WINDHAWK.md](docs/WINDHAWK.md) has the steps.
-**To update**, run a newer installer over the old one — your data stays.
+**Updates** install themselves while you're away from the PC (**Settings
+→ App → Updates** says which version you have, and turns that off).
+MyRoom's downloads are private, so for that the PC needs
+[GitHub CLI](https://cli.github.com), signed in once (`gh auth login`).
+Without it, run a newer installer over the old one — your data stays.
+
+### Jot something down from anywhere
+
+**Ctrl+Alt+M** brings your dock up over whatever you're doing, with a
+line ready to type in. Enter adds it and the dock is gone again; Esc or
+a click beside it just puts it away. **Settings → App → Dock shortcut**
+changes the keys.
 
 ### New-tab extension
 
@@ -72,7 +83,8 @@ also has rooms with real depth — **Study Loft 3D**, the same study;
 **Seaside Studio 3D**, an arched window on the sea. Their objects
 show your day — the calendar on the wall, your tasks on the pad, the
 dashboard on the monitor — and opening one takes you up to it: click
-the object, and the module opens on it. You can also bring a 3D room of
+the object, and the module opens on it. The rest is there to play with:
+turn the lamps on and off, stir the pens, nudge the mug. You can also bring a 3D room of
 your own: *Upload 3D room* takes a model (`.glb`) and checks it has what
 a room needs — somewhere to stand, objects to click, something to read
 on each — telling you what to change if it doesn't

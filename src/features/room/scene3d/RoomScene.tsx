@@ -227,13 +227,16 @@ export default function RoomScene({ source, stage, phase, weather, open, covered
       follow()
     }
     placeRef.current = place
-    /** The module whose object's face is drawn at a point of the window — of those the room shows a widget on. */
+    /** The module whose object is drawn at a point of the window — or whose face is, of those the room shows a widget on. */
     faceAtRef.current = (clientX, clientY) => {
       if (!scene) return null
+      const object = objectAt(clientX, clientY)
+      if (object?.target !== undefined) return object.target
       const bounds = room.getBoundingClientRect()
       for (const element of stageElement.querySelectorAll<HTMLElement>(FACE)) {
         const target = element.dataset.roomFace ?? ''
-        const quad = scene.quad(target, 'panel')
+        // (A box's sheet is only in the air: the module comes up out of it.)
+        const quad = element.dataset.kind === 'count' ? null : scene.quad(target, 'panel')
         if (quad && inQuad(quad, clientX - bounds.left, clientY - bounds.top)) return target
       }
       return null
@@ -293,8 +296,8 @@ export default function RoomScene({ source, stage, phase, weather, open, covered
         onOpenRef.current(object.target, { cx: event.clientX, cy: event.clientY })
         return
       }
-      // A thing of its own (the cat): it answers, and a few hearts say it liked that.
-      if (!scene?.touch(object.node)) return
+      // A thing of its own: it answers — and a few hearts say the cat liked that.
+      if (!scene?.touch(object.node) || object.node !== 'cat') return
       const bounds = stageElement.getBoundingClientRect()
       for (let i = 0; i < 3; i++) {
         const heart = document.createElement('span')
@@ -307,6 +310,10 @@ export default function RoomScene({ source, stage, phase, weather, open, covered
         heart.addEventListener('animationend', () => heart.remove(), { once: true })
         stageElement.append(heart)
       }
+    }
+    // A mouse has the catcher under it by the time it clicks; a finger has not moved before it taps, and lands on the bare room.
+    const tap = (event: MouseEvent) => {
+      if (event.target === catcher || (event.target instanceof Element && event.target.hasAttribute('data-desktop'))) click(event)
     }
     // The keyboard's way to an object is its hotspot's button: focused, its object lights the same.
     const focus = (event: Event) => {
@@ -336,7 +343,7 @@ export default function RoomScene({ source, stage, phase, weather, open, covered
         made.setStill(prefersStill())
         stageElement.addEventListener('focusin', focus)
         stageElement.addEventListener('focusout', focus)
-        catcher.addEventListener('click', click)
+        stageElement.addEventListener('click', tap)
         window.addEventListener('pointermove', move)
         document.documentElement.addEventListener('pointerleave', rest)
         motion.addEventListener('change', settle)
@@ -354,7 +361,7 @@ export default function RoomScene({ source, stage, phase, weather, open, covered
       cancelAnimationFrame(looking)
       stageElement.removeEventListener('focusin', focus)
       stageElement.removeEventListener('focusout', focus)
-      catcher.removeEventListener('click', click)
+      stageElement.removeEventListener('click', tap)
       window.removeEventListener('pointermove', move)
       document.documentElement.removeEventListener('pointerleave', rest)
       motion.removeEventListener('change', settle)

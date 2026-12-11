@@ -25,6 +25,8 @@ export interface RoomFace {
   /** The size its content is laid out at, CSS px: its width on a 1920-wide picture, so type is true to size there. */
   w: number
   h: number
+  /** Too small for a widget (the label on a box): only how many of its things the module has is written on it. */
+  count?: true
   /** Its corners on the picture: top left, top right, bottom right, bottom left. */
   quad: [FacePoint, FacePoint, FacePoint, FacePoint]
 }
