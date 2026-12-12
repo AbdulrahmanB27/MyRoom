@@ -2012,3 +2012,26 @@ Measure what is seen, not what is reserved for it. And look in the state
 the owner looks in — the desktop showing — not in the one the tools
 happen to be running under. Anything pushed to a wallpaper page has to
 survive the page being frozen at the time: push it again at the thaw.
+
+## The dock shortcut couldn't be changed on the wallpaper (2026-12-11)
+
+### Problem
+Settings → App → Dock shortcut: press the button, press the keys, and
+nothing was taken — on the wallpaper. In a window it worked, which is
+where it had been tried.
+
+### Root Cause
+The recorder read `event.code`. The wallpaper's keys come through CDP
+with no `code` at all, which `src/design/keyboard/keymap.ts` says in so
+many words; every key read as no key.
+
+### Correct Solution
+`hotkeyFrom` reads `keyCode`, Windows' own code for the key: the CDP
+events carry it (`windowsVirtualKeyCode`) and it is what `dock.rs`
+registers the shortcut by. Reproduced and checked by sending Chromium
+the very `Input.dispatchKeyEvent` the wallpaper sends.
+
+### Rule
+A page's keys on the wallpaper have `key`, `keyCode` and the modifiers,
+never `code`. Try anything that listens for keys on the wallpaper, or
+with keys sent the way it sends them — not only in a window.
