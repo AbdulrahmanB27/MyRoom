@@ -58,7 +58,7 @@ Without it, run a newer installer over the old one — your data stays.
 **Ctrl+Alt+M** brings your dock up over whatever you're doing, with a
 line ready to type in. Enter adds it and the dock is gone again; Esc or
 a click beside it just puts it away. **Settings → App → Dock shortcut**
-changes the keys.
+changes the keys: hold two of Ctrl, Alt and Shift with one more key.
 
 ### New-tab extension
 

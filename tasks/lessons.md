@@ -2035,3 +2035,36 @@ the very `Input.dispatchKeyEvent` the wallpaper sends.
 A page's keys on the wallpaper have `key`, `keyCode` and the modifiers,
 never `code`. Try anything that listens for keys on the wallpaper, or
 with keys sent the way it sends them — not only in a window.
+
+## A shortcut Windows wouldn't give left Settings stuck on an error (2026-12-12)
+
+### Problem
+With the recorder working, Win+X was taken and kept — and Settings
+showed "Unknown modifier "win" in shortcut "win+x"" every time it was
+opened; Try again and Reload changed nothing. Ctrl+F had been taken
+before it without a word, which would have made the dock steal every
+app's Find.
+
+### Root Cause
+Three places with three ideas of a shortcut. The recorder took any key
+with Ctrl, Alt or Win; the desktop app kept whatever it was sent, even
+keys another app held (it only reported `taken`); and the row drew the
+kept keys through the in-page combo parser (`KbdCombo` → `parseCombo`),
+which throws on a modifier it doesn't know — and it knew `meta`, not
+`win`. A kept value the row couldn't draw took Settings down with it.
+
+### Correct Solution
+One rule, in both places that decide (`hearHotkey`, `dock.rs` `parse`):
+two of Ctrl, Alt and Shift plus a key, or F13–F24; never the Windows key
+or F12 (RegisterHotKey's documentation reserves both). The recorder
+refuses anything else as it is pressed, says why and keeps listening;
+the app refuses keys another app holds and keeps the ones before, and a
+kept shortcut that breaks the rule reads as the default. `parseCombo`
+knows `win`. Checked in Chromium with keys sent as the wallpaper sends
+them and `/api/dock` faked: a kept Win+X drew, refusals named the keys,
+a taken combination kept the old one.
+
+### Rule
+What a page draws from a store must not be able to throw on any value
+the store can hold — and when two sides decide what is valid, they keep
+the same rule, named in each other's comments.

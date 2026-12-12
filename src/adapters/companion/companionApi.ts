@@ -311,6 +311,8 @@ export interface DockShortcut {
   keys: string
   /** Another app has those keys: MyRoom couldn't have them. */
   taken: boolean
+  /** In the answer to a change: keys another app has, asked for and not kept — `keys` are still the ones before. */
+  refused?: string
 }
 
 /** This PC's dock shortcut — or undefined when this companion has none: the Node script, or a desktop app from before it. */

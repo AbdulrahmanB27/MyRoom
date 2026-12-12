@@ -1015,9 +1015,17 @@ back. A module opened from it lies over your windows as it does over the
 room.
 
 - **Settings → App → Dock shortcut** turns it off or changes the keys
-  (press the button, then the keys). It says so when another app has
-  them already: Windows gives a combination to whoever asked first. Kept
-  on this PC (`dockShortcut` in `companion.json`, `{ on, keys }`);
+  (press the button, then the keys). Only keys nothing else is using:
+  two of Ctrl, Alt and Shift with one more key — one alone is some app's
+  (Ctrl+F, Alt+F4) — or F13–F24; never the Windows key or F12, which
+  Windows keeps for itself. Anything else is refused as it is pressed,
+  with the reason, and the row goes on listening; the desktop app holds
+  to the same rules (`parse` in dock.rs, `hearHotkey` in
+  `src/features/settings/hotkey.ts`) and puts a kept shortcut that breaks
+  them back to Ctrl+Alt+M. Keys another app has registered already —
+  Windows gives a combination to whoever asked first — are not kept: the
+  ones before stay, and the answer names the refused ones (`refused`).
+  Kept on this PC (`dockShortcut` in `companion.json`, `{ on, keys }`);
   `GET` and `POST /api/dock` are for this PC's own pages, as the
   reminders routes are, and answer 404 in the Node script, where the row
   is not shown.

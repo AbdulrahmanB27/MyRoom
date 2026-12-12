@@ -51,6 +51,8 @@ const MODIFIERS: Record<string, keyof Omit<KeyCombo, 'key'>> = {
   shift: 'shift',
   meta: 'meta',
   cmd: 'meta',
+  // The Windows key, as the desktop app writes a shortcut of its own ('Win+X').
+  win: 'meta',
 }
 
 /** One printable character that isn't a letter: '?', '/', ',', '1'. Shift never counts for these. */

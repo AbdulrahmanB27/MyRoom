@@ -162,6 +162,9 @@ describe('formatCombo / comboText / comboAria', () => {
     expect(formatCombo('arrowdown', false)).toEqual(['↓'])
     expect(formatCombo('mod+enter', false)).toEqual(['Ctrl', 'Enter'])
     expect(formatCombo(',', false)).toEqual([','])
+    // The desktop app's own way of writing it (Settings → Dock shortcut).
+    expect(formatCombo('ctrl+alt+m', false)).toEqual(['Ctrl', 'Alt', 'M'])
+    expect(formatCombo('win+x', false)).toEqual(['Win', 'X'])
   })
 
   it('writes one-line text and aria-keyshortcuts', () => {

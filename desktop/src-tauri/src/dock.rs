@@ -40,7 +40,7 @@ use windows_sys::Win32::{
     System::Threading::GetCurrentThreadId,
     UI::{
         Input::KeyboardAndMouse::{
-            RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN,
+            RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
         },
         WindowsAndMessaging::{
             GetCursorPos, GetForegroundWindow, GetMessageW, GetWindow, IsIconic, IsWindow, PeekMessageW,
@@ -105,9 +105,18 @@ fn shortcut(store: &Store) -> Shortcut {
     }
 }
 
+const VK_F12: u32 = 0x7B;
+/// F13–F24: on few keyboards, and typed with by no app.
+const SPARE_KEYS: std::ops::RangeInclusive<u32> = 0x7C..=0x87;
+
 /// `Ctrl+Alt+M` as Windows wants it: the modifiers, and the key's code.
-/// `None` for anything that is not a shortcut — a lone letter would be
-/// taken from every other app.
+/// `None` for anything that is not a shortcut of its own — the same rules
+/// as Settings' (src/features/settings/hotkey.ts): two of Ctrl, Alt and
+/// Shift with one more key, since one alone is some app's (Ctrl+F is
+/// every app's Find, Alt+F4 closes windows), or F13–F24. Never the Windows
+/// key, whose shortcuts Windows keeps for itself, nor F12, kept for
+/// debuggers (RegisterHotKey's documentation) — kept keys of that kind,
+/// from before these rules, go back to the default.
 fn parse(keys: &str) -> Option<(u32, u32)> {
     let mut modifiers = 0;
     let mut key = None;
@@ -116,14 +125,13 @@ fn parse(keys: &str) -> Option<(u32, u32)> {
             "ctrl" => modifiers |= MOD_CONTROL,
             "alt" => modifiers |= MOD_ALT,
             "shift" => modifiers |= MOD_SHIFT,
-            "win" => modifiers |= MOD_WIN,
             name if key.is_none() => key = Some(key_code(name)?),
             _ => return None,
         }
     }
     let key = key?;
-    let function_key = (0x70..=0x87).contains(&key);
-    (modifiers & (MOD_CONTROL | MOD_ALT | MOD_WIN) != 0 || function_key).then_some((modifiers, key))
+    let held = [MOD_CONTROL, MOD_ALT, MOD_SHIFT].iter().filter(|&&modifier| modifiers & modifier != 0).count();
+    (key != VK_F12 && (held >= 2 || SPARE_KEYS.contains(&key))).then_some((modifiers, key))
 }
 
 fn key_code(name: &str) -> Option<u32> {
@@ -210,19 +218,38 @@ pub fn state(store: &Store) -> Value {
     json!({ "supported": true, "on": on, "keys": keys, "taken": taken })
 }
 
-/// `POST /api/dock` `{ on?, keys? }`: keep it, and listen for it from now on.
+/// `POST /api/dock` `{ on?, keys? }`: keep it, and listen for it from now
+/// on. New keys another app has already are not kept: the ones before stay,
+/// and the answer names the refused ones (`refused`).
 pub fn set(store: &Store, body: Option<&Value>) -> Result<Value, String> {
     let body = body.ok_or("nothing to change")?;
-    let mut next = shortcut(store);
+    let before = shortcut(store);
+    let mut next = before.clone();
     if let Some(on) = body.get("on") {
         next.on = on.as_bool().ok_or("on is true or false")?;
     }
     if let Some(keys) = body.get("keys") {
         let keys = keys.as_str().filter(|keys| parse(keys).is_some());
-        next.keys = keys.ok_or("A shortcut needs Ctrl, Alt or the Windows key, and one more key.")?.to_string();
+        next.keys = keys.ok_or("A shortcut needs two of Ctrl, Alt and Shift and one more key, or F13–F24.")?.to_string();
     }
-    store.set_setting(SETTING, json!({ "on": next.on, "keys": next.keys }));
-    // Answered once the shortcut has been tried, so the answer says whether it was free.
+    keep(store, &next);
+    if listen_again() && next.on && next.keys != before.keys {
+        keep(store, &before);
+        listen_again();
+        let mut answer = state(store);
+        answer["refused"] = json!(next.keys);
+        return Ok(answer);
+    }
+    Ok(state(store))
+}
+
+fn keep(store: &Store, shortcut: &Shortcut) {
+    store.set_setting(SETTING, json!({ "on": shortcut.on, "keys": shortcut.keys }));
+}
+
+/// Have the listener register the kept shortcut again, and say once it has
+/// tried whether another app holds those keys.
+fn listen_again() -> bool {
     let listener = LISTENER.load(Ordering::SeqCst);
     if listener != 0 {
         if let Ok(registered) = REGISTERED.lock() {
@@ -231,7 +258,7 @@ pub fn set(store: &Store, body: Option<&Value>) -> Result<Value, String> {
             let _ = REGISTERED_NEWS.wait_timeout_while(registered, Duration::from_secs(2), |now| now.tries == tried);
         }
     }
-    Ok(state(store))
+    REGISTERED.lock().map(|registered| registered.taken).unwrap_or(false)
 }
 
 // ---- the window -------------------------------------------------------------
@@ -408,16 +435,26 @@ mod tests {
     #[test]
     fn a_shortcut_is_read_into_windows_own_codes() {
         assert_eq!(parse("Ctrl+Alt+M"), Some((MOD_CONTROL | MOD_ALT, 'M' as u32)));
-        assert_eq!(parse("win+shift+space"), Some((MOD_WIN | MOD_SHIFT, 0x20)));
-        assert_eq!(parse("Alt+`"), Some((MOD_ALT, 0xC0)));
-        assert_eq!(parse("Ctrl+7"), Some((MOD_CONTROL, 0x37)));
-        assert_eq!(parse("F9"), Some((0, 0x78)));
+        assert_eq!(parse("ctrl+shift+space"), Some((MOD_CONTROL | MOD_SHIFT, 0x20)));
+        assert_eq!(parse("Alt+Shift+`"), Some((MOD_ALT | MOD_SHIFT, 0xC0)));
+        assert_eq!(parse("Ctrl+Alt+Shift+7"), Some((MOD_CONTROL | MOD_ALT | MOD_SHIFT, 0x37)));
+        assert_eq!(parse("Ctrl+Shift+F9"), Some((MOD_CONTROL | MOD_SHIFT, 0x78)));
+        assert_eq!(parse("F13"), Some((0, 0x7C)));
+        assert_eq!(parse("Ctrl+F24"), Some((MOD_CONTROL, 0x87)));
         assert!(parse(DEFAULT_KEYS).is_some());
     }
 
     #[test]
     fn a_key_every_app_types_with_is_no_shortcut() {
         for keys in ["M", "Shift+M", "Space", "Ctrl+Alt", "", "Ctrl+Nonsense", "Ctrl+A+B", "F25"] {
+            assert_eq!(parse(keys), None, "{keys}");
+        }
+    }
+
+    #[test]
+    fn keys_windows_or_the_apps_use_are_no_shortcut() {
+        // One modifier is some app's; the Windows key and F12 are Windows' own.
+        for keys in ["Ctrl+F", "Alt+F4", "Alt+Space", "Ctrl+`", "F9", "Win+X", "Win+Shift+Space", "Ctrl+Alt+F12", "F12"] {
             assert_eq!(parse(keys), None, "{keys}");
         }
     }

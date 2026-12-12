@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Button, KbdCombo, SettingRow, Switch } from '@/design/components'
 import { getDockShortcut, saveDockShortcut, type DockShortcut } from '@/core/storage/companionDock'
-import { hotkeyFrom } from './hotkey'
+import { hearHotkey } from './hotkey'
 
 /**
  * The shortcut that brings the dock up over whatever is open — the desktop
  * app's, so the row is only there where one listens. Changing it: press
- * the button, then the keys.
+ * the button, then the keys. Keys Windows or the apps already use are
+ * refused there and then, with the reason, and it goes on listening; keys
+ * another app has registered are refused by the desktop app, which keeps
+ * the ones before.
  */
 export function DockShortcutRow() {
   const [shortcut, setShortcut] = useState<DockShortcut>()
@@ -26,7 +29,10 @@ export function DockShortcutRow() {
   function save(change: Partial<Pick<DockShortcut, 'on' | 'keys'>>) {
     setNote(undefined)
     saveDockShortcut(change)
-      .then(setShortcut)
+      .then((answer) => {
+        setShortcut(answer)
+        if (answer.refused) setNote(`${answer.refused} is already another app’s — choose others.`)
+      })
       .catch(() => setNote('The desktop app didn’t take that — try again in a moment.'))
   }
 
@@ -36,11 +42,15 @@ export function DockShortcutRow() {
     const hear = (event: KeyboardEvent) => {
       event.preventDefault()
       event.stopImmediatePropagation()
-      if (event.key === 'Escape') return setListening(false)
-      const keys = hotkeyFrom(event)
-      if (!keys) return
+      if (event.key === 'Escape') {
+        setNote(undefined)
+        return setListening(false)
+      }
+      const heard = hearHotkey(event)
+      if (!heard) return
+      if ('refused' in heard) return setNote(heard.refused)
       setListening(false)
-      save({ keys })
+      save({ keys: heard.keys })
     }
     const stop = () => setListening(false)
     window.addEventListener('keydown', hear, true)
@@ -69,7 +79,14 @@ export function DockShortcutRow() {
     >
       <span className="flex items-center gap-3">
         {shortcut.on && (
-          <Button size="sm" onClick={() => setListening(!listening)} aria-label={`Change the dock shortcut, now ${shortcut.keys}`}>
+          <Button
+            size="sm"
+            onClick={() => {
+              setNote(undefined)
+              setListening(!listening)
+            }}
+            aria-label={`Change the dock shortcut, now ${shortcut.keys}`}
+          >
             {listening ? 'Press the keys…' : <KbdCombo combo={shortcut.keys.toLowerCase()} />}
           </Button>
         )}
