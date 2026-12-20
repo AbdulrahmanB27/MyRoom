@@ -204,6 +204,8 @@ script on another port (`node companion/server.mjs --port 13193 --data
 
 ## The 3D rooms
 
+See the [room audit](ROOM_AUDIT.md) for screenshots, the close-up interaction and the measured asset changes.
+
 *Study Loft 3D*, *Pine Cabin 3D* and *Seaside Studio 3D* are presets
 like the drawn loft, plus a scene drawn over a still picture of itself.
 One scene draws all three; a room is a folder of files and a module
@@ -239,7 +241,16 @@ foreach ($hour in 'day','dusk') {
 & $blender -b -P scripts/room3d/build.py -- spots --room $room      # the lines for presets.ts again, nothing written
 ```
 
-`build` changes the lightmap layout whenever an object is added or
+The saved Blender file holds the light receivers. The export step rebuilds
+the meshes with detail from `rooms/details.py` and `rooms/tabby.py`.
+`kit.Patch` reuses a region of an existing lightmap chart. The exporter
+checks the chart dimensions and order before writing the GLB. The close-up
+geometry receives that baked light but casts no additional baked shadows.
+The GLB includes normals for view-dependent reflections on metal and glaze.
+Use the running scene to review the final models. A Cycles preview of
+the saved file shows just the receivers.
+
+A change to the receivers can move the charts whenever an object is added or
 resized, so all three hours and every lamp are baked again after it — but not after a
 change that leaves every surface where it was (a colour, an object
 split into parts, how far a leaf sways): it prints a `layout`

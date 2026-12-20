@@ -40,7 +40,7 @@ import { createThings, type ThingRule } from './things'
  * A preset room in three dimensions: the Study Loft, the Pine Cabin, the
  * Seaside Studio — one scene, whichever folder it is pointed at. A room's
  * model and its light come from Blender (scripts/room3d/build.py): every
- * surface is drawn unlit, its own colour or drawn texture multiplied by a
+ * surface starts with its own colour or drawn texture multiplied by a
  * lightmap baked for the hour — so it looks path-traced and costs a
  * textured quad. On top, a few live things: the clock's hands, dust in
  * the window's light, steam, leaves in a draught, lamps and flames, the
@@ -135,10 +135,18 @@ uniform float uSway;
 uniform float uRustle;
 out vec2 vUv;
 out vec2 vUv1;
+#ifdef POLISHED
+in vec3 normal;
+out vec3 vNormal, vEye;
+#endif
 void main() {
   vUv = uv * uUvScale;
   vUv1 = uv1;
   vec4 world = modelMatrix * vec4(position, 1.0);
+#ifdef POLISHED
+  vNormal = mat3(viewMatrix * modelMatrix) * normal;
+  vEye = -(viewMatrix * world).xyz;
+#endif
 #ifdef SWAY
   // Leaves: uv.x says how far along the leaf, uv.y is the leaf's own beat.
   float reach = uv.x * uSway;
@@ -157,6 +165,10 @@ const FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vUv;
 in vec2 vUv1;
+#ifdef POLISHED
+in vec3 vNormal, vEye;
+uniform float uGloss;
+#endif
 uniform vec3 uColor;
 uniform float uEmissive;
 uniform sampler2D uMap;
@@ -187,6 +199,16 @@ void main() {
   vec3 least = uSheet * vec3(1.0, 0.86, 0.68);
   light = sqrt(light * light + least * least);
   vec3 c = albedo * (light * uLit + uEmissive) * uBoost;
+#ifdef POLISHED
+  // A broad window reflection on curved trim. Scale by the existing light so the glint
+  // fades with its lamp. No environment map, extra light pass or render target.
+  vec3 n = normalize(vNormal);
+  vec3 eye = normalize(vEye);
+  vec3 r = reflect(-eye, n);
+  float glint = pow(max(0.0, dot(r, vec3(-0.512, 0.615, 0.599))), 12.0);
+  float edge = pow(1.0 - min(abs(dot(n, eye)), 1.0), 3.0);
+  c += uGloss * (0.065 + 0.86 * glint + 0.36 * edge) * sqrt(light) * mix(vec3(1.0), albedo, 0.4);
+#endif
   c = tonemap(c * uExposure);
   c = pow(c, vec3(1.0 / 2.2));
   // A grain of noise hides the bands an 8-bit lightmap leaves in the dark.
@@ -305,6 +327,12 @@ interface MaterialRule {
  * UVs being in metres.
  */
 const RULES: Record<string, MaterialRule> = {
+  wood_mid: { map: 'walnut', scale: [1.5, 3] },
+  wood_dark: { map: 'rosewood', scale: [1.5, 3] },
+  wood_light: { map: 'maple', scale: [1.5, 3] },
+  rattan: { map: 'rattan', scale: [4, 4] },
+  wicker: { map: 'rattan', scale: [4, 4] },
+  log_end: { map: 'log_end' },
   brick: { map: 'brick', scale: [1 / 3.6, 1 / 2.7] },
   planks: { map: 'planks', scale: [1 / 3.2, 1 / 2.4] },
   plaster_blue: { map: 'plaster_blue', scale: [0.5, 0.5] },
@@ -323,6 +351,11 @@ const RULES: Record<string, MaterialRule> = {
   leaf_b: { sway: 1 },
   leaf_c: { sway: 1 },
   glass: { opacity: 0.13 },
+}
+
+const GLOSS: Record<string, number> = {
+  brass: 0.75, steel: 0.5, aluminium: 0.42, lamp_green: 0.29, enamel_red: 0.22, glaze_blue: 0.28,
+  ceramic: 0.32, teal: 0.18, navy: 0.16, lantern: 0.15, iron: 0.08, coffee: 0.12,
 }
 
 /** What a module's widget is written on. */
@@ -459,7 +492,12 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
       glslVersion: GLSL3,
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
-      defines: { ...(map || name === 'screen' ? { USE_MAP: '' } : {}), ...(rule.sway ? { SWAY: '' } : {}), ...(lamplit ? { LAMPS: '' } : {}) },
+      defines: {
+        ...(map || name === 'screen' ? { USE_MAP: '' } : {}),
+        ...(rule.sway ? { SWAY: '' } : {}),
+        ...(lamplit ? { LAMPS: '' } : {}),
+        ...(!unlit && GLOSS[name] ? { POLISHED: '' } : {}),
+      },
       uniforms: {
         uColor: { value: map || name === 'screen' ? white : colour },
         uMap: { value: name === 'screen' ? textures.screen : (map ?? null) },
@@ -476,6 +514,7 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
         uExposure: exposure,
         uSheet: SHEETS.has(name) ? sheets : none,
         uOpacity: { value: rule.opacity ?? 1 },
+        uGloss: { value: GLOSS[name] ?? 0 },
         uTime: time,
         uSway: { value: rule.sway ?? 0 },
         uRustle: rustleOf(things.idOf(node)),
@@ -723,7 +762,7 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
     sheets.value = lerp(a.sheets, b.sheets)
     spriteLamps.value[0] = lerp(a.lamps, b.lamps)
     glowUniforms.bulb.value = 0.22 + lerp(a.lamps, b.lamps) * 1.5
-    glowUniforms.screen.value = lerp(a.screen, b.screen) * screenPower
+    glowUniforms.screen.value = lerp(a.screen, b.screen)
     glowUniforms.hands.value = lerp(a.hands, b.hands)
     blendNow = blend
     applyLamps()
@@ -732,15 +771,12 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
     pane.uStrength.value = lerp(a.glass, b.glass)
     windowBloom.colour.value.set(a.bloom[0]).lerp(new Color(b.bloom[0]), blend)
     windowBloom.strength.value = lerp(a.bloom[1], b.bloom[1]) * (dull ? 0.4 : 1)
-    if (screenBloom) screenBloom.strength.value = lerp(a.screenBloom, b.screenBloom) * screenPower
+    if (screenBloom) screenBloom.strength.value = lerp(a.screenBloom, b.screenBloom)
     sky.setPhase(from, phase, blend)
   }
 
   // Overcast, the window's haze dims.
   let dull = false
-  // The monitor comes on like a tube: a flash, a dip, then steady.
-  let screenPower = 0
-  let screenAge = -0.6
   for (const lamp of lampList) lamp.level = switches.isOn(lamp.name) ? 1 : 0
   applyLook(1)
 
@@ -829,12 +865,6 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
       applyLook(mix.value)
       if (mix.value >= 1) endFade()
     }
-    if (screenAge < 1) {
-      screenAge = still ? 1 : screenAge + dt
-      const t = Math.max(0, screenAge)
-      screenPower = t <= 0 ? 0 : t < 0.08 ? 1.7 : t < 0.2 ? 0.45 : t < 0.32 ? 1.2 : Math.min(1, 0.8 + (t - 0.32) * 0.5)
-      if (!fading) applyLook(1)
-    }
 
     stepLamps(dt)
     if (still) {
@@ -891,7 +921,7 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
 
   const loop = createFrameLoop({
     step,
-    busy: () => fading || screenAge < 1 || boostsMoving() || petted < PET_SECONDS || lampsMoving || thingsMoving,
+    busy: () => fading || boostsMoving() || petted < PET_SECONDS || lampsMoving || thingsMoving,
     ready: () => !disposed && viewWidth > 0,
     onSlow: resize,
     calls: () => renderer.info.render.calls,
@@ -954,17 +984,30 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
     endFade()
   }
 
-  // After standby or a driver restart the context can go; when it returns
-  // three.js rebuilds everything but the light.
-  const lost = (event: Event) => {
-    event.preventDefault()
-    gone = true
-    // Let go of now: once the context is back, these are no longer its own.
+  // Drop Three's per-context disposal listeners before a restored renderer uploads the same
+  // objects again. Their CPU geometry and source images are still available for that upload.
+  function releaseGpuResources() {
+    sky.dispose()
+    textures.dispose()
+    for (const material of materials) material.dispose()
+    spriteGeometry.dispose()
+    for (const entry of blooms) entry.mesh.geometry.dispose()
+    root.traverse((object) => {
+      if (object instanceof Mesh) object.geometry.dispose()
+    })
     for (const atlas of ['A', 'B'] as const) {
       lightUniforms[atlas].a.value.dispose()
       lightUniforms[atlas].b.value.dispose()
       for (const map of lampUniforms[atlas].maps) map.value.dispose()
     }
+  }
+
+  // After standby or a driver restart the context can go; when it returns
+  // three.js rebuilds everything but the light.
+  const lost = (event: Event) => {
+    event.preventDefault()
+    gone = true
+    releaseGpuResources()
     if (!disposed) options.onLost?.(true)
   }
   const restored = () => {
@@ -1006,8 +1049,8 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
       rig.setPointer(x, y)
       loop.nudge()
     },
-    setFocus(target) {
-      if (rig.setFocus(target)) wake()
+    setFocus(target, preview) {
+      if (rig.setFocus(target, preview)) wake()
     },
     faces: rig.faces,
     panelBox: rig.panelBox,
@@ -1068,19 +1111,7 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
     dispose() {
       disposed = true
       loop.dispose()
-      sky.dispose()
-      textures.dispose()
-      for (const material of materials) material.dispose()
-      spriteGeometry.dispose()
-      for (const entry of blooms) entry.mesh.geometry.dispose()
-      root.traverse((object) => {
-        if (object instanceof Mesh) object.geometry.dispose()
-      })
-      for (const atlas of ['A', 'B'] as const) {
-        lightUniforms[atlas].a.value.dispose()
-        lightUniforms[atlas].b.value.dispose()
-        for (const map of lampUniforms[atlas].maps) map.value.dispose()
-      }
+      releaseGpuResources()
       canvas.removeEventListener('webglcontextlost', lost)
       canvas.removeEventListener('webglcontextrestored', restored)
       renderer.dispose()

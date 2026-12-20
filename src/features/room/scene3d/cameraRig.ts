@@ -2,9 +2,9 @@ import { Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three'
 
 /**
  * The camera of a 3D room, whatever the room is made of: at rest it leans
- * a little with the pointer and drifts; sent to a module's face it
- * travels there and stops square in front of it, the face as large as
- * the window allows, exactly — so the page can lay the module on it.
+ * a little with the pointer and drifts. It can frame an object to read
+ * its preview, then move up to its face and stop square in front of it
+ * so the page can lay the full module on it.
  * The Study Loft's scene and an uploaded model's share it.
  */
 
@@ -73,8 +73,8 @@ export interface CameraRig {
   setView(stage: StageBox, width: number, height: number): void
   /** The pointer over the room, -1 to 1 across and down. */
   setPointer(x: number, y: number): void
-  /** Go up to a module's face — or, with none (or a module that has no face), back to rest. True when that is a change. */
-  setFocus(target: string | null): boolean
+  /** Frame a preview or its full module, or return to rest. True when the destination changes. */
+  setFocus(target: string | null, preview?: boolean): boolean
   setStill(still: boolean): void
   /** Move for `dt` seconds (`seconds`: the room's own clock, for the drift). Says whether the camera moved, and whether more than the drift does. */
   step(dt: number, seconds: number): { travelling: boolean; hurrying: boolean }
@@ -145,10 +145,38 @@ export function createCameraRig(options: CameraRigOptions): CameraRig {
     faces.set(id, { panel, card: (face.card ?? face.panel).map((corner) => new Vector3(...corner)), right, up, normal, width, height })
   }
   let focus: Face | null = null
+  let preview = false
   /** Seconds since the camera was last sent somewhere: a journey starts gently and ends on the spot. */
   let journey = 1e9
 
   const focal = () => stageHeight / (2 * Math.tan((vfov * Math.PI) / 360))
+
+  /** Centre the writing, keeping the object around it visible above the preview controls. */
+  function aimPreview(face: Face) {
+    // A tiny label belongs in a view of its whole box. A note on a wide board gets the centre.
+    const label = face.card[0].distanceTo(face.card[3]) < face.height * 0.5
+    const subject = label ? face.panel : face.card
+    goalTarget.copy(subject[0]).add(subject[2]).multiplyScalar(0.5)
+    const controls = Math.min(76, viewHeight / 3)
+    // Leave a little scenery around the object, including its frame, pins or stand.
+    const halfWidth = viewWidth * 0.86 / 2
+    const halfHeight = (viewHeight - controls) * 0.8 / 2
+    const lens = focal()
+    const offset = controls / (2 * lens)
+    // Take the distance required by the furthest edge on either side of the subject. A card
+    // can sit off centre or in front of its panel, especially in an uploaded room.
+    let distance = options.near
+    for (const points of [face.panel, face.card]) {
+      for (const point of points) {
+        scratch.copy(point).sub(goalTarget)
+        const depth = scratch.dot(face.normal)
+        const across = lens * Math.abs(scratch.dot(face.right)) / halfWidth
+        const up = lens * Math.abs(scratch.dot(face.up) + depth * offset) / halfHeight
+        distance = Math.max(distance, depth + Math.max(options.near, across, up))
+      }
+    }
+    goalPosition.copy(goalTarget).addScaledVector(face.normal, distance).addScaledVector(face.up, -offset * distance)
+  }
 
   /**
    * How a face fits the canvas with the camera square in front of it: as
@@ -177,6 +205,20 @@ export function createCameraRig(options: CameraRigOptions): CameraRig {
       scale,
       share: height / all,
     }
+  }
+
+  function aimAt(face: Face) {
+    if (preview) {
+      aimPreview(face)
+    } else {
+      const fit = fitOf(face)
+      if (!fit) return
+      // Match the centre of the visible part of the sheet to the centre of the module panel.
+      const below = (fit.top + fit.height / 2 - viewHeight / 2) / fit.scale
+      goalTarget.copy(face.panel[0]).add(face.panel[1]).multiplyScalar(0.5).addScaledVector(face.up, below - face.height * fit.share * 0.5)
+      goalPosition.copy(goalTarget).addScaledVector(face.normal, focal() / fit.scale)
+    }
+    goalQuaternion.setFromRotationMatrix(basis.makeBasis(face.right, face.up, face.normal))
   }
 
   /** The panel's corners on its face: the whole of it, or its top `share`. */
@@ -219,10 +261,12 @@ export function createCameraRig(options: CameraRigOptions): CameraRig {
       pointer.x = Math.max(-1, Math.min(1, x))
       pointer.y = Math.max(-1, Math.min(1, y))
     },
-    setFocus(target) {
+    setFocus(target, showPreview = false) {
       const next = (target && faces.get(target)) || null
-      if (next === focus) return false
+      const nextPreview = next !== null && showPreview
+      if (next === focus && preview === nextPreview) return false
       focus = next
+      preview = nextPreview
       journey = 0
       return true
     },
@@ -230,16 +274,9 @@ export function createCameraRig(options: CameraRigOptions): CameraRig {
       still = next
     },
     step(dt, seconds) {
-      // Where the camera wants to be: square in front of the open module's face — or at rest, leaning
-      // with the pointer and drifting a little.
-      const fit = focus && fitOf(focus)
-      if (focus && fit) {
-        // The middle of what the panel covers, where the panel's own middle is on the screen (lower than
-        // the screen's when the sheet runs off its bottom), as far off as shows it at the panel's size.
-        const below = (fit.top + fit.height / 2 - viewHeight / 2) / fit.scale
-        goalTarget.copy(focus.panel[0]).add(focus.panel[1]).multiplyScalar(0.5).addScaledVector(focus.up, below - focus.height * fit.share * 0.5)
-        goalPosition.copy(goalTarget).addScaledVector(focus.normal, focal() / fit.scale)
-        goalQuaternion.setFromRotationMatrix(basis.makeBasis(focus.right, focus.up, focus.normal))
+      if (focus && viewWidth) {
+        // The destination only changes when the focus or the viewport changes.
+        if (journey === 0) aimAt(focus)
       } else {
         goalPosition.copy(restPosition)
         goalTarget.copy(restTarget)
@@ -294,7 +331,8 @@ export function createCameraRig(options: CameraRigOptions): CameraRig {
       return fit && onScreen(panelCorners(face, fit.share))
     },
     settledOn(target) {
-      return focus !== null && focus === faces.get(target) && position.equals(goalPosition) && quaternion.equals(goalQuaternion)
+      if (journey === 0 || preview || !focus || focus !== faces.get(target)) return false
+      return position.equals(goalPosition) && quaternion.equals(goalQuaternion)
     },
     project(point) {
       projected.set(point[0], point[1], point[2])

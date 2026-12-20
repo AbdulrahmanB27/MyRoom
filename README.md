@@ -82,9 +82,14 @@ also has rooms with real depth — **Study Loft 3D**, the same study;
 **Pine Cabin 3D**, a desk in the woods with snow at the window; and
 **Seaside Studio 3D**, an arched window on the sea. Their objects
 show your day — the calendar on the wall, your tasks on the pad, the
-dashboard on the monitor — and opening one takes you up to it: click
-the object, and the module opens on it. The rest is there to play with:
-turn the lamps on and off, stir the pens, nudge the mug. You can also bring a 3D room of
+dashboard on the monitor. **Click an object to read it up close.**
+Check a task on the pad, log a habit on the clipboard, or use
+**Quick add** where available. Choose **Open** for the full planner.
+**Esc**, **Back to room** or a click on the scenery zooms back out.
+The number keys still open modules directly.
+
+Try switching the lamps, stirring the pens or petting the cat.
+You can also bring a 3D room of
 your own: *Upload 3D room* takes a model (`.glb`) and checks it has what
 a room needs — somewhere to stand, objects to click, something to read
 on each — telling you what to change if it doesn't

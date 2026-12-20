@@ -1,8 +1,12 @@
 import { Check } from 'lucide-react'
-import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useWidgetValue } from '@/core/hooks/useWidgetValue'
-import { createHabitsService } from '../services/habits.service'
+import { useWidgetWrite } from '@/core/hooks/widgetActions'
+import { celebrate } from '@/core/settings/celebrations'
+import { todayKey } from '@/core/utils/dates'
+import { cn } from '@/design/cn'
+import { useHabitsService } from '../hooks/useHabitsService'
 import { DAY_COLOR_ACCENT, DAY_COLOR_LABEL } from '../schema'
+import { toggleWidgetHabit } from './actions'
 
 /** Pills shown before the rest fold into "+N". */
 const PILLS = 8
@@ -13,14 +17,18 @@ const OPEN_EDGE = 'color-mix(in oklab, var(--color-ink-soft) 40%, transparent)'
 /**
  * Today at a glance: the count, the day's colour, and each habit as a pill —
  * tinted in its colour with a check when done, outlined when not — so what's
- * left is named, not just counted. Spans throughout: it sits inside the
- * widget's button.
+ * left is named. The pills become buttons only on an interactive surface.
  */
 export function HabitsWidget() {
-  const storage = useStorage()
-  const overview = useWidgetValue(() => createHabitsService(storage).getWidgetOverview(), [storage])
+  const service = useHabitsService()
+  const actions = useWidgetWrite()
+  const overview = useWidgetValue(
+    async () => ({ date: todayKey(), ...(await service.getWidgetOverview()) }),
+    [service, actions.revision],
+  )
   const shown = overview?.habits.slice(0, PILLS) ?? []
   const more = (overview?.habits.length ?? 0) - shown.length
+  const Pill = actions.enabled ? 'button' : 'span'
   return (
     <span className="block">
       <span className="text-2xl font-semibold tabular-nums">
@@ -41,9 +49,23 @@ export function HabitsWidget() {
       {shown.length > 0 && (
         <span className="mt-2.5 flex flex-wrap gap-1">
           {shown.map((habit) => (
-            <span
+            <Pill
               key={habit.id}
-              className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-2xs font-medium"
+              type={actions.enabled ? 'button' : undefined}
+              aria-label={actions.enabled ? habit.name : undefined}
+              aria-pressed={actions.enabled ? habit.done : undefined}
+              aria-disabled={actions.enabled ? actions.busy : undefined}
+              onClick={actions.enabled && overview ? (event) => {
+                const pill = event.currentTarget
+                void actions.run(async () => {
+                  const done = await toggleWidgetHabit(service, overview.date, habit)
+                  if (done && pill.isConnected) celebrate(pill)
+                })
+              } : undefined}
+              className={cn(
+                'inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-2xs font-medium',
+                actions.enabled && 'cursor-pointer hover:ring-1 hover:ring-current focus-visible:outline-current aria-disabled:cursor-wait',
+              )}
               style={
                 habit.done
                   ? {
@@ -60,8 +82,8 @@ export function HabitsWidget() {
                 <span aria-hidden className="size-2 shrink-0 rounded-full border-[1.5px]" style={{ borderColor: habit.color }} />
               )}
               <span className="truncate">{habit.name}</span>
-              <span className="sr-only">{habit.done ? ' (done)' : ' (not done)'}</span>
-            </span>
+              {!actions.enabled && <span className="sr-only">{habit.done ? ' (done)' : ' (not done)'}</span>}
+            </Pill>
           ))}
           {more > 0 && (
             <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-2xs text-ink-soft">+{more}</span>

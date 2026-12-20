@@ -274,12 +274,14 @@ def idea_box(x, y, desk_z, wood=WOOD_LIGHT, turn=4, w=0.40, d=0.23, h=0.165):
     for k in range(11):
         box(part, at @ T(random.uniform(-0.008, 0.008), -d / 2 + 0.030 + k * (d - 0.06) / 10, h - 0.02 + random.uniform(-0.006, 0.012), rx=random.uniform(-9, 4)),
             w - 0.05, 0.0016, 0.10, PAPER_YELLOW if k in (2, 7) else PAPER, 'yYZxX')
+    part.heap_start = len(part.faces)
     for k in range(9):
         box(part, at @ T(random.uniform(-w / 2 + 0.07, w / 2 - 0.07), random.uniform(-d / 2 + 0.06, d / 2 - 0.05), h + 0.030 + k * 0.006,
                          rz=random.uniform(-70, 70), rx=random.uniform(-16, 16), ry=random.uniform(-14, 14)),
             0.12, 0.085, 0.0016, random.choice([PAPER, PAPER, PAPER_YELLOW, PAPER_PURPLE]), 'xXyYzZ', d=0.8)
     for dx, dy, dz, r in ((-0.10, -0.02, 0.085, 0.030), (0.09, 0.01, 0.095, 0.034), (0.0, 0.04, 0.11, 0.028), (0.035, -0.04, 0.09, 0.024)):
         crumple(part, at @ T(dx, dy, h + dz, rz=random.uniform(0, 90), rx=random.uniform(0, 60)), r)
+    part.heap_end = len(part.faces)
     # Two that did not make it.
     box(part, at @ T(w / 2 + 0.07, -d / 2 + 0.02, 0.0012, rz=24), 0.12, 0.085, 0.0016, PAPER_YELLOW, 'xXyYZ')
     crumple(part, at @ T(w / 2 + 0.045, 0.055, 0.020, rz=40), 0.026)

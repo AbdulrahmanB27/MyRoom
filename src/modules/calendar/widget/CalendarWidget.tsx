@@ -68,7 +68,7 @@ export function CalendarWidget() {
           {underFeatured && <EventProgress occurrence={underWay.occurrence} progress={underWay.progress} className="mt-2" />}
         </>
       ) : (
-        !underWay && (
+        !underWay && upcoming.length === 0 && (
           <span className="block text-xs text-ink-soft">
             No countdown yet — turn on “Count down to this” on an event to keep it here.
           </span>
@@ -84,16 +84,17 @@ export function CalendarWidget() {
         </span>
       )}
       {upcoming.length > 0 ? (
-        <span className="mt-3 block space-y-1 border-t border-line pt-2">
+        <span className={featured || underWay ? '@container block space-y-1 mt-3 border-t border-line pt-2' : '@container block space-y-1'}>
+          {!featured && !underWay && <span className="block text-2xs font-medium text-ink-soft">Up next</span>}
           {upcoming.map((occurrence) => (
-            <span key={`${occurrence.event.id}:${occurrence.date}`} className="flex items-center gap-2 text-xs">
+            <span key={`${occurrence.event.id}:${occurrence.date}`} className="flex items-center gap-2 text-xs @max-[13rem]:grid @max-[13rem]:grid-cols-[auto_minmax(0,1fr)] @max-[13rem]:gap-y-0">
               <span
                 aria-hidden
                 className="size-1.5 shrink-0 rounded-full"
                 style={{ backgroundColor: occurrence.event.color }}
               />
               <span className="min-w-0 flex-1 truncate">{occurrence.event.title}</span>
-              <span className="shrink-0 text-ink-soft">{whenShort(occurrence, today)}</span>
+              <span className="shrink-0 text-ink-soft @max-[13rem]:col-start-2">{whenShort(occurrence, today)}</span>
             </span>
           ))}
         </span>

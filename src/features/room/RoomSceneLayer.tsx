@@ -41,7 +41,7 @@ export function RoomSceneLayer({ faces, modules, ...scene }: RoomSceneProps & Pa
       {faces && (
         <StillPicture>
           <Suspense fallback={null}>
-            <RoomFaces faces={faces} stage={scene.stage} modules={modules} open={scene.open ?? undefined} phase={scene.phase} />
+            <RoomFaces faces={faces} stage={scene.stage} modules={modules} open={scene.open ?? undefined} preview={scene.preview} phase={scene.phase} />
           </Suspense>
         </StillPicture>
       )}

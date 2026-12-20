@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
 import { createSettingsService } from '@/core/settings/settingsService'
 import { runBootMigrations } from '@/core/storage/migrations'
-import { defaultRoomConfig, firstRoomConfig } from './presets'
+import type { BaseEntity, StorageInterface } from '@/core/types'
+import { defaultRoomConfig, firstRoomConfig, withPreset } from './presets'
 import { createRoomConfigService } from './roomConfig'
-import { loadRoomConfig } from './roomConfigStore'
+import { loadRoomConfig, saveRoomConfig, useRoomConfig } from './roomConfigStore'
 
 const service = (storage = createMemoryStorage()) => createRoomConfigService(storage, defaultRoomConfig, firstRoomConfig)
 
@@ -38,6 +39,33 @@ describe('room config', () => {
     const loaded = await room.load()
     expect(loaded.background).toBe('room')
     expect(loaded.showHints).toBe(false)
+  })
+
+  it('keeps the last saved room when saving fails and publishes the draft only after retry succeeds', async () => {
+    const storage = createMemoryStorage()
+    await service(storage).save(defaultRoomConfig)
+    const saved = await loadRoomConfig(storage)
+    const draft = withPreset(saved, 'pine-cabin-3d')
+    const unavailable: StorageInterface = {
+      ...storage,
+      store<T extends BaseEntity>(collection: string) {
+        return {
+          ...storage.store<T>(collection),
+          async update(): Promise<T> {
+            throw new Error('write failed')
+          },
+        }
+      },
+    }
+
+    await expect(saveRoomConfig(unavailable, draft)).rejects.toThrow('write failed')
+    expect(useRoomConfig.getState().config).toBe(saved)
+    expect(await service(storage).load()).toEqual(saved)
+    const retry = saveRoomConfig(storage, draft)
+    expect(useRoomConfig.getState().config).toBe(saved)
+    await retry
+    expect(useRoomConfig.getState().config).toBe(draft)
+    expect(await service(storage).load()).toEqual(draft)
   })
 })
 

@@ -1,4 +1,5 @@
 import { Component, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { WidgetActionsProvider } from '@/core/hooks/widgetActions'
 import { WidgetRefreshProvider } from '@/core/hooks/useWidgetValue'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import type { DayPhase } from '@/core/theme/daylight'
@@ -69,6 +70,7 @@ export interface RoomFacesProps {
   modules: ModuleManifest[]
   /** The module (or the dashboard) that is open: its panel is on its face, so its widget steps aside. */
   open?: string
+  preview?: string
   /** The hour the room shows: a face that is dark at it is written on in light (RoomFace.dark). */
   phase: DayPhase
 }
@@ -93,7 +95,7 @@ function inkOf(face: RoomFace, phase: DayPhase, screen: boolean): 'light' | unde
  * that can't run its scene (the still picture) ever needs — and by the
  * scene itself while it draws (`live`), as the camera moves.
  */
-export default function RoomFaces({ faces, stage, modules, open, phase }: RoomFacesProps) {
+export default function RoomFaces({ faces, stage, modules, open, preview, phase }: RoomFacesProps) {
   const storage = useStorage()
   const refreshKey = useWidgetRefreshKey()
   const cards = useRoomCards(storage)
@@ -114,18 +116,26 @@ export default function RoomFaces({ faces, stage, modules, open, phase }: RoomFa
     const layer = layerRef.current
     if (!layer || !stage) return
     for (const element of layer.querySelectorAll<HTMLElement>('[data-room-face]')) {
+      if (!element.hasAttribute('data-reading')) element.scrollTop = 0
       const face = faces[element.dataset.roomFace ?? '']
       if (face) element.style.transform = quadTransform(face.w, face.h, restQuad(face, stage.width, stage.height)) ?? 'scale(0)'
     }
     // A scene that is drawing knows better where they are now.
     useRoomScene.getState().place?.()
-  }, [faces, stage, ids, live])
+  }, [faces, stage, ids, live, preview])
 
+  // The focused widget remains the same DOM node. Let it scroll if a long list runs past the paper.
+  function reading(id: string) {
+    return preview === id
+      ? { 'data-reading': '', id: 'room-reading', tabIndex: 0 }
+      : { 'aria-hidden': true }
+  }
   return (
-    <div ref={layerRef} aria-hidden data-hour={phase} className="room-faces pointer-events-none absolute inset-0">
+    <div ref={layerRef} data-hour={phase} className="room-faces pointer-events-none absolute inset-0">
       <WidgetRefreshProvider value={refreshKey}>
         {screen && (
           <div
+            {...reading(DASHBOARD_TARGET)}
             data-room-face={DASHBOARD_TARGET}
             data-kind="screen"
             data-ink={inkOf(screen, phase, true)}
@@ -143,6 +153,7 @@ export default function RoomFaces({ faces, stage, modules, open, phase }: RoomFa
             return (
               <div
                 key={module.id}
+                {...reading(module.id)}
                 data-room-face={module.id}
                 data-kind="count"
                 data-open={open === module.id ? '' : undefined}
@@ -157,6 +168,7 @@ export default function RoomFaces({ faces, stage, modules, open, phase }: RoomFa
           return (
             <div
               key={module.id}
+              {...reading(module.id)}
               data-room-face={module.id}
               data-ink={inkOf(face, phase, false)}
               data-open={open === module.id ? '' : undefined}
@@ -168,7 +180,9 @@ export default function RoomFaces({ faces, stage, modules, open, phase }: RoomFa
                 {module.name}
               </span>
               <Blank resetKey={refreshKey}>
-                <module.widget.Component />
+                <WidgetActionsProvider value={preview === module.id}>
+                  <module.widget.Component />
+                </WidgetActionsProvider>
               </Blank>
             </div>
           )

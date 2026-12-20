@@ -40,7 +40,8 @@ function moduleOnPage(pathname: string, targets: ModuleManifest[]): ModuleManife
  * Global quick add: one line of text into any module that declares the
  * capability. Hub-only — standalone modules have their own capture bars.
  */
-export function QuickAddDialog({ open, onClose, onAdded }: {
+export function QuickAddDialog({ open, onClose, onAdded, preferredTarget }: {
+  preferredTarget?: string
   open: boolean
   onClose: () => void
   onAdded: () => void
@@ -48,13 +49,13 @@ export function QuickAddDialog({ open, onClose, onAdded }: {
   return (
     <Modal open={open} onClose={onClose} title="Quick add">
       {/* Mounted on each open, so it starts on the module of the page it opened over. */}
-      <QuickAddForm onClose={onClose} onAdded={onAdded} />
+      <QuickAddForm preferredTarget={preferredTarget} onClose={onClose} onAdded={onAdded} />
     </Modal>
   )
 }
 
 /** The dialog's inside, for a place that is a dialog already: the dock over your windows (DockShell). */
-export function QuickAddForm({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
+export function QuickAddForm({ onClose, onAdded, preferredTarget }: { preferredTarget?: string; onClose: () => void; onAdded: () => void }) {
   const storage = useStorage()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -65,7 +66,7 @@ export function QuickAddForm({ onClose, onAdded }: { onClose: () => void; onAdde
   )
   // On a module's page, that module: N on Tasks adds a task. Elsewhere, the one picked last.
   const [targetId, setTargetId] = useState(
-    () => moduleOnPage(pathname, targets)?.id ?? useQuickAdd.getState().lastTarget,
+    () => moduleOnPage(pathname, targets)?.id ?? targets.find((module) => module.id === preferredTarget)?.id ?? useQuickAdd.getState().lastTarget,
   )
   // Typed and not added yet: kept if the dialog closes.
   const [text, setText, clearText] = useDraftState(QUICK_ADD_DRAFT, '')

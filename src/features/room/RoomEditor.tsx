@@ -154,9 +154,9 @@ function ScenePicture({ draft, wallpaper, scrim, noteAtTop }: {
   /** The toolbar is at the bottom: the note goes to the top. */
   noteAtTop: boolean
 }) {
-  const { containerRef, stageStyle } = useRoomStage(wallpaper.aspect)
+  const { containerRef, stageStyle } = useRoomStage(wallpaper.aspect, wallpaper.scene?.kind === 'baked')
   return (
-    <div ref={containerRef} className="absolute inset-0">
+    <div ref={containerRef} className="absolute inset-0 overflow-hidden bg-room-bg">
       <div style={stageStyle}>
         <img src={wallpaper.src} alt="" draggable={false} className="absolute inset-0 h-full w-full select-none" />
         {scrim && <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: scrim }} />}
@@ -181,8 +181,7 @@ function ScenePicture({ draft, wallpaper, scrim, noteAtTop }: {
           noteAtTop ? 'top-3' : 'bottom-3',
         )}
       >
-        In a 3D room the objects are what you click: each opens the module named on it, and there are no hotspots to
-        draw.
+        Click an object for a closer look. Choose Open to use the full planner. The objects in a 3D room are already mapped.
       </p>
     </div>
   )
@@ -201,10 +200,12 @@ function ScenePicture({ draft, wallpaper, scrim, noteAtTop }: {
  */
 export function RoomEditor({ config, onSave, onCancel }: {
   config: RoomConfig
-  onSave: (config: RoomConfig) => void
+  onSave: (config: RoomConfig) => Promise<void>
   onCancel: () => void
 }) {
   const [draft, setDraft] = useState<RoomConfig>({ ...config, hotspots: config.hotspots.map((h) => ({ ...h })) })
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'failed'>('idle')
+  const saving = saveState === 'saving'
   // Which hour the editor previews while the room follows the clock.
   const [previewPhase, setPreviewPhase] = useState<DayPhase>(() => dayPhase())
   // The drawn presets, and the 3D ones whose files are here (the desktop installer can leave them out).
@@ -224,12 +225,24 @@ export function RoomEditor({ config, onSave, onCancel }: {
   const ownCards = screenCardsToSave(draft, config, monitorKey)
   const toSave: RoomConfig = Object.keys(ownCards).length > 0 ? { ...draft, clearScreenCards: ownCards } : draft
 
+  async function save() {
+    if (saving) return
+    setSaveState('saving')
+    try {
+      await onSave(toSave)
+    } catch {
+      setSaveState('failed')
+    }
+  }
+
   // Escape cancels — but unsaved work takes a second press; the first only
   // says so. Ctrl+S saves (and closes, like the button) from anywhere.
   const confirmDiscard = useUnsavedEscape({
-    dirty: !sameRoom(toSave, config),
-    onLeave: onCancel,
-    onSave: () => onSave(toSave),
+    dirty: !saving && !sameRoom(toSave, config),
+    onLeave: () => {
+      if (!saving) onCancel()
+    },
+    onSave: () => void save(),
     level: 'editor',
     saveLabel: 'Save room',
     group: 'Room editor',
@@ -257,9 +270,6 @@ export function RoomEditor({ config, onSave, onCancel }: {
     [DASHBOARD_TARGET]: (draft.showClock ?? true) ? 'Clock' : 'Dashboard',
     ...Object.fromEntries(modules.map((module) => [module.id, module.name])),
   }
-  // The paste listener outlives renders: it reads the mode from here.
-  const clearRef = useRef(clear)
-  clearRef.current = clear
 
   /** A model that passed its check becomes the room: its objects come with it, as the check found them. */
   function showModel(room: RoomModel) {
@@ -391,17 +401,18 @@ export function RoomEditor({ config, onSave, onCancel }: {
   }
 
   // Ctrl+V anywhere in the editor: a pasted image (or video) becomes
-  // the wallpaper — no file dialog needed.
+  // the wallpaper. The window listener also fires while the editor is inert.
+  const pasteFile = useRef<((file: File) => Promise<void>) | null>(null)
+  pasteFile.current = clear || saving ? null : (file) => upload([file], 'base')
   useEffect(() => {
     function onPaste(event: ClipboardEvent) {
       const item = Array.from(event.clipboardData?.items ?? []).find(
         (entry) => entry.type.startsWith('image/') || entry.type.startsWith('video/'),
       )
       const file = item?.getAsFile()
-      // Clear mode has no wallpaper of its own to replace.
-      if (!file || clearRef.current) return
+      if (!file || !pasteFile.current) return
       event.preventDefault()
-      void upload([file], 'base')
+      void pasteFile.current(file)
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
@@ -449,6 +460,7 @@ export function RoomEditor({ config, onSave, onCancel }: {
 
   return (
     <div
+      inert={saving}
       className={cn(
         'relative h-full touch-none overflow-hidden text-room-ink select-none',
         // Clear mode paints no room: its backdrop (or the desktop) shows.
@@ -727,11 +739,16 @@ export function RoomEditor({ config, onSave, onCancel }: {
             variant="primary"
             aria-keyshortcuts={comboAria('mod+s')}
             className="bg-room-glow text-room-bg hover:opacity-90"
-            onClick={() => onSave(toSave)}
+            onClick={() => void save()}
           >
-            <Check className="size-4" /> Save room
+            <Check className="size-4" /> {saving ? 'Saving…' : 'Save room'}
           </Button>
         </div>
+        {saveState === 'failed' && (
+          <p role="alert" className="basis-full border-t border-white/15 pt-2 text-center text-sm text-room-ink">
+            Couldn’t save your room. Your changes are still here. Try saving again.
+          </p>
+        )}
         {/* The owner's own wallpaper: a version of it for each hour. */}
         {!clear && draft.wallpaperId === 'custom' && (
           <PhaseArtSlots

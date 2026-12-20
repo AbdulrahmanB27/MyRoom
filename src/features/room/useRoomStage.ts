@@ -14,7 +14,7 @@ export interface StageBox {
  * glued to the artwork at any window size — the geometry the whole room
  * (viewer and editor alike) shares.
  */
-export function useRoomStage(aspect: number): {
+export function useRoomStage(aspect: number, frameRoom = false): {
   /** A callback ref for the element the stage covers. */
   containerRef: (element: HTMLDivElement | null) => void
   stage: StageBox | null
@@ -32,7 +32,9 @@ export function useRoomStage(aspect: number): {
       if (!container) return
       const { clientWidth: w, clientHeight: h } = container
       if (w === 0 || h === 0) return
-      const width = Math.max(w, h * aspect)
+      // Baked rooms have scenery beyond their 16:9 picture. Reveal some of it on a tall or
+      // ultrawide desktop to keep the outer objects visible, within the modelled walls.
+      const width = frameRoom ? Math.max(h * 1.22, w / 1.55, Math.min(w, h * aspect)) : Math.max(w, h * aspect)
       const height = width / aspect
       setStage({ width, height, left: (w - width) / 2, top: (h - height) / 2 })
     }
@@ -40,7 +42,7 @@ export function useRoomStage(aspect: number): {
     const observer = new ResizeObserver(measure)
     observer.observe(container)
     return () => observer.disconnect()
-  }, [container, aspect])
+  }, [container, aspect, frameRoom])
 
   const stageStyle: CSSProperties | undefined = stage
     ? { position: 'absolute', left: stage.left, top: stage.top, width: stage.width, height: stage.height }

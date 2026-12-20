@@ -17,7 +17,7 @@ export function ToastHost() {
       className="pointer-events-none fixed z-[70] flex flex-col items-center gap-2 px-4"
       style={{
         right: 'var(--frame-right, 0px)',
-        bottom: 'calc(var(--frame-bottom, 0px) + 1rem + env(safe-area-inset-bottom))',
+        bottom: 'calc(var(--frame-bottom, 0px) + var(--room-preview-inset, 0px) + 1rem + env(safe-area-inset-bottom))',
         left: 'var(--frame-left, 0px)',
       }}
     >

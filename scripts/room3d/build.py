@@ -199,6 +199,10 @@ def write_manifest(update):
         else:
             # Replaced whole, not merged: a face or a lamp that is gone must not linger.
             data[key] = value
+    if os.path.exists(MANIFEST):
+        with open(MANIFEST) as f:
+            if json.load(f) == data:
+                return
     with open(MANIFEST, 'w') as f:
         json.dump(data, f, indent=1)
 
@@ -276,11 +280,16 @@ def command_build():
     room.build()
     to_meshes()
     add_camera()
+    # Keep the simple receivers in the bake file. Close-up geometry samples their light, so its UVs
+    # may overlap. It belongs only in the exported scene, never in a subsequent Cycles bake.
+    bpy.ops.wm.save_as_mainfile(filepath=BLEND)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    export_meshes()
     for obj in bpy.context.scene.objects:
         obj.select_set(bool(obj.get('room_export')) and obj.type == 'MESH')
     bpy.ops.export_scene.gltf(
         filepath=os.path.join(OUT, 'room.glb'), export_format='GLB', use_selection=True, export_apply=False,
-        export_texcoords=True, export_normals=False, export_materials='EXPORT', export_cameras=False, export_lights=False,
+        export_texcoords=True, export_normals=True, export_materials='EXPORT', export_cameras=False, export_lights=False,
         export_extras=True, export_yup=True, export_animations=False, export_skins=False, export_morph=False,
     )
     print_hotspots()
@@ -297,15 +306,25 @@ def command_build():
         if hasattr(room, key):
             update[key.lower()] = getattr(room, key)
     write_manifest(update)
-    bpy.ops.wm.save_as_mainfile(filepath=BLEND)
     print('[room] built', os.path.join(OUT, 'room.glb'))
+
+
+def export_meshes():
+    from rooms.details import refine
+    from rooms.tabby import refine_cat
+    layout = [(p.name, [c[:3] for c in p.charts]) for p in PARTS]
+    refine()
+    refine_cat()
+    if layout != [(p.name, [c[:3] for c in p.charts]) for p in PARTS]:
+        raise ValueError('Export details changed the bake layout')
+    to_meshes()
+    add_camera()
 
 
 def command_spots():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     room.build()
-    to_meshes()
-    add_camera()
+    export_meshes()
     print_hotspots()
     check_faces()
 

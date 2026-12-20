@@ -1,8 +1,9 @@
 # A 3D room of your own
 
 The 3D presets — *Study Loft 3D*, *Pine Cabin 3D*, *Seaside Studio 3D* —
-are rooms you can stand in: their objects are your modules, each shows
-its module's widget, and opening one takes the camera up to it. If none
+let you click an object to inspect it. The camera frames the same
+widget or label you saw from across the room. **Open** brings the
+full module onto its face. If none
 of them is your room, you can bring one of your own that works the same
 way. It is one
 model file — a `.glb` — and because a model is only a room if you can

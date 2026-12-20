@@ -632,6 +632,28 @@
 .room-face[data-open] {
   opacity: 0;
 }
+/* Keep feedback and Undo clear of the close-up controls. */
+:root:has([data-room-preview]) {
+  --room-preview-inset: 3.75rem;
+}
+
+/* On approach, keep the live ink sharp at the enlarged scale. The paper itself stays in WebGL. */
+.room-face[data-reading] {
+  z-index: 8;
+  will-change: auto;
+  pointer-events: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.room-face[data-reading] .truncate {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.room-face[data-reading]:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -2px;
+}
 .room-face-title {
   display: flex;
   align-items: center;

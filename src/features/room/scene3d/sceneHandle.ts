@@ -30,8 +30,8 @@ export interface SceneHandle {
   setView(stage: StageBox, width: number, height: number): void
   /** The pointer over the room, -1 to 1 across and down. */
   setPointer(x: number, y: number): void
-  /** Go up to a module's face and stop in front of it — or, with none (or a module that has no face), back to rest. */
-  setFocus(target: string | null): void
+  /** Frame the object's preview, move up to its module, or go back to rest with no target. */
+  setFocus(target: string | null, preview?: boolean): void
   /** The modules that have a face. */
   faces: string[]
   /** Where a module's panel lies on the canvas once the camera is in front of its face. */

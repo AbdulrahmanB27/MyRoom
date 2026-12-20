@@ -344,6 +344,13 @@ const quote: Draw = (ctx, w, h) => {
   ctx.quadraticCurveTo(w * 0.76, h * 0.87, w * 0.82, h * 0.83)
   ctx.stroke()
   ctx.fillStyle = '#c2573f'
+  for (const [x, y, angle] of [[0.76, 0.899, 0.7], [0.835, 0.866, -0.35], [0.797, 0.818, -1.84]]) {
+    ctx.fillStyle = '#657d59'
+    ctx.beginPath()
+    ctx.ellipse(x * w, y * h, w * 0.042, h * 0.009, angle, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.fillStyle = '#bd503b'
   for (const [x, y] of [[0.82, 0.826], [0.785, 0.858], [0.81, 0.885]]) {
     ctx.beginPath()
     ctx.arc(w * x, h * y, w * 0.014, 0, Math.PI * 2)
@@ -459,6 +466,13 @@ const clockFace: Draw = (ctx, w) => {
   ctx.fillStyle = shade
   ctx.fillRect(0, 0, w, w)
   ctx.lineCap = 'round'
+  ctx.strokeStyle = '#b79767'
+  for (const r of [0.445, 0.452, 0.333]) {
+    ctx.lineWidth = 1.4
+    ctx.beginPath()
+    ctx.arc(c, c, w * r, 0, Math.PI * 2)
+    ctx.stroke()
+  }
   for (let i = 0; i < 60; i++) {
     const a = (i / 60) * Math.PI * 2
     const major = i % 5 === 0
@@ -547,28 +561,41 @@ const note: Draw = (ctx, w, h) => {
   for (let i = 0; i < 3; i++) scribble(ctx, w * 0.1, h * (0.42 + i * 0.2), w * (0.5 + rnd() * 0.3), rnd, 4)
 }
 
-const keyboard: Draw = (ctx, w, h) => {
-  ctx.fillStyle = '#232125'
+/** Woven cane with interlocking strands. Its scale is shared by the basket and the pendant. */
+const cane: Draw = (ctx, w, h) => {
+  const n = 22
+  const unit = w / n
+  ctx.fillStyle = '#775137'
   ctx.fillRect(0, 0, w, h)
-  const rows = 5
-  const pad = h * 0.07
-  const keyH = (h - pad * 2) / rows
-  const rnd = stream(131)
-  for (let row = 0; row < rows; row++) {
-    let x = pad
-    const y = pad + row * keyH
-    while (x < w - pad - 4) {
-      const wide = row === 4 && x > w * 0.28 && x < w * 0.3 ? w * 0.36 : keyH * (rnd() < 0.12 ? 1.6 : 1)
-      const keyW = Math.min(wide, w - pad - x)
-      ctx.fillStyle = '#3a373d'
-      ctx.beginPath()
-      ctx.roundRect(x + 2, y + 2, keyW - 4, keyH - 4, 4)
-      ctx.fill()
-      ctx.fillStyle = 'rgb(255 255 255 / 0.07)'
-      ctx.fillRect(x + 4, y + 3, keyW - 8, 2)
-      x += keyW
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      ctx.save()
+      ctx.translate((x + 0.5) * unit, (y + 0.5) * unit)
+      if ((x + y) % 2) ctx.rotate(Math.PI / 2)
+      const strand = ctx.createLinearGradient(-unit / 2, 0, unit / 2, 0)
+      strand.addColorStop(0, '#99704a')
+      strand.addColorStop(0.55, '#d4b079')
+      strand.addColorStop(1, '#a17a4e')
+      ctx.fillStyle = strand
+      ctx.fillRect(-unit / 2, -unit * 0.42, unit, unit * 0.84)
+      ctx.restore()
     }
   }
+}
+
+/** Cut timber ends in the cabin. */
+const growthRings: Draw = (ctx, w, h) => {
+  ctx.fillStyle = '#d3a577'
+  ctx.fillRect(0, 0, w, h)
+  ctx.strokeStyle = 'rgb(116 65 30 / 0.40)'
+  for (let i = 1; i < 13; i++) {
+    ctx.lineWidth = 1.5 + Math.cos(i)
+    ctx.beginPath()
+    const r = i * w / 22
+    ctx.ellipse(w * 0.48, h * 0.48, r, r * 0.88, i * 0.09, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  speckle(ctx, w, h, stream(31), 1000, 0.12)
 }
 
 /** What the monitor shows behind the room's clock: a calm desktop. */
@@ -584,6 +611,21 @@ const screen: Draw = (ctx, w, h) => {
   glow.addColorStop(1, 'rgb(140 170 255 / 0)')
   ctx.fillStyle = glow
   ctx.fillRect(0, 0, w, h)
+  // A tiny night landscape, with the upper left kept clear for the time.
+  const rnd = stream(58)
+  for (let i = 0; i < 135; i++) {
+    const x = rnd() * w
+    const y = rnd() * h * 0.73
+    const r = 0.5 + rnd() ** 4 * 1.7
+    ctx.fillStyle = 'rgb(223 227 255 / 0.55)'
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.fillStyle = '#fbe6c8'
+  ctx.beginPath()
+  ctx.arc(w * 0.74, h * 0.41, h * 0.073, 0, Math.PI * 2)
+  ctx.fill()
   // Far hills, like the wallpaper of a desktop.
   for (const [colour, base, amp, seed] of [['rgb(20 26 52 / 0.55)', 0.74, 0.07, 3], ['rgb(12 16 36 / 0.7)', 0.84, 0.05, 7]] as const) {
     ctx.fillStyle = colour
@@ -973,11 +1015,15 @@ export function createDrawnTextures(anisotropy: number, dated: boolean): DrawnTe
     label_tasks: sheet(528, 688, tasks),
     label_habits: sheet(532, 700, habits),
     label_goal: sheet(532, 658, goal),
-    label_clock: sheet(512, 512, clockFace),
+    label_clock: sheet(768, 768, clockFace),
     label_photo_a: sheet(260, 300, photo(['#f0a868', '#f6d9a0'], '#7a4a58', false)),
     label_photo_b: sheet(280, 260, photo(['#8a6ac8', '#d8b8e8'], '#4a3a78', true)),
     label_note: sheet(300, 200, note),
-    label_keyboard: sheet(880, 280, keyboard),
+    walnut: tiled(512, 256, deskTop(24, 42, 34)),
+    maple: tiled(512, 256, deskTop(32, 45, 54)),
+    rosewood: tiled(512, 256, deskTop(20, 37, 22)),
+    rattan: tiled(256, 256, cane),
+    log_end: sheet(256, 256, growthRings),
   }
   const layer = (draw: Draw) => textureOf(canvasOf(2048, 512, draw), false, 1)
   const views: Record<SceneryKind, () => Texture[]> = {

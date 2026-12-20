@@ -15,11 +15,13 @@ export interface RoomSceneProps {
   weather?: WeatherKind
   /** The module (or the dashboard) that is open: the camera goes up to its face. */
   open: string | null
+  /** Keep the actual widget visible while the camera frames it for reading. */
+  preview?: string
   /** Nothing of the room can be seen (an overlay at full screen): draw nothing. */
   covered: boolean
   /** What the room's objects open, and are called (a module the room doesn't show is not in it: its object is scenery). */
   names: Record<string, string>
-  /** An object was clicked: open its module. `at`: where, in the window. */
+  /** An object was clicked: the shell decides how to show it. `at`: where, in the window. */
   onOpen: (target: string, at: { cx: number; cy: number }) => void
 }
 
@@ -93,13 +95,13 @@ async function createScene(source: SceneSource, options: SceneOptions): Promise<
  * is left alone: plain, sharp, the page's.
  *
  * The objects themselves answer the pointer: the one under it brightens
- * and says its name, and a click opens its module — no outline drawn
+ * and says its name, and a click brings it closer — no outline drawn
  * round anything. The page still has to be told the pointer is on
  * something (the desktop app passes clicks on bare wallpaper through to
  * the desktop: `data-desktop`), so a catcher over the picture is switched
  * on while the pointer is over an object, and off again over the wall.
  */
-export default function RoomScene({ source, stage, phase, weather, open, covered, names, onOpen }: RoomSceneProps) {
+export default function RoomScene({ source, stage, phase, weather, open, preview, covered, names, onOpen }: RoomSceneProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const catcherRef = useRef<HTMLDivElement>(null)
   const labelRef = useRef<HTMLSpanElement>(null)
@@ -118,6 +120,8 @@ export default function RoomScene({ source, stage, phase, weather, open, covered
   namesRef.current = names
   const onOpenRef = useRef(onOpen)
   onOpenRef.current = onOpen
+  const inspecting = useRef(false)
+  inspecting.current = Boolean(open || preview)
   const picks = useRef(new Map<string, ScenePick>())
   // A model's URL is the model itself (megabytes of data URL): its upload's id tells two apart.
   const sourceKey = source.kind === 'baked' ? `baked:${source.base}` : `model:${source.id}`
@@ -139,6 +143,7 @@ export default function RoomScene({ source, stage, phase, weather, open, covered
     let scene: SceneHandle | null = null
     const known = picks.current
 
+    let lost = false
     const pickOf = (key: string): ScenePick | undefined => {
       if (!scene) return undefined
       let pick = known.get(key)
@@ -157,7 +162,7 @@ export default function RoomScene({ source, stage, phase, weather, open, covered
     let panelLaid: ScreenQuad | undefined
     const follow = () => {
       const box = stageRef.current
-      if (!scene || !box) return
+      if (!scene || !box || lost) return
       for (const element of stageElement.querySelectorAll<HTMLElement>(ANCHORED)) {
         const key = element.dataset.roomAnchor ?? ''
         const pick = pickOf(key)
@@ -245,7 +250,7 @@ export default function RoomScene({ source, stage, phase, weather, open, covered
     // ---- the pointer on the objects ---------------------------------------------------
     /** The object at a point of the window, if it answers: a module's the room shows, or a thing of its own. */
     const objectAt = (clientX: number, clientY: number): SceneObject | null => {
-      if (!scene) return null
+      if (!scene || lost) return null
       const bounds = room.getBoundingClientRect()
       const found = scene.objectAt(clientX - bounds.left, clientY - bounds.top)
       return found && (found.target === undefined || namesRef.current[found.target] !== undefined) ? found : null
@@ -264,7 +269,10 @@ export default function RoomScene({ source, stage, phase, weather, open, covered
       }
       if (object?.target !== undefined) {
         const bounds = stageElement.getBoundingClientRect()
-        label.style.translate = `${Math.round(clientX - bounds.left + 14)}px ${Math.round(clientY - bounds.top + 20)}px`
+        const viewport = room.getBoundingClientRect()
+        const x = Math.min(clientX + 14, viewport.right - label.offsetWidth - 8)
+        const y = Math.min(clientY + 20, viewport.bottom - label.offsetHeight - 8)
+        label.style.translate = `${Math.round(x - bounds.left)}px ${Math.round(y - bounds.top)}px`
       }
     }
     unpointRef.current = () => point(null)
@@ -275,9 +283,10 @@ export default function RoomScene({ source, stage, phase, weather, open, covered
       if (!pending) return
       const { x, y, inside } = pending
       pending = null
-      point(inside ? objectAt(x, y) : null, x, y)
+      point(inside && !inspecting.current ? objectAt(x, y) : null, x, y)
     }
     const move = (event: PointerEvent) => {
+      if (lost || inspecting.current) return
       scene?.setPointer((event.clientX / window.innerWidth) * 2 - 1, (event.clientY / window.innerHeight) * 2 - 1)
       // Over the room itself, not what floats on it (the controls, an open module): one look a frame.
       pending = { x: event.clientX, y: event.clientY, inside: event.target instanceof Node && stageElement.contains(event.target) }
@@ -289,6 +298,7 @@ export default function RoomScene({ source, stage, phase, weather, open, covered
       point(null)
     }
     const click = (event: MouseEvent) => {
+      if (lost || inspecting.current) return
       const object = objectAt(event.clientX, event.clientY)
       if (!object) return
       if (object.target !== undefined) {
@@ -329,7 +339,15 @@ export default function RoomScene({ source, stage, phase, weather, open, covered
       canvas,
       phase: phaseRef.current,
       onFrame: follow,
-      onLost: (lost) => setLive(!lost),
+      onLost: (missing) => {
+        if (cancelled) return
+        lost = missing
+        if (lost) {
+          rest()
+          scene?.setRunning(false)
+        }
+        setLive(!lost)
+      },
       poster: POSTER !== null,
     })
       .then((made) => {
@@ -418,11 +436,11 @@ export default function RoomScene({ source, stage, phase, weather, open, covered
   // Before the page is painted with the panel on it: the panel starts on its object, never a frame at full size.
   useLayoutEffect(() => {
     if (!live) return
-    sceneRef.current?.setFocus(open)
+    sceneRef.current?.setFocus(open ?? preview ?? null, !!preview)
     placeRef.current?.()
     // Behind an open module nothing in the room is pointed at.
-    if (open) unpointRef.current?.()
-  }, [live, open])
+    if (open || preview) unpointRef.current?.()
+  }, [live, open, preview])
 
   // Out of sight — the tab hidden, or a module at full screen over it — the room stops drawing.
   useEffect(() => {

@@ -116,9 +116,9 @@ export async function updateRoomConfig(storage: StorageInterface, patch: Partial
   await service(storage).update(patch)
 }
 
-/** Replace the whole config (the room editor's Save). */
+/** Publish an editor draft only once its write succeeds. A failed draft stays in the editor for retry. */
 export async function saveRoomConfig(storage: StorageInterface, config: RoomConfig): Promise<void> {
+  await service(storage).save(config)
   writes++
   useRoomConfig.setState({ config })
-  await service(storage).save(config)
 }

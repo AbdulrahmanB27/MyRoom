@@ -59,6 +59,22 @@ class Part:
         self.fsmooth.append(smooth)
 
 
+class Patch:
+    """Let a kit shape sample an existing chart, or a rectangle of it, without allocating a chart."""
+
+    def __init__(self, part, index, rect=(0, 0, 1, 1)):
+        self.part, self.index, self.rect = part, index, rect
+
+    def chart(self, w, h, d=1.0):
+        return w, h
+
+    def face(self, pts, material, uv0, chart, uv1, smooth=True):
+        w, h = self.part.charts[self.index][:2]
+        u, v, du, dv = self.rect
+        mapped = [(w * (u + du * a / chart[0]), h * (v + dv * b / chart[1])) for a, b in uv1]
+        self.part.face(pts, material, uv0, self.index, mapped, smooth)
+
+
 def T(x=0.0, y=0.0, z=0.0, rz=0.0, rx=0.0, ry=0.0):
     """Place: rotate (degrees; x, then y, then z), then move."""
     m = Matrix.Translation((x, y, z))

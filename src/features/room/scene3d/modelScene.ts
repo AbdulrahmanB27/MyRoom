@@ -220,8 +220,22 @@ export async function createModelScene(options: ModelSceneOptions): Promise<Mode
   const raycaster = new Raycaster()
   const ndc = new Vector2()
 
+  // Drop Three's per-context disposal listeners before a restored renderer uploads the same
+  // objects again. Their CPU geometry and source images are still available for that upload.
+  function releaseGpuResources() {
+    root.traverse((object) => {
+      if (!(object instanceof Mesh)) return
+      object.geometry.dispose()
+      for (const material of (Array.isArray(object.material) ? object.material : [object.material]) as (Material & Record<string, unknown>)[]) {
+        for (const value of Object.values(material)) if ((value as { isTexture?: boolean } | null)?.isTexture) (value as { dispose(): void }).dispose()
+        material.dispose()
+      }
+    })
+  }
+
   const lost = (event: Event) => {
     event.preventDefault()
+    releaseGpuResources()
     if (!disposed) options.onLost?.(true)
   }
   const restored = () => {
@@ -238,6 +252,7 @@ export async function createModelScene(options: ModelSceneOptions): Promise<Mode
     rest: rig.rest,
     snapshot() {
       renderer.render(scene, camera)
+      loop.stats.calls = renderer.info.render.calls
       return canvas.toDataURL('image/webp', 0.86)
     },
     setPhase(next) {
@@ -261,8 +276,8 @@ export async function createModelScene(options: ModelSceneOptions): Promise<Mode
       rig.setPointer(x, y)
       loop.nudge()
     },
-    setFocus(target) {
-      if (rig.setFocus(target)) loop.wake()
+    setFocus(target, preview) {
+      if (rig.setFocus(target, preview)) loop.wake()
     },
     faces: rig.faces,
     panelBox: rig.panelBox,
@@ -311,14 +326,7 @@ export async function createModelScene(options: ModelSceneOptions): Promise<Mode
       animation?.dispose()
       canvas.removeEventListener('webglcontextlost', lost)
       canvas.removeEventListener('webglcontextrestored', restored)
-      root.traverse((object) => {
-        if (!(object instanceof Mesh)) return
-        object.geometry.dispose()
-        for (const material of (Array.isArray(object.material) ? object.material : [object.material]) as (Material & Record<string, unknown>)[]) {
-          for (const value of Object.values(material)) if ((value as { isTexture?: boolean } | null)?.isTexture) (value as { dispose(): void }).dispose()
-          material.dispose()
-        }
-      })
+      releaseGpuResources()
       renderer.dispose()
       // Hand the context back now, not whenever the canvas is collected.
       renderer.forceContextLoss()

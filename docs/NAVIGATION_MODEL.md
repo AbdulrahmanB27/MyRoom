@@ -99,11 +99,11 @@ On the desktop app they are the one part of the install that can be
 left out (the installer's *3D rooms* box, ticked by default): a room
 whose files are not there is not in the list, and a room that was
 saved on one shows the Study Loft instead. It keeps the room's rules — hours, and weather
-(which falls outside its window) — and makes three things physical:
+(which falls outside its window).
 
-- **The objects are what you click.** Nothing is outlined: the object
-  under the pointer brightens and says its name, and a click opens its
-  module. There is nothing to map, so the editor shows the room's
+- **Click an object to read it.** The object under the pointer brightens
+  and shows its name. Click it or use Tab and Enter to bring that same
+  object closer. The editor shows the room's
   picture with each object's name on it and no hotspots to draw, and
   the room's controls have no *Hotspot outlines* toggle. The hotspots
   are still there, unseen, for the keyboard — Tab reaches each object
@@ -131,19 +131,20 @@ saved on one shows the Study Loft instead. It keeps the room's rules — hours, 
   cards draw, from its manifest — written on the object: ink on its
   paper, light on the screen, in perspective, as current as widgets are
   anywhere. A module hidden in Settings leaves its sheet blank.
-- **Opening a module goes to its object.** The camera travels up to the
-  face (about a second) and stops square in front of it, the face as
-  large as the window allows; the module is laid on it — the dashboard
-  on the monitor's screen, the Calendar on the wall calendar — in its
-  own material. It is there from the click (Rules 3 and 4): it rides on
-  the object while the camera is on its way, and lies flat, plain and
-  sharp once it has arrived. A wide face (the monitor, the cork board)
-  gives a module the room for its full view; in a small window a sheet
-  comes nearer than its whole height and runs off the bottom. Esc, ×
-  or a click beside it sends the camera back; another module's key —
-  or a click on another object that is in view from there — sends it
-  on to that one; full screen is still there, over everything.
-  Settings, which has no object, opens in the usual panel.
+- **The close-up stays in the room.** The camera frames the original
+  widget and its object above the controls. Check tasks and habits
+  directly on the paper. Use **Quick add** on supported objects or
+  press **N** to write a new item. A long list can scroll. Clicking
+  another object brings that preview into focus. **Back to room**, Esc
+  or a click on the scenery pulls the camera back. The clock remains
+  a working clock and the Ideas label still shows its count.
+- **Open** brings the full planner onto that surface. Number keys,
+  search and direct links still open the full module immediately.
+  A wide face such as the monitor can hold the full view, and a small
+  window can show just the top of the sheet with a scrolling panel.
+  Esc, × or a click beside the panel returns to the room. Clicking
+  a neighboring object brings its preview closer. Settings opens in
+  the usual side panel.
 
 The view also leans a little with the pointer, and the object pointed
 at brightens. With *reduce motion* on in the OS, or the desktop app on

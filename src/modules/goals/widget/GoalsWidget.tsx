@@ -9,11 +9,13 @@ export function GoalsWidget() {
   return (
     <span className="block">
       <span className="text-2xl font-semibold tabular-nums">{overview?.activeCount ?? '–'}</span>
-      <span className="mt-0.5 block text-xs text-ink-soft">active goals</span>
+      <span className="mt-0.5 block text-xs text-ink-soft">{overview?.activeCount === 1 ? 'active goal' : 'active goals'}</span>
       {overview?.featured && (
         <span className="mt-2 block space-y-1.5">
           <span className="block truncate text-xs font-medium">{overview.featured.title}</span>
-          <span className="block truncate text-xs text-ink-soft">{overview.featured.display}</span>
+          {overview.featured.display !== overview.featured.title && (
+            <span className="block truncate text-xs text-ink-soft">{overview.featured.display}</span>
+          )}
           {overview.featured.stepCount > 0 && (
             <span className="flex items-center gap-2">
               <ProgressBar

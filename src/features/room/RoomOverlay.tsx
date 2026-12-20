@@ -2,7 +2,6 @@ import { LayoutGrid, Maximize2, Minimize2, Plus, Settings as SettingsIcon, X } f
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useModuleBasePath } from '@/core/hooks/useModuleBasePath'
-import { registry } from '@/core/registry/registry'
 import { FullViewContext, type FullViewSlot } from '@/core/runtime/fullView'
 import { StorageScope, useStorage } from '@/core/runtime/RuntimeProvider'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
@@ -152,7 +151,7 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
         onClick={(event) => {
           const other = onFace ? useRoomScene.getState().faceAt?.(event.clientX, event.clientY) : null
           if (!other || other === targetId) close()
-          else navigate(other === DASHBOARD_TARGET ? '/room/dashboard' : `/room/${registry.get(other)?.basePath ?? other}`)
+          else navigate('/room', { state: { roomPreview: other, fromPanel: true } })
         }}
       />
       <aside

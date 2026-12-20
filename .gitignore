@@ -28,5 +28,8 @@ MyRoom-extension.zip
 # portfolio video, screenshots and their build scripts (/brag)
 brag-output/
 
+# Local visual checks and intermediate Blender receivers
+/output/playwright/
+
 # Blender runs the 3D rooms' scripts (scripts/room3d)
 __pycache__/

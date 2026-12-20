@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
-import { useRemoteChanges } from '@/core/storage/changeFeed'
 import type { ModuleManifest, RoomCardContent, StorageInterface } from '@/core/types'
+import { useRoomDataRevision } from './useWidgetRefreshKey'
 
 type Capabilities = NonNullable<ModuleManifest['capabilities']>
 
@@ -21,8 +21,7 @@ function useFromModules<K extends 'roomCard' | 'roomCount'>(
   const location = useLocation()
   const wallpaperInFront = location.pathname === '/room'
   const [said, setSaid] = useState<Record<string, Said>>({})
-  // …and whenever another window (the desktop app's window) wrote data.
-  const dataRevision = useRemoteChanges((state) => state.data)
+  const dataRevision = useRoomDataRevision()
 
   useEffect(() => {
     if (!enabled || !wallpaperInFront) return

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { registry } from '@/core/registry/registry'
-import { useRemoteChanges } from '@/core/storage/changeFeed'
 import type { StorageInterface } from '@/core/types'
+import { useRoomDataRevision } from './useWidgetRefreshKey'
 
 /**
  * What a lit module means, said in words wherever it shows: a hotspot's
@@ -23,8 +23,7 @@ export function useRoomGlows(storage: StorageInterface): Record<string, string> 
   const location = useLocation()
   const wallpaperInFront = location.pathname === '/room'
   const [glows, setGlows] = useState<Record<string, string>>({})
-  // …and whenever another window (the desktop app's window) wrote data.
-  const dataRevision = useRemoteChanges((state) => state.data)
+  const dataRevision = useRoomDataRevision()
 
   useEffect(() => {
     if (!wallpaperInFront) return

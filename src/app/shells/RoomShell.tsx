@@ -22,6 +22,7 @@ import { RoomClock } from '@/features/room/RoomClock'
 import { RoomControls } from '@/features/room/RoomControls'
 import { useInstalledRoom } from '@/features/room/installedRooms'
 import { RoomEditor } from '@/features/room/RoomEditor'
+import { RoomPreview } from '@/features/room/RoomPreview'
 import { RoomSceneLayer } from '@/features/room/RoomSceneLayer'
 import { useRoomScene } from '@/features/room/roomScene'
 import { defaultRoomConfig, heldPhase, phaseScrims, resolveWallpaper, roomPhase } from '@/features/room/presets'
@@ -151,7 +152,7 @@ function ShapedHotspotButton({ hotspot, shape, showHint, glow, bare, onOpen }: {
       <button
         type="button"
         onClick={(event) => onOpen(overlayOriginFrom(event.currentTarget))}
-        aria-label={`Open ${target.name}${glow ? ` — ${GLOW_REASON}` : ''}`}
+        aria-label={`${bare ? 'Preview' : 'Open'} ${target.name}${glow ? ` — ${GLOW_REASON}` : ''}`}
         className="pointer-events-auto absolute inset-0 outline-none"
         style={{ clipPath: clipPathOf(within) }}
       />
@@ -228,7 +229,7 @@ function HotspotButton({ hotspot, showHint, glow, card, bare, onOpen }: {
     <button
       type="button"
       onClick={(event) => onOpen(overlayOriginFrom(event.currentTarget))}
-      aria-label={`Open ${target.name}${glow ? ` — ${GLOW_REASON}` : ''}`}
+      aria-label={`${bare ? 'Preview' : 'Open'} ${target.name}${glow ? ` — ${GLOW_REASON}` : ''}`}
       data-room-anchor={anchorOf(hotspot)}
       className="group absolute rounded-xl outline-none focus-visible:opacity-100"
       style={{
@@ -276,7 +277,7 @@ function HotspotButton({ hotspot, showHint, glow, card, bare, onOpen }: {
  */
 export function RoomShell() {
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, state } = useLocation()
   const storage = useStorage()
   // Shared with Settings → Room and the editor, so a change there shows here at once.
   const config = useRoomConfig((state) => state.config)
@@ -311,7 +312,7 @@ export function RoomShell() {
   const wallpaper = resolveWallpaper(effectiveConfig, phase)
   const scrim = phase && !wallpaper.phaseArt ? phaseScrims[phase] : undefined
   // Clear mode measures the stage too: undragged tiles sit where the hotspots are.
-  const { containerRef, stage, stageStyle } = useRoomStage(wallpaper.aspect)
+  const { containerRef, stage, stageStyle } = useRoomStage(wallpaper.aspect, !clear && wallpaper.scene?.kind === 'baked')
   const modules = registry.getAll().filter((module) => module.supportsHub)
   // What 1–9 open: the modules this room shows, in the user's module order.
   const shownModules = useShownModules()
@@ -323,10 +324,21 @@ export function RoomShell() {
   const covered = useRoomScene((state) => state.covered)
   // While a 3D room draws, its objects are what the pointer is on: the hotspots stand back.
   const sceneLive = useRoomScene((state) => state.live)
-  const openTargetOf = (target: string, origin: OverlayOrigin) =>
+  // A close-up is another view of /room. Keep the widget mounted and let browser Back zoom out.
+  const { roomPreview: previewId, fromPanel } = (state ?? {}) as { roomPreview?: string; fromPanel?: boolean }
+  const panels = useRoomScene((scene) => scene.panels)
+  const preview = !clear && !overlayOpen && sceneLive && wallpaper.scene && previewId && panels[previewId] && !appHidden.includes(previewId)
+    ? getRoomTarget(previewId)
+    : undefined
+  const inspect = (target: string) => navigate('/room', { state: { roomPreview: target, fromPanel }, replace: !!preview })
+  const leavePreview = () => fromPanel ? navigate('/room', { replace: true }) : navigate(-1)
+  const openTargetOf = (target: string, origin?: OverlayOrigin) =>
     navigate(target === DASHBOARD_TARGET ? '/room/dashboard' : `/room/${registry.get(target)?.basePath ?? target}`, {
       state: { origin },
+      replace: !!preview,
     })
+  const selectObject = (target: string, origin: OverlayOrigin) =>
+    sceneLive && panels[target] ? inspect(target) : openTargetOf(target, origin)
   const showClock = effectiveConfig.showClock ?? true
   // A room with faces tells the time on its monitor's own (RoomFaces).
   const clockHotspot =
@@ -369,8 +381,8 @@ export function RoomShell() {
   useEffect(() => () => unmarkBackdrop('boot'), [])
 
   async function saveConfig(next: RoomConfig) {
-    setEditing(false)
     await saveRoomConfig(storage, next)
+    setEditing(false)
   }
 
   async function toggleHints() {
@@ -409,7 +421,7 @@ export function RoomShell() {
         <Route path="*" element={null} />
       </Routes>
 
-      <QuickAddHost />
+      <QuickAddHost preferredTarget={preview?.id} />
       <RemindersHost />
       <ShortcutSheetHost wallpaperNote />
     </>
@@ -466,6 +478,9 @@ export function RoomShell() {
     // `data-desktop`: the artwork around the hotspots is bare desktop to the
     // desktop app when the icons are shown (see WallpaperFrame).
     <div ref={containerRef} data-desktop="" className="relative h-full overflow-hidden bg-room-bg text-room-ink">
+      {wallpaper.scene?.kind === 'baked' && !sceneLive && stage && (stage.left > 0 || stage.top > 0) && (
+        <img src={wallpaper.src} alt="" className="pointer-events-none absolute inset-0 size-full scale-110 object-cover brightness-50 blur-xl" />
+      )}
       {/* Behind an open overlay the room is scenery: no Tab stops, no clicks. */}
       <div style={stageStyle} inert={overlayOpen} data-desktop="">
         {wallpaper.kind === 'video' ? (
@@ -501,6 +516,7 @@ export function RoomShell() {
             phase={phase ?? heldPhase(config)}
             weather={weatherKind}
             open={openTarget ?? null}
+            preview={preview?.id}
             covered={covered}
             faces={wallpaper.faces}
             modules={shownModules}
@@ -509,7 +525,7 @@ export function RoomShell() {
                 .filter((target) => !appHidden.includes(target.id))
                 .map((target) => [target.id, glows[target.id] ? `${target.name} · ${GLOW_REASON}` : target.name]),
             )}
-            onOpen={openTargetOf}
+            onOpen={selectObject}
           />
         ) : (
           weatherKind && <WeatherLayer kind={weatherKind} regions={wallpaper.weather?.regions} />
@@ -517,10 +533,12 @@ export function RoomShell() {
         {/* With a 3D room's camera up at an open module's object the outlines drawn for the room at
             rest fit nothing: away, and back once it has had the time to return. */}
         <div
+          inert={!!preview}
+          aria-hidden={preview ? true : undefined}
           data-room-picks={sceneLive ? '' : undefined}
           className={cn('transition-opacity duration-300', wallpaper.scene && (overlayOpen ? 'opacity-0' : 'delay-700'))}
         >
-          {config.hotspots.filter((hotspot) => !appHidden.includes(hotspot.target)).map((hotspot) => (
+          {effectiveConfig.hotspots.filter((hotspot) => !appHidden.includes(hotspot.target)).map((hotspot) => (
             <HotspotButton
               key={hotspot.id}
               hotspot={hotspot}
@@ -528,7 +546,7 @@ export function RoomShell() {
               glow={glows[hotspot.target]}
               card={LIVE_CARDS ? cards[hotspot.target] : undefined}
               bare={Boolean(wallpaper.scene)}
-              onOpen={(origin) => openTargetOf(hotspot.target, origin)}
+              onOpen={(origin) => selectObject(hotspot.target, origin)}
             />
           ))}
         </div>
@@ -536,14 +554,24 @@ export function RoomShell() {
       </div>
 
       {/* Global controls: quiet until hovered, outside the fiction of the room */}
-      <RoomControls
-        tone="room"
-        compact={wallpaper.scene?.kind === 'model' && effectiveConfig.customRoom?.controls === 'menu'}
-        // A 3D room draws no outlines to show or hide.
-        hints={wallpaper.scene ? undefined : { shown: config.showHints, onToggle: () => void toggleHints() }}
-        onEdit={() => setEditing(true)}
-        inert={overlayOpen}
-      />
+      {preview ? (
+        <RoomPreview
+          target={preview}
+          hasWriting={!!wallpaper.faces?.[preview.id]}
+          onClose={leavePreview}
+          onOpen={() => openTargetOf(preview.id)}
+          onSelect={inspect}
+        />
+      ) : (
+        <RoomControls
+          tone="room"
+          compact={wallpaper.scene?.kind === 'model' && effectiveConfig.customRoom?.controls === 'menu'}
+          // A 3D room draws no outlines to show or hide.
+          hints={wallpaper.scene ? undefined : { shown: config.showHints, onToggle: () => void toggleHints() }}
+          onEdit={() => setEditing(true)}
+          inert={overlayOpen}
+        />
+      )}
 
       {overlays}
     </div>

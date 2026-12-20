@@ -1,12 +1,46 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useRemoteChanges } from '@/core/storage/changeFeed'
-import { dateKey } from '@/core/utils/dates'
+import { todayKey } from '@/core/utils/dates'
 import { useQuickAdd } from '@/features/quickadd/quickAddStore'
-import { useMinuteNow } from './useMinuteNow'
 
 // Bursts (typing in another window, several quick adds) settle into one refresh.
 const REFRESH_DEBOUNCE_MS = 1000
+
+/** Room widgets, monitor lines, counts and glows all describe the same day and data. */
+export function roomDataRevision(): string {
+  return `${useRemoteChanges.getState().data}:${useQuickAdd.getState().added}:${todayKey()}`
+}
+
+/** Wake on local midnight, including a wallpaper that slept through it. */
+export function subscribeRoomData(refresh: () => void): () => void {
+  const stopData = useRemoteChanges.subscribe(refresh)
+  const stopAdds = useQuickAdd.subscribe(refresh)
+  let timer: ReturnType<typeof setTimeout>
+  function schedule() {
+    const now = new Date()
+    const midnight = new Date(now)
+    midnight.setHours(24, 0, 0, 0)
+    timer = setTimeout(wake, midnight.getTime() - now.getTime())
+  }
+  function wake() {
+    clearTimeout(timer)
+    schedule()
+    refresh()
+  }
+  schedule()
+  document.addEventListener('visibilitychange', wake)
+  return () => {
+    stopData()
+    stopAdds()
+    clearTimeout(timer)
+    document.removeEventListener('visibilitychange', wake)
+  }
+}
+
+export function useRoomDataRevision(): string {
+  return useSyncExternalStore(subscribeRoomData, roomDataRevision)
+}
 
 /**
  * When the room's widgets should read their numbers again (useWidgetValue,
@@ -18,16 +52,14 @@ const REFRESH_DEBOUNCE_MS = 1000
  */
 export function useWidgetRefreshKey(): string {
   const { pathname } = useLocation()
-  const data = useRemoteChanges((state) => state.data)
-  const added = useQuickAdd((state) => state.added)
-  const day = dateKey(useMinuteNow())
+  const revision = useRoomDataRevision()
   const [returns, setReturns] = useState(0)
   const last = useRef(pathname)
   useEffect(() => {
     if (pathname === '/room' && last.current !== '/room') setReturns((count) => count + 1)
     last.current = pathname
   }, [pathname])
-  const wanted = `${data}:${added}:${returns}:${day}`
+  const wanted = `${revision}:${returns}`
   const [key, setKey] = useState(wanted)
   useEffect(() => {
     const timer = setTimeout(() => setKey(wanted), REFRESH_DEBOUNCE_MS)
