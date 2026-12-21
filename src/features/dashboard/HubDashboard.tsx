@@ -100,7 +100,7 @@ export function HubDashboard({ pathPrefix, shown, onOpen, actions }: {
   )
 
   return (
-    <div ref={rootRef} className="@container space-y-6">
+    <div ref={rootRef} className="@container space-y-6 [@media(max-height:800px)]:space-y-4">
       <div className="flex flex-col gap-4 @3xl:flex-row @3xl:items-start @3xl:justify-between">
         <SectionHeader
           level="page"

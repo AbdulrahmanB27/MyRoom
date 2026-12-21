@@ -182,7 +182,7 @@ export function SimpleShell() {
       {/* Clipped sideways as a backstop: nothing inside may widen a phone's page. */}
       <main key={section} className="min-w-0 flex-1 overflow-x-clip overflow-y-auto overscroll-y-none">
         {/* Room at the bottom on a phone for the floating Quick add button. Home, a dashboard, takes a wider column. */}
-        <div className={cn('mx-auto px-5 pt-5 pb-24 md:p-8', home ? 'max-w-7xl' : 'max-w-4xl')}>
+        <div className={cn('mx-auto px-5 pt-5 pb-24 md:px-8', home ? 'max-w-7xl md:py-5' : 'max-w-4xl md:py-8')}>
           <ErrorBoundary key={section} label="This view">
             <Outlet />
           </ErrorBoundary>
