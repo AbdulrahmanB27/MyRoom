@@ -36,8 +36,8 @@ export function createMemoryStorage(): StorageInterface {
         table(collection).set(entity.id, entity)
         return entity
       },
-      async update(id, patch) {
-        const next = applyPatch(mustGet(id), patch)
+      async update(id, patch, expected) {
+        const next = applyPatch(mustGet(id), patch, expected)
         table(collection).set(id, next)
         return next
       },

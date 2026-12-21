@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getCompanionAuth } from '@/core/storage/companionDetect'
-import { onlineApi, onlineRequest, openWebStore } from './client'
+import { onlineApi, onlineRequest, openWebStore, syncJob } from './client'
 
 vi.mock('@/core/storage/companionDetect', () => ({ getCompanionAuth: vi.fn() }))
 const local = 'http://127.0.0.1:13180'
@@ -20,10 +20,11 @@ afterEach(() => {
 
 describe('Windows account boundary', () => {
   it.each(['https://example.org', 'http://127.0.0.1:13181', 'http://192.168.0.1:13180', 'chrome-extension://test'])(
-    'does not submit secrets or check accounts from %s', async origin => {
+    'does not start a sign-in or check accounts from %s', async origin => {
       setOrigin(origin)
       expect(await onlineApi.read()).toBeNull()
-      await expect(onlineApi.connect({ provider: 'todoist', mode: 'token', token: 'example' })).rejects.toThrow()
+      await expect(onlineApi.connect('todoist')).rejects.toThrow()
+      await expect(syncJob.claim('ignored')).rejects.toThrow()
       expect(request).not.toHaveBeenCalled()
     },
   )
@@ -36,10 +37,37 @@ describe('Windows account boundary', () => {
     request.mockResolvedValueOnce(Response.json({ installed: false, enabled: true, providers: {
       bogus: { connected: true }, twitch: { connected: true, mode: 'oauth', account: 'a', token: 'unused' },
     } }))
-    expect(await onlineApi.read()).toEqual({ installed: false, enabled: false, providers: {
+    expect(await onlineApi.read()).toEqual({ installed: false, enabled: false, configured: [], providers: {
       twitch: { connected: true, mode: 'oauth', account: 'a' },
     } })
     expect(request).toHaveBeenCalledWith('/api/online/status', expect.objectContaining({ method: 'GET', mode: 'same-origin', redirect: 'error' }))
+  })
+  it('starts browser consent with only the provider ID and an OAuth mode', async () => {
+    request.mockResolvedValueOnce(Response.json({
+      installed: true, enabled: true, configured: ['google', 'unknown', 'google', 'todoist'], providers: {},
+    }))
+    expect((await onlineApi.connect('google')).configured).toEqual(['google', 'todoist'])
+    const [url, options] = request.mock.calls[0]
+    expect(url).toBe('/api/online/connect')
+    expect(JSON.parse(options.body)).toEqual({ provider: 'google', mode: 'oauth' })
+  })
+  it('accepts old desktop grants without offering an unconfigured login', async () => {
+    const providers = { google: { connected: true, account: 'a', mode: 'oauth' } }
+    request.mockResolvedValueOnce(Response.json({ installed: true, enabled: true, providers }))
+    expect(await onlineApi.read()).toMatchObject({ configured: [], providers })
+  })
+  it('accepts only an explicit native job claim and reports completion', async () => {
+    request.mockResolvedValueOnce(Response.json({ claimed: false }))
+      .mockResolvedValueOnce(Response.json({ claimed: true }))
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+    expect(await syncJob.claim('first')).toBe(false)
+    expect(await syncJob.claim('second')).toBe(true)
+    await syncJob.finish('second', true)
+    expect(request.mock.calls.map(([url, options]) => [url, JSON.parse(options.body)])).toEqual([
+      ['/api/online/sync/claim', { job: 'first' }],
+      ['/api/online/sync/claim', { job: 'second' }],
+      ['/api/online/sync/complete', { job: 'second', ok: true }],
+    ])
   })
   it('sends only the account and supported request fields to the local service', async () => {
     request.mockResolvedValueOnce(Response.json({ status: 200, data: { id: 1 } }))

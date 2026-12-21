@@ -126,6 +126,7 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
   // starts here — the room behind is inert while the overlay is open.
   // Per target: switching modules keeps this frame mounted.
   useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0
     const panel = panelRef.current
     if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true })
   }, [targetId])
@@ -215,7 +216,7 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
             </IconButton>
           </div>
         </header>
-        <div ref={bodyRef} className="room-overlay-body min-h-0 flex-1 overflow-y-auto" style={theme.body}>
+        <div ref={bodyRef} className="room-overlay-body min-h-0 flex-1 overflow-y-auto overscroll-y-none" style={theme.body}>
           {/* Full screen reads like simple mode: a centered column (Home's
               wider one for the dashboard), not a panel's layout stretched
               across the monitor — except a module's full view, its own

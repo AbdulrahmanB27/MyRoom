@@ -5,7 +5,7 @@ import { useOpenModule, type OpenModule } from './openModule'
 
 /**
  * Each shown module's widget — its live preview, one click into it. The
- * cards take one column in a rail beside the insights, and spread to two
+ * cards use a single column on narrow screens and spread to two
  * and then three as their own width allows, where a large widget spans
  * two.
  */
@@ -23,9 +23,9 @@ export function AtAGlance({ widgets, pathPrefix, onOpen, refreshKey, className }
   return (
     <section className={cn('@container min-w-0 space-y-3', className)}>
       <SectionHeader title="At a glance" />
-      <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2 @4xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 @min-[24rem]:grid-cols-2 @4xl:grid-cols-3">
         {widgets.map(({ module, widget }) => (
-          <div key={module.id} className={cn('min-w-0', widget.size === 'large' && '@4xl:col-span-2')}>
+          <div key={module.id} className={cn('min-w-0 @min-[24rem]:@max-4xl:last:odd:col-span-2', widget.size === 'large' && '@4xl:col-span-2')}>
             <ErrorBoundary label={widget.title} resetKey={refreshKey}>
               <WidgetShell
                 title={widget.title}

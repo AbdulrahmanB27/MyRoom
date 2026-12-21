@@ -5,8 +5,15 @@ export const fieldTypes = ['text', 'number', 'date', 'checkbox'] as const
 export const MAX_FIELDS = 8
 export const MAX_BYTES = 16 * 1024
 export const MAX_INSTALLED = 40
-export const creators = ['youtube', 'twitch'] as const
-export type Creator = (typeof creators)[number]
+export const builtins = ['youtube', 'twitch', 'roblox', 'play', 'instagram', 'gym'] as const
+export type Builtin = (typeof builtins)[number]
+const builtinIds: Record<Builtin, string> = {
+  youtube: 'youtube', twitch: 'twitch', roblox: 'roblox-creator-stats',
+  play: 'google-play-vitals', instagram: 'instagram-insights', gym: 'gym-tracker',
+}
+export function needsOnline(definition: Definition) {
+  return typeof definition === 'string' && definition !== 'gym' && definition !== 'instagram'
+}
 
 export interface Field {
   key: string
@@ -24,9 +31,9 @@ export interface ListDefinition {
   fields: Field[]
 }
 
-// Only bundled code can implement a creator integration. Imported files always use the list renderer.
-export type Definition = ListDefinition | Creator
-export const moduleId = (definition: Definition) => 'ext-' + (typeof definition === 'string' ? definition : definition.id)
+// Only bundled code can implement an integration. Imported files always use the list renderer.
+export type Definition = ListDefinition | Builtin
+export const moduleId = (definition: Definition) => 'ext-' + (typeof definition === 'string' ? builtinIds[definition] : definition.id)
 
 function object(value: unknown, keys: string[]): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected a JSON object.')
@@ -100,4 +107,4 @@ export function readDefinition(raw: string): ListDefinition {
 }
 
 export const validateStoredDefinition = (data: unknown): Definition =>
-  typeof data === 'string' ? choice(data, creators, 'Integration') : parseDefinition(data)
+  typeof data === 'string' ? choice(data, builtins, 'Integration') : parseDefinition(data)

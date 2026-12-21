@@ -153,6 +153,8 @@ const RELAY_MAX_BYTES: usize = 512 * 1024 * 1024;
 const MERGE_TIMEOUT: Duration = Duration::from_secs(120);
 /// Settings stay with the room they belong to: a merge never sends them.
 const SETTINGS_COLLECTION: &str = "core.settings";
+const PROVIDER_LINKS: &str = "core.providerLinks";
+const PLANNER_ITEMS: [&str; 2] = ["tasks.tasks", "calendar.events"];
 /// GET /api/follow asks on every look, so Settings can say whether the room is really there.
 const FOLLOW_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
 /// How often a follower whose room is away (or has changes of its to take)
@@ -604,21 +606,64 @@ fn plan_for(change: &Change, theirs: Option<&Value>) -> Plan {
 fn import_into(collections: &mut HashMap<String, Map<String, Value>>, payload: &Value) {
     let replace = payload.get("mode").and_then(Value::as_str) == Some("replace");
     let Some(Value::Object(incoming)) = payload.get("collections") else { return };
+    let mut touched = HashSet::new();
     for (name, entities) in incoming {
         let Value::Array(entities) = entities else { continue };
         if !valid_name(name) {
             continue;
         }
         let table = collections.entry(name.clone()).or_default();
+        let planner = PLANNER_ITEMS.contains(&name.as_str());
         if replace {
+            if planner {
+                touched.extend(table.keys().cloned());
+            }
             table.clear();
         }
         for entity in entities {
             if let Some(id) = entity.get("id").and_then(Value::as_str) {
-                table.insert(id.to_string(), entity.clone());
+                let mut row = entity.clone();
+                if name == PROVIDER_LINKS {
+                    row["baseline"] = json!("");
+                } else if planner {
+                    touched.insert(id.to_owned());
+                }
+                table.insert(id.to_string(), row);
             }
         }
     }
+    if !touched.is_empty() {
+        pause_links(collections, |id| touched.contains(id));
+    }
+}
+
+// A backup or peer can replace the local content while keeping a previously
+// approved link ID. Invalidate that approval under the same data lock. Keep
+// the pair for explicit review, even when the imported values happen to match.
+fn pause_links(collections: &mut HashMap<String, Map<String, Value>>, changed: impl Fn(&str) -> bool) {
+    if let Some(links) = collections.get_mut(PROVIDER_LINKS) {
+        for row in links.values_mut() {
+            if row.get("localId").and_then(Value::as_str).is_some_and(&changed) {
+                row["baseline"] = json!("");
+            }
+        }
+    }
+}
+
+fn has_linked_items(collections: &HashMap<String, Map<String, Value>>) -> bool {
+    let active = |item: &Value| item.get("archived") != Some(&Value::Bool(true));
+    collections.get(PROVIDER_LINKS).is_some_and(|links| {
+        links.values().any(|link| {
+            let Some(local) = link.get("localId").and_then(Value::as_str).filter(|s| !s.is_empty()) else { return false };
+            active(link)
+                && ["scope", "remoteId", "baseline"].iter().all(|key| {
+                    link.get(*key).and_then(Value::as_str).is_some_and(|s| !s.is_empty())
+                })
+                && PLANNER_ITEMS.iter().any(|name| {
+                    collections.get(*name).and_then(|rows| rows.get(local)).is_some_and(active)
+                })
+        })
+    })
 }
 
 /// Records keyed by id, from an array of them.
@@ -1224,6 +1269,7 @@ fn wide(text: &str) -> Vec<u16> {
 pub struct Store {
     /// Optional provider access belongs to this device, even when its dataset is followed.
     online: crate::online::Broker,
+    pub(crate) sync_jobs: Mutex<crate::sync_jobs::Schedule>,
     /// collection name -> (entity id -> entity)
     data: Mutex<HashMap<String, Map<String, Value>>>,
     dirty: AtomicBool,
@@ -1343,6 +1389,7 @@ impl Store {
         }
         let store = Store {
             online: crate::online::Broker::load(&dist),
+            sync_jobs: Mutex::new(crate::sync_jobs::Schedule::new(Instant::now())),
             data: Mutex::new(data),
             dirty: AtomicBool::new(false),
             path,
@@ -1509,6 +1556,13 @@ impl Store {
     /// (the Node script) that got there first.
     pub fn is_serving(&self) -> bool {
         self.listening.lock().unwrap().is_some()
+    }
+
+    pub(crate) fn sync_ready(&self) -> bool {
+        self.is_serving()
+            && self.follow.lock().is_ok_and(|follow| follow.is_none())
+            && self.data.lock().is_ok_and(|data| has_linked_items(&data))
+            && self.online.has_sync_account()
     }
 
     /// Write now if anything changed; called on quit and by the save loop.
@@ -2225,6 +2279,9 @@ fn fold_again_marker(theirs: &Map<String, Value>) -> Option<Value> {
 
 fn handle(request: Request, store: &Arc<Store>) {
     // Never relay these routes or answer their preflights with the data API's wildcard CORS.
+    if request.url().starts_with("/api/online/sync/") {
+        return crate::sync_jobs::serve(request, store);
+    }
     if request.url().starts_with("/api/online/") {
         return store.online.serve(request);
     }
@@ -2624,6 +2681,11 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
     if parts.len() >= 3 && parts[1] == "collection" && valid_name(&parts[2]) {
         let name = parts[2].clone();
         let id = parts.get(3).cloned();
+        let trusted = local && header(&request, RELAY_HEADER).is_none()
+            && header(&request, "origin").is_some_and(|origin| {
+                ["http://127.0.0.1:", "http://localhost:"].iter()
+                    .any(|prefix| origin.strip_prefix(prefix).is_some_and(|port| port.parse::<u16>().is_ok()))
+            });
         match (id, method) {
             (None, Method::Get) => {
                 let data = store.data.lock().unwrap();
@@ -2640,24 +2702,58 @@ fn handle_api(mut request: Request, store: &Arc<Store>, pathname: &str, url: &st
                     None => send_json(request, 404, json!({ "error": "not found" })),
                 };
             }
-            (Some(id), Method::Put) => {
+            (Some(id), verb @ (Method::Put | Method::Post)) => {
                 let Ok(body) = body_or_400(&mut request) else {
                     return send_json(request, 400, json!({ "error": "body is not JSON" }));
                 };
-                let Some(entity) = body else {
+                // POST is compare-and-replace. An older host will reject this verb
+                // instead of silently treating a conditional save as a plain PUT.
+                let (expected, body) = if verb == Method::Post {
+                    let Some(mut pair) = body.filter(Value::is_object) else {
+                        return send_json(request, 400, json!({ "error": "missing snapshots" }));
+                    };
+                    let expected = pair["expected"].take();
+                    if !expected.is_object() {
+                        return send_json(request, 400, json!({ "error": "missing expected record" }));
+                    }
+                    (Some(expected), Some(pair["entity"].take()))
+                } else {
+                    (None, body)
+                };
+                let Some(mut entity) = body else {
                     return send_json(request, 400, json!({ "error": "entity id mismatch" }));
                 };
                 if entity.get("id").and_then(Value::as_str) != Some(id.as_str()) {
                     return send_json(request, 400, json!({ "error": "entity id mismatch" }));
                 }
-                store.data.lock().unwrap().entry(name).or_default().insert(id, entity.clone());
+                let mut data = store.data.lock().unwrap();
+                if let Some(expected) = expected {
+                    if data.get(&name).and_then(|table| table.get(&id)) != Some(&expected) {
+                        drop(data);
+                        return send_json(request, 412, json!({ "error": "record changed" }));
+                    }
+                }
+                if !trusted {
+                    if name == PROVIDER_LINKS {
+                        entity["baseline"] = json!("");
+                    } else if PLANNER_ITEMS.contains(&name.as_str()) {
+                        pause_links(&mut data, |key| key == id);
+                    }
+                }
+                data.entry(name).or_default().insert(id, entity.clone());
+                drop(data);
                 store.mark_dirty();
                 return send_json(request, 200, entity);
             }
             (Some(id), Method::Delete) => {
-                if let Some(table) = store.data.lock().unwrap().get_mut(&name) {
+                let mut data = store.data.lock().unwrap();
+                if !trusted && PLANNER_ITEMS.contains(&name.as_str()) {
+                    pause_links(&mut data, |key| key == id);
+                }
+                if let Some(table) = data.get_mut(&name) {
                     table.remove(&id);
                 }
+                drop(data);
                 store.mark_dirty();
                 return send_empty(request, 204);
             }
@@ -3959,6 +4055,108 @@ mod tests {
         let (head, answer) = exchange(port, &request);
         let status = head.split_whitespace().nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
         (status, serde_json::from_slice(&answer).unwrap_or(Value::Null))
+    }
+
+    #[test]
+    fn provider_sync_requires_live_links_and_quarantines_imports_by_local_id() {
+        let mut data: HashMap<String, Map<String, Value>> = HashMap::new();
+        let link = |id: &str| json!({"id":id, "localId":id, "remoteId":"upstream", "scope":"account", "baseline":"approved"});
+        let mut links = Map::new();
+        links.insert("a".into(), link("a"));
+        links.insert("b".into(), link("b"));
+        data.insert(PROVIDER_LINKS.into(), links);
+        assert!(!has_linked_items(&data), "dangling links shouldn't start a WebView");
+        data.insert("tasks.tasks".into(), rows_by_id(&json!([{"id":"a"}])));
+        data.insert("calendar.events".into(), rows_by_id(&json!([{"id":"b","archived":true}])));
+        assert!(has_linked_items(&data));
+        import_into(&mut data, &json!({"collections":{"ideas.ideas":[{"id":"a"}]}}));
+        assert_eq!(data[PROVIDER_LINKS]["a"]["baseline"], "approved");
+        import_into(&mut data, &json!({"collections":{"tasks.tasks":[{"id":"a","title":"from backup"}]}}));
+        assert_eq!(data[PROVIDER_LINKS]["a"]["baseline"], "");
+        assert_eq!(data[PROVIDER_LINKS]["b"]["baseline"], "approved");
+        assert!(!has_linked_items(&data), "archived and paused links stay asleep");
+        import_into(&mut data, &json!({"mode":"replace", "collections":{"calendar.events":[]}}));
+        assert_eq!(data[PROVIDER_LINKS]["b"]["baseline"], "");
+        import_into(&mut data, &json!({"collections":{"core.providerLinks":[link("a")]}}));
+        assert_eq!(data[PROVIDER_LINKS]["a"]["baseline"], "");
+        assert_eq!(data[PROVIDER_LINKS]["a"]["remoteId"], "upstream");
+        assert!(!has_linked_items(&data));
+    }
+
+    #[test]
+    fn conditional_sync_writes_never_overwrite_an_intervening_edit_or_undo_a_delete() {
+        let (dir, store) = temp_store("compare-save", true);
+        let listening = listen(&store, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = listening.port;
+        let save = |method: &str, body: Value| {
+            let text = body.to_string();
+            exchange(port, &format!(
+                "{method} /api/collection/tasks.tasks/a HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                text.len()
+            )).0
+        };
+        let old = json!({"id":"a", "title":"first"});
+        let latest = json!({"id":"a", "title":"second"});
+        assert!(save("PUT", old.clone()).starts_with("http/1.1 200"));
+        assert!(save("POST", json!({"expected":old, "entity":latest})).starts_with("http/1.1 200"));
+        assert!(save("POST", json!({"expected":old, "entity":old})).starts_with("http/1.1 412"));
+        assert_eq!(store.data.lock().unwrap()["tasks.tasks"]["a"], latest);
+        assert!(save("DELETE", Value::Null).starts_with("http/1.1 204"));
+        assert!(save("POST", json!({"expected":latest, "entity":old})).starts_with("http/1.1 412"));
+        assert!(store.data.lock().unwrap()["tasks.tasks"].is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn provider_sync_keeps_host_edits_and_requires_review_after_other_writes() {
+        let (dir, store) = temp_store("provider-edits", true);
+        let listening = listen(&store, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = listening.port;
+        let write = |method: &str, path: &str, extra: &str, body: Value| {
+            let text = body.to_string();
+            let (head, _) = exchange(port, &format!(
+                "{method} /api/collection/{path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{extra}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                text.len()
+            ));
+            assert!(head.starts_with("http/1.1 2"), "{head}");
+        };
+        let same = format!("Origin: http://127.0.0.1:{port}\r\n");
+        let link = json!({"id":"link", "scope":"account", "localId":"a", "remoteId":"upstream", "baseline":"approved"});
+        let baseline = || store.data.lock().unwrap()[PROVIDER_LINKS]["link"]["baseline"].clone();
+        write("PUT", "core.providerLinks/link", &same, link.clone());
+        write("PUT", "tasks.tasks/a", &same, json!({"id":"a","title":"host"}));
+        assert_eq!(baseline(), "approved");
+        write("PUT", "tasks.tasks/a", "Origin: null\r\n", json!({"id":"a","title":"other"}));
+        assert_eq!(baseline(), "");
+        write("PUT", "core.providerLinks/link", "", link.clone());
+        assert_eq!(baseline(), "");
+        write("PUT", "core.providerLinks/link", &same, link);
+        write("DELETE", "tasks.tasks/a", &format!("{same}X-MyRoom-Relay: 1\r\n"), Value::Null);
+        assert_eq!(baseline(), "");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn provider_sync_endpoints_stay_local_and_never_answer_data_api_preflights() {
+        let (dir, store) = temp_store("provider-helper", true);
+        let listening = listen(&store, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let ask = |method: &str, action: &str, headers: &str, text: &str| {
+            let (head, _) = exchange(listening.port, &format!(
+                "{method} /api/online/sync/{action} HTTP/1.1\r\nHost: 127.0.0.1:13180\r\n{headers}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                text.len()
+            ));
+            assert!(!head.contains("access-control-allow-origin"));
+            assert!(head.contains("cache-control: no-store"));
+            head
+        };
+        let trusted = "Origin: http://127.0.0.1:13180\r\nX-MyRoom-Online: 1\r\n";
+        assert!(ask("OPTIONS", "claim", "", "").starts_with("http/1.1 403"));
+        assert!(ask("POST", "claim", "Origin: null\r\nX-MyRoom-Online: 1\r\n", "{}").starts_with("http/1.1 403"));
+        assert!(ask("POST", "claim", "Origin: http://127.0.0.1:13180\r\n", "{}").starts_with("http/1.1 403"));
+        assert!(ask("POST", "complete", trusted, "{}").starts_with("http/1.1 400"));
+        assert!(ask("POST", "claim", trusted, r#"{"job":"stale"}"#).starts_with("http/1.1 409"));
+        assert!(ask("POST", "complete", trusted, r#"{"job":"stale","ok":true}"#).starts_with("http/1.1 409"));
+        let _ = fs::remove_dir_all(dir);
     }
 
     fn titles(rows: &Value) -> Vec<String> {

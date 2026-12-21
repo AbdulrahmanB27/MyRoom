@@ -2,6 +2,7 @@
 //! Credentials never enter the data API. Only enabled, linked Twitch sessions need a heartbeat.
 mod auth;
 mod providers;
+mod registration;
 #[cfg(test)]
 mod tests;
 mod vault;
@@ -35,15 +36,19 @@ enum Provider {
     Todoist,
     Twitch,
     Youtube,
+    Play,
+    Roblox,
 }
 
 impl Provider {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 7] = [
         Self::Google,
         Self::Microsoft,
         Self::Todoist,
         Self::Twitch,
         Self::Youtube,
+        Self::Play,
+        Self::Roblox,
     ];
     fn name(self) -> &'static str {
         match self {
@@ -52,6 +57,8 @@ impl Provider {
             Self::Todoist => "todoist",
             Self::Twitch => "twitch",
             Self::Youtube => "youtube",
+            Self::Play => "play",
+            Self::Roblox => "roblox",
         }
     }
 }
@@ -74,6 +81,10 @@ struct Grant {
     expires: Option<u64>,
     client_id: String,
     client_secret: String,
+    // Grants created before app-owned sign-in must continue to use their original
+    // client credentials, including when the current build has different clients.
+    #[serde(default)]
+    application_client: bool,
     validated: u64,
 }
 
@@ -127,9 +138,13 @@ impl Broker {
 
     fn status(&self) -> Result<Value> {
         let mut providers = Map::new();
+        let mut configured = Vec::new();
         let enabled = self.installed && self.vault()?.enabled();
         if self.installed {
             for p in Provider::ALL {
+                if registration::APP.get(p).is_some() {
+                    configured.push(p);
+                }
                 let info = match self.vault()?.read(p) {
                     Ok(Some(g)) => json!({"connected":true,"mode":g.mode,"account":g.account}),
                     Ok(None) => continue,
@@ -138,7 +153,22 @@ impl Broker {
                 providers.insert(p.name().into(), info);
             }
         }
-        Ok(json!({"installed":self.installed,"enabled":enabled,"providers":providers}))
+        Ok(
+            json!({"installed":self.installed,"enabled":enabled,"providers":providers,"configured":configured}),
+        )
+    }
+
+    /// Check only local consent and saved planner grants. Never wakes the network.
+    pub fn has_sync_account(&self) -> bool {
+        let Ok(_guard) = self.check(None) else {
+            return false;
+        };
+        let Ok(vault) = self.vault() else {
+            return false;
+        };
+        [Provider::Google, Provider::Microsoft, Provider::Todoist]
+            .into_iter()
+            .any(|provider| matches!(vault.read(provider), Ok(Some(_))))
     }
 
     fn check(&self, expected: Option<u64>) -> Result<MutexGuard<'_, u64>> {
@@ -224,9 +254,16 @@ impl Broker {
             "request" => {
                 let request: providers::ApiRequest =
                     serde_json::from_value(data).map_err(|_| INVALID)?;
+                let id = *self.check(None)?;
+                if let Some(url) = request.public_lookup()? {
+                    let client = client()?;
+                    drop(self.check(Some(id))?);
+                    let response = providers::api_response(providers::send(client.get(url))?)?;
+                    drop(self.check(Some(id))?);
+                    return Ok(response);
+                }
                 request.validate()?;
                 let client = client()?;
-                let id = *self.check(None)?;
                 let grant = {
                     // Some services rotate their refresh tokens after a single use.
                     let _lock = self.refresh.lock().map_err(|_| OFF)?;
@@ -299,7 +336,7 @@ impl Broker {
     }
 }
 
-fn allowed(request: &Request, status: bool) -> bool {
+pub(crate) fn allowed(request: &Request, status: bool) -> bool {
     if !request.remote_addr().is_some_and(|p| p.ip().is_loopback()) {
         return false;
     }

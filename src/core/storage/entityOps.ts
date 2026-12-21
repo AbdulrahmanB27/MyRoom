@@ -34,7 +34,11 @@ export function newEntity<T extends BaseEntity>(input: CreateInput<T>, id: strin
 export function applyPatch<T extends BaseEntity>(
   entity: T,
   patch: Partial<Omit<T, 'id' | 'userId' | 'createdAt'>>,
+  expected?: T,
 ): T {
+  if (expected && JSON.stringify(expected) !== JSON.stringify(entity)) {
+    throw new Error('The MyRoom record changed. Check again before syncing.')
+  }
   return {
     ...entity,
     ...patch,

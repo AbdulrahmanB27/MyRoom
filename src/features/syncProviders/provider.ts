@@ -182,8 +182,24 @@ async function todoistCompleted(request: Request, source: Source) {
   return rows.map((item): Row => ({ ...item, checked: true }))
 }
 
-export async function remoteItems(request: Request, source: Source): Promise<PlannerItem[]> {
+export async function remoteItems(request: Request, source: Source, linked?: string[]): Promise<PlannerItem[]> {
   const { service } = source
+  // Avoid paging years of calendar data to check a handful of linked items.
+  if (linked && !linked.length) return []
+  if (linked && (service === 'calendar' || linked.length <= 5) && service !== 'todoist') {
+    const items: PlannerItem[] = []
+    for (const id of new Set(linked)) {
+      try {
+        const result = await request(providers[service].connection, collectionPath(source) + '/' + pathId(id))
+        const item = readItem(row(result), source)
+        if (item?.id === id) items.push(item)
+      } catch (e) {
+        const status = (e as { status?: number })?.status
+        if (status !== 404 && status !== 410) throw e
+      }
+    }
+    return items
+  }
   const query = {
     calendar: '?maxResults=250&showDeleted=false&singleEvents=false',
     googleTasks: '?maxResults=100&showCompleted=true&showHidden=true',

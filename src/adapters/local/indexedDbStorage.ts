@@ -68,9 +68,12 @@ export function createIndexedDbStorage(dbName = DB_NAME): StorageInterface {
         await put(collection, entity)
         return entity
       },
-      async update(id, patch) {
-        const next = applyPatch(await mustGet(id), patch)
-        await put(collection, next)
+      async update(id, patch, expected) {
+        const tx = (await db()).transaction('records', 'readwrite')
+        const row = await tx.store.get([collection, id])
+        if (!row) throw new Error(`not found: ${collection}/${id}`)
+        const next = applyPatch(row.data as T, patch, expected)
+        await Promise.all([tx.store.put({ collection, id, data: next }), tx.done])
         return next
       },
       async delete(id) {

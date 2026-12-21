@@ -8,6 +8,7 @@ import { HubIndexRedirect } from './HubIndexRedirect'
 import { Hub, InstalledRoute } from './shells/Hub'
 import { StandaloneShell } from './shells/StandaloneShell'
 import { RemindersRefresh } from '@/features/reminders/RemindersHost'
+import { SyncJob } from '@/features/online/SyncJob'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { Dashboard } from './views/Dashboard'
 import { HubModuleView } from './views/HubModuleView'
@@ -79,6 +80,10 @@ export function createAppRouter() {
       ],
     },
     ...modules.filter((module) => module.supportsStandalone).map(standaloneRoute),
+    {
+      path: '/sync',
+      element: <RuntimeProvider shell="simple"><SyncJob /></RuntimeProvider>,
+    },
     {
       // Opened unseen by the desktop app to plan the reminders again (docs/COMPANION.md → "Reminders").
       path: '/reminders',

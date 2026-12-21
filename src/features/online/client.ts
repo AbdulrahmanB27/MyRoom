@@ -1,6 +1,6 @@
 import { getCompanionAuth } from '@/core/storage/companionDetect'
 
-export const providerIds = ['google', 'microsoft', 'todoist', 'twitch', 'youtube'] as const
+export const providerIds = ['google', 'microsoft', 'todoist', 'twitch', 'youtube', 'roblox', 'play'] as const
 export type Provider = (typeof providerIds)[number]
 export type LoginMode = 'oauth' | 'token' | 'key'
 export interface Connection {
@@ -11,14 +11,8 @@ export interface Connection {
 export interface OnlineStatus {
   installed: boolean
   enabled: boolean
+  configured: Provider[]
   providers: Partial<Record<Provider, Connection>>
-}
-export interface Login {
-  provider: Provider
-  mode: LoginMode
-  clientId?: string
-  clientSecret?: string
-  token?: string
 }
 
 export class OnlineRequestError extends Error {
@@ -61,14 +55,22 @@ function status(raw: OnlineStatus): OnlineStatus {
     const entry = raw.providers[id]
     if (entry?.connected === true) providers[id] = { connected: true, mode: entry.mode, account: entry.account ?? '' }
   }
-  return { installed: raw.installed, enabled: raw.installed && raw.enabled, providers }
+  const configured = providerIds.filter(id => raw.installed && Array.isArray(raw.configured) && raw.configured.includes(id))
+  return { installed: raw.installed, enabled: raw.installed && raw.enabled, configured, providers }
 }
 
 export const onlineApi = {
   read: async () => isDesktopOrigin() ? status(await desktop('status')) : null,
   enable: async (enabled: boolean) => status(await desktop('enabled', { enabled })),
-  connect: async (input: Login) => status(await desktop('connect', input)),
+  connect: async (provider: Provider) => status(await desktop('connect', { provider, mode: 'oauth' })),
   disconnect: async (provider: Provider) => status(await desktop('disconnect', { provider })),
+}
+
+// Native schedules a single-use WebView job when the planner is in the tray.
+// Both calls require the same loopback-only desktop transport as account operations.
+export const syncJob = {
+  claim: async (job: string) => (await desktop('sync/claim', { job })).claimed === true,
+  finish: async (job: string, ok: boolean) => { await desktop('sync/complete', { job, ok }) },
 }
 
 export function openWebStore() {

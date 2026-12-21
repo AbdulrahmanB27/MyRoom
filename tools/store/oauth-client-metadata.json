@@ -1,0 +1,10 @@
+{
+  "client_id": "https://abdulrahmanb27.github.io/MyRoom/oauth-client-metadata.json",
+  "client_name": "MyRoom",
+  "client_uri": "https://abdulrahmanb27.github.io/MyRoom/",
+  "redirect_uris": ["https://abdulrahmanb27.github.io/MyRoom/todoist-callback/"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none",
+  "scope": "data:read_write"
+}

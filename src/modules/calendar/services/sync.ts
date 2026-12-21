@@ -27,6 +27,6 @@ export const calendarSync: PlannerSync = {
     if (!current) return project(await events.createEvent(fields))
     // An update must never write defaults over countdown, color or other local-only fields.
     const { title, notes, date, endDate, startTime, endTime, allDay } = fields
-    return project(await events.updateEvent(current.id, { title, notes, date, endDate, startTime, endTime, allDay }))
+    return project(await events.updateEvent(current.id, { title, notes, date, endDate, startTime, endTime, allDay }, current))
   },
 }

@@ -37,6 +37,14 @@ jobs:
 
       # Typechecks and builds the web app, then the desktop app around it.
       - run: npm run desktop:build
+        # Only public/native client registrations belong in a downloadable app.
+        # See docs/PUBLISHER.md. Never supply a web, server or service account secret.
+        env:
+          MYROOM_GOOGLE_CLIENT_ID: ${{ vars.MYROOM_GOOGLE_CLIENT_ID }}
+          MYROOM_GOOGLE_DESKTOP_SECRET: ${{ secrets.MYROOM_GOOGLE_DESKTOP_SECRET }}
+          MYROOM_MICROSOFT_CLIENT_ID: ${{ vars.MYROOM_MICROSOFT_CLIENT_ID }}
+          MYROOM_TWITCH_CLIENT_ID: ${{ vars.MYROOM_TWITCH_CLIENT_ID }}
+          MYROOM_ROBLOX_CLIENT_ID: ${{ vars.MYROOM_ROBLOX_CLIENT_ID }}
 
       # Writes dist-extension.zip with the manifest at the archive root,
       # the shape every browser accepts.

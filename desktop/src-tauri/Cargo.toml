@@ -1,6 +1,6 @@
 [package]
 name = "myroom-desktop"
-version = "0.2.0"
+version = "0.3.0"
 description = "MyRoom companion - tray app serving one local dataset to every surface"
 edition = "2021"
 

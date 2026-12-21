@@ -31,6 +31,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
+      - run: node --test tools/store/callback.test.mjs
       - run: npm run build:store
       - uses: actions/upload-pages-artifact@v4
         with:

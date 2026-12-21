@@ -1075,6 +1075,63 @@ leaves the installing to that button. Both are this PC's own
   that version already will not look at it again.
 - A copy run out of `target\` looks only when asked and installs nothing.
 
+### Automatic online sync
+
+In **Settings → Online services**, turn on Online for this Windows PC,
+connect a calendar or task account and link the items to sync. Online is
+off by default. A change on just one side of an approved pair can sync
+automatically. If both copies changed, open the list in Settings and choose
+the copy to keep. A missing, deleted or unsupported item pauses its pair.
+Quitting MyRoom from the tray stops background work.
+
+The desktop app can keep syncing with its window closed, including when
+the wallpaper is off or suspended. The scheduler in
+`desktop/src-tauri/src/sync_jobs.rs` checks after 15 seconds, then once a
+minute while idle. It opens a short-lived hidden page only when this PC
+serves its own room, Online is installed and enabled, a planner account
+is connected and a complete link refers to a live local item. A PC
+following another room leaves automatic sync to the host.
+
+The hidden page and visible desktop sessions share the Web Lock
+`myroom:auto-sync:v1` and a per-account check time. The normal interval
+is five minutes. The tray waits progressively longer after failures, up
+to 30 minutes, and returns to five minutes after success. The same
+review and write logic in `src/features/syncProviders` runs in both
+places. Normal companion writes notify sibling WebViews through the
+existing change feed.
+
+**Concurrent edits.** Sync sends a conditional POST to
+`/api/collection/{collection}/{id}` with the reviewed `expected` record and
+the replacement `entity`. The host compares the full record and saves in
+one operation. A missing or changed record returns HTTP 412. A stale sync
+cannot recreate a deleted task or replace an intervening edit. A host
+without this method rejects the request. Normal writes still use PUT.
+
+**Helper protocol.** The Windows host starts
+`http://127.0.0.1:13180/?sync=<job>#/sync` with a fresh 32-character
+lowercase hexadecimal identifier. Both requests below require a local,
+same-origin JSON POST with the `X-MyRoom-Online: 1` header. The host
+does not relay these requests to a followed room.
+
+1. Within 45 seconds the page posts `{ "job": "<job>" }` to
+   `/api/online/sync/claim`. Only one claim can receive
+   `{ "claimed": true }`.
+2. After a single pass it posts `{ "job": "<job>", "ok": true }` to
+   `/api/online/sync/complete`, setting `ok` to false on failure. The
+   host acknowledges with `{ "ok": true }` and destroys the helper.
+   The running job expires after 180 seconds. Expired, duplicate and
+   out-of-order requests receive HTTP 409.
+
+**Portable data and approval.** The planner stores the pair IDs, scope
+and last agreed content digest in `core.providerLinks`. Approval is
+bound to that exact pair and baseline in this desktop origin's local
+storage. Both the Rust and Node record servers clear the baseline on
+imported links and on links whose local tasks or events were imported
+or changed outside the desktop's own loopback pages. This includes
+edits from paired devices, relays and browser extensions. The pair
+stays visible for review. For matching copies, choose **Enable
+automatic sync** to approve the pair on this PC again.
+
 ### Reminders
 
 Settings → **Reminders** (off until turned on, per PC): Windows

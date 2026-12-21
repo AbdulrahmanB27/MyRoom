@@ -44,8 +44,8 @@ function insightRows(insights: RegisteredInsight[]): number {
  * module beside them, the day's key numbers in one row, then the
  * modules' insights (their own charts) and each one's widget at a
  * glance. Wide, the insights lead: the widgets stand in a rail at their
- * right when the insights run about as long as it (a row of insights is
- * roughly two widget cards tall), and otherwise spread out under them, so
+ * right when the insights run about as long as it (two small widgets
+ * fit beside each row of insights), and otherwise spread out under them, so
  * neither side is left half empty. Narrower, the widgets come first —
  * what's next before how it's going — and the insights follow. It lays
  * itself out by its own width, so a page column and an overlay panel each
@@ -85,8 +85,10 @@ export function HubDashboard({ pathPrefix, shown, onOpen, actions }: {
   const searchRef = useRef<HTMLInputElement>(null)
   useSearchFocusRequest(searchRef)
   const rootRef = useRef<HTMLDivElement>(null)
-  const wide = useWidth(rootRef) >= WIDE_FROM
-  const rail = wide && insights.length > 0 && insightRows(insights) * 2 >= widgets.length
+  const width = useWidth(rootRef)
+  const wide = width >= WIDE_FROM
+  // Leave enough width for two widget columns and a full row of charts.
+  const rail = width >= 964 && insights.length > 0 && insightRows(insights) * 2 >= widgets.length
   // A key to press means nothing on a touch screen.
   const touch = window.matchMedia('(pointer: coarse)').matches
 
@@ -127,7 +129,7 @@ export function HubDashboard({ pathPrefix, shown, onOpen, actions }: {
         <WidgetRefreshProvider value={refreshKey}>
           <KeyNumbers numbers={numbers} pathPrefix={pathPrefix} onOpen={onOpen} refreshKey={refreshKey} />
           {/* The same two sections either way, reordered rather than remounted: the charts keep their state. */}
-          <div className={cn(rail ? 'grid grid-cols-[minmax(0,1fr)_20rem] items-start gap-6' : 'space-y-6')}>
+          <div className={cn(rail ? 'grid grid-cols-[minmax(0,1fr)_max(24rem,40%)] items-start gap-6' : 'space-y-6')}>
             {wide ? [panels, glance] : [glance, panels]}
           </div>
         </WidgetRefreshProvider>

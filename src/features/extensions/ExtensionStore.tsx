@@ -9,7 +9,7 @@ import { openWebStore } from '@/features/online/client'
 import { catalog, metadata } from './catalog'
 import { changeExtensions, refreshExtensions, useExtensions } from './controller'
 import { ExtensionBuilder } from './ExtensionBuilder'
-import { MAX_BYTES, moduleId, readDefinition, type Definition, type ListDefinition } from './schema'
+import { MAX_BYTES, moduleId, needsOnline, readDefinition, type Definition, type ListDefinition } from './schema'
 import { extensionService, type Installation } from './service'
 
 function download(definition: ListDefinition) {
@@ -30,7 +30,7 @@ function Description({ definition }: { definition: Definition }) {
       <div className="min-w-0 space-y-1 wrap-anywhere">
         <p className="text-sm font-semibold">{name}</p>
         <p className="text-xs leading-relaxed text-ink-soft">{description}</p>
-        {typeof definition === 'string' && <p className="text-xs font-medium text-ink-soft">Requires Online for stats</p>}
+        {needsOnline(definition) && <p className="text-xs font-medium text-ink-soft">Requires Online for stats</p>}
       </div>
     </div>
   )
@@ -93,7 +93,7 @@ export function ExtensionStore({ online = false }: { online?: boolean }) {
   async function uninstall(row: Installation) {
     if (await confirmAction({
       title: 'Uninstall ' + metadata(row.definition).name + '?',
-      message: typeof row.definition === 'string'
+      message: needsOnline(row.definition)
         ? 'This removes the extension from MyRoom. Manage account connections in Online settings.'
         : 'Your entries and links stay in your planner. Reinstall this definition to access them again.',
       confirmLabel: 'Uninstall',

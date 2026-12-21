@@ -2,6 +2,28 @@
 
 Open **Settings → Extension store** in Simple mode or in your room. Everything in the bundled catalog installs locally. With Online enabled in MyRoom for Windows, **Web store** opens the public catalog in your default browser. In the browser and new-tab editions, the local catalog and JSON import work without a connection. Download one JSON definition, use **Import JSON** in MyRoom and review the fields before choosing **Install extension**.
 
+## Gym
+
+Install **Gym** from the catalog in MyRoom 0.3.0 or later. It works offline.
+Choose **New plan** to save exercises and sets, then **Schedule** to give
+a copy a day and optional time. Pick **Complete workout** to record what you
+actually did. Completing a session converts that record into a workout.
+You can also log a workout directly and save it as a reusable plan. Later
+plan edits leave scheduled copies unchanged.
+
+Log weight in kg or lb, or choose bodyweight. The week strip counts each
+training day once. Your current streak can continue from yesterday. **Personal
+bests** compares loads across units and tracks repetitions for each exercise.
+Gym keeps its own training calendar, separate from linked provider events.
+
+## Creator tools
+
+**Instagram Insights** previews CSV data offline. Save a report explicitly
+to make it available in your widget, backups and shared planner. **Roblox
+Creator Stats** can look up a public game link with Online enabled. Its
+personal list, **Play Console Vitals**, **Twitch Analytics** and **YouTube
+Stats** use the accounts connected on the host PC. See the [online guide](ONLINE.md).
+
 ## Make a list without writing code
 
 1. Choose **Create extension** and enter a name and description. The extension ID identifies the list on this device. Edit the suggested ID if necessary.

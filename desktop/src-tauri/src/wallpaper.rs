@@ -3576,7 +3576,7 @@ unsafe fn catcher_wheel(pt: POINT, delta: i16, horizontal: bool) {
         return;
     }
     let layer = &state.layers[index];
-    let (dx, dy) = if horizontal { (delta as f64, 0.0) } else { (0.0, -(delta as f64)) };
+    let (dx, dy) = wheel_pixels(delta, horizontal);
     if DEBUG_INPUT.load(Ordering::SeqCst) {
         log(&format!("touchpad scroll {dx},{dy} at ({},{})", pt.x, pt.y));
     }
@@ -5562,8 +5562,8 @@ unsafe fn forward_mouse(msg: u32, info: &MSLLHOOKSTRUCT) -> bool {
     });
     if kind == "mouseWheel" {
         // Wheel data: signed notches ×120 in the high word; forward = scroll up.
-        let delta = (info.mouseData >> 16) as u16 as i16 as f64;
-        let (dx, dy) = if msg == WM_MOUSEHWHEEL { (delta, 0.0) } else { (0.0, -delta) };
+        let delta = (info.mouseData >> 16) as u16 as i16;
+        let (dx, dy) = wheel_pixels(delta, msg == WM_MOUSEHWHEEL);
         params["deltaX"] = json!(dx);
         params["deltaY"] = json!(dy);
     }
@@ -6096,10 +6096,26 @@ fn dispatch_key(window: &WebviewWindow, down: bool, repeat: bool, vk: u32, scan:
     modifiers
 }
 
+// Windows reports 120 units per notch. WebView2 expects CSS pixels.
+// Use three 20px text lines per notch and preserve high-resolution touchpad fractions.
+fn wheel_pixels(delta: i16, horizontal: bool) -> (f64, f64) {
+    let pixels = f64::from(delta) * (60.0 / 120.0);
+    if horizontal { (pixels, 0.0) } else { (0.0, -pixels) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::edges::Covers;
+
+    #[test]
+    fn wheel_and_touchpad_units_follow_the_same_pixel_scale() {
+        assert_eq!(wheel_pixels(-120, false), (0.0, 60.0));
+        assert_eq!(wheel_pixels(120, false), (0.0, -60.0));
+        assert_eq!(wheel_pixels(1, false), (0.0, -0.5));
+        assert_eq!(wheel_pixels(30, true), (15.0, 0.0));
+        assert_eq!(wheel_pixels(-240, true), (-120.0, 0.0));
+    }
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT { left, top, right, bottom }

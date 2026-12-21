@@ -13,6 +13,7 @@ mod live_wallpaper;
 mod online;
 mod reminders;
 mod server;
+mod sync_jobs;
 mod taskbar;
 mod updates;
 mod wallpaper;
@@ -583,6 +584,7 @@ fn main() {
             let store = server::start(dist, data_file);
             let wallpaper_on = store.setting(WALLPAPER_SETTING).and_then(|value| value.as_bool()).unwrap_or(true);
             reminders::start(app.handle().clone(), store.clone(), data_dir, Some(icon));
+            sync_jobs::start(app.handle().clone(), store.clone());
             dock::start(app.handle().clone(), store.clone());
             updates::start(app.handle().clone(), store.clone(), is_development_build());
             app.manage(store);

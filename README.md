@@ -32,12 +32,17 @@ the design as JSON while keeping your entries private. The
 and setup links. See the [extension guide](docs/EXTENSIONS.md) to create
 or contribute one.
 
-For Google Calendar, Google Tasks, Microsoft To Do or Todoist, use
-**Settings → Online services** on the Windows PC. Check changes, link
-individual items and review conflicts before choosing a copy. Samsung
-Reminder can use the same Microsoft To Do list. Install **Twitch Analytics**
-or **YouTube Stats** from the store for channel lookups and creator reports.
-These connections require your own provider credentials.
+In **0.3.0**, sign in to available services in **Settings → Online services**
+on Windows. Choose individual events or tasks to link. MyRoom checks approved
+links automatically and leaves conflicts for review. Google Calendar, Google
+Tasks, Microsoft To Do and Todoist have connectors. Samsung Reminder can use
+the same Microsoft To Do list. Sign-in availability depends on the
+[publisher registrations](docs/PUBLISHER.md) included in the build.
+
+Install **Gym** to make training plans, schedule sessions and log sets.
+**Instagram Insights** reads a local CSV. With Online enabled, **Roblox Creator
+Stats** looks up public games by URL or universe ID. The store also includes
+Twitch Analytics, YouTube Stats and Play Console Vitals.
 See [setup and limitations](docs/ONLINE.md).
 
 ## Installing

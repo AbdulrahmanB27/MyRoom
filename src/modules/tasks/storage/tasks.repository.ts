@@ -11,7 +11,7 @@ export function createTasksRepository(storage: StorageInterface) {
     getTask: (id: string) => tasks.getById(id),
     createTask: (input: Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'tags'> & Partial<Pick<Task, 'dueDate' | 'projectId' | 'completedAt'>>) =>
       tasks.create(input),
-    updateTask: (id: string, patch: Partial<Omit<Task, 'id' | 'userId' | 'createdAt'>>) => tasks.update(id, patch),
+    updateTask: (id: string, patch: Partial<Omit<Task, 'id' | 'userId' | 'createdAt'>>, expected?: Task) => tasks.update(id, patch, expected),
     archiveTask: (id: string, archived = true) => tasks.archive(id, archived),
     deleteTask: (id: string) => tasks.delete(id),
 

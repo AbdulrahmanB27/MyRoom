@@ -4,6 +4,8 @@ import { LinksProvider } from '@/core/links/LinksProvider'
 import { useModules } from '@/core/registry/useModules'
 import { LoadingState } from '@/design/components'
 import { useExtensionController, useExtensions } from '@/features/extensions/controller'
+import { AutoSync } from '@/features/syncProviders/AutoSync'
+import { isDesktopOrigin } from '@/features/online/client'
 import { HubModuleView } from '../views/HubModuleView'
 import { NotFound } from '../views/NotFound'
 import { DockShell } from './DockShell'
@@ -15,6 +17,7 @@ export function Hub({ room = false }: { room?: boolean }) {
   const manifests = useModules()
   return (
     <LinksProvider manifests={manifests} pathPrefix={room ? '/room' : '/simple'}>
+      {isDesktopOrigin() && !DOCK_WINDOW && <AutoSync />}
       {room ? (DOCK_WINDOW ? <DockShell /> : <RoomShell />) : <SimpleShell />}
     </LinksProvider>
   )

@@ -40,6 +40,10 @@ article{overflow:hidden;background:#fffdf9;display:flex;flex-direction:column;bo
 .dumbbell .art{background-color:#cddfef;color:#23517e}
 .twitch .art{background-color:#e1d2f5;color:#593e94}
 .youtube .art{background-color:#f7cfc6;color:#8e322b}
+.gym .art{background-color:#dfd8fa;color:#493583}
+.instagram .art{background-color:#f3cfdf;color:#883459}
+.roblox .art{background-color:#ced9ee;color:#294672}
+.play .art{background-color:#c9e8e2;color:#195945}
 .info{padding:1.35rem 1.4rem 1.25rem;display:flex;flex-direction:column;flex:1}
 h3{font-size:1.3rem}
 .info p,#setup p,#empty{color:var(--muted);font-size:.93rem;margin:.65rem 0 1.4rem}

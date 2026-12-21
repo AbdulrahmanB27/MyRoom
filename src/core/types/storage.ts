@@ -36,7 +36,8 @@ export interface EntityStore<T extends BaseEntity> {
   list(query?: ListQuery): Promise<T[]>
   getById(id: string): Promise<T | undefined>
   create(input: CreateInput<T>, options?: CreateOptions): Promise<T>
-  update(id: string, patch: Partial<Omit<T, 'id' | 'userId' | 'createdAt'>>): Promise<T>
+  /** With an expected snapshot, atomically reject changes to a different or deleted record. */
+  update(id: string, patch: Partial<Omit<T, 'id' | 'userId' | 'createdAt'>>, expected?: T): Promise<T>
   delete(id: string): Promise<void>
   /** `archivedAt` (archiving only) puts back an earlier archive date — an undone restore; now otherwise. */
   archive(id: string, archived?: boolean, archivedAt?: string): Promise<T>

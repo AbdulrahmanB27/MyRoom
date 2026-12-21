@@ -61,6 +61,21 @@ export function describeStorageConformance(
       expect(updated.id).toBe('module:seeded')
     })
 
+    it('allows only one writer for a reviewed snapshot and never recreates a deleted item', async () => {
+      const notes = (await fresh()).store<Note>('test.notes')
+      const first = await notes.create({ title: 'Initial', body: '' })
+      const outcomes = await Promise.allSettled(['Desktop', 'Provider'].map((title) =>
+        notes.update(first.id, { title }, first)))
+      expect(outcomes.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+      const latest = await notes.getById(first.id)
+      expect(latest?.title).not.toBe('Initial')
+      await expect(notes.update(first.id, { title: 'Stale' }, first)).rejects.toThrow()
+      expect(await notes.getById(first.id)).toEqual(latest)
+      await notes.delete(first.id)
+      await expect(notes.update(first.id, { title: 'Deleted' }, latest)).rejects.toThrow()
+      expect(await notes.getById(first.id)).toBeUndefined()
+    })
+
     it('rejects updates to missing entities', async () => {
       const storage = await fresh()
       const notes = storage.store<Note>('test.notes')

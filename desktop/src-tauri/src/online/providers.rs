@@ -10,6 +10,9 @@ use url::Url;
 const LIMIT: u64 = 8 * 1024 * 1024;
 const NETWORK: &str = "Could not reach the service. Check your connection and try again.";
 const REPLY: &str = "Unexpected or oversized reply from the service.";
+const PUBLIC_GAMES: &str = "https://games.roblox.com";
+const ROBLOX_PROFILE: &str = "/oauth/v1/userinfo";
+const GOOGLE_PROFILE: &str = "/oauth2/v2/userinfo";
 
 pub fn send(request: RequestBuilder) -> Result<Response> {
     request.send().map_err(|_| NETWORK)
@@ -68,9 +71,33 @@ fn safe_segment(s: &str) -> bool {
     true
 }
 
+fn numeric_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 20 && id.bytes().all(|c| c.is_ascii_digit())
+}
+
+/// Play's reporting endpoints have literal colon suffixes. Restrict these to exact
+/// routes and permit only Android package names as variable path components.
+fn play_route(method: &str, route: &[&str]) -> bool {
+    match (method, route) {
+        ("GET", ["oauth2", "v2", "userinfo"] | ["v1beta1", "apps:search"]) => true,
+        ("GET", ["v1beta1", "apps", package, "crashRateMetricSet" | "anrRateMetricSet"])
+        | (
+            "POST",
+            ["v1beta1", "apps", package, "crashRateMetricSet:query" | "anrRateMetricSet:query"],
+        ) => {
+            package.len() <= 255
+                && package.contains('.')
+                && package.split('.').all(|s| {
+                    !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                })
+        }
+        _ => false,
+    }
+}
+
 fn origin(provider: Provider, method: &str, path: &str) -> Result<&'static str> {
     let pieces: Vec<&str> = path.strip_prefix('/').ok_or(INVALID)?.split('/').collect();
-    if !pieces.iter().all(|s| safe_segment(s)) {
+    if provider != Provider::Play && !pieces.iter().all(|s| safe_segment(s)) {
         return Err(INVALID);
     }
     let route = pieces.as_slice();
@@ -125,6 +152,12 @@ fn origin(provider: Provider, method: &str, path: &str) -> Result<&'static str> 
         Provider::Youtube => {
             method == "GET" && matches!(path, "/youtube/v3/channels" | "/v2/reports")
         }
+        Provider::Play => play_route(method, route),
+        Provider::Roblox => {
+            method == "GET"
+                && (matches!(path, ROBLOX_PROFILE | "/v1/games")
+                    || matches!(route, ["v2", "users", id, "games"] if numeric_id(id)))
+        }
     };
     if !ok {
         return Err("This provider operation is not supported.");
@@ -136,56 +169,123 @@ fn origin(provider: Provider, method: &str, path: &str) -> Result<&'static str> 
         Provider::Microsoft => "https://graph.microsoft.com",
         Provider::Todoist => "https://api.todoist.com",
         Provider::Twitch => "https://api.twitch.tv",
+        Provider::Play if path == GOOGLE_PROFILE => "https://www.googleapis.com",
+        Provider::Play => "https://playdeveloperreporting.googleapis.com",
+        Provider::Roblox if path == ROBLOX_PROFILE => "https://apis.roblox.com",
+        Provider::Roblox => PUBLIC_GAMES,
     })
 }
 
 impl ApiRequest {
+    /// A pasted Roblox game link needs only two public read endpoints. No grant
+    /// is loaded or sent even if a creator is signed in on this device.
+    pub fn public_lookup(&self) -> Result<Option<Url>> {
+        if self.provider != Provider::Roblox || self.expected_account.is_some() {
+            return Ok(None);
+        }
+        if self.method != "GET"
+            || self.body.is_some()
+            || self.if_match.is_some()
+            || self.request_id.is_some()
+        {
+            return Err(INVALID);
+        }
+        if self.path == "/v1/games" {
+            let id = self.query.get("universeIds").ok_or(INVALID)?;
+            if self.query.len() != 1 || !numeric_id(id) {
+                return Err(INVALID);
+            }
+            let mut url = Url::parse("https://games.roblox.com/v1/games").unwrap();
+            url.query_pairs_mut().append_pair("universeIds", id);
+            return Ok(Some(url));
+        }
+        let id = self
+            .path
+            .strip_prefix("/universes/v1/places/")
+            .and_then(|s| s.strip_suffix("/universe"))
+            .ok_or(INVALID)?;
+        if !self.query.is_empty() || !numeric_id(id) {
+            return Err(INVALID);
+        }
+        Ok(Some(
+            Url::parse(&format!(
+                "https://apis.roblox.com/universes/v1/places/{id}/universe"
+            ))
+            .map_err(|_| INVALID)?,
+        ))
+    }
+
+    fn roblox_query(&self) -> bool {
+        match self.path.as_str() {
+            ROBLOX_PROFILE => self.query.is_empty(),
+            "/v1/games" => {
+                self.query.len() == 1
+                    && self.query.get("universeIds").is_some_and(|v| {
+                        v.split(',').count() <= 100 && v.split(',').all(numeric_id)
+                    })
+            }
+            _ => self.query.iter().all(|(k, v)| match k.as_str() {
+                "accessFilter" => v.eq_ignore_ascii_case("public") || v == "2",
+                "sortOrder" | "limit" | "cursor" => true,
+                _ => false,
+            }),
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         origin(self.provider, &self.method, &self.path)?;
-        if self.query.keys().any(|k| {
-            !matches!(
-                k.as_str(),
-                "login"
-                    | "broadcaster_id"
-                    | "first"
-                    | "user_id"
-                    | "type"
-                    | "part"
-                    | "mine"
-                    | "id"
-                    | "forHandle"
-                    | "ids"
-                    | "startDate"
-                    | "endDate"
-                    | "metrics"
-                    | "dimensions"
-                    | "sort"
-                    | "minAccessRole"
-                    | "pageToken"
-                    | "maxResults"
-                    | "showCompleted"
-                    | "showHidden"
-                    | "showDeleted"
-                    | "singleEvents"
-                    | "timeMin"
-                    | "timeMax"
-                    | "orderBy"
-                    | "eventTypes"
-                    | "updatedMin"
-                    | "$select"
-                    | "$skiptoken"
-                    | "$skipToken"
-                    | "$skip"
-                    | "$top"
-                    | "$orderby"
-                    | "$filter"
-                    | "limit"
-                    | "project_id"
-                    | "cursor"
-                    | "since"
-                    | "until"
-            )
-        }) {
+        let invalid_query = match self.provider {
+            Provider::Play => self.query.keys().any(|k| {
+                self.path != "/v1beta1/apps:search"
+                    || !matches!(k.as_str(), "pageSize" | "pageToken")
+            }),
+            Provider::Roblox => !self.roblox_query(),
+            _ => self.query.keys().any(|k| {
+                !matches!(
+                    k.as_str(),
+                    "login"
+                        | "broadcaster_id"
+                        | "first"
+                        | "user_id"
+                        | "type"
+                        | "part"
+                        | "mine"
+                        | "id"
+                        | "forHandle"
+                        | "ids"
+                        | "startDate"
+                        | "endDate"
+                        | "metrics"
+                        | "dimensions"
+                        | "sort"
+                        | "minAccessRole"
+                        | "pageToken"
+                        | "maxResults"
+                        | "showCompleted"
+                        | "showHidden"
+                        | "showDeleted"
+                        | "singleEvents"
+                        | "timeMin"
+                        | "timeMax"
+                        | "orderBy"
+                        | "eventTypes"
+                        | "updatedMin"
+                        | "$select"
+                        | "$skiptoken"
+                        | "$skipToken"
+                        | "$skip"
+                        | "$top"
+                        | "$orderby"
+                        | "$filter"
+                        | "limit"
+                        | "project_id"
+                        | "cursor"
+                        | "since"
+                        | "until"
+                )
+            }),
+        };
+        if invalid_query {
             return Err("Unsupported provider query.");
         }
         if self.method == "GET" && self.body.is_some() {
@@ -199,6 +299,15 @@ impl ApiRequest {
                 }
                 Provider::Google => &["title", "notes", "due", "status", "completed"],
                 Provider::Microsoft => &["title", "body", "dueDateTime", "status"],
+                Provider::Play => &[
+                    "timelineSpec",
+                    "dimensions",
+                    "metrics",
+                    "filter",
+                    "pageSize",
+                    "pageToken",
+                    "userCohort",
+                ],
                 Provider::Todoist => &[
                     "content",
                     "description",
@@ -219,7 +328,7 @@ impl ApiRequest {
         Ok(())
     }
 
-    pub fn execute(&self, client: &Client, grant: &Grant) -> Result<Value> {
+    pub(super) fn build_request(&self, client: &Client, grant: &Grant) -> Result<RequestBuilder> {
         self.validate()?;
         if grant.provider != self.provider {
             return Err(INVALID);
@@ -231,7 +340,16 @@ impl ApiRequest {
         }
         let method = self.method.parse().map_err(|_| INVALID)?;
         let mut req = client.request(method, url);
-        if grant.mode == Mode::Key {
+        if base == PUBLIC_GAMES {
+            // Public game data uses no OAuth credential. Restrict the creator list
+            // to the signed-in user and filter detail responses below as well.
+            if !numeric_id(&grant.account)
+                || (self.path != "/v1/games"
+                    && self.path != format!("/v2/users/{}/games", grant.account))
+            {
+                return Err(INVALID);
+            }
+        } else if grant.mode == Mode::Key {
             if self.path != "/youtube/v3/channels" || self.query.contains_key("mine") {
                 return Err("Use YouTube sign-in to view your own analytics.");
             }
@@ -251,27 +369,65 @@ impl ApiRequest {
         if let Some(body) = &self.body {
             req = req.json(body);
         }
-        let response = send(req)?;
-        let status = response.status().as_u16();
-        // Error payloads can echo credentials. The status is enough for the app to handle them.
+        Ok(req)
+    }
+
+    pub fn execute(&self, client: &Client, grant: &Grant) -> Result<Value> {
+        let response = send(self.build_request(client, grant)?)?;
         if !response.status().is_success() {
-            return Ok(json!({"status":status,"data":null}));
+            return api_response(response);
         }
-        let etag = response
-            .headers()
-            .get("etag")
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned);
-        let mut data = json_payload(response)?;
+        let mut result = api_response(response)?;
+        if self.provider == Provider::Roblox {
+            result["data"] = roblox_data(&self.path, &grant.account, result["data"].take())?;
+        }
         if matches!(
             self.path.as_str(),
             "/oauth2/v2/userinfo" | "/v1.0/me" | "/api/v1/user"
         ) {
             // Some providers include account secrets and personal metadata in a full profile.
-            data = json!({"id":identity(&data["id"])?});
+            result["data"] = json!({"id":identity(&result["data"]["id"])?});
         }
-        Ok(json!({"status":status,"data":data,"etag":etag}))
+        Ok(result)
     }
+}
+
+pub fn api_response(response: Response) -> Result<Value> {
+    let status = response.status().as_u16();
+    // Error payloads can echo credentials. The status is enough for the app to handle them.
+    if !response.status().is_success() {
+        return Ok(json!({"status":status,"data":null}));
+    }
+    let etag = response
+        .headers()
+        .get("etag")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let data = json_payload(response)?;
+    Ok(json!({"status":status,"data":data,"etag":etag}))
+}
+
+pub(super) fn roblox_data(path: &str, account: &str, mut data: Value) -> Result<Value> {
+    if path == ROBLOX_PROFILE {
+        let sub = identity(&data["sub"])?;
+        if !numeric_id(&sub) || (!account.is_empty() && sub != account) {
+            return Err("The Roblox account has changed. Reconnect it in Online services.");
+        }
+        return Ok(json!({
+            "sub":sub,
+            "nickname":data["nickname"].as_str(),
+            "preferred_username":data["preferred_username"].as_str()
+        }));
+    }
+    let rows = data
+        .get_mut("data")
+        .and_then(Value::as_array_mut)
+        .ok_or(REPLY)?;
+    rows.retain(|game| {
+        let creator = &game["creator"];
+        creator["type"] == "User" && identity(&creator["id"]).is_ok_and(|id| id == account)
+    });
+    Ok(data)
 }
 
 fn identity(id: &Value) -> Result<String> {
@@ -284,7 +440,8 @@ fn identity(id: &Value) -> Result<String> {
 
 pub fn account(client: &Client, grant: &Grant) -> Result<String> {
     let (path, query): (&str, &[(&str, &str)]) = match grant.provider {
-        Provider::Google => ("/oauth2/v2/userinfo", &[]),
+        Provider::Google | Provider::Play => (GOOGLE_PROFILE, &[]),
+        Provider::Roblox => (ROBLOX_PROFILE, &[]),
         Provider::Microsoft => ("/v1.0/me", &[("$select", "id")]),
         Provider::Todoist => ("/api/v1/user", &[]),
         Provider::Twitch => ("/helix/users", &[]),
@@ -316,6 +473,7 @@ pub fn account(client: &Client, grant: &Grant) -> Result<String> {
     let data = &result["data"];
     match grant.provider {
         Provider::Twitch => identity(&data["data"][0]["id"]),
+        Provider::Roblox => identity(&data["sub"]),
         Provider::Youtube if grant.mode == Mode::Key => Ok("public".to_owned()),
         Provider::Youtube => identity(&data["items"][0]["id"]),
         _ => identity(&data["id"]),

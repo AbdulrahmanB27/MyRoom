@@ -21,6 +21,50 @@ afterAll(async () => {
 
 describeStorageConformance('companion (file-backed server)', () => createCompanionStorage(baseUrl))
 
+describe('provider approvals in shared storage', () => {
+  const origin = { origin: baseUrl }
+  const link = (id: string) => ({ id, localId: id, remoteId: 'online-' + id, scope: 'scope', baseline: 'approved' })
+  async function write(path: string, item: object, headers: Record<string, string> = origin, method = 'PUT') {
+    const response = await fetch(baseUrl + '/api/' + path, {
+      method, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(item),
+    })
+    expect(response.ok).toBe(true)
+    await response.text()
+  }
+  async function readLink(id: string) {
+    const response = await fetch(baseUrl + '/api/collection/core.providerLinks/' + id)
+    return response.json()
+  }
+
+  it('keeps ordinary desktop edits and invalidates approval for imported links or linked local records', async () => {
+    const storage = createCompanionStorage(baseUrl)
+    await storage.clear()
+    await write('collection/core.providerLinks/a', link('a'))
+    await write('collection/core.providerLinks/b', link('b'))
+    await write('collection/tasks.tasks/a', { id: 'a', title: 'New title' })
+    await write('collection/calendar.events/b', { id: 'b' })
+    expect(await readLink('a')).toEqual(link('a'))
+    await write('import', { collections: { 'tasks.tasks': [{ id: 'a', title: 'Imported title' }] } }, origin, 'POST')
+    expect(await readLink('a')).toEqual({ ...link('a'), baseline: '' })
+    expect(await readLink('b')).toEqual(link('b'))
+    await write('import', { mode: 'replace', collections: { 'calendar.events': [], 'core.providerLinks': [link('b')] } }, origin, 'POST')
+    expect(await readLink('b')).toEqual({ ...link('b'), baseline: '' })
+    await write('import', { collections: { 'core.providerLinks': [link('a')] } }, origin, 'POST')
+    expect(await readLink('a')).toEqual({ ...link('a'), baseline: '' })
+  })
+
+  it('keeps peer and opaque-origin edits available for manual review', async () => {
+    await write('collection/core.providerLinks/a', link('a'))
+    await write('collection/tasks.tasks/a', { id: 'a' }, { origin: 'null' })
+    expect(await readLink('a')).toEqual({ ...link('a'), baseline: '' })
+    await write('collection/core.providerLinks/a', link('a'), { ...origin, 'x-myroom-relay': '1' })
+    expect(await readLink('a')).toEqual({ ...link('a'), baseline: '' })
+    await write('collection/core.providerLinks/a', link('a'))
+    await write('collection/tasks.tasks/a', {}, { ...origin, 'x-myroom-relay': '1' }, 'DELETE')
+    expect(await readLink('a')).toEqual({ ...link('a'), baseline: '' })
+  })
+})
+
 describe('companion persistence', () => {
   it('survives a server restart via the data file', async () => {
     const storage = createCompanionStorage(baseUrl)

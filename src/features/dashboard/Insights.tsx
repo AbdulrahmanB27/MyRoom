@@ -30,11 +30,11 @@ export function Insights({ insights, pathPrefix, onOpen, refreshKey, className }
   return (
     <section className={cn('@container min-w-0 space-y-3', className)}>
       <SectionHeader title="Insights" />
-      <div className="grid grid-flow-row-dense grid-cols-1 gap-4 @xl:grid-cols-2">
+      <div className="grid grid-flow-row-dense grid-cols-1 gap-4 @min-[34rem]:grid-cols-2">
         {insights.map((entry) => {
           const { module, insight } = entry
           return (
-            <div key={module.id} className={cn('min-w-0', (insight.span === 2 || entry === odd) && '@xl:col-span-2')}>
+            <div key={module.id} className={cn('min-w-0', (insight.span === 2 || entry === odd) && '@min-[34rem]:col-span-2')}>
               <ErrorBoundary label={insight.title} resetKey={refreshKey}>
                 <Panel className="flex h-full min-w-0 flex-col">
                   <div className="mb-4 flex items-center gap-2">

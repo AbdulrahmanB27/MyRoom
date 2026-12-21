@@ -12,6 +12,7 @@ import { open } from 'node:fs/promises'
 import { hostname, networkInterfaces } from 'node:os'
 import { dirname, extname, join, normalize, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 
 export const DEFAULT_PORT = 13180
 
@@ -117,6 +118,8 @@ const RELAY_HEADER = 'x-myroom-relay'
 const MERGE_TIMEOUT_MS = 120_000
 // Settings stay with the room they belong to: a merge never sends them.
 const SETTINGS_COLLECTION = 'core.settings'
+const PROVIDER_LINKS = 'core.providerLinks'
+const PLANNER_ITEMS = new Set(['tasks.tasks', 'calendar.events'])
 // How often a follower whose room is away (or has changes of its to take)
 // tries again, and how often it refreshes its whole copy while all is well.
 const SYNC_EVERY_MS = 5000
@@ -343,17 +346,33 @@ export function planFor(change, theirs) {
   return sameValue(merged, theirs) ? 'skip' : { put: merged }
 }
 
+// The Windows companion reads this same data file. Preserve pairs for review
+// when a peer or import changes the content under a previously approved ID.
+function pauseLinks(collections, changed) {
+  for (const row of Object.values(collections[PROVIDER_LINKS] ?? {})) {
+    if (typeof row?.localId === 'string' && changed(row.localId)) row.baseline = ''
+  }
+}
+
 /** An `/api/import` body applied to collections kept as `{ name: { id: entity } }`. */
 function importInto(collections, payload) {
   const mode = payload?.mode === 'replace' ? 'replace' : 'merge'
+  const touched = new Set()
   for (const [name, entities] of Object.entries(payload?.collections ?? {})) {
     if (!COLLECTION_NAME.test(name) || !Array.isArray(entities)) continue
-    if (mode === 'replace') collections[name] = {}
+    const planner = PLANNER_ITEMS.has(name)
+    if (mode === 'replace') {
+      if (planner) for (const id of Object.keys(collections[name] ?? {})) touched.add(id)
+      collections[name] = {}
+    }
     const rows = (collections[name] ??= {})
     for (const entity of entities) {
-      if (entity && typeof entity.id === 'string') rows[entity.id] = entity
+      if (!entity || typeof entity.id !== 'string') continue
+      if (planner) touched.add(entity.id)
+      rows[entity.id] = name === PROVIDER_LINKS ? { ...entity, baseline: '' } : entity
     }
   }
+  if (touched.size) pauseLinks(collections, (id) => touched.has(id))
 }
 
 /** Records keyed by id, from an array of them. */
@@ -1502,19 +1521,31 @@ export function createCompanionServer({
     if (parts[1] === 'collection' && parts[2] && COLLECTION_NAME.test(parts[2])) {
       const name = parts[2]
       const id = parts[3] && decodeURIComponent(parts[3])
+      const trusted = local && req.headers[RELAY_HEADER] === undefined
+        && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(req.headers.origin ?? '')
       if (!id && req.method === 'GET') return json(res, 200, Object.values(table(name)))
       if (id && req.method === 'GET') {
         const entity = table(name)[id]
         return entity ? json(res, 200, entity) : json(res, 404, { error: 'not found' })
       }
-      if (id && req.method === 'PUT') {
-        const entity = await readBody(req)
+      if (id && (req.method === 'PUT' || req.method === 'POST')) {
+        const body = await readBody(req)
+        const conditional = req.method === 'POST'
+        const entity = conditional ? body?.entity : body
         if (!entity || entity.id !== id) return json(res, 400, { error: 'entity id mismatch' })
+        if (conditional && (!isPlainObject(body.expected) || !isDeepStrictEqual(table(name)[id], body.expected))) {
+          return json(res, 412, { error: 'record changed' })
+        }
+        if (!trusted) {
+          if (name === PROVIDER_LINKS) entity.baseline = ''
+          else if (PLANNER_ITEMS.has(name)) pauseLinks(data.collections, (key) => key === id)
+        }
         table(name)[id] = entity
         scheduleSave()
         return json(res, 200, entity)
       }
       if (id && req.method === 'DELETE') {
+        if (!trusted && PLANNER_ITEMS.has(name)) pauseLinks(data.collections, (key) => key === id)
         delete table(name)[id]
         scheduleSave()
         return json(res, 204)

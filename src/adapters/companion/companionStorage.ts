@@ -33,6 +33,7 @@ export function createCompanionStorage(baseUrl: string, options: CompanionStorag
     if (options.key) headers.authorization = `Bearer ${options.key}`
     const response = await fetch(`${baseUrl}${path}`, { ...init, headers })
     if (response.status === 401) options.onUnauthorized?.()
+    if (response.status === 412) throw new Error('The MyRoom record changed. Check again before syncing.')
     if (response.status === 409) {
       const body = (await response.clone().json().catch(() => ({}))) as { reason?: string; follow?: string }
       if (body.reason === 'follows') options.onFollows?.(body.follow)
@@ -44,8 +45,10 @@ export function createCompanionStorage(baseUrl: string, options: CompanionStorag
     request<T[]>(`/api/collection/${collection}`)
   // Ids are opaque (natural keys like 'module:schedule', not only UUIDs); the server decodes them.
   const recordPath = (collection: string, id: string) => `/api/collection/${collection}/${encodeURIComponent(id)}`
-  const put = async <T extends BaseEntity>(collection: string, entity: T) => {
-    const saved = await request<T>(recordPath(collection, entity.id), { method: 'PUT', body: JSON.stringify(entity) })
+  const put = async <T extends BaseEntity>(collection: string, entity: T, expected?: T) => {
+    const saved = await request<T>(recordPath(collection, entity.id), expected
+      ? { method: 'POST', body: JSON.stringify({ expected, entity }) }
+      : { method: 'PUT', body: JSON.stringify(entity) })
     options.onWrite?.(collection)
     return saved
   }
@@ -67,8 +70,9 @@ export function createCompanionStorage(baseUrl: string, options: CompanionStorag
       async create(input, options) {
         return put(collection, newEntity<T>(input, options?.id))
       },
-      async update(id, patch) {
-        return put(collection, applyPatch(await mustGet(id), patch))
+      async update(id, patch, expected) {
+        if (expected && expected.id !== id) throw new Error('The MyRoom record changed.')
+        return put(collection, applyPatch(expected ?? await mustGet(id), patch), expected)
       },
       async delete(id) {
         await request(recordPath(collection, id), { method: 'DELETE' })

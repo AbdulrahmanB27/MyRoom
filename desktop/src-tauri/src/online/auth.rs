@@ -3,6 +3,7 @@
 use super::{
     now,
     providers::{self, json_payload, send},
+    registration::{Registrations, APP, ROBLOX_REDIRECT, TODOIST_REDIRECT},
     Client, Grant, Mode, Provider, Result, MANIFEST,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -19,7 +20,8 @@ use url::Url;
 use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
 
 const AUTHORIZE: &str =
-    "The service refused authorization. Check your client ID, redirect URL and permissions.";
+    "The service could not complete sign-in. Check account access and try again.";
+const NOT_CONFIGURED: &str = "Sign-in for this service is unavailable in this build of MyRoom.";
 const EXPIRED: &str = "Account access expired. Reconnect in Online services.";
 const TIMED_OUT: &str = "Sign-in timed out. Please try again.";
 const SIGN_IN: Duration = Duration::from_secs(270);
@@ -29,12 +31,27 @@ const SIGN_IN: Duration = Duration::from_secs(270);
 pub struct Login {
     provider: Provider,
     mode: Mode,
-    #[serde(default)]
-    client_id: String,
-    #[serde(default)]
-    client_secret: String,
-    #[serde(default)]
-    token: String,
+}
+
+impl Login {
+    pub(super) fn grant(self, clients: Registrations) -> Result<Grant> {
+        if self.mode != Mode::Oauth {
+            return Err("Use the Sign in button to connect this service.");
+        }
+        let registration = clients.get(self.provider).ok_or(NOT_CONFIGURED)?;
+        Ok(Grant {
+            provider: self.provider,
+            mode: self.mode,
+            account: String::new(),
+            access: String::new(),
+            refresh: None,
+            expires: None,
+            client_id: registration.id.into(),
+            client_secret: registration.desktop_secret.into(),
+            application_client: true,
+            validated: 0,
+        })
+    }
 }
 
 fn random() -> Result<String> {
@@ -70,7 +87,8 @@ fn launch(url: &Url) -> Result<()> {
 impl Provider {
     fn token_endpoint(self) -> &'static str {
         match self {
-            Self::Google | Self::Youtube => "https://oauth2.googleapis.com/token",
+            Self::Google | Self::Youtube | Self::Play => "https://oauth2.googleapis.com/token",
+            Self::Roblox => "https://apis.roblox.com/oauth/v1/token",
             Self::Microsoft => "https://login.microsoftonline.com/common/oauth2/v2.0/token",
             Self::Todoist => "https://api.todoist.com/oauth/access_token",
             Self::Twitch => "https://id.twitch.tv/oauth2/token",
@@ -122,7 +140,7 @@ fn callback(
             let _ = req.respond(Response::empty(403));
             continue;
         }
-        let code = get("code").filter(|s| !s.is_empty());
+        let code = get("code").filter(|s| !s.is_empty() && get("error").is_none());
         let _ = req.respond(
             Response::from_string(
                 "Return to MyRoom to finish connecting. You can close this page.",
@@ -138,22 +156,37 @@ fn callback(
 fn authorize(client: &Client, grant: &Grant, active: &impl Fn() -> Result<()>) -> Result<Value> {
     let p = grant.provider;
     let endpoint = match p {
-        Provider::Google | Provider::Youtube => "https://accounts.google.com/o/oauth2/v2/auth",
+        Provider::Google | Provider::Youtube | Provider::Play => {
+            "https://accounts.google.com/o/oauth2/v2/auth"
+        }
+        Provider::Roblox => "https://apis.roblox.com/oauth/v1/authorize",
         Provider::Microsoft => "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
         Provider::Todoist => "https://app.todoist.com/oauth/authorize",
         Provider::Twitch => return device_code(client, grant, active),
     };
-    let port = if p == Provider::Todoist { 13181 } else { 0 };
+    let port = match p {
+        Provider::Todoist => 13181,
+        Provider::Roblox => 13182,
+        _ => 0,
+    };
     let listener = TcpListener::bind(("127.0.0.1", port))
         .map_err(|_| "Could not start the local sign-in listener. Check the available ports.")?;
     let port = listener.local_addr().map_err(|_| AUTHORIZE)?.port();
     let server = Server::from_listener(listener, None).map_err(|_| AUTHORIZE)?;
-    let host = if matches!(p, Provider::Microsoft | Provider::Todoist) {
+    let host = if p == Provider::Microsoft {
         "localhost"
     } else {
         "127.0.0.1"
     };
-    let redirect = format!("http://{host}:{port}");
+    let loopback = format!("http://{host}:{port}");
+    // The provider-specific HTTPS callback pages forward only
+    // the single-use code, state or denial to this fixed local listener. The PKCE
+    // verifier and the resulting tokens stay on this PC.
+    let redirect = match p {
+        Provider::Todoist => TODOIST_REDIRECT,
+        Provider::Roblox => ROBLOX_REDIRECT,
+        _ => loopback.as_str(),
+    };
     let state = random()?;
     let verifier = random()?;
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
@@ -162,23 +195,23 @@ fn authorize(client: &Client, grant: &Grant, active: &impl Fn() -> Result<()>) -
         .append_pair("response_type", "code")
         .append_pair("client_id", &grant.client_id)
         .append_pair("scope", &p.scope())
-        .append_pair("redirect_uri", &redirect)
+        .append_pair("redirect_uri", redirect)
         .append_pair("state", &state)
         .append_pair("code_challenge_method", "S256")
         .append_pair("code_challenge", &challenge);
-    if matches!(p, Provider::Google | Provider::Youtube) {
+    if matches!(p, Provider::Google | Provider::Youtube | Provider::Play) {
         url.query_pairs_mut()
             .append_pair("access_type", "offline")
             .append_pair("prompt", "consent");
     }
     active()?;
     launch(&url)?;
-    let code = callback(&server, &redirect, &state, active)?;
+    let code = callback(&server, &loopback, &state, active)?;
     active()?;
     let mut form = vec![
         ("grant_type", "authorization_code"),
         ("code", &code),
-        ("redirect_uri", &redirect),
+        ("redirect_uri", redirect),
         ("client_id", &grant.client_id),
         ("code_verifier", &verifier),
     ];
@@ -200,7 +233,7 @@ fn device_code(client: &Client, grant: &Grant, active: &impl Fn() -> Result<()>)
             .form(&[("client_id", &grant.client_id), ("scopes", &scope)]),
     )?;
     if !response.status().is_success() {
-        return Err("Check that the Twitch client is registered as a public client.");
+        return Err("Twitch could not start device sign-in. Please try again later.");
     }
     let data = json_payload(response)?;
     let uri =
@@ -278,45 +311,12 @@ pub(super) fn validate_twitch(client: &Client, grant: &mut Grant) -> Result<()> 
 }
 
 pub fn connect(client: &Client, login: Login, active: impl Fn() -> Result<()>) -> Result<Grant> {
-    let provider = login.provider;
-    let mut grant = Grant {
-        provider,
-        mode: login.mode,
-        account: String::new(),
-        access: String::new(),
-        refresh: None,
-        expires: None,
-        client_id: login.client_id.trim().to_owned(),
-        client_secret: String::new(),
-        validated: 0,
-    };
-    if (login.mode == Mode::Oauth || provider == Provider::Twitch) && grant.client_id.is_empty() {
-        return Err("Enter the client ID first.");
-    }
+    let mut grant = login.grant(APP)?;
     active()?;
-    match login.mode {
-        Mode::Oauth => {
-            if matches!(
-                provider,
-                Provider::Google | Provider::Youtube | Provider::Todoist
-            ) {
-                grant.client_secret = login.client_secret.trim().to_owned();
-            }
-            let response = authorize(client, &grant, &active)?;
-            accept(&mut grant, response)?;
-        }
-        Mode::Key if provider != Provider::Youtube => {
-            return Err("API keys are only supported for YouTube.")
-        }
-        _ => {
-            grant.access = login.token.trim().to_owned();
-            if grant.access.is_empty() {
-                return Err("Enter a token or key first.");
-            }
-        }
-    }
+    let response = authorize(client, &grant, &active)?;
+    accept(&mut grant, response)?;
     active()?;
-    if provider == Provider::Twitch {
+    if grant.provider == Provider::Twitch {
         validate_twitch(client, &mut grant)?;
     }
     active()?;
@@ -324,18 +324,36 @@ pub fn connect(client: &Client, login: Login, active: impl Fn() -> Result<()>) -
     Ok(grant)
 }
 
+pub(super) fn refresh_form(
+    grant: &mut Grant,
+    clients: Registrations,
+) -> Result<Vec<(&'static str, &str)>> {
+    // A rotated Desktop credential is only valid for the same app-owned ID.
+    // Keep the original grant usable across builds without that registration.
+    if grant.application_client {
+        if let Some(registration) = clients
+            .get(grant.provider)
+            .filter(|c| c.id == grant.client_id)
+        {
+            grant.client_secret = registration.desktop_secret.into();
+        }
+    }
+    let mut form = vec![
+        ("grant_type", "refresh_token"),
+        ("refresh_token", grant.refresh.as_deref().ok_or(EXPIRED)?),
+        ("client_id", grant.client_id.as_str()),
+    ];
+    if !grant.client_secret.is_empty() {
+        form.push(("client_secret", &grant.client_secret));
+    }
+    Ok(form)
+}
+
 pub fn renew(client: &Client, grant: &mut Grant) -> Result<bool> {
     if grant.expires.is_some_and(|expiry| expiry <= now() + 60) {
-        let refresh = grant.refresh.as_deref().ok_or(EXPIRED)?;
-        let mut form = vec![
-            ("grant_type", "refresh_token"),
-            ("refresh_token", refresh),
-            ("client_id", &grant.client_id),
-        ];
-        if !grant.client_secret.is_empty() {
-            form.push(("client_secret", &grant.client_secret));
-        }
-        let response = send(client.post(grant.provider.token_endpoint()).form(&form))?;
+        let endpoint = grant.provider.token_endpoint();
+        let form = refresh_form(grant, APP)?;
+        let response = send(client.post(endpoint).form(&form))?;
         if !response.status().is_success() {
             return Err(EXPIRED);
         }

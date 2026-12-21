@@ -39,7 +39,7 @@ export const tasksSync: PlannerSync = {
       completedAt: value.done ? (current?.completedAt ?? incoming.completedAt) : undefined,
     }
     return project(current
-      ? await tasks.updateTask(current.id, fields)
+      ? await tasks.updateTask(current.id, fields, current)
       : await tasks.createTask({ ...fields, priority: 3, tags: [] }))
   },
 }
