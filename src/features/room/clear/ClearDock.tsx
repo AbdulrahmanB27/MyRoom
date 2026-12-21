@@ -171,6 +171,8 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
             'glass group pointer-events-auto absolute z-10 flex items-center gap-1 rounded-[1.25rem] p-1.5',
             PLACE[edge],
             fit.nav,
+            // Optional extensions can outgrow the standard seven slots. Keep Settings reachable.
+            modules.length > 7 && (vertical ? 'overflow-y-auto' : 'overflow-x-auto'),
             autoHide && 'transition-[translate,opacity] duration-300 ease-out motion-reduce:transition-none',
             !shown && HIDDEN[edge],
           )}

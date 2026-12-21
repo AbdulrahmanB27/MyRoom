@@ -1,4 +1,5 @@
-import { Ellipsis, Eye, EyeOff, LayoutList, Pencil, Plus, Settings, type LucideIcon } from 'lucide-react'
+import { Ellipsis, Eye, EyeOff, LayoutGrid, LayoutList, Pencil, Plus, Settings, type LucideIcon } from 'lucide-react'
+import { useModules } from '@/core/registry/useModules'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { cn } from '@/design/cn'
@@ -149,6 +150,7 @@ export function RoomControls({
   const navigate = useNavigate()
   const showQuickAdd = useQuickAdd((state) => state.show)
   const float = placement === 'float'
+  const hasExtensions = useModules().some((module) => module.category === 'extension')
   const button = cn(
     'flex size-9 items-center justify-center rounded-control transition-colors duration-150 pointer-coarse:size-11',
     // Warm cream icons on a smoked chip, a little blur so busy artwork doesn't show through them.
@@ -161,6 +163,13 @@ export function RoomControls({
   const side = float ? undefined : tipSide
   const actions: RoomAction[] = [
     { label: 'Quick add', tip: 'Quick add', icon: Plus, shortcut: comboAria('n'), run: showQuickAdd },
+    ...(tone === 'room' && hasExtensions ? [{
+      label: 'All modules and extensions',
+      tip: 'All modules and extensions',
+      icon: LayoutGrid,
+      shortcut: comboAria('0'),
+      run: () => navigate('/room/dashboard'),
+    }] : []),
     { label: 'Edit room', tip: 'Edit room', icon: Pencil, run: onEdit },
     ...(hints ? [{
       label: 'Hotspot outlines',

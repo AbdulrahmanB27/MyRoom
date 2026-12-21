@@ -390,10 +390,26 @@ second, a full 60 only while the camera is moving;
 nothing else on the GPU — not during a bake — and in a window that is
 on screen: a browser whose display is asleep draws a frame a second.
 
+## Extensions and online services
+
+Start with [the extension guide](EXTENSIONS.md) for a JSON list or
+an integrated module. The in-app catalog and [Pages store](https://abdulrahmanb27.github.io/MyRoom/)
+share `src/features/extensions/catalog.json` and the same TypeScript validator.
+Run `npm run build:store` with Node 24 to generate `dist-store/`. The Pages
+workflow publishes just that folder when store inputs change on main.
+
+[Online services](ONLINE.md) run through the Windows host. The server
+checks the request origin, install flag, consent, account and supported
+provider operations. Keep credentials out of planner storage. Add tests for
+both the provider mapping and the native request rules when changing them.
+Verify `cargo test --locked --manifest-path desktop/src-tauri/Cargo.toml`
+on Windows and run `npm test` before publishing.
+
 ## Publishing a version
 
 1. Raise `version` in `package.json`, `desktop/src-tauri/tauri.conf.json`
-   and `desktop/src-tauri/Cargo.toml`; run `npm test` and
+   and `desktop/src-tauri/Cargo.toml`. Match the package versions in
+   `package-lock.json` and `desktop/src-tauri/Cargo.lock`. Run `npm test` and
    `npm run check:lock`; commit. The release build starts with `npm ci`
    (npm 10, Node 22), which refuses a lock file out of step with
    `package.json` — and an `npm install` on this Windows machine can

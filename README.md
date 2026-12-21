@@ -3,8 +3,9 @@
 A personal daily planner that lives on your desktop: on glass over your
 own wallpaper, or in a warm illustrated room whose objects open your
 ideas, habits, tasks, goals, quotes, schedule and calendar — click the
-monitor, the notebook, the calendar. No account, no cloud: everything
-stays on your own PC.
+monitor, the notebook, the calendar. MyRoom works locally without an
+account. You can choose to link individual events and tasks to online
+services on Windows.
 
 The calendar keeps the days that matter — trips, birthdays (they repeat
 every year), deadlines — and counts down to them: tick *Count down to
@@ -22,8 +23,22 @@ with what's next. A click on any of them opens that module.
 | **[MyRoom for Windows](https://github.com/AbdulrahmanB27/MyRoom/releases/latest/download/MyRoom-setup.exe)** | The app. Your room as a live desktop wallpaper, with a tray icon. It also keeps your data, and shares it with the one below. **Most people only need this.** |
 | [New-tab extension](https://github.com/AbdulrahmanB27/MyRoom/releases/latest/download/MyRoom-extension.zip) | Your room on every new browser tab — Chrome, Edge or Firefox. |
 
-While the repository is private, the links work when you're signed in
-to GitHub.
+## Extensions and online services
+
+Open **Settings → Extension store** to install a reading list, plant
+tracker or workout log, or build a list of your own. You can share
+the design as JSON while keeping your entries private. The
+[web store](https://abdulrahmanb27.github.io/MyRoom/) has the templates
+and setup links. See the [extension guide](docs/EXTENSIONS.md) to create
+or contribute one.
+
+For Google Calendar, Google Tasks, Microsoft To Do or Todoist, use
+**Settings → Online services** on the Windows PC. Check changes, link
+individual items and review conflicts before choosing a copy. Samsung
+Reminder can use the same Microsoft To Do list. Install **Twitch Analytics**
+or **YouTube Stats** from the store for channel lookups and creator reports.
+These connections require your own provider credentials.
+See [setup and limitations](docs/ONLINE.md).
 
 ## Installing
 
@@ -36,7 +51,10 @@ to GitHub.
    wallpapers with real depth (about 8 MB). Untick it if you won't use
    them — they then aren't in the room editor's list — and run the
    installer again whenever you want them back; it remembers your choice.
-3. That's it. A glass dock of your modules appears over your own desktop
+3. **Online connections** is also selected on first install. Leave it
+   selected to make the connections available. Online access starts
+   **off** in MyRoom until you turn it on in Settings.
+4. A glass dock of your modules appears over your own desktop
    picture, a MyRoom icon appears in the tray (bottom-right, by the
    clock), and it starts with Windows from now on. For the illustrated
    room instead, see below.
@@ -49,9 +67,7 @@ the room's colours, changing with its hour. That one needs
 `windhawk/` folder; [docs/WINDHAWK.md](docs/WINDHAWK.md) has the steps.
 **Updates** install themselves while you're away from the PC (**Settings
 → App → Updates** says which version you have, and turns that off).
-MyRoom's downloads are private, so for that the PC needs
-[GitHub CLI](https://cli.github.com), signed in once (`gh auth login`).
-Without it, run a newer installer over the old one — your data stays.
+You can also install a newer version over the old one. Your data stays.
 
 ### Jot something down from anywhere
 

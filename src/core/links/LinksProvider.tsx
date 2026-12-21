@@ -24,7 +24,7 @@ const Context = createContext<LinksContextValue | null>(null)
  * from the app layer, which keeps the import graph acyclic.
  */
 export function LinksProvider({ manifests, pathPrefix, children }: {
-  manifests: ModuleManifest[]
+  manifests: readonly ModuleManifest[]
   /** '/room' or '/simple' — where module items open in this shell. */
   pathPrefix: string
   children: ReactNode

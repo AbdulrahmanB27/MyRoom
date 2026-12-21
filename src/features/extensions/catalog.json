@@ -1,0 +1,41 @@
+[
+  {
+    "schemaVersion": 1,
+    "id": "reading-list",
+    "name": "Reading list",
+    "description": "Keep books together, save your page and mark the ones you finish.",
+    "icon": "book",
+    "accent": "teal",
+    "fields": [
+      { "key": "author", "label": "Author", "type": "text" },
+      { "key": "page", "label": "Current page", "type": "number" },
+      { "key": "finished", "label": "Finished", "type": "checkbox" }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "id": "plant-care",
+    "name": "Plant care",
+    "description": "Track each plant’s location, last watering and care notes.",
+    "icon": "leaf",
+    "accent": "amber",
+    "fields": [
+      { "key": "location", "label": "Location", "type": "text" },
+      { "key": "watered", "label": "Last watered", "type": "date" },
+      { "key": "care", "label": "Care notes", "type": "text" }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "id": "workout-log",
+    "name": "Workout log",
+    "description": "Log training sessions with a date, duration and notes.",
+    "icon": "dumbbell",
+    "accent": "blue",
+    "fields": [
+      { "key": "date", "label": "Session date", "type": "date" },
+      { "key": "minutes", "label": "Minutes", "type": "number" },
+      { "key": "notes", "label": "Notes", "type": "text" }
+    ]
+  }
+]

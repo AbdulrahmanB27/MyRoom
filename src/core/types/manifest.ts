@@ -1,5 +1,6 @@
 import type { ComponentType, CSSProperties } from 'react'
 import type { StorageInterface } from './storage'
+import type { PlannerSync } from './plannerSync'
 
 /** Icon components (e.g. lucide) accept at least these presentation props. */
 export type IconComponent = ComponentType<{ className?: string; style?: CSSProperties }>
@@ -21,6 +22,8 @@ export interface ModuleItemRef {
  * mode never needs them — they are enhancements, not requirements.
  */
 export interface ModuleCapabilities {
+  /** Optional two-way sync for items the user explicitly links to another service. */
+  sync?: PlannerSync
   /** Full-text search over the module's items. */
   search?: (storage: StorageInterface, text: string) => Promise<ModuleItemRef[]>
   /** Resolve one item (for showing the far end of a cross-module link). */

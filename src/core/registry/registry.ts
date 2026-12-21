@@ -17,6 +17,10 @@ export interface RegisteredReminders {
 
 export interface ModuleRegistry {
   register(manifest: ModuleManifest): void
+  /** Atomically replace only the optional modules, leaving the compiled set intact. */
+  replaceExtensions(manifests: ModuleManifest[]): void
+  subscribe(listener: () => void): () => void
+  snapshot(): readonly ModuleManifest[]
   getAll(): ModuleManifest[]
   get(id: string): ModuleManifest | undefined
   getByBasePath(basePath: string): ModuleManifest | undefined
@@ -131,23 +135,45 @@ export function validateManifest(manifest: Partial<ModuleManifest>): string[] {
 }
 
 export function createModuleRegistry(): ModuleRegistry {
-  const modules = new Map<string, ModuleManifest>()
+  const builtins = new Map<string, ModuleManifest>()
+  let modules = new Map<string, ModuleManifest>()
+  let snapshot: readonly ModuleManifest[] = []
+  const listeners = new Set<() => void>()
+  function changed() {
+    snapshot = [...modules.values()]
+    for (const listener of listeners) listener()
+  }
+
+  function add(target: Map<string, ModuleManifest>, manifest: ModuleManifest) {
+    const errors = validateManifest(manifest)
+    if (errors.length > 0) throw new Error(`invalid manifest for "${manifest.id ?? '?'}": ${errors.join('; ')}`)
+    if (target.has(manifest.id)) throw new Error(`duplicate module id: ${manifest.id}`)
+    for (const existing of target.values()) {
+      if (existing.basePath === manifest.basePath) {
+        throw new Error(`duplicate basePath "${manifest.basePath}" (${existing.id}, ${manifest.id})`)
+      }
+    }
+    target.set(manifest.id, manifest)
+  }
 
   return {
     register(manifest) {
-      const errors = validateManifest(manifest)
-      if (errors.length > 0) {
-        throw new Error(`invalid manifest for "${manifest.id ?? '?'}": ${errors.join('; ')}`)
-      }
-      if (modules.has(manifest.id)) {
-        throw new Error(`duplicate module id: ${manifest.id}`)
-      }
-      for (const existing of modules.values()) {
-        if (existing.basePath === manifest.basePath) {
-          throw new Error(`duplicate basePath "${manifest.basePath}" (${existing.id}, ${manifest.id})`)
-        }
-      }
-      modules.set(manifest.id, manifest)
+      add(modules, manifest)
+      builtins.set(manifest.id, manifest)
+      changed()
+    },
+    replaceExtensions(manifests) {
+      const next = new Map(builtins)
+      for (const manifest of manifests) add(next, manifest)
+      modules = next
+      changed()
+    },
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    snapshot() {
+      return snapshot
     },
     getAll() {
       return [...modules.values()]

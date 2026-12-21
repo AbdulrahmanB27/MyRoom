@@ -10,6 +10,7 @@
 mod dock;
 mod edges;
 mod live_wallpaper;
+mod online;
 mod reminders;
 mod server;
 mod taskbar;

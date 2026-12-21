@@ -1,7 +1,7 @@
 import { Check, Plus } from 'lucide-react'
 import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { registry } from '@/core/registry/registry'
+import { useModules } from '@/core/registry/useModules'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { useDraftState } from '@/core/drafts/useDraft'
@@ -60,9 +60,10 @@ export function QuickAddForm({ onClose, onAdded, preferredTarget }: { preferredT
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const hidden = useModuleVisibility((state) => state.hiddenModules)
+  const modules = useModules()
   const targets = useMemo(
-    () => registry.getAll().filter((module) => module.capabilities?.quickAdd && !hidden.includes(module.id)),
-    [hidden],
+    () => modules.filter((module) => module.capabilities?.quickAdd && !hidden.includes(module.id)),
+    [hidden, modules],
   )
   // On a module's page, that module: N on Tasks adds a task. Elsewhere, the one picked last.
   const [targetId, setTargetId] = useState(

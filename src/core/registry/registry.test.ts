@@ -25,6 +25,29 @@ function makeManifest(overrides: Partial<ModuleManifest> = {}): ModuleManifest {
   }
 }
 
+describe('dynamic modules', () => {
+  it('publishes a stable snapshot only after validating the complete replacement', () => {
+    const registry = createModuleRegistry()
+    const builtin = makeManifest()
+    const list = makeManifest({ id: 'ext-list', basePath: 'ext-list', collections: ['ext-list.entries'] })
+    registry.register(builtin)
+    const snapshots: (readonly ModuleManifest[])[] = []
+    const stop = registry.subscribe(() => snapshots.push(registry.snapshot()))
+    registry.replaceExtensions([list])
+    expect(snapshots).toEqual([[builtin, list]])
+    expect(registry.snapshot()).toBe(snapshots[0])
+    expect(() => registry.replaceExtensions([list, builtin])).toThrow(/duplicate/)
+    expect(registry.snapshot()).toBe(snapshots[0])
+    expect(registry.getByBasePath('ext-list')).toBe(list)
+    registry.replaceExtensions([])
+    expect(snapshots).toEqual([[builtin, list], [builtin]])
+    expect(registry.get('ext-list')).toBeUndefined()
+    stop()
+    registry.replaceExtensions([list])
+    expect(snapshots).toHaveLength(2)
+  })
+})
+
 describe('manifest validation', () => {
   it('accepts a complete manifest', () => {
     expect(validateManifest(makeManifest())).toEqual([])

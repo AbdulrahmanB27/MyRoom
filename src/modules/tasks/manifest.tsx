@@ -2,6 +2,7 @@ import { ListTodo } from 'lucide-react'
 import type { ModuleManifest } from '@/core/types'
 import { TasksInsight, TasksStat } from './insight/TasksInsight'
 import { tasksReminders } from './reminders'
+import { tasksSync } from './services/sync'
 import { createTasksService } from './services/tasks.service'
 import { tasksSettings } from './settings'
 import { PRIORITY_LABELS, PROJECTS_COLLECTION, TASKS_COLLECTION, type Task } from './schema'
@@ -53,6 +54,7 @@ export const tasksManifest: ModuleManifest = {
   },
   settings: tasksSettings,
   capabilities: {
+    sync: tasksSync,
     async search(storage, text) {
       const service = createTasksService(storage)
       const [open, completed] = await Promise.all([

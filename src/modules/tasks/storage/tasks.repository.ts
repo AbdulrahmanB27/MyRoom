@@ -9,7 +9,7 @@ export function createTasksRepository(storage: StorageInterface) {
   return {
     listTasks: (includeArchived = false) => tasks.list({ includeArchived }),
     getTask: (id: string) => tasks.getById(id),
-    createTask: (input: Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'tags'> & Partial<Pick<Task, 'dueDate' | 'projectId'>>) =>
+    createTask: (input: Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'tags'> & Partial<Pick<Task, 'dueDate' | 'projectId' | 'completedAt'>>) =>
       tasks.create(input),
     updateTask: (id: string, patch: Partial<Omit<Task, 'id' | 'userId' | 'createdAt'>>) => tasks.update(id, patch),
     archiveTask: (id: string, archived = true) => tasks.archive(id, archived),

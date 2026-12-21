@@ -1,6 +1,9 @@
 import { Download, Keyboard, KeyRound, ScanSearch, ShieldCheck, Upload } from 'lucide-react'
 import { useRef, useState, type ComponentType, type ReactNode } from 'react'
-import { registry } from '@/core/registry/registry'
+import { useModules } from '@/core/registry/useModules'
+import { ExtensionStore } from '@/features/extensions/ExtensionStore'
+import { OnlineSection } from '@/features/online/OnlineSection'
+import { useOnline } from '@/features/online/useOnline'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useCelebrations } from '@/core/settings/celebrations'
 import { askEdgeCovers, hasHost } from '@/core/desktop/host'
@@ -218,8 +221,9 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
   )
   // In the user's module order, which this list sets (drag a grip, or its arrow keys).
   const moduleOrder = useModuleVisibility((state) => state.moduleOrder)
+  const online = useOnline()
   const modules = inModuleOrder(
-    registry.getAll().filter((module) => module.supportsHub || (module.settings.fields ?? []).length > 0),
+    useModules().filter((module) => module.supportsHub || (module.settings.fields ?? []).length > 0),
     moduleOrder,
     (module) => module.id,
   )
@@ -241,6 +245,8 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
   const sections: SettingsIndexEntry[] = [
     { id: 'settings-app', label: 'App' },
     { id: 'settings-room', label: 'Room' },
+    { id: 'settings-extensions', label: 'Extensions' },
+    { id: 'settings-online', label: 'Online services' },
     { id: 'settings-modules', label: 'Modules' },
     { id: 'settings-reminders', label: 'Reminders' },
     ...(showSync ? [{ id: 'settings-sync', label: 'Sync' }] : []),
@@ -372,6 +378,12 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
             </SettingsSection>
 
             <RoomSection id="settings-room" />
+
+            <SettingsSection id="settings-extensions" title="Extension store">
+              <ExtensionStore online={online.status?.enabled} />
+            </SettingsSection>
+
+            <OnlineSection />
 
             <SettingsSection
               id="settings-modules"

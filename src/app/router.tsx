@@ -1,15 +1,11 @@
 import { createHashRouter, Navigate } from 'react-router-dom'
 import '@/modules'
 import { registry } from '@/core/registry/registry'
-import { DOCK_WINDOW } from '@/core/desktop/dockWindow'
-import { LinksProvider } from '@/core/links/LinksProvider'
 import { moduleAppId } from '@/core/pwa/moduleApp'
 import { RuntimeProvider } from '@/core/runtime/RuntimeProvider'
 import type { ModuleManifest } from '@/core/types'
 import { HubIndexRedirect } from './HubIndexRedirect'
-import { DockShell } from './shells/DockShell'
-import { RoomShell } from './shells/RoomShell'
-import { SimpleShell } from './shells/SimpleShell'
+import { Hub, InstalledRoute } from './shells/Hub'
 import { StandaloneShell } from './shells/StandaloneShell'
 import { RemindersRefresh } from '@/features/reminders/RemindersHost'
 import { SettingsView } from '@/features/settings/SettingsView'
@@ -33,7 +29,7 @@ const standaloneRoute = (module: ModuleManifest) => ({
  * capable ones. The shells never hardcode module knowledge.
  */
 export function createAppRouter() {
-  const modules = registry.getAll()
+  const modules = registry.getAll().filter((module) => module.category !== 'extension')
 
   // A module's own app (tasks/index.html — src/core/pwa/moduleApp.ts) is
   // that module and nothing else: the same standalone route, no hub to
@@ -57,11 +53,7 @@ export function createAppRouter() {
       path: '/room/*',
       element: (
         <RuntimeProvider shell="room">
-          {/* Hub shells provide cross-module linking; standalone never does. */}
-          <LinksProvider manifests={modules} pathPrefix="/room">
-            {/* In the desktop app's dock window, the dock over the windows in the room's place. */}
-            {DOCK_WINDOW ? <DockShell /> : <RoomShell />}
-          </LinksProvider>
+          <Hub room />
         </RuntimeProvider>
       ),
     },
@@ -69,9 +61,7 @@ export function createAppRouter() {
       path: '/simple',
       element: (
         <RuntimeProvider shell="simple">
-          <LinksProvider manifests={modules} pathPrefix="/simple">
-            <SimpleShell />
-          </LinksProvider>
+          <Hub />
         </RuntimeProvider>
       ),
       children: [
@@ -83,6 +73,7 @@ export function createAppRouter() {
             path: `${module.basePath}/*`,
             element: <HubModuleView module={module} />,
           })),
+        { path: ':extensionId/*', element: <InstalledRoute /> },
         // A wrong address in simple mode stays in it, with the way Home.
         { path: '*', element: <NotFound inSimple /> },
       ],

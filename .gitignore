@@ -4,6 +4,7 @@ dist-extension
 dist-extension.zip
 dist-mcp
 dist-ssr
+dist-store
 *.local
 
 # tauri (desktop companion)

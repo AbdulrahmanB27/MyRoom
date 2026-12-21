@@ -1,12 +1,13 @@
 {
   "name": "myroom",
   "private": true,
-  "version": "0.1.24",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:extension": "tsc -b && vite build --mode extension --outDir dist-extension && node scripts/make-extension.mjs",
+    "build:store": "node --experimental-strip-types tools/store/build.mjs",
     "build:mcp": "vite build --config vite.mcp.config.ts",
     "companion": "node companion/server.mjs",
     "companion:install": "powershell -NoProfile -ExecutionPolicy Bypass -File companion/install.ps1",

@@ -1,0 +1,7 @@
+{
+  "google": "openid https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/tasks",
+  "microsoft": "offline_access User.Read Tasks.ReadWrite",
+  "todoist": "data:read_write",
+  "twitch": "moderator:read:followers channel:read:subscriptions",
+  "youtube": "https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly"
+}

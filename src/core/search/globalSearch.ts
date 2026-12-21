@@ -13,7 +13,7 @@ const PER_MODULE_LIMIT = 6
  * that throws is skipped rather than sinking the whole search.
  */
 export async function globalSearch(
-  manifests: ModuleManifest[],
+  manifests: readonly ModuleManifest[],
   storage: StorageInterface,
   text: string,
 ): Promise<GlobalSearchHit[]> {

@@ -1,6 +1,6 @@
 [package]
 name = "myroom-desktop"
-version = "0.1.24"
+version = "0.2.0"
 description = "MyRoom companion - tray app serving one local dataset to every surface"
 edition = "2021"
 
@@ -19,6 +19,10 @@ zip = { version = "2.4", default-features = false, features = ["deflate"] }
 getrandom = "0.3"
 # The checksum an update's installer is held to (src/updates.rs); already in the tree via tauri.
 sha2 = "0.10"
+# The optional desktop connectors use HTTPS in process, with Windows certificate validation.
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "native-tls", "form", "json"] }
+base64 = "0.22"
+url = "2"
 # Live-wallpaper mode (src/wallpaper.rs): the desktop's WorkerW layer,
 # low-level input hooks, Explorer's icon hit-test, the display going
 # off and on (GUID_CONSOLE_DISPLAY_STATE), and the session's lock state
@@ -35,6 +39,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_NetworkManagement_Ndis",
   "Win32_Networking_WinSock",
   "Win32_Security",
+  "Win32_Security_Cryptography",
   "Win32_Storage_Xps",
   "Win32_System_Diagnostics_Debug",
   "Win32_System_LibraryLoader",

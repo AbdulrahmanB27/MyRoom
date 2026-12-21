@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "MyRoom",
-  "version": "0.1.24",
+  "version": "0.2.0",
   "identifier": "com.myroom.companion",
   "build": {
     "frontendDist": "../placeholder"
@@ -17,7 +17,8 @@
     "targets": ["nsis"],
     "icon": ["icons/icon.ico", "icons/32x32.png", "icons/128x128.png"],
     "resources": {
-      "../../dist": "dist"
+      "../../dist": "dist",
+      "windows/online.json": "online.json"
     },
     "windows": {
       "nsis": {

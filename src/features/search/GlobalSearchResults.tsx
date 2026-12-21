@@ -1,7 +1,7 @@
 import { Plus } from 'lucide-react'
 import { useEffect, useId, useState, type KeyboardEvent, type Ref } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { registry } from '@/core/registry/registry'
+import { useModules } from '@/core/registry/useModules'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useModuleVisibility } from '@/core/settings/moduleVisibility'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
@@ -23,13 +23,14 @@ interface SearchResults {
  */
 function useSearchResults(query: string): SearchResults | undefined {
   const storage = useStorage()
+  const modules = useModules()
   const hidden = useModuleVisibility((state) => state.hiddenModules)
   return useAsyncValue(
     async () => ({
       query,
-      hits: await globalSearch(registry.getAll().filter((module) => !hidden.includes(module.id)), storage, query),
+      hits: await globalSearch(modules.filter((module) => !hidden.includes(module.id)), storage, query),
     }),
-    [storage, query, hidden],
+    [storage, query, hidden, modules],
     { keepPrevious: true },
   )
 }
@@ -53,7 +54,7 @@ function ResultsPanel({ query, results, listbox, onOpen }: {
 }) {
   const compose = useQuickAdd((state) => state.compose)
   const hidden = useModuleVisibility((state) => state.hiddenModules)
-  const canQuickAdd = registry.getAll().some((module) => module.capabilities?.quickAdd && !hidden.includes(module.id))
+  const canQuickAdd = useModules().some((module) => module.capabilities?.quickAdd && !hidden.includes(module.id))
   const text = query.trim()
 
   if (!text) return null

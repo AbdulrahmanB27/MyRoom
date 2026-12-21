@@ -104,7 +104,7 @@ export function SimpleShell() {
         ref={railRef}
         className={cn(
           'scrollbar-none flex shrink-0 flex-row items-center gap-1 overflow-x-auto border-b border-line bg-surface px-3 py-2',
-          'md:w-56 md:flex-col md:items-stretch md:border-r md:border-b-0 md:px-3 md:py-4',
+          'md:w-56 md:flex-col md:items-stretch md:overflow-y-auto md:border-r md:border-b-0 md:px-3 md:py-4',
           // A cut-off rail reads as "more this way" while there is more.
           more && 'max-md:[mask-image:linear-gradient(to_right,#000_calc(100%-3rem),transparent)]',
         )}

@@ -1,0 +1,50 @@
+name: Extension store
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/store/**'
+      - 'src/features/extensions/catalog.json'
+      - 'src/features/extensions/schema.ts'
+      - 'public/icons/icon.svg'
+      - 'public/wallpapers/study-loft-3d/poster-dusk.webp'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build:store
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist-store
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v4

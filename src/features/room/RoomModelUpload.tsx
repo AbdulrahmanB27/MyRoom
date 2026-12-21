@@ -56,7 +56,10 @@ export function RoomModelUpload({ open, spare, onUse, onClose }: {
         result = full
       } else {
         const { checkRoomModel } = await import('./scene3d/modelCheck')
-        const targets = getRoomTargets().map((target) => ({ id: target.id, name: target.name, shown: !hidden.includes(target.id) }))
+        // Optional modules stay accessible from the dashboard. A room never needs a mesh per install.
+        const targets = getRoomTargets()
+          .filter((target) => !target.id.startsWith('ext-'))
+          .map((target) => ({ id: target.id, name: target.name, shown: !hidden.includes(target.id) }))
         result = await checkRoomModel(file, targets)
       }
     } catch (error) {

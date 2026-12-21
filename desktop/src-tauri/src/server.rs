@@ -1222,6 +1222,8 @@ fn wide(text: &str) -> Vec<u16> {
 }
 
 pub struct Store {
+    /// Optional provider access belongs to this device, even when its dataset is followed.
+    online: crate::online::Broker,
     /// collection name -> (entity id -> entity)
     data: Mutex<HashMap<String, Map<String, Value>>>,
     dirty: AtomicBool,
@@ -1340,6 +1342,7 @@ impl Store {
             password = Some(generate_password());
         }
         let store = Store {
+            online: crate::online::Broker::load(&dist),
             data: Mutex::new(data),
             dirty: AtomicBool::new(false),
             path,
@@ -1820,7 +1823,16 @@ pub fn start(dist: PathBuf, data_file: PathBuf) -> Arc<Store> {
 
     let address = bind_address(store.lan.load(Ordering::SeqCst));
     match listen(&store, address) {
-        Ok(listening) => *store.listening.lock().unwrap() = Some(listening),
+        Ok(listening) => {
+            *store.listening.lock().unwrap() = Some(listening);
+            let online = store.clone();
+            thread::spawn(move || loop {
+                if online.serving() {
+                    let _ = online.online.maintain_twitch();
+                }
+                thread::sleep(Duration::from_secs(55 * 60));
+            });
+        }
         Err(error) => {
             // The Node companion (or another instance) is serving - ride on it.
             eprintln!("[companion] not binding {address} ({error}); assuming a companion is already running");
@@ -2212,6 +2224,10 @@ fn fold_again_marker(theirs: &Map<String, Value>) -> Option<Value> {
 }
 
 fn handle(request: Request, store: &Arc<Store>) {
+    // Never relay these routes or answer their preflights with the data API's wildcard CORS.
+    if request.url().starts_with("/api/online/") {
+        return store.online.serve(request);
+    }
     if *request.method() == Method::Options {
         return send_empty(request, 204);
     }

@@ -1,4 +1,4 @@
-import { registry } from '@/core/registry/registry'
+import { useModules } from '@/core/registry/useModules'
 import { inModuleOrder, useModuleVisibility } from '@/core/settings/moduleVisibility'
 import type { ModuleManifest } from '@/core/types'
 
@@ -12,6 +12,6 @@ import type { ModuleManifest } from '@/core/types'
 export function useShownModules(): ModuleManifest[] {
   const appHidden = useModuleVisibility((state) => state.hiddenModules)
   const order = useModuleVisibility((state) => state.moduleOrder)
-  const shown = registry.getAll().filter((module) => module.supportsHub && !appHidden.includes(module.id))
+  const shown = useModules().filter((module) => module.supportsHub && !appHidden.includes(module.id))
   return inModuleOrder(shown, order, (module) => module.id)
 }
