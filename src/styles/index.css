@@ -826,6 +826,9 @@
     opacity 120ms ease-out,
     display 120ms allow-discrete;
 }
+/* `data-tip-open`: shown while it is on the page — for a control inside a
+   scrolling box, whose tip an element outside that box has to carry. */
+[data-tip][data-tip-open]::after,
 [data-tip]:hover::after,
 [data-tip]:focus-visible::after {
   display: block;
@@ -835,6 +838,7 @@
     display 0s allow-discrete;
 }
 @starting-style {
+  [data-tip][data-tip-open]::after,
   [data-tip]:hover::after,
   [data-tip]:focus-visible::after {
     opacity: 0;
@@ -872,7 +876,8 @@
    it — so it reads over any picture. The paper tip (ink on canvas) turned
    into a white pill on neutral glass, lost against a pale wallpaper. */
 .glass [data-tip]::after,
-.glass[data-tip]::after {
+.glass[data-tip]::after,
+[data-tip-open='glass']::after {
   background: var(--color-glass-tip);
   color: var(--color-glass-ink);
   border: 1px solid var(--color-glass-edge);
@@ -1192,7 +1197,7 @@
    more opaque is a white box, and over a pale picture a white box has no
    edge left; a dark pill reads over every picture, light or dark, as the
    tips on dark and neutral glass already do. */
-:root:not([data-theme='dark']):not([data-glass='neutral']) :is(.glass [data-tip], .glass[data-tip])::after {
+:root:not([data-theme='dark']):not([data-glass='neutral']) :is(.glass [data-tip], .glass[data-tip], [data-tip-open='glass'])::after {
   background: rgb(43 35 25 / 0.9);
   color: #fbf6ec;
   border-color: rgb(255 255 255 / 0.22);

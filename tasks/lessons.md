@@ -2068,3 +2068,30 @@ a taken combination kept the old one.
 What a page draws from a store must not be able to throw on any value
 the store can hold — and when two sides decide what is valid, they keep
 the same rule, named in each other's comments.
+
+## The clear dock cut its tooltips off once extensions were installed (2026-12-23)
+
+### Problem
+With more than seven modules in the dock, hovering a control showed only a
+sliver of its tooltip, cut at the bar's edge. A top or bottom dock was
+also held to half the room's width, so it scrolled with space to spare.
+
+### Root Cause
+Past seven modules the whole bar was made to scroll (`overflow-x-auto`).
+Setting one overflow axis makes the other clip too, and a tooltip is a
+pseudo-element that hangs off its button, so it was clipped with the
+rest. The comment above said not to scroll for exactly this reason. The
+half width came from `left-1/2`: a shrink-to-fit box is sized against
+the space from its left edge onward, before the translate centres it.
+
+### Correct Solution
+Only the module buttons scroll; the dashboard and the controls stay put
+outside the scroller. A scrolling button's tip is carried by an element
+over it, outside the bar (`data-tip-open`). The bar is `w-max` up to the
+room's width. Checked with 16 modules on the top and left edges, fitting
+and scrolling.
+
+### Rule
+Never put `overflow` on a box whose controls have a `data-tip`; scroll
+an inner box and draw its tips outside. A box centred with `left-1/2`
+needs a width of its own.

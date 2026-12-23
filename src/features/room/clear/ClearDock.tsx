@@ -1,5 +1,5 @@
 import { LayoutGrid } from 'lucide-react'
-import { useEffect, useRef, useState, type CSSProperties, type FocusEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type SyntheticEvent } from 'react'
 import { useHosted } from '@/core/desktop/hostProperties'
 import { useScreenEdge } from '@/core/desktop/screenEdge'
 import { cn } from '@/design/cn'
@@ -69,8 +69,10 @@ const itemClass = cn(
  * tooltip and the accessible name still say which is which (dock-short /
  * dock-narrow, src/styles/index.css) — and past that the module buttons
  * give way, down to 36px, so seven modules and the controls still fit a
- * window about 530px tall. No scrolling: that would clip the tooltips,
- * which point inward off the bar.
+ * window about 530px tall. Extensions can go past seven: then only the
+ * module buttons scroll, between the dashboard and the controls, and
+ * their tooltips are drawn outside the bar (`ScrolledTip`), since a
+ * scrolling box clips everything that leaves it.
  */
 const FIT = {
   vertical: {
@@ -80,11 +82,21 @@ const FIT = {
     label: 'dock-short:hidden',
   },
   horizontal: {
-    nav: 'max-w-[calc(100%-1.5rem)] dock-narrow:gap-0.5',
+    // Its own width: placed from the middle, it would otherwise be held to half the room.
+    nav: 'w-max max-w-[calc(100%-1.5rem)] dock-narrow:gap-0.5',
     item: 'h-[60px] dock-narrow:h-11',
     module: 'w-16 min-w-11 dock-narrow:w-11 dock-narrow:min-w-9',
     label: 'dock-narrow:hidden',
   },
+}
+
+/** The standard modules all fit; past this many the module buttons may have to scroll. */
+const STANDARD_SLOTS = 7
+
+/** A scrolling dock's open tooltip: its text, over the box of the button it belongs to. */
+interface ScrolledTip {
+  text: string
+  box: CSSProperties
 }
 
 export interface ClearDockProps {
@@ -147,6 +159,16 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
   }
   const vertical = edge === 'left' || edge === 'right'
   const tipSide = TIP_SIDE[edge]
+  const scrolls = modules.length > STANDARD_SLOTS
+  const room = useRef<HTMLDivElement>(null)
+  const [tip, setTip] = useState<ScrolledTip | null>(null)
+  function showTip(event: SyntheticEvent<HTMLElement>, text: string) {
+    const frame = room.current?.getBoundingClientRect()
+    if (!scrolls || !frame) return
+    const { left, top, width, height } = event.currentTarget.getBoundingClientRect()
+    setTip({ text, box: { left: left - frame.left, top: top - frame.top, width, height } })
+  }
+  const hideTip = () => setTip(null)
   const fit = vertical ? FIT.vertical : FIT.horizontal
   const divider = <span aria-hidden className={cn('shrink-0 bg-glass-line', vertical ? 'my-0.5 h-px w-10' : 'mx-0.5 h-10 w-px')} />
 
@@ -160,7 +182,7 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
         <div aria-hidden data-desktop="" onPointerEnter={reveal} className="fixed" style={REVEAL[edge]} />
       )}
       {/* The room box as a size container, so the dock can tell how much room its edge has. */}
-      <div className="pointer-events-none absolute inset-0 [container-name:clear-dock] [container-type:size]">
+      <div ref={room} className="pointer-events-none absolute inset-0 [container-name:clear-dock] [container-type:size]">
         <nav
           aria-label="Modules"
           onPointerEnter={hiding ? reveal : undefined}
@@ -171,8 +193,6 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
             'glass group pointer-events-auto absolute z-10 flex items-center gap-1 rounded-[1.25rem] p-1.5',
             PLACE[edge],
             fit.nav,
-            // Optional extensions can outgrow the standard seven slots. Keep Settings reachable.
-            modules.length > 7 && (vertical ? 'overflow-y-auto' : 'overflow-x-auto'),
             autoHide && 'transition-[translate,opacity] duration-300 ease-out motion-reduce:transition-none',
             !shown && HIDDEN[edge],
           )}
@@ -204,36 +224,50 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
             )}
           </button>
           {divider}
-          {modules.map((module, index) => {
-            const digit = index < 9 ? String(index + 1) : ''
-            const glow = glows[module.id]
-            // A lit module says why, in the tip and its name, beside its badge.
-            const today = glow ? ` — ${GLOW_REASON}` : ''
-            return (
-              <button
-                key={module.id}
-                type="button"
-                aria-label={`Open ${module.name}${today}`}
-                aria-keyshortcuts={digit ? comboAria(digit) : undefined}
-                aria-current={active === module.id ? 'true' : undefined}
-                data-tip={`${module.name}${today}`}
-                data-tip-side={tipSide}
-                onClick={(event) => onOpen?.(module.id, event.currentTarget)}
-                className={cn(itemClass, fit.item, fit.module)}
-              >
-                <module.icon className="size-5 shrink-0" style={{ color: module.accentColor }} />
-                <span className={cn('max-w-full truncate px-1 text-2xs font-medium', fit.label)}>{module.name}</span>
-                {glow && <GlowDot color={glow} className="top-1.5 right-2" />}
-                {active === module.id && (
-                  <span
-                    aria-hidden
-                    className={cn('absolute rounded-full', ACTIVE_BAR[edge])}
-                    style={{ backgroundColor: module.accentColor }}
-                  />
-                )}
-              </button>
-            )
-          })}
+          <div
+            onScroll={scrolls ? hideTip : undefined}
+            className={cn(
+              'flex min-h-0 min-w-0 items-center gap-[inherit]',
+              vertical && 'flex-col',
+              scrolls && (vertical ? 'overflow-x-hidden overflow-y-auto' : 'overflow-x-auto overflow-y-hidden'),
+            )}
+          >
+            {modules.map((module, index) => {
+              const digit = index < 9 ? String(index + 1) : ''
+              const glow = glows[module.id]
+              // A lit module says why, in the tip and its name, beside its badge.
+              const today = glow ? ` — ${GLOW_REASON}` : ''
+              const name = `${module.name}${today}`
+              return (
+                <button
+                  key={module.id}
+                  type="button"
+                  aria-label={`Open ${name}`}
+                  aria-keyshortcuts={digit ? comboAria(digit) : undefined}
+                  aria-current={active === module.id ? 'true' : undefined}
+                  data-tip={scrolls ? undefined : name}
+                  data-tip-side={tipSide}
+                  onPointerEnter={(event) => showTip(event, name)}
+                  onPointerLeave={hideTip}
+                  onFocus={(event) => event.currentTarget.matches(':focus-visible') && showTip(event, name)}
+                  onBlur={hideTip}
+                  onClick={(event) => onOpen?.(module.id, event.currentTarget)}
+                  className={cn(itemClass, fit.item, fit.module)}
+                >
+                  <module.icon className="size-5 shrink-0" style={{ color: module.accentColor }} />
+                  <span className={cn('max-w-full truncate px-1 text-2xs font-medium', fit.label)}>{module.name}</span>
+                  {glow && <GlowDot color={glow} className="top-1.5 right-2" />}
+                  {active === module.id && (
+                    <span
+                      aria-hidden
+                      className={cn('absolute rounded-full', ACTIVE_BAR[edge])}
+                      style={{ backgroundColor: module.accentColor }}
+                    />
+                  )}
+                </button>
+              )
+            })}
+          </div>
           {onEdit && (
             <>
               {divider}
@@ -248,6 +282,17 @@ export function ClearDock({ edge, modules, glows, showClock, active, onOpen, onE
             </>
           )}
         </nav>
+        {tip && shown && (
+          <span
+            key={tip.text}
+            aria-hidden
+            data-tip={tip.text}
+            data-tip-side={tipSide}
+            data-tip-open="glass"
+            className="absolute z-20"
+            style={tip.box}
+          />
+        )}
       </div>
     </>
   )
