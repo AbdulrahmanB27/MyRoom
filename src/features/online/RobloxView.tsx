@@ -64,7 +64,7 @@ function GameCard({ game, tracked }: { game: Game; tracked: Tracked[] }) {
         <StatTile label="Playing now" value={game.playing} />
         <StatTile label="Visits" value={game.visits} trend={item?.samples.slice(-30).flatMap((sample) => sample.values.visits ?? [])} accent={accent} />
         <StatTile label="Favorites" value={game.favoritedCount} hint={game.visits > 0 ? formatNumber(game.favoritedCount / game.visits * 1000) + ' per 1,000 visits' : undefined} />
-        {liked !== undefined && <StatTile label="Like rate" value={percent(liked)} hint={formatNumber(game.votes!.up + game.votes!.down) + ' votes'} />}
+        {liked !== undefined && <StatTile label="Like rate" value={percent(liked)} hint={formatNumber(game.votes!.up + game.votes!.down) + (game.votes!.up + game.votes!.down === 1 ? ' vote' : ' votes')} />}
       </Stats>
       {liked !== undefined && <SegmentedBar variant="thin" label="Likes and dislikes" segments={[
         { key: 'up', label: 'Likes', value: game.votes!.up, color: accent }, { key: 'down', label: 'Dislikes', value: game.votes!.down, color: 'var(--color-chart-other)' },
