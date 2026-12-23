@@ -2,6 +2,13 @@
 
 This is a one-time publisher task for the Windows app. People who install MyRoom only choose **Sign in** and approve access in their browser. The app reads each registration at build time. Missing registrations appear as unavailable in Settings. A previous connection can still work until the provider requires new consent.
 
+## Where the registrations stand (0.2.1, 2026-12-23)
+
+- **Google**: External, in testing. Only listed test users can sign in, and their sign-ins usually expire after 7 days. Publishing the app lifts both.
+- **Twitch**: registered as "MyRoom Desktop" ("MyRoom" was taken), public client. The redirect is an unused `https://localhost`, since sign-in uses the device flow.
+- **Roblox**: unpublished, so at most 10 people can authorize it. Review needs a public demo video.
+- **Microsoft**: not registered. The account needs an Entra directory first, so Microsoft To Do shows as unavailable.
+
 ## Configure a release
 
 Use [MyRoom’s GitHub Actions variables](https://github.com/AbdulrahmanB27/MyRoom/settings/variables/actions) for each public client ID. For Google’s **Desktop app** credential only, enter the second value under [Actions secrets](https://github.com/AbdulrahmanB27/MyRoom/settings/secrets/actions). For a local build, set the same environment variables in the shell that runs `npm run desktop:build`.

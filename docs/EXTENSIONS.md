@@ -4,7 +4,7 @@ Open **Settings → Extension store** in Simple mode or in your room. Everything
 
 ## Gym
 
-Install **Gym** from the catalog in MyRoom 0.3.0 or later. It works offline.
+Install **Gym** from the catalog in MyRoom 0.2.1 or later. It works offline.
 Choose **New plan** to save exercises and sets, then **Schedule** to give
 a copy a day and optional time. Pick **Complete workout** to record what you
 actually did. Completing a session converts that record into a workout.
