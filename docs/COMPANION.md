@@ -1073,6 +1073,11 @@ leaves the installing to that button. Both are this PC's own
   see the releases.
 - **A release's files are never swapped** once it is out: an app that has
   that version already will not look at it again.
+- Windows can hold the program's file for a while after MyRoom has closed.
+  The installer waits for it, two minutes at most (`windows/hooks.nsh`,
+  `WaitUntilWritable`). Still held then, a silent one stops before it has
+  changed anything: MyRoom starts again as it was and Settings says the
+  update failed.
 - A copy run out of `target\` looks only when asked and installs nothing.
 
 ### Automatic online sync

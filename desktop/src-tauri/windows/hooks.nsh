@@ -99,10 +99,47 @@ FunctionEnd
 
 Page custom ChoicesPage ChoicesPageLeave
 
+; ---- the program file, let go of ----------------------------------------------
+; Windows can hold a program's file for most of a minute after the program has gone
+; (a virus scanner looking at it, a busy PC), and a setup that shows nothing passes
+; over a file it cannot write: new pages, old program. So wait until it can be
+; written, two minutes at most. After that a silent setup stops, with everything as
+; it was; one with a window goes on, and NSIS asks there whether to try again.
+!ifndef MYROOM_WAIT_TRIES
+  !define MYROOM_WAIT_TRIES 240 ; half a second each
+!endif
+
+!macro WaitUntilWritable file
+  Push $R8
+  Push $R9
+  StrCpy $R8 0
+  ${DoWhile} ${FileExists} "${file}"
+    ClearErrors
+    FileOpen $R9 "${file}" a
+    ${IfNot} ${Errors}
+      FileClose $R9
+      ${ExitDo}
+    ${EndIf}
+    IntOp $R8 $R8 + 1
+    ${If} $R8 >= ${MYROOM_WAIT_TRIES}
+      ${If} ${Silent}
+        SetErrorLevel 2
+        Abort
+      ${EndIf}
+      ${ExitDo}
+    ${EndIf}
+    Sleep 500
+  ${Loop}
+  ClearErrors
+  Pop $R9
+  Pop $R8
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   ; Every build names its files anew, and an install over an older one leaves that one's
   ; behind. (Not under a running app: Tauri closes it anyway, a line later.)
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  !insertmacro WaitUntilWritable "$INSTDIR\${MAINBINARYNAME}.exe"
   RMDir /r "$INSTDIR\dist\assets"
 !macroend
 

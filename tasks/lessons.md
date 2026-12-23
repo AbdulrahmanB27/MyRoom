@@ -2095,3 +2095,25 @@ and scrolling.
 Never put `overflow` on a box whose controls have a `data-tip`; scroll
 an inner box and draw its tips outside. A box centred with `left-1/2`
 needs a width of its own.
+
+## An update replaced the pages but not the program (2026-12-24)
+
+### Problem
+Installing 0.2.3 silently over a running copy left the new `dist` beside
+the old `myroom-desktop.exe`, with no error and exit code 0.
+
+### Root Cause
+The setup closes MyRoom and copies half a second later. On a busy PC
+Windows still held the program's file. A silent NSIS setup passes over a
+file it cannot write and carries on.
+
+### Correct Solution
+The installer waits until the file can be written, before it touches
+anything. If it never can, a silent setup stops with everything as it was.
+Checked with a small setup using the same macro: held then freed, never
+freed, free, and not there yet.
+
+### Rule
+After an install, compare the program's hash or date with the build's:
+the version and the pages can both look right over an old program. A test
+that waits for a second program needs a minute on this PC, not seconds.

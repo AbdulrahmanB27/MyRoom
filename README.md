@@ -32,12 +32,12 @@ the design as JSON while keeping your entries private. The
 and setup links. See the [extension guide](docs/EXTENSIONS.md) to create
 or contribute one.
 
-In **0.2.3**, sign in to available services in **Settings → Online services**
+In **0.2.4**, sign in to available services in **Settings → Online services**
 on Windows. Choose individual events or tasks to link. MyRoom checks approved
 links automatically and leaves conflicts for review. Google Calendar, Google
 Tasks, Microsoft To Do and Todoist have connectors. Samsung Reminder can use
 the same Microsoft To Do list. Sign-in availability depends on the
-[publisher registrations](docs/PUBLISHER.md) included in the build. In 0.2.3,
+[publisher registrations](docs/PUBLISHER.md) included in the build. In 0.2.4,
 Microsoft To Do sign-in is not available yet, Google sign-in is limited to
 invited testers, and Roblox sign-in to the first 10 people.
 
