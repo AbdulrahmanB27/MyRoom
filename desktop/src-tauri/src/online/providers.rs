@@ -147,10 +147,20 @@ fn origin(provider: Provider, method: &str, path: &str) -> Result<&'static str> 
                         | "/helix/streams"
                         | "/helix/videos"
                         | "/helix/subscriptions"
+                        | "/helix/channels"
+                        | "/helix/clips"
+                        | "/helix/schedule"
                 )
         }
         Provider::Youtube => {
-            method == "GET" && matches!(path, "/youtube/v3/channels" | "/v2/reports")
+            method == "GET"
+                && matches!(
+                    path,
+                    "/youtube/v3/channels"
+                        | "/youtube/v3/playlistItems"
+                        | "/youtube/v3/videos"
+                        | "/v2/reports"
+                )
         }
         Provider::Play => play_route(method, route),
         Provider::Roblox => {
@@ -177,8 +187,8 @@ fn origin(provider: Provider, method: &str, path: &str) -> Result<&'static str> 
 }
 
 impl ApiRequest {
-    /// A pasted Roblox game link needs only two public read endpoints. No grant
-    /// is loaded or sent even if a creator is signed in on this device.
+    /// Game links, followed games and vote counts need only public read endpoints.
+    /// No grant is loaded or sent even if a creator is signed in on this device.
     pub fn public_lookup(&self) -> Result<Option<Url>> {
         if self.provider != Provider::Roblox || self.expected_account.is_some() {
             return Ok(None);
@@ -190,13 +200,13 @@ impl ApiRequest {
         {
             return Err(INVALID);
         }
-        if self.path == "/v1/games" {
-            let id = self.query.get("universeIds").ok_or(INVALID)?;
-            if self.query.len() != 1 || !numeric_id(id) {
+        if matches!(self.path.as_str(), "/v1/games" | "/v1/games/votes") {
+            if !self.universe_ids() {
                 return Err(INVALID);
             }
-            let mut url = Url::parse("https://games.roblox.com/v1/games").unwrap();
-            url.query_pairs_mut().append_pair("universeIds", id);
+            let mut url =
+                Url::parse(&format!("{PUBLIC_GAMES}{}", self.path)).map_err(|_| INVALID)?;
+            url.query_pairs_mut().extend_pairs(self.query.iter());
             return Ok(Some(url));
         }
         let id = self
@@ -215,15 +225,19 @@ impl ApiRequest {
         ))
     }
 
+    /// Only `universeIds`, holding 1 to 100 numeric IDs.
+    fn universe_ids(&self) -> bool {
+        self.query.len() == 1
+            && self
+                .query
+                .get("universeIds")
+                .is_some_and(|v| v.split(',').count() <= 100 && v.split(',').all(numeric_id))
+    }
+
     fn roblox_query(&self) -> bool {
         match self.path.as_str() {
             ROBLOX_PROFILE => self.query.is_empty(),
-            "/v1/games" => {
-                self.query.len() == 1
-                    && self.query.get("universeIds").is_some_and(|v| {
-                        v.split(',').count() <= 100 && v.split(',').all(numeric_id)
-                    })
-            }
+            "/v1/games" => self.universe_ids(),
             _ => self.query.iter().all(|(k, v)| match k.as_str() {
                 "accessFilter" => v.eq_ignore_ascii_case("public") || v == "2",
                 "sortOrder" | "limit" | "cursor" => true,
@@ -246,6 +260,10 @@ impl ApiRequest {
                     "login"
                         | "broadcaster_id"
                         | "first"
+                        | "after"
+                        | "started_at"
+                        | "ended_at"
+                        | "playlistId"
                         | "user_id"
                         | "type"
                         | "part"
@@ -350,7 +368,7 @@ impl ApiRequest {
                 return Err(INVALID);
             }
         } else if grant.mode == Mode::Key {
-            if self.path != "/youtube/v3/channels" || self.query.contains_key("mine") {
+            if !self.path.starts_with("/youtube/v3/") || self.query.contains_key("mine") {
                 return Err("Use YouTube sign-in to view your own analytics.");
             }
             req = req.header("X-Goog-Api-Key", &grant.access);

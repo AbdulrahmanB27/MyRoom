@@ -169,6 +169,70 @@ export function progress(entries: GymInput[], today: string) {
   return { trained, streak, longest, bests: [...records.values()].sort((a, b) => a.name.localeCompare(b.name)) }
 }
 
+const KG_PER_LB = 0.45359237
+const toUnit = (set: GymSet, from: Unit, to: Unit) =>
+  from === to || from === 'bodyweight' ? set.weight : to === 'kg' ? set.weight * KG_PER_LB : set.weight / KG_PER_LB
+
+export interface ExerciseDay {
+  day: string
+  /** The best single estimate of the day (Epley), from sets of up to 12 reps: past that the formula stops meaning much. */
+  oneRep: number
+  heaviest: number
+  volume: number
+  reps: number
+  sets: number
+}
+
+export interface Training {
+  /** The unit most sets were logged in; every weight below is converted to it. */
+  unit: 'kg' | 'lb'
+  days: Record<string, { workouts: number; sets: number; volume: number }>
+  exercises: { key: string; name: string; days: ExerciseDay[] }[]
+}
+
+/** Completed workouts by day and by exercise. Volume is weight times reps; bodyweight sets add none. */
+export function training(entries: GymInput[], today: string): Training {
+  const done = entries.filter((entry) => entry.kind === 'workout' && entry.day <= today).sort(scheduleOrder)
+  const sets = { kg: 0, lb: 0, bodyweight: 0 }
+  for (const entry of done) for (const exercise of entry.exercises) sets[exercise.unit] += exercise.sets.length
+  const unit = sets.lb > sets.kg ? 'lb' : 'kg'
+  const days: Training['days'] = {}
+  const exercises = new Map<string, Training['exercises'][number]>()
+  for (const entry of done) {
+    const { day } = entry
+    const total = days[day] ??= { workouts: 0, sets: 0, volume: 0 }
+    total.workouts++
+    for (const exercise of entry.exercises) {
+      const key = cleanName(exercise.name).toLowerCase()
+      const known = exercises.get(key) ?? { key, name: exercise.name, days: [] }
+      exercises.set(key, known)
+      let row = known.days.at(-1)
+      if (row?.day !== day) {
+        row = { day, oneRep: 0, heaviest: 0, volume: 0, reps: 0, sets: 0 }
+        known.days.push(row)
+      }
+      for (const set of exercise.sets) {
+        const weight = toUnit(set, exercise.unit, unit)
+        row.heaviest = Math.max(row.heaviest, weight)
+        if (set.reps <= 12) row.oneRep = Math.max(row.oneRep, set.reps === 1 ? weight : weight * (1 + set.reps / 30))
+        row.volume += weight * set.reps
+        row.reps += set.reps
+        row.sets++
+        total.volume += weight * set.reps
+        total.sets++
+      }
+    }
+  }
+  return { unit, days, exercises: [...exercises.values()].sort((a, b) => b.days.length - a.days.length || a.name.localeCompare(b.name)) }
+}
+
+/** One row per logged set. */
+export function workoutRows(entries: GymInput[]): (string | number)[][] {
+  return [['Date', 'Time', 'Workout', 'Exercise', 'Set', 'Reps', 'Weight', 'Unit'],
+    ...entries.filter((entry) => entry.kind === 'workout').sort(scheduleOrder).flatMap((entry) => entry.exercises.flatMap((exercise) =>
+      exercise.sets.map((set, i) => [entry.day, entry.time, entry.title, exercise.name, i + 1, set.reps, set.weight, exercise.unit])))]
+}
+
 export function scheduleOrder(a: GymInput, b: GymInput) {
   return a.day.localeCompare(b.day) || a.time.localeCompare(b.time)
 }

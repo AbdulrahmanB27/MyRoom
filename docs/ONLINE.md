@@ -32,26 +32,41 @@ On a supported Galaxy device, open Reminder settings and enable **Sync with Micr
 
 ## Twitch
 
-Install **Twitch Analytics** and sign in to Twitch. Enter a login name to see public follower totals, live viewers, category and recent broadcasts. **My creator report** also requests [subscriptions and subscriber points](https://dev.twitch.tv/docs/api/reference/subscriptions) where available. With Online enabled, MyRoom [validates the linked Twitch session](https://dev.twitch.tv/docs/authentication/validate-tokens/) at startup and periodically.
+Install **Twitch Analytics** and sign in to Twitch. It opens on your own channel. Enter a login name to see anyone else's.
+
+- **Overview**: followers, live viewers, broadcasts, hours streamed and views per broadcast over 7, 30, 90 or 180 days, charted, with the upcoming stream schedule.
+- **Broadcasts**: past broadcasts, highlights and uploads, sorted by date, views, views per hour or length. Charts show which weekdays and start times are watched most. Twitch deletes past broadcasts after 7 to 60 days, so older ones are missing.
+- **Clips**: the most viewed clips of a period, when they were made and who made them.
+- **Audience**, for your own channel only: new followers by day and weekday, and [subscriptions](https://dev.twitch.tv/docs/api/reference/#get-broadcaster-subscriptions) by tier, points and gifts. Twitch lists only current followers, so people who left are not counted. The list is read back about half a year, up to 1,000 followers.
+
+With Online enabled, MyRoom [validates the linked Twitch session](https://dev.twitch.tv/docs/authentication/validate-tokens/) at startup and periodically.
 
 ## YouTube
 
-Install **YouTube Stats** and sign in to YouTube. A public lookup accepts an @handle or channel ID for subscribers, videos and channel views. **My creator report** requests [analytics](https://developers.google.com/youtube/analytics/reference/reports/query) for 28 complete Pacific days, including views, watch time and net subscriber change. Recent data may be delayed.
+Install **YouTube Stats** and sign in to YouTube. It opens on your own channel. An @handle or channel ID shows another channel's subscribers, views, videos and latest 30 uploads.
+
+Your own report reads [analytics](https://developers.google.com/youtube/analytics/reference/reports/query) for 7, 28, 90 or 365 complete Pacific days: views, watch time, average view, subscribers gained and lost, likes, comments and shares. **Top videos** ranks the period's 25 most viewed. **Audience** shows how people found you, their countries, devices, ages and gender where YouTube has enough data. The latest day or two may be missing. The comparison with the previous period leaves out as many days there.
 
 ## Roblox
 
-Install **Roblox Creator Stats**. With Online enabled, paste a public roblox.com/games link or a numeric universe ID. Only the numeric ID is sent to Roblox. If a link fails, try the universe ID directly. **My experiences** uses the signed-in account to show public, individually owned experiences. Group experiences can be looked up by link. The report shows live players, visits and favorites. Private revenue and retention reports are outside this integration.
+Install **Roblox Creator Stats**. With Online enabled, paste a public roblox.com/games link or a numeric universe ID. Only the numeric ID is sent to Roblox. If a link fails, try the universe ID directly. **My experiences** uses the signed-in account to show public, individually owned experiences. Group experiences can be looked up by link. The report shows live players, visits, favorites, the like rate, genre, server size and last update. It ranks your experiences and adds them up. Votes are read without your account. Private revenue and retention reports are outside this integration.
 
 ## Play
 
-Install **Play Console Vitals**. Sign in to Google Play Console with an account that can access the apps. Choose **Load vitals** and select an app. The [Play Developer Reporting API](https://developers.google.com/play/developer/reporting/metricset-queries) supplies up to seven available daily crash and app-not-responding rates. These figures measure app reliability. They do not include sales or install counts.
+Install **Play Console Vitals**. Sign in to Google Play Console with an account that can access the apps. Pick an app and a period of 7, 28 or 90 days. The [Play Developer Reporting API](https://developers.google.com/play/developer/reporting/metricset-queries) supplies daily crash and app-not-responding rates, as seen by users and with background ones included. Each is compared with [Google Play's bad behavior threshold](https://developer.android.com/topic/performance/vitals): 1.09% for crashes and 0.47% for not responding. **Where it happens** splits them by app version, Android version, device or country. These figures measure app reliability. They do not include sales or install counts.
 
 ## Instagram
 
-Install **Instagram Insights** and choose a post-level CSV. **Download example** shows the recognized headings. Use the date order control for ambiguous slash dates. Preview the report, narrow the date range and compare reach, interactions and ranked posts. Choose **Save in MyRoom** only if you want it retained in planner data and available to its widget. Discard the preview or remove a saved report at any time. This works offline without connecting to Instagram. It does not refresh from Meta.
+Install **Instagram Insights** and choose a post-level CSV. **Download example** shows the recognized headings. Use the date order control for ambiguous slash dates. Preview the report, choose a period counted back from its last post, and compare it with the period before. Chart any measure over time, by post or by weekday, see the days you posted, rank posts by engagement rate and download the rows. Choose **Save in MyRoom** only if you want it retained in planner data and available to its widget. Discard the preview or remove a saved report at any time. This works offline without connecting to Instagram. It does not refresh from Meta.
+
+## Following channels and games
+
+Providers give totals as they are now. Choose **Follow** on a Twitch or YouTube channel or a Roblox game to keep a daily reading of its public figures. History, **Compare** and the widget use these readings. MyRoom takes one reading for each day you open the report, never in the background. You can follow up to 30 in each extension. **Following** stops it and deletes that history.
+
+Only public figures are kept: followers, subscribers, views, videos, visits, players, favorites and likes. Subscriptions, follower dates, YouTube analytics and Play vitals stay in the open window and are never saved.
 
 ## Storage and disconnecting
 
 The native Windows host keeps sign-in material under `%LOCALAPPDATA%\MyRoom\online`, protected by Windows DPAPI for the current Windows user. Credentials stay outside extension definitions and planner backups. Imported items, linked identifiers and fingerprints of the last agreed values are planner data. Treat shared planners and backups as private. A shared planner can expose imported content to devices that already have access.
 
-Twitch and YouTube widgets keep recent public figures in the current window. An Instagram report saved to your planner can be included in backups and shared with paired devices. Opening a report or refreshing it requests data. Turning online connections off pauses provider access and leaves saved logins in place. **Disconnect** removes a login from this PC. Revoke access at the provider as well to invalidate its authorization. Existing planner items stay in place. The Wi-Fi sharing, update and weather controls are independent.
+The readings of channels and games you follow are planner data. An Instagram report saved to your planner can be included in backups and shared with paired devices. Opening a report or refreshing it requests data. Turning online connections off pauses provider access and leaves saved logins in place. **Disconnect** removes a login from this PC. Revoke access at the provider as well to invalidate its authorization. Existing planner items stay in place. The Wi-Fi sharing, update and weather controls are independent.

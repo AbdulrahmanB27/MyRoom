@@ -601,7 +601,14 @@ only `ProgressRing`'s arc eases, and not with reduced motion.
   quiet band behind it, its value printed, its label in ink), `format`
   ('3 done'), `height`. Thin bars (24px at most), 4px rounded tops on a
   hairline baseline, a stub where a day had nothing, labels thinned to
-  about seven past 14 bars.
+  about seven past 14 bars, or past 7 when they are dates. `separate` for
+  rates, averages and bests, whose total means nothing. `bucketDays` turns
+  values by date into its bars (days, then weeks, then months) and
+  `byWeekday` into Monday to Sunday.
+- A report of several charts → **`Section`** (a titled panel with its
+  options at the right and a note under it), **`Stats`** (a row of
+  `StatTile`s), **`RangePicker`** (7d, 30d, 1y, All) and **`RankList`**
+  (names in order, a bar each).
 - A trend with no axes → **`Sparkline`** (`values`, `accent`, `area` for a
   10% wash; `tone="quiet"` inside a tile). Decoration unless it's given
   a `label`.

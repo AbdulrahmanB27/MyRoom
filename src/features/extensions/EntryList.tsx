@@ -1,4 +1,4 @@
-import { ChevronRight, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronRight, Download, Plus, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useMatch, useNavigate } from 'react-router-dom'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
@@ -7,10 +7,14 @@ import { useWidgetValue } from '@/core/hooks/useWidgetValue'
 import { LinkedItemsPanel } from '@/core/links/LinkedItemsPanel'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { announceDataChange, announceLocalDataChange, useRemoteChanges } from '@/core/storage/changeFeed'
-import { Button, DateField, Input, LoadingState, Panel, SearchInput, SettingRow, Switch, UnsavedNotice } from '@/design/components'
+import { Button, DateField, IconButton, Input, LoadingState, Panel, SearchInput, Select, SettingRow, Switch, Tabs, UnsavedNotice } from '@/design/components'
+import { downloadCsv, toCsv } from '@/core/utils/csv'
+import { cn } from '@/design/cn'
 import { confirmAction } from '@/design/dialogs'
 import { useUnsavedEscape } from '@/design/keyboard'
 import { useQuickAdd } from '@/features/quickadd/quickAddStore'
+import { listRows, sortEntries, summarizeList, type SortKey } from './listStats'
+import { ListReport } from './ListReport'
 import { moduleId, type ListDefinition } from './schema'
 import { entryService, entrySummary, type Entry, type EntryValues } from './service'
 
@@ -31,6 +35,9 @@ export function ListWidget({ definition }: ListProps) {
     <span className="block">
       <span className="text-2xl font-semibold tabular-nums">{rows?.length ?? '–'}</span>
       <span className="ml-2 text-xs text-ink-soft">{rows?.length === 1 ? 'entry' : 'entries'}</span>
+      {rows && rows.length > 0 && summarizeList(rows, definition).checks.slice(0, 1).map(({ field, done }) => (
+        <span key={field.key} className="block text-xs text-ink-soft">{done} of {rows.length} {field.label.toLowerCase()}</span>
+      ))}
       <span className="mt-2 block space-y-1">
         {rows?.slice(0, 3).map((entry) => (
           <span key={entry.id} className="block truncate text-xs">{entry.title}</span>
@@ -125,6 +132,12 @@ export function EntryList({ definition }: ListProps) {
   const itemId = useMatch(base + '/item/:id')?.params.id
   const adding = useMatch(base + '/new')
   const [query, setQuery] = useState('')
+  const [page, setPage] = useState('entries')
+  // By when it was added, so ticking or editing an entry never moves it from under the pointer.
+  const [sort, setSort] = useState<SortKey>('added')
+  const [descending, setDescending] = useState(true)
+  const [filter, setFilter] = useState('')
+  const [error, setError] = useState('')
   const service = useEntries(definition)
   const changed = useRemoteChanges((state) => state.data)
   const added = useQuickAdd((state) => state.added)
@@ -141,19 +154,78 @@ export function EntryList({ definition }: ListProps) {
     return <EditEntry key={itemId ?? 'new'} definition={definition} entry={entry} close={close} />
   }
   const needle = query.trim().toLowerCase()
-  const visible = entries.filter((row) => (row.title + ' ' + entrySummary(definition, row.values)).toLowerCase().includes(needle))
+  const checks = definition.fields.filter((field) => field.type === 'checkbox')
+  const [filterKey, wanted] = filter.split(':')
+  const visible = sortEntries(entries.filter((row) =>
+    (row.title + ' ' + entrySummary(definition, row.values)).toLowerCase().includes(needle)
+    && (!filter || (row.values[filterKey] === true) === (wanted === 'yes'))), definition, sort, descending)
+
+  function changeSort(next: SortKey) {
+    setSort(next)
+    // Names read from A; dates, figures and ticks start from the latest or largest.
+    const type = definition.fields.find((field) => 'field:' + field.key === next)?.type
+    setDescending(next !== 'title' && type !== 'text')
+  }
+
+  async function tick(entry: Entry, key: string, checked: boolean) {
+    setError('')
+    try {
+      await service.update(entry.id, entry.title, { ...entry.values, [key]: checked })
+      announceDataChange(moduleId(definition) + '.entries')
+      announceLocalDataChange()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Couldn’t save this change. Please try again.')
+    }
+  }
+
   return (
     <div className="space-y-4">
+      {entries.length > 0 && <Tabs items={[{ id: 'entries', label: 'Entries' }, { id: 'stats', label: 'Stats' }]} activeId={page} onSelect={setPage} />}
+      {page === 'stats' && entries.length > 0 ? <ListReport definition={definition} entries={entries} /> : <>
       <div className="flex flex-wrap items-center gap-2">
         <SearchInput className="min-w-32 flex-1" value={query} onChange={(event) => setQuery(event.target.value)}
           aria-label="Filter entries" placeholder="Filter entries…" />
         <Button variant="primary" onClick={() => navigate(base + '/new')}><Plus className="size-4" /> New entry</Button>
       </div>
+      {entries.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Select aria-label="Sort by" value={sort} onChange={(event) => changeSort(event.target.value as SortKey)}>
+            <option value="added">Date added</option>
+            <option value="updated">Last changed</option>
+            <option value="title">Title</option>
+            {definition.fields.map((field) => <option key={field.key} value={'field:' + field.key}>{field.label}</option>)}
+          </Select>
+          <IconButton label={descending ? 'Descending. Switch to ascending' : 'Ascending. Switch to descending'} onClick={() => setDescending(!descending)}>
+            {descending ? <ArrowDown className="size-4" /> : <ArrowUp className="size-4" />}
+          </IconButton>
+          {checks.length > 0 && <Select aria-label="Show" value={filter} onChange={(event) => setFilter(event.target.value)}>
+            <option value="">All entries</option>
+            {checks.map((field) => [
+              <option key={field.key + ':yes'} value={field.key + ':yes'}>{field.label}</option>,
+              <option key={field.key + ':no'} value={field.key + ':no'}>Not {field.label.toLowerCase()}</option>,
+            ])}
+          </Select>}
+          <IconButton className="ml-auto" label="Download these entries as CSV" tipAlign="end"
+            onClick={() => downloadCsv(definition.id, toCsv(listRows(visible, definition)))}><Download className="size-4" /></IconButton>
+        </div>
+      )}
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       {visible.length ? (
-        <ul className="divide-y divide-line overflow-hidden rounded-panel border border-line bg-surface">
+        <ul className="divide-y divide-line rounded-panel border border-line bg-surface">
           {visible.map((entry) => (
-            <li key={entry.id}>
-              <button type="button" className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-2"
+            <li key={entry.id} className="flex items-center first:[&>button]:rounded-t-panel last:[&>button]:rounded-b-panel">
+              {checks.slice(0, 1).map((field) => (
+                <button key={field.key} type="button" role="checkbox" aria-checked={entry.values[field.key] === true}
+                  aria-label={`${field.label}: ${entry.title}`} data-tip={field.label} data-tip-align="start"
+                  className="group/tick flex shrink-0 self-stretch items-center pr-1 pl-4 pointer-coarse:min-w-11"
+                  onClick={() => void tick(entry, field.key, entry.values[field.key] !== true)}>
+                  <span className={cn('flex size-5 items-center justify-center rounded-md border transition-colors duration-150',
+                    entry.values[field.key] === true ? 'border-transparent bg-success text-surface' : 'border-ink-faint group-hover/tick:border-ink')}>
+                    {entry.values[field.key] === true && <Check className="size-3.5" aria-hidden />}
+                  </span>
+                </button>
+              ))}
+              <button type="button" className="flex min-w-0 flex-1 items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-2"
                 onClick={() => navigate(base + '/item/' + encodeURIComponent(entry.id))}>
                 <span className="min-w-0 space-y-1 wrap-anywhere">
                   <span className="block text-sm font-medium">{entry.title}</span>
@@ -166,10 +238,11 @@ export function EntryList({ definition }: ListProps) {
         </ul>
       ) : (
         <Panel className="space-y-2 text-center">
-          <p className="font-medium">{needle ? 'No matching entries' : 'Start your list'}</p>
-          {!needle && <p className="text-sm text-ink-soft">{definition.description}</p>}
+          <p className="font-medium">{entries.length ? 'No matching entries' : 'Start your list'}</p>
+          {!entries.length && <p className="text-sm text-ink-soft">{definition.description}</p>}
         </Panel>
       )}
+      </>}
     </div>
   )
 }

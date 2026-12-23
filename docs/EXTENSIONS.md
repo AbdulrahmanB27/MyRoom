@@ -14,6 +14,13 @@ plan edits leave scheduled copies unchanged.
 Log weight in kg or lb, or choose bodyweight. The week strip counts each
 training day once. Your current streak can continue from yesterday. **Personal
 bests** compares loads across units and tracks repetitions for each exercise.
+**Log again** copies a past workout into a new one for today.
+
+**Progress** charts volume, sets and workouts over 30 days to a year, compares
+them with the period before, and shows the days and weekdays you train. Pick an
+exercise to follow its estimated one-rep max, heaviest set, volume or reps.
+**Download workouts as CSV** saves every logged set.
+
 Gym keeps its own training calendar, separate from linked provider events.
 
 ## Creator tools
@@ -30,6 +37,8 @@ Stats** use the accounts connected on the host PC. See the [online guide](ONLINE
 2. Choose an icon and accent. Each entry already has a required title. Use **Add field** for text, numbers, dates or checkboxes.
 3. Choose **Create and install**. **Open** takes you directly to the new list. Use **New entry**, or add a title with Quick Add and fill in the fields later.
 4. Choose the download icon beside the installed list to share its definition. This file contains its structure and labels only. Keep personal information out of the labels and description.
+
+Sort a list by any field, or show only the entries with a checkbox on or off. Tick a list's first checkbox straight from its row. **Stats** adds up number fields, counts checkboxes and charts entries by date, all from the fields the list has. The download icon above the entries saves the ones shown as CSV.
 
 A list gets a dashboard widget, a Simple sidebar destination, a room overlay, Quick Add, global search and links to other planner items. Use the room's **All modules and extensions** action to open the dashboard. A custom room can keep its existing meshes. New extensions do not require a 3D anchor.
 

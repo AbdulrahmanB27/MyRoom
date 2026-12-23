@@ -4,60 +4,75 @@ import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useWidgetValue } from '@/core/hooks/useWidgetValue'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useRemoteChanges } from '@/core/storage/changeFeed'
-import { formatShortDate } from '@/core/utils/dates'
-import { BarChart, SegmentedBar, StatTile } from '@/design/charts'
-import { Button, DateField, Panel, Select } from '@/design/components'
+import { downloadCsv, toCsv } from '@/core/utils/csv'
+import { addDays, daysBetween, formatShortDate } from '@/core/utils/dates'
+import { BarChart, bucketDays, byWeekday, Heatmap, RangePicker, RankList, Section, SegmentedBar, StatTile } from '@/design/charts'
+import { Button, DateField, Panel, SearchInput, SegmentedControl, Select } from '@/design/components'
 import { confirmAction } from '@/design/dialogs'
-import { breakdown, labels, measures, readInsights, summarize, template, type Measure, type Post } from './insights'
+import { breakdown, labels, measures, rateOf, readInsights, summarize, template, type Measure, type Post } from './insights'
 import { readReport, saveReport } from './storage'
 
+const accent = 'var(--color-calendar)'
 const number = (value?: number) => value === undefined ? '—' : value.toLocaleString()
 const percent = (value?: number) => value === undefined ? '—' : value.toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 2 })
 
-function downloadExample() {
-  const url = URL.createObjectURL(new Blob([template], { type: 'text/csv;charset=utf-8' }))
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = 'instagram-insights-example.csv'
-  anchor.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
+type Ranking = Measure | 'rate'
+type Grouping = 'post' | 'auto' | 'weekday'
+const rankName = (key: Ranking) => key === 'rate' ? 'Engagement rate' : labels[key]
 
 function Performance({ posts }: { posts: Post[] }) {
-  const [measure, setMeasure] = useState<Measure>()
-  const options = measures.filter((key) => posts.some((post) => post.counts[key] !== undefined))
+  const [measure, setMeasure] = useState<Ranking>()
+  const [grouping, setGrouping] = useState<Grouping>('auto')
+  const [search, setSearch] = useState('')
+  const value = (post: Post, key: Ranking) => key === 'rate' ? rateOf(post) : post.counts[key]
+  const options: Ranking[] = [...measures, 'rate' as const].filter((key) => posts.some((post) => value(post, key) !== undefined))
   const by = measure && options.includes(measure) ? measure : options[0]
-  const days = new Map<string, number>()
-  const ranked = posts.filter((post) => post.counts[by] !== undefined)
-  for (const { day, counts } of ranked) days.set(day, (days.get(day) ?? 0) + counts[by]!)
-  const data = Array.from(days, ([day, value]) => ({ key: day, name: day, label: day.slice(5), value })).slice(-24)
-  ranked.sort((a, b) => b.counts[by]! - a.counts[by]!)
+  const format = by === 'rate' ? percent : (n: number) => number(Math.round(n))
+  const known = posts.flatMap((post) => {
+    const amount = value(post, by)
+    return amount === undefined ? [] : [{ post, amount }]
+  })
+  const from = known[0]?.post.day ?? ''
+  const to = known.at(-1)?.post.day ?? ''
+  const days: Record<string, number> = {}
+  const posted: Record<string, number> = {}
+  for (const { post, amount } of known) days[post.day] = (days[post.day] ?? 0) + amount
+  for (const { day } of posts) posted[day] = (posted[day] ?? 0) + 1
+  // Rates don't add up: by date they are shown row by row, and averaged by weekday.
+  const shape = by === 'rate' && grouping === 'auto' ? 'post' : grouping
+  const data = shape === 'auto' ? bucketDays(days, from, to)
+    : shape === 'weekday' ? byWeekday(known.map(({ post, amount }) => [post.day, amount] as const), true)
+      : known.slice(-24).map(({ post, amount }, i) => ({ key: String(i), label: post.day.slice(5).replace('-', '/'), name: `${post.title}, ${formatShortDate(post.day)}`, value: amount }))
+  const best = shape === 'weekday' && data.reduce((top, day) => day.value > top.value ? day : top)
+  const needle = search.trim().toLowerCase()
+  const ranked = known.filter(({ post }) => post.title.toLowerCase().includes(needle)).sort((a, b) => b.amount - a.amount)
+  const last = posts[posts.length - 1].day
   return (
-    <Panel className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">Performance by publish date</h3>
-        <Select aria-label="Rank posts by" value={by} onChange={(e) => setMeasure(e.target.value as Measure)}>
-          {options.map((key) => <option key={key} value={key}>{labels[key]}</option>)}
+    <>
+      <Section title="Performance" action={
+        <Select aria-label="Measure" value={by} onChange={(e) => setMeasure(e.target.value as Ranking)}>
+          {options.map((key) => <option key={key} value={key}>{rankName(key)}</option>)}
         </Select>
-      </div>
-      {data.length > 1 && <>
-        <BarChart data={data} label={labels[by] + ' by publish date'} height={122} accent="var(--color-calendar)" />
-        <p className="text-xs text-ink-soft">Totals for {days.size > 24 ? 'the latest 24' : 'all'} dates with reported {labels[by].toLowerCase()}.</p>
-      </>}
-      <h4 className="text-sm font-medium">Top rows by {labels[by].toLowerCase()}</h4>
-      <ol className="divide-y divide-line text-sm">
-        {ranked.slice(0, 5).map(({ day, counts, title }, index) => (
-          <li key={index} className="flex items-center gap-3 py-2">
-            <span className="text-xs tabular-nums text-ink-soft">{index + 1}</span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate" title={title}>{title}</span>
-              <span className="text-xs text-ink-soft">{formatShortDate(day)}</span>
-            </span>
-            <span className="shrink-0 font-semibold tabular-nums">{number(counts[by])}</span>
-          </li>
-        ))}
-      </ol>
-    </Panel>
+      } note={best ? best.value > 0 && `Posts on ${best.name} average the most: ${format(best.value)}.`
+        : shape === 'post' && known.length > 24 ? 'The latest 24 rows.' : undefined}>
+        <SegmentedControl aria-label="Group by" activation="auto" accent={accent} value={shape} onChange={setGrouping} options={[
+          ...(by === 'rate' ? [] : [{ value: 'auto' as const, label: 'Over time' }]), { value: 'post', label: 'Each post' }, { value: 'weekday', label: 'Weekday average' },
+        ]} />
+        {data.length > 1 ? <BarChart data={data} label={rankName(by)} height={140} labels="max" separate={by === 'rate' || shape === 'weekday'} accent={accent} format={format} />
+          : <p className="text-sm text-ink-soft">One date so far. Import more posts to see a trend.</p>}
+        <h4 className="text-sm font-medium">Posting days</h4>
+        <Heatmap label="Posts per day" accent={accent} values={posted} end={last}
+          format={(count, day) => `${formatShortDate(day)}: ${count || 'no'} ${count === 1 ? 'post' : 'posts'}`} />
+      </Section>
+      <Section title={'Posts by ' + rankName(by).toLowerCase()}>
+        {known.length > 8 && <SearchInput aria-label="Find a post" placeholder="Find a post…" value={search} onChange={(e) => setSearch(e.target.value)} />}
+        {ranked.length ? <RankList key={by} label="Posts" accent={accent} limit={8} format={format} rows={ranked.slice(0, 200).map(({ post, amount }, i) => ({
+          key: String(i), name: post.title, value: amount,
+          detail: [formatShortDate(post.day), ...measures.filter((key) => key !== by && post.counts[key] !== undefined).slice(0, 4).map((key) => `${number(post.counts[key])} ${labels[key].toLowerCase()}`)].join(' · '),
+        }))} /> : <p className="text-sm text-ink-soft">No post matches.</p>}
+        {ranked.length > 200 && <p className="text-xs text-ink-soft">The top 200 are listed. Search or narrow the dates for others.</p>}
+      </Section>
+    </>
   )
 }
 
@@ -67,11 +82,24 @@ function Report({ posts }: { posts: Post[] }) {
   const { selected, totals, available, interactions, engagementRate, ratedRows } = useMemo(
     () => summarize(posts, from, to), [posts, from, to],
   )
+  // Presets count back from the report's last post: an export is a snapshot, so today may be long after it.
+  const last = useMemo(() => posts.reduce((day, post) => post.day > day ? post.day : day, ''), [posts])
+  const start = from || posts.reduce((day, post) => post.day < day ? post.day : day, last)
+  const span = daysBetween(start, to || last) + 1
+  const earlier = useMemo(() => from ? summarize(posts, addDays(from, -span), addDays(from, -1)) : undefined, [posts, from, span])
+  const preset = !from && !to ? 0 : from && to === last ? span : -1
+  function choose(days: number) {
+    setFrom(days ? addDays(last, 1 - days) : '')
+    setTo(days ? last : '')
+  }
+  const delta = (value?: number, before?: number) => earlier?.selected.length && value !== undefined && before !== undefined
+    ? { value: value - before, period: `vs previous ${span} days` } : undefined
   const segments = breakdown.map((key) => ({ key, label: labels[key], value: totals[key] ?? 0 }))
   const coverage = (key: Measure) => available[key] === selected.length ? undefined : (available[key] ?? 0) + ' of ' + selected.length + ' rows'
   return (
     <>
       <Panel className="space-y-4">
+        <RangePicker days={[7, 30, 90, 365, 0]} value={preset} onChange={choose} accent={accent} />
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-32 flex-1 space-y-1">
             <div className="text-xs text-ink-soft">From</div>
@@ -81,15 +109,15 @@ function Report({ posts }: { posts: Post[] }) {
             <div className="text-xs text-ink-soft">Through</div>
             <DateField aria-label="End of publish date range" value={to} onChange={setTo} min={from || undefined} clearable placeholder="Last date" />
           </div>
-          <Button variant="ghost" disabled={!from && !to} onClick={() => { setFrom(''); setTo('') }}>All dates</Button>
         </div>
         {selected.length ? <>
           <p className="text-xs text-ink-soft">{selected.length.toLocaleString()} of {posts.length.toLocaleString()} rows · {formatShortDate(selected[0].day)} – {formatShortDate(selected.at(-1)!.day)}</p>
           <div className="grid grid-cols-2 gap-5 border-t border-line pt-4 md:grid-cols-3">
             {(['reach', 'views', 'impressions'] as const).map((key) => totals[key] !== undefined && (
-              <StatTile key={key} label={key === 'reach' ? 'Summed reach' : labels[key]} value={number(totals[key])} hint={coverage(key)} />
+              <StatTile key={key} label={key === 'reach' ? 'Summed reach' : labels[key]} value={number(totals[key])} hint={coverage(key)} delta={delta(totals[key], earlier?.totals[key])} />
             ))}
-            <StatTile label="Interactions" value={number(interactions)} hint="Reported actions" />
+            <StatTile label="Posts" value={number(selected.length)} delta={delta(selected.length, earlier?.selected.length)} />
+            <StatTile label="Interactions" value={number(interactions)} hint="Reported actions" delta={delta(interactions, earlier?.interactions)} />
             <StatTile label="Engagement by reach" value={percent(engagementRate)} hint={ratedRows + ' complete rows'} />
           </div>
           <p className="text-xs leading-relaxed text-ink-soft">Reach is summed across rows. People who saw several posts can count more than once. Engagement divides interactions by reach using only rows with positive reach and all four action counts.</p>
@@ -100,11 +128,16 @@ function Report({ posts }: { posts: Post[] }) {
           <h3 className="font-semibold">Interaction breakdown</h3>
           {interactions !== undefined && interactions > 0 && <SegmentedBar label="Share of reported interactions" segments={segments} />}
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {breakdown.map((key) => <StatTile key={key} label={labels[key]} value={number(totals[key])} hint={coverage(key)} />)}
+            {breakdown.map((key) => <StatTile key={key} label={labels[key]} value={number(totals[key])} hint={coverage(key)}
+              delta={earlier?.selected.length && totals[key] !== undefined && earlier.totals[key] !== undefined ? { value: totals[key] - earlier.totals[key], period: 'vs before' } : undefined} />)}
           </div>
           <p className="text-xs text-ink-soft">A dash means the export has no value. Only reported actions count toward totals.</p>
         </Panel>
         <Performance posts={selected} />
+        <Button onClick={() => downloadCsv('instagram-posts', toCsv([['Date', 'Post', ...measures.map((key) => labels[key]), 'Engagement rate'],
+          ...selected.map((post) => [post.day, post.title, ...measures.map((key) => post.counts[key]), rateOf(post)])]))}>
+          <Download className="size-4" /> Download these rows
+        </Button>
       </>}
     </>
   )
@@ -177,7 +210,7 @@ export function InstagramView() {
             if (file) void load(file)
           }} />
           <Button variant="primary" disabled={busy} onClick={() => input.current?.click()}>Choose CSV</Button>
-          <Button onClick={downloadExample}><Download className="size-4" /> Download example</Button>
+          <Button onClick={() => downloadCsv('instagram-insights-example', template)}><Download className="size-4" /> Download example</Button>
         </div>
         <details className="text-sm">
           <summary className="cursor-pointer font-medium">CSV format and date order</summary>

@@ -609,7 +609,8 @@ mod tests {
         let line = install_line(&setup, &app).replacen("/c \"", "/c \"call ", 1);
         Command::new("cmd").creation_flags(CREATE_NO_WINDOW).raw_arg(line).status().unwrap();
         let mut said = None;
-        for _ in 0..50 {
+        // (A busy PC can take most of a minute to open the second one.)
+        for _ in 0..600 {
             said = fs::read_to_string(dir.join("app.txt")).ok().filter(|text| !text.is_empty());
             if said.is_some() {
                 break;

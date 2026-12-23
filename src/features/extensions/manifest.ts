@@ -1,7 +1,9 @@
 import { createElement } from 'react'
 import type { ModuleManifest } from '@/core/types'
-import { TwitchView, TwitchWidget, YouTubeView, YouTubeWidget } from '@/features/online/CreatorViews'
-import { PlayView, PlayWidget, RobloxView, RobloxWidget } from '@/features/online/PublisherViews'
+import { PlayView, PlayWidget } from '@/features/online/PlayView'
+import { RobloxView, RobloxWidget } from '@/features/online/RobloxView'
+import { TwitchView, TwitchWidget } from '@/features/online/TwitchView'
+import { YouTubeView, YouTubeWidget } from '@/features/online/YouTubeView'
 import { GymView, GymWidget } from './gym/GymView'
 import { InstagramView, InstagramWidget } from './instagram/InstagramView'
 import { metadata } from './catalog'
@@ -29,7 +31,8 @@ export function extensionManifest(definition: Definition): ModuleManifest {
   const widget = { title: meta.name, roomSlot: id, size: 'small' as const }
   if (typeof definition === 'string') {
     const { View, Widget } = views[definition]
-    const collections = definition === 'instagram' || definition === 'gym' ? [id + '.entries'] : []
+    // Play's figures are private and never kept.
+    const collections = definition === 'play' ? [] : [id + '.entries']
     return { ...common, collections, View, widget: { ...widget, Component: Widget } }
   }
   return {

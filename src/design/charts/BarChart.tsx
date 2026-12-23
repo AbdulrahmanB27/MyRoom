@@ -5,7 +5,7 @@ import { formatNumber, linearMove, tipAlign, useMarkFocus } from './shared'
 export interface BarDatum {
   /** Stable key, e.g. the day's 'YYYY-MM-DD'. */
   key: string
-  /** Under the bar: 'M', '10'. Thinned out past 14 bars. */
+  /** Under the bar: 'M', '10'. Thinned out past 14 bars, or 7 when it is a date. */
   label: string
   value: number
   /** The bar's full name in its tip and for screen readers: 'Tue, Nov 10'. Defaults to `label`. */
@@ -26,6 +26,8 @@ export interface BarChartProps {
   labels?: 'highlight' | 'max' | 'none'
   /** Plot height in px, the value label's room included; the axis row is extra. Default 96. */
   height?: number
+  /** The bars don't add up to anything — rates, averages, bests: speak only the tallest. */
+  separate?: boolean
   /** Spoken after the name: 'Total 18, most on Thursday'. Default: the total and the tallest bar. */
   summary?: string
   className?: string
@@ -52,6 +54,7 @@ export function BarChart({
   format = formatNumber,
   labels = 'highlight',
   height = 96,
+  separate = false,
   summary,
   className,
 }: BarChartProps) {
@@ -63,14 +66,15 @@ export function BarChart({
   const printed =
     labels === 'none' ? -1 : labels === 'max' ? tallest : highlighted >= 0 ? highlighted : tallest
   const focus = useMarkFocus(count, highlighted >= 0 ? highlighted : count - 1, linearMove)
-  // Past two weeks every label would crowd: about seven, counted back from the last bar.
-  const every = count > 14 ? Math.ceil(count / 7) : 1
+  // Past two weeks every label would crowd, and '12/17' does past one: about seven, counted back from the last bar.
+  const wide = data.some((datum) => datum.label.length > 3)
+  const every = count > (wide ? 7 : 14) ? Math.ceil(count / 7) : 1
   const plot = height - LABEL_ROOM
   const total = data.reduce((sum, datum) => sum + datum.value, 0)
   const spoken =
     summary ??
     (tallest >= 0
-      ? `Total ${format(total)}; most ${format(max)}, ${data[tallest].name ?? data[tallest].label}.`
+      ? `${separate ? 'Most' : `Total ${format(total)}; most`} ${format(max)}, ${data[tallest].name ?? data[tallest].label}.`
       : 'Nothing yet.')
 
   return (

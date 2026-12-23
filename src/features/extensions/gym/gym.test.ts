@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
 import { addDays, todayKey } from '@/core/utils/dates'
-import { cleanInput, COLLECTION, gymService, progress, setLabel, type Exercise, type GymInput } from './gym'
+import { cleanInput, COLLECTION, gymService, progress, setLabel, training, workoutRows, type Exercise, type GymInput } from './gym'
 
 function squat(weight = 50, reps = 8): Exercise {
   return { name: 'Squat', unit: 'kg', sets: [{ weight, reps }] }
@@ -119,5 +119,30 @@ describe('Training progress', () => {
     const push = bests.find(best => best.name === 'Push-up')!
     expect(push.heaviest).toBeUndefined()
     expect(setLabel(push.mostReps, push.mostReps.unit)).toBe('19 reps at bodyweight')
+  })
+})
+
+describe('Training stats', () => {
+  it('converts to the usual unit and estimates only from short sets', () => {
+    const pounds: Exercise = { name: 'squat ', unit: 'lb', sets: [{ weight: 100, reps: 1 }] }
+    const data = training([
+      workout('2026-02-02', { name: 'Squat', unit: 'kg', sets: [{ weight: 60, reps: 10 }, { weight: 50, reps: 20 }] }),
+      workout('2026-02-04', pounds), workout('2026-02-04', { name: 'Pull-up', unit: 'bodyweight', sets: [{ weight: 0, reps: 9 }] }),
+      workout('2026-02-09'), plan,
+    ], '2026-02-05')
+    expect(data.unit).toBe('kg')
+    expect(data.days['2026-02-02']).toEqual({ workouts: 1, sets: 2, volume: 1600 })
+    expect(data.days['2026-02-04']).toMatchObject({ workouts: 2, sets: 2 })
+    expect(data.days['2026-02-09']).toBeUndefined()
+    const [squats, pulls] = data.exercises
+    expect(squats.days.map((day) => Math.round(day.oneRep))).toEqual([80, 45])
+    expect(pulls.days[0]).toMatchObject({ volume: 0, reps: 9, oneRep: 0 })
+  })
+
+  it('exports one row per logged set and no plans', () => {
+    expect(workoutRows([plan, workout('2026-02-02')])).toEqual([
+      ['Date', 'Time', 'Workout', 'Exercise', 'Set', 'Reps', 'Weight', 'Unit'],
+      ['2026-02-02', '', 'Legs', 'Squat', 1, 8, 50, 'kg'],
+    ])
   })
 })

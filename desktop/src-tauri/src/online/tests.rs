@@ -20,7 +20,7 @@ fn api(v: Value) -> providers::ApiRequest {
 }
 
 #[test]
-fn public_roblox_lookup_is_anonymous_and_limited_to_one_id() {
+fn public_roblox_lookup_is_anonymous_and_limited_to_numeric_ids() {
     let base = json!({"provider":"roblox","method":"GET","path":"/v1/games","query":{"universeIds":"295594"}});
     let url = api(base.clone()).public_lookup().unwrap().unwrap();
     assert_eq!(
@@ -28,7 +28,10 @@ fn public_roblox_lookup_is_anonymous_and_limited_to_one_id() {
         "https://games.roblox.com/v1/games?universeIds=295594"
     );
     for (key, value) in [
-        ("query", json!({"universeIds":"1,2"})),
+        ("query", json!({"universeIds":"1,x"})),
+        ("query", json!({"universeIds":"1,"})),
+        ("query", json!({"universeIds":vec!["7"; 101].join(",")})),
+        ("path", json!("/v1/games/votes/1")),
         ("query", json!({"universeIds":"1","key":"secret"})),
         ("path", json!("/oauth/v1/userinfo")),
         ("method", json!("POST")),
@@ -40,6 +43,21 @@ fn public_roblox_lookup_is_anonymous_and_limited_to_one_id() {
         bad[key] = value;
         assert!(api(bad).public_lookup().is_err());
     }
+    let mut votes = base.clone();
+    votes["path"] = json!("/v1/games/votes");
+    votes["query"] = json!({"universeIds":"1,2"});
+    assert_eq!(
+        api(votes.clone())
+            .public_lookup()
+            .unwrap()
+            .unwrap()
+            .as_str(),
+        "https://games.roblox.com/v1/games/votes?universeIds=1%2C2"
+    );
+    // Votes never travel with an account.
+    votes["expectedAccount"] = json!("42");
+    assert!(api(votes.clone()).public_lookup().unwrap().is_none());
+    assert!(api(votes).validate().is_err());
     let place = |id: &str| {
         api(
             json!({"provider":"roblox","method":"GET","path":format!("/universes/v1/places/{id}/universe")}),
@@ -293,7 +311,12 @@ fn endpoint_and_write_fields_are_limited() {
         ("microsoft", "/v1.0/me/todo/lists/az%3D/tasks"),
         ("todoist", "/api/v1/tasks/completed/by_completion_date"),
         ("youtube", "/v2/reports"),
+        ("youtube", "/youtube/v3/playlistItems"),
+        ("youtube", "/youtube/v3/videos"),
         ("twitch", "/helix/channels/followers"),
+        ("twitch", "/helix/channels"),
+        ("twitch", "/helix/clips"),
+        ("twitch", "/helix/schedule"),
     ] {
         assert!(valid(
             json!({"provider":provider,"method":"GET","path":path})

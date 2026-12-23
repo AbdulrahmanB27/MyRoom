@@ -4,7 +4,7 @@ import { builtins, parseDefinition, type Builtin, type Definition } from './sche
 
 export const catalog: Definition[] = [...builtins, ...templates.map(parseDefinition)]
 
-const palette = {
+export const palette = {
   teal: 'var(--color-habits)',
   violet: 'var(--color-goals)',
   amber: 'var(--color-ideas)',

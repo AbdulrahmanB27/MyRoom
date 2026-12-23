@@ -1,20 +1,23 @@
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Dumbbell, Pencil, Plus, Trophy } from 'lucide-react'
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Download, Dumbbell, Pencil, Plus, RotateCcw, Trophy } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useWidgetValue } from '@/core/hooks/useWidgetValue'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import { useRemoteChanges } from '@/core/storage/changeFeed'
+import { downloadCsv, toCsv } from '@/core/utils/csv'
 import { addDays, formatDayLabel, formatShortDate, parseDateKey, todayKey } from '@/core/utils/dates'
-import { Button, IconButton, LoadingState, Panel, Tabs } from '@/design/components'
+import { Button, IconButton, LoadingState, Panel, SearchInput, Tabs } from '@/design/components'
 import { formatTimeValue } from '@/design/dateInput'
 import { GymEditor, type EditorTarget } from './GymEditor'
-import { gymService, progress, scheduleOrder, setLabel, type GymEntry, type Kind } from './gym'
+import { GymProgress } from './GymProgress'
+import { gymService, progress, scheduleOrder, setLabel, workoutRows, type GymEntry, type Kind } from './gym'
 
-type Page = Kind | 'bests'
+type Page = Kind | 'progress' | 'bests'
 type Open = (target: EditorTarget) => void
 type Progress = ReturnType<typeof progress>
 const tabs = [
   { id: 'workout', label: 'Workouts' },
+  { id: 'progress', label: 'Progress' },
   { id: 'session', label: 'Schedule' },
   { id: 'plan', label: 'Plans' },
   { id: 'bests', label: 'Personal bests' },
@@ -148,6 +151,10 @@ function WorkoutRow({ row, open, today }: { row: GymEntry; open: Open; today: st
         </ul>
       </details>
       <div className="flex flex-wrap gap-2">
+        {/* Read as a plan, the workout is copied into a new one instead of being edited. */}
+        {kind === 'workout' && <Button size="sm" onClick={() => open({ kind: 'workout', entry: { ...row, kind: 'plan', day: '', time: '' } })}>
+          <RotateCcw className="size-3.5" />Log again
+        </Button>}
         {kind === 'workout' && <Button size="sm" onClick={() => open({ kind: 'plan', entry: row })}>Save as plan</Button>}
         {kind === 'plan' && <Button size="sm" variant="primary" onClick={() => open({ kind: 'workout', entry: row })}>Log workout</Button>}
         {kind === 'plan' && <Button size="sm" onClick={() => open({ kind: 'session', entry: row })}>Schedule</Button>}
@@ -185,12 +192,14 @@ export function GymView() {
   const [editor, open] = useState<EditorTarget>()
   const [page, setPage] = useState<Page>('workout')
   const [day, setDay] = useState('')
+  const [search, setSearch] = useState('')
   const today = useToday()
   const data = useAsyncValue(() => gymService(storage).list().catch(() => null), [storage, changed, retry], { keepPrevious: true })
   const stats = useMemo(() => progress(data?.rows ?? [], today), [data, today])
 
   function changePage(next: Page) {
     setPage(next)
+    setSearch('')
     setDay('')
   }
 
@@ -202,7 +211,9 @@ export function GymView() {
   if (!data) return <Button onClick={() => setRetry(n => n + 1)}>Couldn’t load workouts. Try again</Button>
   const sessions = data.rows.filter(row => row.kind === 'session').sort(scheduleOrder)
   const next = sessions.find(row => row.day >= today) ?? sessions[0]
-  const rows = data.rows.filter(row => day ? row.day === day : row.kind === page)
+  const all = data.rows.filter(row => day ? row.day === day : row.kind === page)
+  const needle = day ? '' : search.trim().toLowerCase()
+  const rows = all.filter(row => [row.title, ...row.exercises.map(exercise => exercise.name)].some(name => name.toLowerCase().includes(needle)))
   if (day || page === 'session') rows.sort(scheduleOrder)
   if (page === 'workout' && !day) rows.sort((a, b) => scheduleOrder(b, a))
 
@@ -236,12 +247,20 @@ export function GymView() {
           <Tabs items={tabs} activeId={page} onSelect={id => changePage(id as Page)} accent="var(--color-goals)" />
         </>
       )}
-      {!day && page === 'bests' ? <Bests bests={stats.bests} /> : rows.length ? (
+      {!day && page !== 'bests' && page !== 'progress' && all.length > 5 && (
+        <div className="flex items-center gap-2">
+          <SearchInput className="min-w-0 flex-1" aria-label="Find a workout" placeholder="Workout or exercise…" value={search} onChange={event => setSearch(event.target.value)} />
+          {page === 'workout' && <IconButton label="Download all workouts as CSV" tipAlign="end" onClick={() => downloadCsv('workouts', toCsv(workoutRows(data.rows)))}>
+            <Download className="size-4" />
+          </IconButton>}
+        </div>
+      )}
+      {!day && page === 'bests' ? <Bests bests={stats.bests} /> : !day && page === 'progress' ? <GymProgress rows={data.rows} today={today} /> : rows.length ? (
         <ul className="divide-y divide-line">
           {rows.map(row => <WorkoutRow key={row.id} row={row} open={open} today={today} />)}
         </ul>
       ) : (
-        <Panel className="text-sm text-ink-soft">{day || page === 'bests' ? 'No workouts or sessions on this day.' : empty[page]}</Panel>
+        <Panel className="text-sm text-ink-soft">{day || page === 'bests' || page === 'progress' ? 'No workouts or sessions on this day.' : needle ? 'Nothing matches.' : empty[page]}</Panel>
       )}
     </div>
   )

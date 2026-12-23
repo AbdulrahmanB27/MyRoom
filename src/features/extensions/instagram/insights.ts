@@ -187,6 +187,12 @@ export function validReport(posts: unknown): posts is Post[] {
       measures.includes(key as Measure) && validCount(value)))
 }
 
+/** Interactions by reach for one row, or undefined unless it has reach and all four action counts. */
+export function rateOf({ counts }: Post) {
+  if (!counts.reach || !breakdown.every((key) => counts[key] !== undefined)) return
+  return breakdown.reduce((total, key) => total + counts[key]!, 0) / counts.reach
+}
+
 export function summarize(posts: Post[], from = '', to = '') {
   const selected = posts.filter(({ day }) => (!from || day >= from) && (!to || day <= to))
     .sort((a, b) => a.day.localeCompare(b.day))
