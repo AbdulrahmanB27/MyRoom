@@ -1,0 +1,15 @@
+/* Modules decide when to offer a getting-started tip. A compact, expandable
+   card keeps the module reachable without stretching to its neighbour. */
+.home-chart:has([data-insight-empty]) {
+  grid-column: auto;
+  padding-block: 0.75rem;
+}
+
+.home-chart:has([data-insight-empty]) .home-chart-tip {
+  display: flex;
+  min-height: 1.5rem;
+}
+
+.home-chart[data-expanded="false"]:has([data-insight-empty]) .home-chart-content {
+  display: none;
+}

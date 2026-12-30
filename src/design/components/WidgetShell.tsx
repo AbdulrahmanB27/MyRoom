@@ -21,6 +21,8 @@ export interface WidgetShellProps {
    * variant takes the global one).
    */
   variant?: 'surface' | 'glass'
+  /** Trim dashboard padding on short screens without clipping widget content. */
+  compactOnShortScreens?: boolean
 }
 
 /**
@@ -36,6 +38,7 @@ export function WidgetShell({
   children,
   className,
   variant = 'surface',
+  compactOnShortScreens = false,
 }: WidgetShellProps) {
   const bodyId = useId()
   return (
@@ -56,13 +59,13 @@ export function WidgetShell({
       )}
       style={{ '--accent': accent } as CSSProperties}
     >
-      <span className="flex items-center gap-2 px-4 pt-3 pb-2">
+      <span className={cn('flex items-center gap-2 px-4 pt-3 pb-2', compactOnShortScreens && '[@media(max-height:800px)]:pt-2 [@media(max-height:800px)]:pb-1')}>
         <span className="flex size-6 items-center justify-center rounded-md" style={{ color: accent }}>
           <Icon className="size-4" />
         </span>
         <span className="text-sm font-semibold">{title}</span>
       </span>
-      <span id={bodyId} className="block flex-1 px-4 pb-4">
+      <span id={bodyId} className={cn('block flex-1 px-4 pb-4', compactOnShortScreens && '[@media(max-height:800px)]:pb-3')}>
         {children}
       </span>
     </button>

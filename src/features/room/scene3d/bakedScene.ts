@@ -29,6 +29,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { DayPhase } from '@/core/theme/daylight'
 import { createCameraRig, type FaceCorners } from './cameraRig'
+import { catPose, PET_SECONDS } from './cat'
 import { createFrameLoop } from './frameLoop'
 import { createWindowView, type SceneryKind, type WindowFrame } from './windowView'
 import { createDrawnTextures } from './drawnTextures'
@@ -354,6 +355,7 @@ const RULES: Record<string, MaterialRule> = {
 }
 
 const GLOSS: Record<string, number> = {
+  desk_wood: 0.08, desk_oak: 0.08, wood_mid: 0.06, wood_light: 0.06,
   brass: 0.75, steel: 0.5, aluminium: 0.42, lamp_green: 0.29, enamel_red: 0.22, glaze_blue: 0.28,
   ceramic: 0.32, teal: 0.18, navy: 0.16, lantern: 0.15, iron: 0.08, coffee: 0.12,
 }
@@ -364,6 +366,7 @@ const SHEETS = new Set(['label_quote', 'label_goal', 'label_calendar', 'label_ha
 const ruleOf = (name: string): MaterialRule => RULES[name] ?? (name.startsWith('label_') ? { map: name } : {})
 
 export interface BakedSceneOptions {
+  eco?: boolean
   canvas: HTMLCanvasElement
   /** The folder the room's files are in, ending with a slash. */
   base: string
@@ -420,7 +423,10 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false })
   renderer.setClearColor('#1e1710')
   const bitmaps = new ImageBitmapLoader()
-  bitmaps.setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+  bitmaps.setOptions({
+    premultiplyAlpha: 'none', colorSpaceConversion: 'none',
+    ...(options.eco ? { resizeWidth: 1024, resizeHeight: 1024, resizeQuality: 'high' as const } : {}),
+  })
 
   let phase = options.phase
   const [manifest, gltf, firstLight] = await Promise.all([
@@ -436,7 +442,7 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
     renderer.forceContextLoss()
     throw error
   })
-  const textures = createDrawnTextures(Math.min(8, renderer.capabilities.getMaxAnisotropy()), !options.poster)
+  const textures = createDrawnTextures(Math.min(8, renderer.capabilities.getMaxAnisotropy()), !options.poster, manifest.scenery ?? 'city', phase, options.eco)
 
   // The room's look at each hour: the usual one, but for what it says of its own.
   const looks = Object.fromEntries(PHASES.map((hour) => [hour, { ...LOOK[hour], ...manifest.look?.[hour] }])) as Record<DayPhase, PhaseLook>
@@ -793,6 +799,7 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
       }
       from = phase
       phase = next
+      textures.setPhase(next)
       // A new hour: the lamps are as they are at it.
       switches.setPhase(next)
       lampHurry = 1.4
@@ -834,7 +841,8 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
   const cat = { body: nodes.get('cat'), head: nodes.get('cat_head'), tail: nodes.get('cat_tail') }
   /** Seconds since the cat was petted: it looks up, swishes its tail, and settles again. */
   let petted = 1e9
-  const PET_SECONDS = 3.4
+  let curious = true
+  let flight = 1
   let disposed = false
   /** The graphics card has lost what it was given, and does not have it all back yet. */
   let gone = false
@@ -893,21 +901,18 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
       lastDay = day
       textures.setDate(clock)
     }
-    // The cat: asleep, breathing — and for a few seconds after a pat, awake: its head up and round
-    // to look, its tail swishing, then down again.
-    if (!still) {
-      petted += dt
-      const awake = petted < PET_SECONDS
-      const up = awake ? Math.min(1, petted / 0.35) * Math.min(1, (PET_SECONDS - petted) / 0.9) : 0
-      const lift = up * up * (3 - 2 * up)
-      if (cat.body) cat.body.scale.y = 1 + Math.sin(seconds * 1.5) * 0.022 + (awake ? Math.sin(Math.min(1, petted / 0.45) * Math.PI) * 0.05 : 0)
-      if (cat.head) {
-        cat.head.rotation.z = -lift * (0.42 + Math.sin(petted * 7) * 0.035)
-        cat.head.rotation.y = lift * 0.38
-      }
-      if (cat.tail) cat.tail.rotation.y = awake ? Math.sin(petted * 10) * 0.3 * Math.min(1, petted / 0.2) * Math.min(1, (PET_SECONDS - petted) / 1.2) : 0
-    }
+    // The cat: asleep, or curious. Keep the baked pose in stills and reduced motion.
+    if (still) petted = PET_SECONDS
+    else petted = Math.min(PET_SECONDS, petted + dt)
+    const pose = catPose(still ? 0 : seconds, petted, curious)
+    if (cat.body) cat.body.scale.y = pose.breath
+    if (cat.head) cat.head.rotation.set(pose.tilt, pose.turn, pose.lift)
+    if (cat.tail) cat.tail.rotation.y = pose.swish
 
+    if (flight < 1) {
+      flight = still ? 1 : Math.min(1, flight + dt / (phase === 'night' ? 1.4 : 4))
+      sky.setFlight(flight)
+    }
     sky.update(seconds, dt)
     if (!gone) renderer.render(scene, camera)
     if (travelling) options.onFrame?.()
@@ -920,8 +925,9 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
   }
 
   const loop = createFrameLoop({
+    eco: options.eco,
     step,
-    busy: () => fading || boostsMoving() || petted < PET_SECONDS || lampsMoving || thingsMoving,
+    busy: () => flight < 1 || fading || boostsMoving() || petted < PET_SECONDS || lampsMoving || thingsMoving,
     ready: () => !disposed && viewWidth > 0,
     onSlow: resize,
     calls: () => renderer.info.render.calls,
@@ -945,6 +951,7 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
     return node
   }
   // What answers the pointer.
+  const glass = nodes.get('glass')
   const pickable = root.children.filter((node) => answering(node.name))
   // The small things are easier to hit than they are large: a little room round each.
   const around: { id: string; box: Box3 }[] = []
@@ -1063,10 +1070,16 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
       const hit = raycaster.intersectObjects(pickable, true)[0]
       const node = hit && topOf(hit.object)
       const id = node ? answering(node.name) : closeTo(raycaster.ray)
+      if (!id && !still && glass && raycaster.intersectObject(glass, true).length) return { node: 'glass' }
       if (!id) return null
       return id.startsWith('hs_') ? { node: id, target: id.slice(3) } : { node: id }
     },
     touch(node) {
+      if (node === 'glass' && !still) {
+        flight = 0
+        wake()
+        return true
+      }
       if (node !== 'cat') {
         if (!things.touch(node)) return false
         thingsMoving = true
@@ -1074,6 +1087,7 @@ export async function createBakedScene(options: BakedSceneOptions): Promise<Scen
         return true
       }
       // Petted again while it is still looking: it keeps looking.
+      if (petted >= PET_SECONDS) curious = !curious
       petted = petted < PET_SECONDS ? Math.min(petted, 0.5) : 0
       wake()
       return true

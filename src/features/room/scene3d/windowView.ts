@@ -177,7 +177,7 @@ precision highp float;
 in vec2 vF;
 uniform vec3 uLow, uMid, uTop, uSunColour, uCloudLit, uCloudDark;
 uniform vec2 uSun;
-uniform float uSunSize, uGlow, uStars, uClouds, uTime, uFlash;
+uniform float uSunSize, uGlow, uStars, uClouds, uTime, uFlash, uFlight;
 out vec4 outColor;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
@@ -213,6 +213,25 @@ void main() {
   float cover = smoothstep(1.0 - uClouds, 1.0 - uClouds + 0.3, n * band + uClouds * 0.25);
   vec3 cloud = mix(uCloudDark, uCloudLit, clamp(n * 1.5 - 0.3 + (uSun.y - f) * 0.7, 0.0, 1.0));
   c = mix(c, cloud, cover * 0.86);
+  // A tap on the glass sends two birds across the sky, or a falling star
+  // after dark. The existing sky pass keeps the mountains in front.
+  if (uFlight < 1.0) {
+    if (uStars > 0.5) {
+      vec2 d = vF - mix(vec2(0.88, 0.94), vec2(0.14, 0.57), uFlight);
+      float along = dot(d, vec2(0.8944, 0.4472));
+      float across = abs(dot(d, vec2(-0.4472, 0.8944)));
+      float streak = exp(-across * 420.0 - abs(along) * (along < 0.0 ? 500.0 : 14.0));
+      c += vec3(0.86, 0.94, 1.0) * (streak + 0.6 * exp(-length(d) * 95.0)) * sin(3.14159 * uFlight);
+    } else {
+      for (int i = 0; i < 2; i++) {
+        float t = uFlight - float(i) * 0.07;
+        vec2 p = vF - vec2(t * 1.32 - 0.12, 0.76 + sin(t * 5.0) * 0.045 - float(i) * 0.05);
+        float wing = abs(p.x) / (0.029 - float(i) * 0.008);
+        float arc = wing * (0.015 * sin(t * 51.0) + 0.017 * (1.0 - wing));
+        c = mix(c, vec3(0.055, 0.063, 0.103), 0.86 * (1.0 - smoothstep(0.001, 0.005, abs(p.y - arc))) * (1.0 - smoothstep(0.6, 1.0, wing)));
+      }
+    }
+  }
   c = mix(c, uSunColour * 1.5, smoothstep(uSunSize, uSunSize * 0.8, r) * (1.0 - cover * 0.7));
   c += uFlash * vec3(0.55, 0.62, 0.8);
   outColor = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
@@ -298,6 +317,7 @@ export interface WindowView {
   setWeather(kind: WeatherKind | undefined): void
   /** Pixels per metre at one metre: sizes the snow. */
   setScale(scale: number): void
+  setFlight(progress: number): void
   update(time: number, dt: number): void
   dispose(): void
 }
@@ -328,7 +348,7 @@ export function createWindowView(
     uSunColour: { value: new Color() }, uCloudLit: { value: new Color() }, uCloudDark: { value: new Color() },
     uSun: { value: new Vector2() },
     uSunSize: { value: 0.05 }, uGlow: { value: 0 }, uStars: { value: 0 }, uClouds: { value: 0.3 },
-    uTime: time, uFlash: { value: 0 },
+    uTime: time, uFlash: { value: 0 }, uFlight: { value: 1 },
   }
   const skyMesh = new Mesh(
     new PlaneGeometry(1, 1),
@@ -464,6 +484,9 @@ export function createWindowView(
     },
     setScale(scale) {
       fall.uScale.value = scale
+    },
+    setFlight(progress) {
+      sky.uFlight.value = progress
     },
     update(now, dt) {
       if (weather === 'thunder') {

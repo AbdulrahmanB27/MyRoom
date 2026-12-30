@@ -35,6 +35,7 @@ import type { SceneHandle } from './sceneHandle'
  */
 
 export interface ModelSceneOptions {
+  eco?: boolean
   canvas: HTMLCanvasElement
   /** The model: a .glb's URL, or one read already (the editor's check has it in hand). */
   url?: string
@@ -208,6 +209,7 @@ export async function createModelScene(options: ModelSceneOptions): Promise<Mode
   }
 
   const loop = createFrameLoop({
+    eco: options.eco,
     step,
     busy: boostsMoving,
     ready: () => !disposed && viewWidth > 0,

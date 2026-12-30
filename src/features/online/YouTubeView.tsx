@@ -10,7 +10,7 @@ import { useReport } from './useReport'
 import { useWatchlist, useWatchWidget } from './useWatchlist'
 import { watchCollections, watchlist, type Figures } from './watchlist'
 import {
-  countryName, shareName, youtubeAnalytics, youtubeChannel, youtubeHandle, youtubeReader,
+  countryName, shareName, uploadLikeRate, youtubeAnalytics, youtubeChannel, youtubeHandle, youtubeReader,
   type Analytics, type Channel, type DailyMetric, type Day, type Read, type Share, type Upload,
 } from './youtubeStats'
 
@@ -141,8 +141,8 @@ function Reach({ report }: { report: Analytics }) {
 const uploadOrders = {
   newest: { label: 'Newest first', of: () => 0 },
   views: { label: 'Most viewed', of: (video: Upload) => video.views },
-  likes: { label: 'Best like rate', of: (video: Upload) => video.views ? (video.likes ?? 0) / video.views : 0 },
-  comments: { label: 'Most comments', of: (video: Upload) => video.comments ?? 0 },
+  likes: { label: 'Best like rate', of: (video: Upload) => video.views && video.likes !== null ? video.likes / video.views : -1 },
+  comments: { label: 'Most comments', of: (video: Upload) => video.comments ?? -1 },
 }
 
 function Uploads({ uploads }: { uploads: Upload[] | null }) {
@@ -150,7 +150,7 @@ function Uploads({ uploads }: { uploads: Upload[] | null }) {
   if (!uploads?.length) return <Panel className="text-sm text-ink-soft">{uploads ? 'No public uploads.' : 'YouTube didn’t return the uploads. Try Refresh.'}</Panel>
   const rows = order === 'newest' ? uploads : [...uploads].sort((a, b) => uploadOrders[order].of(b) - uploadOrders[order].of(a))
   const views = uploads.reduce((sum, video) => sum + video.views, 0)
-  const likes = uploads.reduce((sum, video) => sum + (video.likes ?? 0), 0)
+  const likes = uploadLikeRate(uploads)
   return (
     <Section title={`Latest ${uploads.length} uploads`} action={
       <Select aria-label="Sort uploads" value={order} onChange={(event) => setOrder(event.target.value as keyof typeof uploadOrders)}>
@@ -159,14 +159,17 @@ function Uploads({ uploads }: { uploads: Upload[] | null }) {
     }>
       <Stats>
         <StatTile label="Views per video" value={Math.round(views / uploads.length)} />
-        <StatTile label="Likes per 100 views" value={views ? likes / views * 100 : '—'} />
+        <StatTile label="Likes per 100 views" value={likes.rate ?? '—'}
+          hint={`${likes.included} of ${uploads.length} videos with views and visible likes · ${formatNumber(likes.views)} views`} />
         <StatTile label="Newest" value={formatShortDate(uploads[0].day)} />
       </Stats>
       {uploads.length > 1 && <BarChart label="Views by upload, oldest first" accent={accent} height={140} labels="max"
         data={[...uploads].reverse().map((video) => ({ key: video.id, label: video.day.slice(5).replace('-', '/'), name: `${video.title}, ${formatShortDate(video.day)}`, value: video.views }))} />}
       <RankList key={order} accent={accent} limit={10} label="Uploads" rows={rows.map((video) => ({
         key: video.id, name: video.title, value: video.views,
-        detail: [formatShortDate(video.day), video.likes !== null && formatNumber(video.likes) + ' likes', video.comments !== null && formatNumber(video.comments) + ' comments'].filter(Boolean).join(' · '),
+        detail: [formatShortDate(video.day), video.likes === null ? 'Likes unavailable' : formatNumber(video.likes) + ' likes',
+          order === 'likes' && video.likes !== null && video.views > 0 && percent(video.likes / video.views),
+          video.comments !== null && formatNumber(video.comments) + ' comments'].filter(Boolean).join(' · '),
       }))} />
     </Section>
   )

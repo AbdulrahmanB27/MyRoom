@@ -511,6 +511,7 @@ export function RoomShell() {
         )}
         {wallpaper.scene ? (
           <RoomSceneLayer
+            eco={effectiveConfig.ecoMode === true}
             source={wallpaper.scene}
             stage={stage}
             phase={phase ?? heldPhase(config)}

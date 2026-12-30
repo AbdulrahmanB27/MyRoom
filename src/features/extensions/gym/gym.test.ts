@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '@/adapters/memory/memoryStorage'
 import { addDays, todayKey } from '@/core/utils/dates'
-import { cleanInput, COLLECTION, gymService, progress, setLabel, training, workoutRows, type Exercise, type GymInput } from './gym'
+import { cleanInput, COLLECTION, gymService, progress, setLabel, training, weeklyGoal, workoutRows, type Exercise, type GymInput } from './gym'
 
 function squat(weight = 50, reps = 8): Exercise {
   return { name: 'Squat', unit: 'kg', sets: [{ weight, reps }] }
@@ -14,6 +14,9 @@ function workout(day: string, exercise = squat()): GymInput {
 const plan: GymInput = { ...workout(''), kind: 'plan' }
 
 describe('Gym entries', () => {
+  it('accepts only whole training-day targets from one to seven, with off as the fallback', () => {
+    expect([undefined, '4', 2.5, -1, 0, 1, 4, 7, 8].map(weeklyGoal)).toEqual([0, 0, 0, 0, 0, 1, 4, 7, 0])
+  })
   it('keeps a reusable plan, scheduled copy and logged sets independent', async () => {
     const storage = createMemoryStorage()
     const gym = gymService(storage)

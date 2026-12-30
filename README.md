@@ -16,6 +16,12 @@ there) opens on **Home**, a dashboard: the day's key numbers across the
 top, each module's own charts of how it's going, and a card for each
 with what's next. A click on any of them opens that module.
 
+Use **Arrange** next to **At a glance** to pin, move or widen widgets.
+The [dashboard layout](docs/DASHBOARD.md) follows you between Home and
+the room's monitor. In **Settings → Room**, turn on **3D Eco mode** to
+reduce idle animation and texture resolution. See the [room changes](docs/ROOM_025.md)
+and [guide to creator reports](docs/ANALYTICS.md) for more details.
+
 ## Downloads
 
 | Download | What it is |

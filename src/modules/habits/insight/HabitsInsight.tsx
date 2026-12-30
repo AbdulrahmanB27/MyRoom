@@ -108,7 +108,7 @@ export function HabitsInsight() {
 
   if (!insight) return <LoadingState className="py-6" />
   if (insight.total === 0) {
-    return <p className="text-sm text-ink-soft">No habits yet. Add one in Habits and its weeks fill in here.</p>
+    return <p data-insight-empty="" className="text-sm text-ink-soft">No habits yet. Add one in Habits and its weeks fill in here.</p>
   }
 
   return (

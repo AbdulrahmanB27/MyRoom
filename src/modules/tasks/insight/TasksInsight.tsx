@@ -21,7 +21,7 @@ export function TasksInsight() {
   if (!insight) return <LoadingState />
   if (isQuiet(insight)) {
     return (
-      <p className="text-sm text-ink-soft">
+      <p data-insight-empty="" className="text-sm text-ink-soft">
         Nothing on your lists yet. Add a task and the days you get things done fill in here.
       </p>
     )

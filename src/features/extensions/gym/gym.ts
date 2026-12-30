@@ -3,7 +3,13 @@ import type { BaseEntity, StorageInterface } from '@/core/types'
 import { daysBetween, isDateKey, todayKey } from '@/core/utils/dates'
 import { isTimeValue } from '@/design/dateInput'
 
-export const COLLECTION = 'ext-gym-tracker.entries'
+export const GYM_MODULE = 'ext-gym-tracker'
+export const COLLECTION = GYM_MODULE + '.entries'
+
+/** Off by default, including for invalid settings in an imported backup. */
+export function weeklyGoal(value: unknown) {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 7 ? value : 0
+}
 export const MAX_EXERCISES = 60
 export const MAX_SETS = 100
 export type Kind = 'workout' | 'session' | 'plan'

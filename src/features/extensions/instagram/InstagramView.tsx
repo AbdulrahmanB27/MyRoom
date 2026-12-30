@@ -154,6 +154,7 @@ export function InstagramView() {
   const changed = useRemoteChanges((state) => state.data)
   const saved = useAsyncValue(() => readReport(storage).catch(() => null), [storage, changed], { keepPrevious: true })
   const [preview, setPreview] = useState<Preview>()
+  const [manage, setManage] = useState(false)
   const [busy, setBusy] = useState(false)
   const [dayFirst, setDayFirst] = useState(false)
   const [error, setError] = useState('')
@@ -186,6 +187,7 @@ export function InstagramView() {
       })) return
       await saveReport(storage, preview ? preview.version : saved.version, preview?.posts)
       setPreview(undefined)
+      setManage(false)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save the change.')
     } finally {
@@ -195,7 +197,15 @@ export function InstagramView() {
 
   return (
     <div className="space-y-4">
-      <Panel className="space-y-4">
+      {saved?.posts && !preview && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-ink-soft">{saved.posts.length.toLocaleString()} saved rows · {new Date(saved.version!).toLocaleDateString()}</span>
+          <Button size="sm" disabled={busy} aria-expanded={manage} onClick={() => setManage(!manage)}>
+            <FileSpreadsheet className="size-4" /> {manage ? 'Hide options' : 'Manage CSV'}
+          </Button>
+        </div>
+      )}
+      {(!saved?.posts || preview || manage) && <Panel className="space-y-4">
         <div className="flex items-start gap-3">
           <FileSpreadsheet className="mt-1 size-5 shrink-0 text-ink-soft" />
           <div className="space-y-1">
@@ -242,7 +252,7 @@ export function InstagramView() {
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => void persist()}><Trash2 className="size-4" /> Remove report</Button>
           </div>
         )}
-      </Panel>
+      </Panel>}
       {posts && <Report key={preview?.opened ?? saved?.version} posts={posts} />}
     </div>
   )

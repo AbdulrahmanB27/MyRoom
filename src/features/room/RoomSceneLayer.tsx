@@ -35,7 +35,7 @@ export function RoomSceneLayer({ faces, modules, ...scene }: RoomSceneProps & Pa
     <>
       <StillPicture>
         <Suspense fallback={null}>
-          <RoomScene {...scene} />
+          <RoomScene key={scene.eco ? 'eco' : 'standard'} {...scene} />
         </Suspense>
       </StillPicture>
       {faces && (

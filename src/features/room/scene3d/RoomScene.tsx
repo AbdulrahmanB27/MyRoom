@@ -8,6 +8,7 @@ import type { StageBox } from '../useRoomStage'
 import type { SceneHandle, SceneObject, ScenePick, ScreenQuad } from './sceneHandle'
 
 export interface RoomSceneProps {
+  eco?: boolean
   source: SceneSource
   /** The picture's box: the scene is drawn to the same 16:9 frame, so the picture and the scene agree. */
   stage: StageBox | null
@@ -68,6 +69,7 @@ function sameQuad(a: ScreenQuad | undefined, b: ScreenQuad): boolean {
 }
 
 interface SceneOptions {
+  eco: boolean
   canvas: HTMLCanvasElement
   phase: DayPhase
   onFrame: () => void
@@ -78,7 +80,7 @@ interface SceneOptions {
 async function createScene(source: SceneSource, options: SceneOptions): Promise<SceneHandle> {
   if (source.kind === 'model') {
     const { createModelScene } = await import('./modelScene')
-    return createModelScene({ canvas: options.canvas, phase: options.phase, onFrame: options.onFrame, onLost: options.onLost, url: source.url })
+    return createModelScene({ eco: options.eco, canvas: options.canvas, phase: options.phase, onFrame: options.onFrame, onLost: options.onLost, url: source.url })
   }
   const { createBakedScene } = await import('./bakedScene')
   return createBakedScene({ ...options, base: source.base })
@@ -101,7 +103,7 @@ async function createScene(source: SceneSource, options: SceneOptions): Promise<
  * the desktop: `data-desktop`), so a catcher over the picture is switched
  * on while the pointer is over an object, and off again over the wall.
  */
-export default function RoomScene({ source, stage, phase, weather, open, preview, covered, names, onOpen }: RoomSceneProps) {
+export default function RoomScene({ source, eco = false, stage, phase, weather, open, preview, covered, names, onOpen }: RoomSceneProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const catcherRef = useRef<HTMLDivElement>(null)
   const labelRef = useRef<HTMLSpanElement>(null)
@@ -276,26 +278,33 @@ export default function RoomScene({ source, stage, phase, weather, open, preview
       }
     }
     unpointRef.current = () => point(null)
-    let pending: { x: number; y: number; inside: boolean } | null = null
+    let pending: { x: number; y: number } | null = null
     let looking = 0
     const look = () => {
       looking = 0
       if (!pending) return
-      const { x, y, inside } = pending
+      const { x, y } = pending
       pending = null
-      point(inside && !inspecting.current ? objectAt(x, y) : null, x, y)
+      point(!inspecting.current ? objectAt(x, y) : null, x, y)
+    }
+    let tracking = false
+    const rest = () => {
+      if (tracking) scene?.setPointer(0, 0)
+      tracking = false
+      pending = null
+      point(null)
     }
     const move = (event: PointerEvent) => {
       if (lost || inspecting.current) return
+      // Moving along the floating controls should neither pan nor wake the wallpaper.
+      if (!(event.target instanceof Node) || !stageElement.contains(event.target)) {
+        if (tracking) rest()
+        return
+      }
+      tracking = true
       scene?.setPointer((event.clientX / window.innerWidth) * 2 - 1, (event.clientY / window.innerHeight) * 2 - 1)
-      // Over the room itself, not what floats on it (the controls, an open module): one look a frame.
-      pending = { x: event.clientX, y: event.clientY, inside: event.target instanceof Node && stageElement.contains(event.target) }
+      pending = { x: event.clientX, y: event.clientY }
       if (!looking) looking = requestAnimationFrame(look)
-    }
-    const rest = () => {
-      scene?.setPointer(0, 0)
-      pending = null
-      point(null)
     }
     const click = (event: MouseEvent) => {
       if (lost || inspecting.current) return
@@ -349,6 +358,7 @@ export default function RoomScene({ source, stage, phase, weather, open, preview
         setLive(!lost)
       },
       poster: POSTER !== null,
+      eco: eco && POSTER === null,
     })
       .then((made) => {
         if (cancelled) {
@@ -399,7 +409,7 @@ export default function RoomScene({ source, stage, phase, weather, open, preview
       }
       for (const heart of stageElement.querySelectorAll('.room-heart')) heart.remove()
     }
-  }, [sourceKey])
+  }, [sourceKey, eco])
 
   // The canvas fills the window; the camera draws the part of the 16:9 picture that shows there.
   const width = stage ? stage.width + stage.left * 2 : 0

@@ -3,6 +3,21 @@ import { onlineRequest } from './client'
 
 export type Read = <T>(path: string) => Promise<T>
 export interface Upload { id: string; title: string; day: string; views: number; likes: number | null; comments: number | null }
+
+/** View-weighted likes per 100 views. A hidden like count has no known rate. */
+export function uploadLikeRate(uploads: Pick<Upload, 'views' | 'likes'>[]) {
+  let likes = 0
+  let views = 0
+  let included = 0
+  for (const upload of uploads) {
+    if (upload.likes === null || upload.views <= 0) continue
+    likes += upload.likes
+    views += upload.views
+    included++
+  }
+  return { rate: views ? likes / views * 100 : null, included, views }
+}
+
 export interface Channel {
   id: string
   name: string

@@ -646,6 +646,17 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
+.room-face[data-reading][data-more-above] {
+  --reading-top: 1.1em;
+}
+.room-face[data-reading][data-more-below] {
+  --reading-bottom: 1.1em;
+}
+.room-face:is([data-more-above], [data-more-below]) {
+  mask-image: linear-gradient(to bottom,
+    transparent, black var(--reading-top, 0px),
+    black calc(100% - var(--reading-bottom, 0px)), transparent);
+}
 .room-face[data-reading] .truncate {
   white-space: normal;
   overflow-wrap: anywhere;

@@ -52,7 +52,7 @@ export function KeyNumbers({ numbers, pathPrefix, onOpen, refreshKey }: {
                     })
                   }
                   className={cn(
-                    'block h-full rounded-control px-3 py-2.5 transition-colors duration-150 hover:bg-surface-2',
+                    'block h-full rounded-control px-3 max-sm:px-1.5 py-2.5 transition-colors duration-150 hover:bg-surface-2',
                     'pointer-coarse:min-h-11',
                   )}
                 >

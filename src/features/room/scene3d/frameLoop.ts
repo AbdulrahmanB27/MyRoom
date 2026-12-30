@@ -1,5 +1,5 @@
 /**
- * When a 3D room draws. A wallpaper is on all day, so: half the frames
+ * When a 3D room draws. A wallpaper is on all day, so: fewer frames
  * while nothing happens but the room's own life, every frame only while
  * something moves; none at all while it holds still (reduce motion, the
  * desktop app on battery) except when asked, and none while it can't be
@@ -7,6 +7,8 @@
  * The Study Loft's scene and an uploaded model's share it.
  */
 export interface FrameLoopOptions {
+  /** Lower ambient cadence and limit pixel density. */
+  eco?: boolean
   /** Draw a frame, `dt` seconds on from the last. True while the camera is on a journey: every frame is wanted until it ends. */
   step(now: number, dt: number): boolean
   /** Something wants every frame for now (a fade, an animation). */
@@ -27,7 +29,7 @@ export interface FrameLoop {
   ratioCap(): number
   /** Something moved (the pointer): every frame for a moment. */
   nudge(): void
-  /** One frame now: all a still or stopped room draws, and what a running one draws first. */
+  /** One frame now: all a still room draws, and what a running one draws first. */
   renderOnce(): void
   /**
    * Something changed: every frame for a moment — or, in a room that
@@ -53,14 +55,22 @@ export function createFrameLoop(options: FrameLoopOptions): FrameLoop {
   let lastRender = 0
   let lastInput = -1e9
   let slow = 0
-  let ratioCap = 2
+  let ratioCap = options.eco ? 1 : 2
+  let due = 0
+  let lastPeriod = 0
 
   function frame(now: number) {
     raf = requestAnimationFrame(frame)
-    const since = now - lastRender
+    if (!options.ready()) return
+    const since = Math.max(0, now - lastRender)
     const lively = now - lastInput < 1600 || options.busy()
-    // Nothing happening but the room's own life: half the frames are plenty.
-    if (!lively && since < 31) return
+    // Carry the deadline forward. Counting from the last RAF callback would
+    // turn 60 fps into 48 on a 144 Hz display. React immediately to input.
+    const period = 1000 / (lively ? 60 : options.eco ? 12 : 30)
+    if (period >= lastPeriod && now + 0.5 < due) return
+    const steady = period === lastPeriod
+    due = steady && now - due < period ? due + period : now + period
+    lastPeriod = period
     const dt = Math.min(0.1, since / 1000)
     lastRender = now
     const before = performance.now()
@@ -70,10 +80,10 @@ export function createFrameLoop(options: FrameLoopOptions): FrameLoop {
     stats.ms += performance.now() - before
     stats.calls = options.calls()
     // A screen this GPU can't keep up with (under 25 frames a second while moving) gets fewer pixels, for good.
-    if (lively && since < 100) {
+    if (steady && lively && since < 500) {
       slow = since > 40 ? slow + 1 : Math.max(0, slow - 1)
-      if (slow > 45 && ratioCap > 1) {
-        ratioCap = Math.max(1, ratioCap - 0.5)
+      if (slow > 45 && ratioCap > 0.75) {
+        ratioCap = Math.max(0.75, ratioCap - 0.5)
         slow = 0
         options.onSlow(ratioCap)
       }
@@ -81,13 +91,14 @@ export function createFrameLoop(options: FrameLoopOptions): FrameLoop {
   }
 
   function renderOnce() {
-    if (disposed || !options.ready()) return
+    if (disposed || !running || !options.ready()) return
     options.step(performance.now(), 0.016)
   }
 
   function schedule() {
     cancelAnimationFrame(raf)
     clearInterval(timer)
+    due = lastPeriod = slow = 0
     if (disposed) return
     if (running && !still) raf = requestAnimationFrame(frame)
     else if (running && options.stillEvery > 0) timer = window.setInterval(renderOnce, options.stillEvery)

@@ -23,7 +23,7 @@ export function IdeasInsight() {
   const total = capturedInTwelveWeeks(insight)
   if (total === 0 && insight.inbox === 0 && insight.active === 0) {
     return (
-      <p className="text-sm text-ink-soft">
+      <p data-insight-empty="" className="text-sm text-ink-soft">
         No ideas waiting or captured lately. Jot one down and its week fills in here.
       </p>
     )

@@ -33,7 +33,7 @@ export function CalendarInsight() {
   if (insight === undefined) return <p className="text-sm text-ink-faint">–</p>
   if (!insight.hasEvents) {
     return (
-      <p className="text-sm text-ink-soft">
+      <p data-insight-empty="" className="text-sm text-ink-soft">
         Nothing on the calendar yet — a trip, a birthday or a deadline shows here with the days left.
       </p>
     )

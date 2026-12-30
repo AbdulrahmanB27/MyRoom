@@ -124,6 +124,37 @@ export default function RoomFaces({ faces, stage, modules, open, preview, phase 
     useRoomScene.getState().place?.()
   }, [faces, stage, ids, live, preview])
 
+  // The widget may finish loading after the camera settles. Keep each edge
+  // opaque when the reader reaches it, including after a resize or edit.
+  useLayoutEffect(() => {
+    if (!preview) return
+    const sheet = layerRef.current?.querySelector<HTMLElement>('[data-reading]')
+    if (!sheet) return
+    const refresh = () => {
+      const { scrollTop, scrollHeight, clientHeight } = sheet
+      sheet.toggleAttribute('data-more-above', scrollTop > 1)
+      sheet.toggleAttribute('data-more-below', scrollHeight - clientHeight - scrollTop > 1)
+    }
+    const sizes = new ResizeObserver(refresh)
+    const observe = () => {
+      sizes.disconnect()
+      sizes.observe(sheet)
+      for (const child of sheet.children) sizes.observe(child)
+      refresh()
+    }
+    const contents = new MutationObserver(observe)
+    contents.observe(sheet, { childList: true, subtree: true, characterData: true })
+    sheet.addEventListener('scroll', refresh, { passive: true })
+    observe()
+    return () => {
+      contents.disconnect()
+      sizes.disconnect()
+      sheet.removeEventListener('scroll', refresh)
+      sheet.removeAttribute('data-more-above')
+      sheet.removeAttribute('data-more-below')
+    }
+  }, [preview, ids, faces])
+
   // The focused widget remains the same DOM node. Let it scroll if a long list runs past the paper.
   function reading(id: string) {
     return preview === id

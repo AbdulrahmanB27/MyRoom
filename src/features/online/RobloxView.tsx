@@ -164,6 +164,8 @@ export function RobloxWidget() {
   if (!tracked?.length || !last.length) return <span className="text-xs text-ink-soft">Open for players, visits and likes. Follow a game to keep it here.</span>
   const sum = (key: string) => last.reduce((total, sample) => total + (sample.values[key] ?? 0), 0)
   return <WidgetFigures name={tracked.length === 1 ? tracked[0].name : tracked.length + ' games'} accent={accent}
-    rows={[['Visits', formatNumber(sum('visits'))], ['Playing then', formatNumber(sum('playing'))]]} note={formatShortDate(last.map((sample) => sample.day).sort().at(-1)!)}
+    rows={[['Visits', formatNumber(sum('visits'))], ...(last.length === 1 && last[0].values.playing !== undefined
+      ? [['Players then', formatNumber(last[0].values.playing)] as [string, string]] : [])]}
+    note={(last.length > 1 ? 'Latest check · ' : '') + formatShortDate(last.map((sample) => sample.day).sort().at(-1)!)}
     trend={tracked.length === 1 ? tracked[0].samples.slice(-30).flatMap((sample) => sample.values.visits ?? []) : undefined} />
 }

@@ -50,6 +50,7 @@ export function RankList({ rows, format = formatNumber, accent, limit = 8, label
 }) {
   const [all, setAll] = useState(false)
   const max = Math.max(0, ...rows.map((row) => row.value))
+  const min = Math.min(0, ...rows.map((row) => row.value))
   const shown = all ? rows : rows.slice(0, limit)
   return (
     <div className="space-y-3">
@@ -60,7 +61,16 @@ export function RankList({ rows, format = formatNumber, accent, limit = 8, label
               <span className="min-w-0 wrap-anywhere">{row.name}</span>
               <span className="shrink-0 font-semibold tabular-nums">{format(row.value)}</span>
             </div>
-            <ProgressBar value={row.value} max={max} accent={accent} label={row.name} />
+            {min < 0 ? (
+              <div aria-hidden className="relative h-1.5 rounded-full bg-surface-2">
+                <span className="absolute inset-y-0 rounded-full" style={{
+                  left: (Math.min(0, row.value) - min) / (max - min) * 100 + '%',
+                  width: Math.abs(row.value) / (max - min) * 100 + '%',
+                  backgroundColor: row.value < 0 ? 'var(--color-danger)' : accent,
+                }} />
+                <span className="absolute -inset-y-0.5 border-l border-ink-faint" style={{ left: -min / (max - min) * 100 + '%' }} />
+              </div>
+            ) : <ProgressBar value={row.value} max={max} accent={accent} label={row.name} />}
             {row.detail && <p className="text-xs text-ink-soft">{row.detail}</p>}
           </li>
         ))}

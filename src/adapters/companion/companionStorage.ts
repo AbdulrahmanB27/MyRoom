@@ -27,11 +27,12 @@ export interface CompanionStorageOptions {
  * on disk. See docs/COMPANION.md.
  */
 export function createCompanionStorage(baseUrl: string, options: CompanionStorageOptions = {}): StorageInterface {
-  async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  async function request<T>(path: string, init?: RequestInit, allowMissing = false): Promise<T> {
     const headers: Record<string, string> = {}
     if (init?.body) headers['content-type'] = 'application/json'
     if (options.key) headers.authorization = `Bearer ${options.key}`
     const response = await fetch(`${baseUrl}${path}`, { ...init, headers })
+    if (allowMissing && response.status === 404) return undefined as T
     if (response.status === 401) options.onUnauthorized?.()
     if (response.status === 412) throw new Error('The MyRoom record changed. Check again before syncing.')
     if (response.status === 409) {
@@ -41,11 +42,24 @@ export function createCompanionStorage(baseUrl: string, options: CompanionStorag
     if (!response.ok) throw new Error(`companion ${path}: HTTP ${response.status}`)
     return response.status === 204 ? (undefined as T) : ((await response.json()) as T)
   }
-  const rows = <T extends BaseEntity>(collection: string) =>
-    request<T[]>(`/api/collection/${collection}`)
+  // React mounts the stat, chart and card in one pass. Share that burst of
+  // reads only. A later microtask (including a sync recheck) always reads
+  // afresh, even if the first response hasn't arrived yet.
+  const burst = new Map<string, Promise<BaseEntity[]>>()
+  function rows<T extends BaseEntity>(collection: string): Promise<T[]> {
+    const previous = burst.get(collection)
+    if (previous) return previous.then((items) => structuredClone(items) as T[])
+    const read = request<T[]>(`/api/collection/${collection}`)
+    burst.set(collection, read)
+    queueMicrotask(() => {
+      if (burst.get(collection) === read) burst.delete(collection)
+    })
+    return read
+  }
   // Ids are opaque (natural keys like 'module:schedule', not only UUIDs); the server decodes them.
   const recordPath = (collection: string, id: string) => `/api/collection/${collection}/${encodeURIComponent(id)}`
   const put = async <T extends BaseEntity>(collection: string, entity: T, expected?: T) => {
+    burst.delete(collection)
     const saved = await request<T>(recordPath(collection, entity.id), expected
       ? { method: 'POST', body: JSON.stringify({ expected, entity }) }
       : { method: 'PUT', body: JSON.stringify(entity) })
@@ -54,9 +68,17 @@ export function createCompanionStorage(baseUrl: string, options: CompanionStorag
   }
 
   function store<T extends BaseEntity>(collection: string): EntityStore<T> {
+    // A single lookup must never reuse a dashboard snapshot. Dot segments
+    // are normalized by URL parsers, so keep those opaque legacy IDs local.
+    const getById = async (id: string): Promise<T | undefined> => {
+      if (!id || id === '.' || id === '..') {
+        const all = await request<T[]>(`/api/collection/${collection}`)
+        return all.find((row) => row.id === id)
+      }
+      return request<T | undefined>(recordPath(collection, id), undefined, true)
+    }
     const mustGet = async (id: string): Promise<T> => {
-      const all = await rows<T>(collection)
-      const entity = all.find((row) => row.id === id)
+      const entity = await getById(id)
       if (!entity) throw new Error(`not found: ${collection}/${id}`)
       return entity
     }
@@ -64,9 +86,7 @@ export function createCompanionStorage(baseUrl: string, options: CompanionStorag
       async list(query) {
         return applyQuery(await rows<T>(collection), query)
       },
-      async getById(id) {
-        return (await rows<T>(collection)).find((row) => row.id === id)
-      },
+      getById,
       async create(input, options) {
         return put(collection, newEntity<T>(input, options?.id))
       },
@@ -75,6 +95,7 @@ export function createCompanionStorage(baseUrl: string, options: CompanionStorag
         return put(collection, applyPatch(expected ?? await mustGet(id), patch), expected)
       },
       async delete(id) {
+        burst.delete(collection)
         await request(recordPath(collection, id), { method: 'DELETE' })
         options.onWrite?.(collection)
       },
@@ -103,10 +124,12 @@ export function createCompanionStorage(baseUrl: string, options: CompanionStorag
       return bundle
     },
     async importData(bundle, mode = 'merge') {
+      burst.clear()
       await request('/api/import', { method: 'POST', body: JSON.stringify({ collections: bundle.collections, mode }) })
       options.onWrite?.('*')
     },
     async clear() {
+      burst.clear()
       await request('/api/clear', { method: 'POST' })
       options.onWrite?.('*')
     },

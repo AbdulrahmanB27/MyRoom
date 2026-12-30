@@ -1788,7 +1788,7 @@ fn power_tick(generation: u32, ticks: &mut Ticks, early: bool) -> Option<Vec<Pro
             }
         }
         let cover = if locked { Cover::Fullscreen } else { unsafe { cover_of(&layer.rect, &layer.work, layer.hwnd) } };
-        let covered = match cover {
+        let covered = !display_on || match cover {
             Cover::Fullscreen => locked || state.policy.pause_fullscreen,
             Cover::Maximized => state.policy.pause_maximized,
             Cover::None => false,
@@ -1807,7 +1807,9 @@ fn power_tick(generation: u32, ticks: &mut Ticks, early: bool) -> Option<Vec<Pro
             }
             layer.paused = pause;
             layer.paused_since = pause.then(Instant::now);
-            let what = if pause {
+            let what = if pause && !display_on {
+                "frozen (display off)".into()
+            } else if pause {
                 format!("frozen ({cover:?}{})", if locked { ", locked" } else { "" })
             } else if covered {
                 "left running behind its cover until its page has painted".into()

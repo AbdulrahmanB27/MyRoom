@@ -1,4 +1,5 @@
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace, type Texture } from 'three'
+import type { DayPhase } from '@/core/theme/daylight'
 import type { SceneryKind } from './windowView'
 
 /**
@@ -28,12 +29,15 @@ function stream(seed: number) {
 
 type Draw = (ctx: CanvasRenderingContext2D, w: number, h: number) => void
 
-function canvasOf(w: number, h: number, draw: Draw): HTMLCanvasElement {
+function canvasOf(w: number, h: number, draw: Draw, scale = 1): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
-  canvas.width = w
-  canvas.height = h
+  canvas.width = w * scale
+  canvas.height = h * scale
   const ctx = canvas.getContext('2d')
-  if (ctx) draw(ctx, w, h)
+  if (ctx) {
+    ctx.scale(scale, scale)
+    draw(ctx, w, h)
+  }
   return canvas
 }
 
@@ -129,8 +133,10 @@ const deskTop = (hue: number, saturation: number, lightness: number): Draw => (c
       ctx.strokeStyle = rnd() < 0.5 ? `rgb(60 30 12 / ${0.05 + rnd() * 0.09})` : `rgb(255 220 170 / ${0.03 + rnd() * 0.06})`
       ctx.lineWidth = 0.6 + rnd() * 1.6
       ctx.beginPath()
-      ctx.moveTo(0, gy)
-      for (let x = 0; x <= w; x += w / 16) ctx.lineTo(x, gy + Math.sin(x * 0.004 + i) * 2.5 + (rnd() - 0.5) * 1.5)
+      // Continue the same fibres across adjacent UV tiles, including the slope at the seam.
+      const fibre = Array.from({ length: 16 }, (_, x) => gy + Math.sin(x * Math.PI / 8 + i) * 2.5 + (rnd() - 0.5) * 1.5)
+      ctx.moveTo(-w / 16, fibre[15])
+      for (let x = 0; x <= 17; x++) ctx.lineTo((x * w) / 16, fibre[x % 16])
       ctx.stroke()
     }
     ctx.fillStyle = 'rgb(40 20 8 / 0.35)'
@@ -561,6 +567,31 @@ const note: Draw = (ctx, w, h) => {
   for (let i = 0; i < 3; i++) scribble(ctx, w * 0.1, h * (0.42 + i * 0.2), w * (0.5 + rnd() * 0.3), rnd, 4)
 }
 
+/** A single contact patch under a keycap, repeated by the model including the wider keys. */
+const keyWell: Draw = (ctx, w, h) => {
+  ctx.fillStyle = '#302e38'
+  ctx.fillRect(0, 0, w, h)
+  for (let i = 0; i < 6; i++) {
+    ctx.fillStyle = '#09081552'
+    ctx.fillRect(i + 1, i, w - 2 * i - 2, h - 2 * i)
+  }
+}
+
+/** The folders share a strip of paper. The tucked ends fall into shade behind the filing box. */
+const filing: Draw = (ctx, w, h) => {
+  note(ctx, w / 3, h)
+  ctx.fillStyle = '#f0cf7a'
+  ctx.fillRect(w / 3, 0, w / 3, h)
+  ctx.fillStyle = '#b9a2e0'
+  ctx.fillRect((w * 2) / 3, 0, w / 3, h)
+  const shadow = ctx.createLinearGradient(0, h / 4, 0, h)
+  shadow.addColorStop(0, '#39213e00')
+  shadow.addColorStop(0.55, '#39213e36')
+  shadow.addColorStop(1, '#39213ec0')
+  ctx.fillStyle = shadow
+  ctx.fillRect(0, 0, w, h)
+}
+
 /** Woven cane with interlocking strands. Its scale is shared by the basket and the pendant. */
 const cane: Draw = (ctx, w, h) => {
   const n = 22
@@ -598,43 +629,104 @@ const growthRings: Draw = (ctx, w, h) => {
   speckle(ctx, w, h, stream(31), 1000, 0.12)
 }
 
-/** What the monitor shows behind the room's clock: a calm desktop. */
-const screen: Draw = (ctx, w, h) => {
-  const wash = ctx.createLinearGradient(0, 0, w, h)
-  wash.addColorStop(0, '#1d2a4a')
-  wash.addColorStop(0.55, '#2a3566')
-  wash.addColorStop(1, '#4a3a6e')
+/** An illustrated desktop for each view, with the left side in shade under the live clock. */
+const screen = (kind: SceneryKind, phase: DayPhase): Draw => (ctx, w, h) => {
+  const [zenith, horizon, sun, far, near] = {
+    day: ['#1c4164', '#83d4d3', '#fff8cf', '#467990', '#203d55'],
+    dusk: ['#302757', '#fa9b73', '#ffdf9b', '#804c6d', '#322950'],
+    night: ['#0c1735', '#485b91', '#e5edff', '#2a3560', '#111c39'],
+  }[phase]
+  const wash = ctx.createLinearGradient(0, 0, 0, h * 0.74)
+  wash.addColorStop(0, zenith)
+  wash.addColorStop(1, horizon)
   ctx.fillStyle = wash
   ctx.fillRect(0, 0, w, h)
-  const glow = ctx.createRadialGradient(w * 0.74, h * 0.2, 0, w * 0.74, h * 0.2, w * 0.5)
-  glow.addColorStop(0, 'rgb(140 170 255 / 0.30)')
-  glow.addColorStop(1, 'rgb(140 170 255 / 0)')
+  const sx = w * 0.74
+  const sy = h * (phase === 'dusk' ? 0.55 : 0.41)
+  const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, h * 0.56)
+  glow.addColorStop(0, sun + '88')
+  glow.addColorStop(1, sun + '00')
   ctx.fillStyle = glow
   ctx.fillRect(0, 0, w, h)
-  // A tiny night landscape, with the upper left kept clear for the time.
-  const rnd = stream(58)
-  for (let i = 0; i < 135; i++) {
-    const x = rnd() * w
-    const y = rnd() * h * 0.73
-    const r = 0.5 + rnd() ** 4 * 1.7
-    ctx.fillStyle = 'rgb(223 227 255 / 0.55)'
+  ctx.fillStyle = sun
+  ctx.beginPath()
+  ctx.arc(sx, sy, h * 0.083, 0, Math.PI * 2)
+  ctx.fill()
+  const sky = stream(58)
+  for (let i = 0; i < (phase === 'night' ? 120 : 10); i++) {
+    const x = sky() * w
+    const y = sky() * h * 0.61
+    const r = 0.6 + sky() ** 2 * 1.8
+    ctx.fillStyle = phase === 'night' ? '#dfe3ff99' : '#fff5dd42'
     ctx.beginPath()
-    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.ellipse(x, y, phase === 'night' ? r : r * 31, r, 0, 0, Math.PI * 2)
     ctx.fill()
   }
-  ctx.fillStyle = '#fbe6c8'
-  ctx.beginPath()
-  ctx.arc(w * 0.74, h * 0.41, h * 0.073, 0, Math.PI * 2)
-  ctx.fill()
-  // Far hills, like the wallpaper of a desktop.
-  for (const [colour, base, amp, seed] of [['rgb(20 26 52 / 0.55)', 0.74, 0.07, 3], ['rgb(12 16 36 / 0.7)', 0.84, 0.05, 7]] as const) {
+  const rnd = stream(19)
+  function triangle(x: number, y: number, left: number, right: number, base: number, colour: string) {
     ctx.fillStyle = colour
     ctx.beginPath()
-    ctx.moveTo(0, h)
-    for (let x = 0; x <= w; x += w / 40) ctx.lineTo(x, h * (base + Math.sin(x * 0.006 + seed) * amp + Math.sin(x * 0.017 + seed * 2) * amp * 0.4))
-    ctx.lineTo(w, h)
+    ctx.moveTo(x, y)
+    ctx.lineTo(left, base)
+    ctx.lineTo(right, base)
     ctx.fill()
   }
+  // This canvas is always drawn at 1024 × 600. Terrain stays fixed through changes in the light.
+  if (kind === 'city') {
+    for (const [base, colour] of [[364, far], [438, near]] as const) {
+      for (let x = -8; x < w;) {
+        const width = 35 + rnd() * 54
+        const top = base + rnd() * 98 - Math.abs(x - sx) * 0.12
+        ctx.fillStyle = colour
+        ctx.fillRect(x, top, width + 1, h - top)
+        if (rnd() < 0.32) ctx.fillRect(x + width * 0.25, top - 16, width * 0.5, 17)
+        ctx.fillStyle = phase === 'day' ? '#beded999' : '#ffde9abf'
+        for (let y = top + 12; y < h; y += 19) {
+          for (let dx = 9; dx < width - 7; dx += 15) if (rnd() < 0.22) ctx.fillRect(x + dx, y, 6, 9)
+        }
+        x += width
+      }
+    }
+    ctx.fillStyle = near
+    ctx.fillRect(874, 309, 48, 141)
+    ctx.fillRect(883, 290, 30, 20)
+    ctx.fillRect(896, 243, 4, 48)
+    ctx.fillStyle = sun
+    ctx.fillRect(895, 240, 6, 6)
+  } else if (kind === 'forest') {
+    for (const [x, y] of [[300, 248], [561, 201], [979, 260]]) {
+      triangle(x, y, x - 420, x + 380, h, far)
+      triangle(x, y, x - 66, x + 60, y + 63, sun + 'b0')
+      triangle(x, y + 40, x - 52, x + 60, y + 65, far)
+    }
+    for (let x = -20; x < w + 55; x += 38) {
+      const top = 465 - (x - sx) ** 2 * 0.0005 - rnd() * 108
+      for (let tier = 0; tier < 3; tier++) {
+        const half = 26 + tier * 21
+        triangle(x, top + tier * 49, x - half, x + half, top + tier * 68 + 96, near)
+      }
+      ctx.fillStyle = near
+      ctx.fillRect(x - 40, top + 191, 80, h)
+    }
+  } else {
+    ctx.fillStyle = far
+    ctx.fillRect(0, 403, w, 197)
+    ctx.fillStyle = sun + '9f'
+    for (let i = 0; i < 35; i++) {
+      const y = rnd() * 150
+      ctx.fillRect(sx + (rnd() - 0.5) * (125 - y * 0.42) - 25, 410 + y, 10 + rnd() * 52, 3)
+    }
+    triangle(36, 307, -450, 462, 439, near)
+    triangle(1024, 350, 805, 1230, 429, near)
+    triangle(627, 342, 624, 565, 468, sun)
+    triangle(637, 362, 635, 683, 468, sun + 'c0')
+    triangle(621, 499, 558, 693, 475, near)
+  }
+  const shade = ctx.createLinearGradient(w * 0.21, 0, w * 0.7, 0)
+  shade.addColorStop(0, '#0b1736a8')
+  shade.addColorStop(1, '#0b173600')
+  ctx.fillStyle = shade
+  ctx.fillRect(0, 0, w, h)
 }
 
 /** A soft round dot: glows, dust, flames. */
@@ -982,6 +1074,7 @@ export interface DrawnTextures {
   map(name: string): Texture | undefined
   glow: Texture
   screen: Texture
+  setPhase(next: DayPhase): void
   /** What a window looks out on: three pictures, far to near (windowView.ts). */
   scenery(kind: SceneryKind): Texture[]
   /** Redraw what shows the date. */
@@ -989,8 +1082,10 @@ export interface DrawnTextures {
   dispose(): void
 }
 
-export function createDrawnTextures(anisotropy: number, dated: boolean): DrawnTextures {
-  const tiled = (w: number, h: number, draw: Draw) => () => textureOf(canvasOf(w, h, draw), true, anisotropy)
+export function createDrawnTextures(
+  anisotropy: number, dated: boolean, kind: SceneryKind = 'city', phase: DayPhase = 'dusk', eco = false,
+): DrawnTextures {
+  const tiled = (w: number, h: number, draw: Draw) => () => textureOf(canvasOf(w, h, draw, eco && w >= 1024 ? 0.5 : 1), true, anisotropy)
   const sheet = (w: number, h: number, draw: Draw) => () => textureOf(canvasOf(w, h, draw), false, anisotropy)
   let calendarCanvas: HTMLCanvasElement | null = null
   let calendarTexture: CanvasTexture | null = null
@@ -1019,13 +1114,15 @@ export function createDrawnTextures(anisotropy: number, dated: boolean): DrawnTe
     label_photo_a: sheet(260, 300, photo(['#f0a868', '#f6d9a0'], '#7a4a58', false)),
     label_photo_b: sheet(280, 260, photo(['#8a6ac8', '#d8b8e8'], '#4a3a78', true)),
     label_note: sheet(300, 200, note),
+    label_keyboard: sheet(64, 64, keyWell),
+    label_filing: sheet(576, 144, filing),
     walnut: tiled(512, 256, deskTop(24, 42, 34)),
     maple: tiled(512, 256, deskTop(32, 45, 54)),
     rosewood: tiled(512, 256, deskTop(20, 37, 22)),
     rattan: tiled(256, 256, cane),
     log_end: sheet(256, 256, growthRings),
   }
-  const layer = (draw: Draw) => textureOf(canvasOf(2048, 512, draw), false, 1)
+  const layer = (draw: Draw) => textureOf(canvasOf(2048, 512, draw, eco ? 0.5 : 1), false, 1)
   const views: Record<SceneryKind, () => Texture[]> = {
     city: () => [
       layer(skyline(7, [0.18, 0.5], [50, 130], 4, false)),
@@ -1038,7 +1135,8 @@ export function createDrawnTextures(anisotropy: number, dated: boolean): DrawnTe
   const drawn = new Map<string, Texture>()
   const all: Texture[] = []
   const glowTexture = textureOf(canvasOf(128, 128, glow), false, 1)
-  const screenTexture = textureOf(canvasOf(1024, 600, screen), false, anisotropy)
+  const screenCanvas = canvasOf(1024, 600, screen(kind, phase))
+  const screenTexture = textureOf(screenCanvas, false, anisotropy)
   let shownDay = new Date().toDateString()
   return {
     map(name) {
@@ -1051,6 +1149,14 @@ export function createDrawnTextures(anisotropy: number, dated: boolean): DrawnTe
     },
     glow: glowTexture,
     screen: screenTexture,
+    setPhase(next) {
+      if (next === phase) return
+      const ctx = screenCanvas.getContext('2d')
+      if (!ctx) return
+      screen(kind, next)(ctx, screenCanvas.width, screenCanvas.height)
+      phase = next
+      screenTexture.needsUpdate = true
+    },
     scenery(kind) {
       const pictures = (views[kind] ?? views.city)()
       all.push(...pictures)

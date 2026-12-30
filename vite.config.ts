@@ -25,6 +25,6 @@ export default defineConfig(({ mode }) => ({
   },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts', 'tools/pwa/**/*.test.ts'],
+    include: ['src/**/*.test.{ts,tsx}', 'tools/pwa/**/*.test.ts'],
   },
 }))

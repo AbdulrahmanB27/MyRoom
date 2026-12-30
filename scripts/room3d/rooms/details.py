@@ -32,6 +32,65 @@ def outline(p, at, w, h, width, depth, colour):
             p.face([a[i], b[i], b[i-1], a[i-1]], colour, uv, (1, 1), uv, False)
 
 
+def rolled_edge(part, width, depth, r):
+    """Round over the front of a box, including the end caps if present. Keep its two light charts."""
+    top = next(f for f, chart in enumerate(part.fchart) if part.charts[chart][:2] == [width, depth])
+    a, b, _, d = [Vector(part.verts[i]) for i in part.faces[top]]
+    front = next(f for f, face in enumerate(part.faces) if len(face) == 4 and
+                 (Vector(part.verts[face[3]]) - a).length < 1e-5 and (Vector(part.verts[face[2]]) - b).length < 1e-5)
+    back, up = (d - a).normalized(), Vector((0, 0, 1))
+    arc = [(r * (1 - cos(i * pi / 8)), r * (1 - sin(i * pi / 8))) for i in range(5)]
+
+    # The front and top stop just short of their old join. Keep both UV sets at true scale.
+    for f, corners, shift, dv in ((front, (3, 2), -up, -r), (top, (0, 1), back, r)):
+        for k in corners:
+            i = part.faces[f][k]
+            part.verts[i] = tuple(Vector(part.verts[i]) + shift * r)
+            for coords in (part.fuv0[f], part.fuv1[f]):
+                u, v = coords[k]
+                coords[k] = (u, v + dv)
+
+    # Unwrap front and top together. The front continues the same fibres around the lip.
+    seam = part.fuv0[top][0][1] - r
+    front_v = part.fuv0[front][3][1]
+    part.fuv0[front] = [(u, v + seam - r - front_v) for u, v in part.fuv0[front]]
+    rings = [[start + back * y - up * z for start in (a, b)] for y, z in arc]
+    for j in range(4):
+        # The grain follows the profile and the light switches from apron to top halfway round.
+        f = front if j < 2 else top
+        height = part.charts[part.fchart[front]][1]
+        v, v1 = [height - z if f == front else y for y, z in arc[j:j+2]]
+        lm = [(0, v), (width, v), (width, v1), (0, v1)]
+        tex = [(u - width / 2, seam + (j + k - 2) * r / 2) for u, k in ((0, 0), (width, 0), (width, 1), (0, 1))]
+        part.face(rings[j] + rings[j+1][::-1], part.fmat[f], tex, part.fchart[f], lm, True)
+
+    for side, corner in enumerate((a, b)):
+        for f in range(top):
+            face = part.faces[f]
+            if f == front or len(face) != 4:
+                continue
+            k = next((k for k, i in enumerate(face) if (Vector(part.verts[i]) - corner).length < 1e-5), None)
+            if k is None:
+                continue
+            # The two end caps have opposite winding and opposite horizontal UV axes.
+            order = range(5) if side == 0 else range(4, -1, -1)
+            face[k:k+1] = list(range(len(part.verts), len(part.verts) + 5))
+            part.verts.extend(tuple(rings[i][side]) for i in order)
+            for coords in (part.fuv0[f], part.fuv1[f]):
+                u, v = coords[k]
+                coords[k:k+1] = [(u + (1 if side else -1) * arc[i][0], v - arc[i][1]) for i in order]
+
+
+def timber(parts):
+    # Centre thin rails on a plank instead of running a plank joint through each small piece.
+    for part in parts.values():
+        for i, material in enumerate(part.fmat):
+            if material in ('wood_mid', 'wood_light', 'wood_dark', 'desk_wood', 'desk_oak'):
+                part.fuv0[i] = [(u, v + .04) for u, v in part.fuv0[i]]
+    rolled_edge(parts['room'], 6.4, .80, .010)
+    rolled_edge(parts['hs_tasks'], .40, .035, .004)
+
+
 def stationery(parts):
     pad = parts['hs_tasks']
     at, w, h = frame(FACES['tasks']['panel'])
@@ -55,8 +114,10 @@ def stationery(parts):
     axis = (end - tip).to_track_quat('Z', 'Y').to_matrix().to_4x4()
     cyl(pencil, Matrix.Translation(tip) @ axis @ T(z=-.014), .0012, .014, 'wood_light', 8, r_top=.0045)
     cyl(pencil, Matrix.Translation(tip) @ axis @ T(z=-.018), .0002, .004, 'iron', 6, r_top=.0012)
-    cyl(pencil, Matrix.Translation(end) @ axis @ T(z=-.008), .005, .009, 'steel', 10)
-    cyl(pencil, Matrix.Translation(end) @ axis, .0048, .007, 'pin_red', 10)
+    ferrule = Matrix.Translation(end) @ axis
+    lathe(pencil, ferrule, [(.0047, -.008), (.0052, -.007), (.0048, -.006),
+                             (.0048, -.001), (.0052, 0), (.0048, .001)], 'steel', 10)
+    lathe(pencil, ferrule, [(.0048, .001), (.0048, .006), (.0038, .007)], 'pin_red', 10, cap_top='pin_red')
 
     calendar = parts['hs_calendar']
     at, w, h = frame(FACES['calendar']['panel'])
@@ -99,16 +160,18 @@ def ideas(part):
     light = patch(part, 'plate')
     # Replace the floating heap above the rim with cards tucked into the existing filing slots.
     # The discarded heap still receives light in the bake file. Keep its charts in the pack.
-    for values in (part.faces, part.fmat, part.fuv0, part.fchart, part.fuv1, part.fsmooth):
-        del values[part.heap_start:part.heap_end]
+    strip_faces(part, part.heap_start, part.heap_end)
+    filed = mat('label_filing', '#f0dbac')
     for i, (x, tilt, dz, tone) in enumerate(((-.096, -8, .018, 'paper_yellow'), (.10, 10, .012, 'paper_purple'),
                                             (.017, -4, .054, 'paper'), (-.078, 6, .057, 'paper'),
                                             (.085, -10, .044, 'paper_yellow'))):
         m = at @ T(x, .045 + i * .033, .092 + dz, ry=tilt, rx=-7)
-        box(light, m, .146, .002, .108, tone)
-        if tone == 'paper':
-            label(light, m @ T(y=-.0012), .145, .106, 'label_note')
-        else:
+        box(light, m, .146, .002, .108, tone, 'xXYzZ')
+        # One small strip texture serves three stationery colours and shades the recessed ends.
+        label(light, m @ T(y=-.001), .146, .108, filed)
+        column = ('paper', 'paper_yellow', 'paper_purple').index(tone)
+        part.fuv0[-1] = [((column + .02 + .96 * u) / 3, v) for u, v in part.fuv0[-1]]
+        if tone != 'paper':
             box(light, m @ T(.024, 0, .057), .052, .002, .017, tone)
     outline(light, at, w, h, .008, .004, 'brass')
     # Leather corner guards with studs, and a lip just below the scattered notes.
@@ -143,6 +206,12 @@ def clock(part):
             cyl(Patch(hand, 0), T(x, hand.origin[1], z - .026, rx=90), .007, .002, 'pin_red', 12)
 
 
+def strip_faces(part, start=0, end=None):
+    """Remove an export surface while retaining the receiver's light chart and pivot bounds."""
+    for values in (part.faces, part.fmat, part.fuv0, part.fchart, part.fuv1, part.fsmooth):
+        del values[start:end]
+
+
 def workstation(parts):
     monitor, props = parts['hs_dashboard'], parts['props']
     at, w, h = frame(FACES['dashboard']['panel'])
@@ -166,6 +235,8 @@ def workstation(parts):
     f = props.fmat.index('label_keyboard')
     props.fmat[f] = 'bezel'
     origin = Vector(props.verts[props.faces[f][0]])
+    for k in props.faces[f]:
+        props.verts[k] = tuple(Vector(props.verts[k]) - Vector((0, 0, .0006)))
     key = mat('keycap', '#666675' if 'do_boat' not in parts else '#e6dfd0')
     accent = mat('key_accent', '#e48a57' if 'do_boat' not in parts else '#5f98b1')
     spacing = .426 / 15
@@ -179,17 +250,35 @@ def workstation(parts):
             base = Patch(props, props.fchart[f], (x/.44, y/.14, dx/.44, dy/.14))
             cap = accent if (j, i) in ((4, 0), (2, len(widths) - 1)) else key
             m = Matrix.Translation(origin + Vector((x, y, .0002)))
-            low = xf(m, [(0, 0, 0), (dx, 0, 0), (dx, dy, 0), (0, dy, 0)])
-            top = xf(m, [(.002, .002, .008), (dx-.002, .002, .008), (dx-.002, dy-.002, .008), (.002, dy-.002, .008)])
+            # A contact shadow on the plate below each cap. The small texture stretches with
+            # the width of a key so the pattern follows the space bar and the staggered rows.
             uv = [(0, 0), (1, 0), (1, 1), (0, 1)]
-            base.face(top, cap, uv, (1, 1), uv, False)
+            well = xf(m, [(-.001, -.0015, -.0002), (dx+.001, -.0015, -.0002),
+                          (dx+.001, dy+.0015, -.0002), (-.001, dy+.0015, -.0002)])
+            base.face(well, 'label_keyboard', uv, (1, 1), uv, False)
+            low = xf(m, [(0, 0, 0), (dx, 0, 0), (dx, dy, 0), (0, dy, 0)])
+            top = xf(m, [(u, v, .008) for u, v in (
+                (.004, .002), (dx-.004, .002), (dx-.002, .004), (dx-.002, dy-.004),
+                (dx-.004, dy-.002), (.004, dy-.002), (.002, dy-.004), (.002, .004))])
+            face_uv = [((p.x - m.translation.x) / dx, (p.y - m.translation.y) / dy) for p in top]
+            base.face(top, cap, face_uv, (1, 1), face_uv, False)
             for k in range(4):
-                base.face([low[k-1], low[k], top[k], top[k-1]], 'bezel', uv, (1, 1), uv, False)
+                base.face([low[k-1], low[k], top[2*k-1], top[2*k-2]], 'bezel', uv, (1, 1), uv, False)
+                base.face([low[k], top[2*k], top[2*k-1]], 'bezel', uv[:3], (1, 1), uv[:3], False)
             x += units * spacing
 
     mouse = parts['do_mouse']
     x, y, z = mouse.origin
-    ball(Patch(mouse, 0, (.65, .7, .08, .08)), T(x, y+.018, z+.032), .0045, .011, .004, 'steel', 10, 6)
+    # A flattened sole and gently humped palm rest, shaded with the original shell's chart.
+    shell = mouse.fmat[0]
+    strip_faces(mouse)
+    at = T(x, y, z)
+    lathe(Patch(mouse, 0), at @ Matrix.Diagonal((.032, .052, .018, 1)), [
+        (0, .22), (.82, .22), (.96, .40), (1, .72), (.96, 1.1), (.83, 1.47),
+        (.6, 1.72), (.32, 1.87), (0, 1.91)], shell, 20)
+    trim = Patch(mouse, 0, (.65, .7, .08, .08))
+    ball(trim, at @ T(0, .018, .032), .0045, .011, .004, 'steel', 10, 6)
+    tube(trim, xf(at, [(0, .027, .0315), (0, .04, .0275), (0, .049, .020)]), .001, 'steel', 5)
 
 
 def books(props):
@@ -246,13 +335,25 @@ def props_and_lamps(parts):
                 logs.fuv0[i] = [(u / w, v / h) for u, v in logs.fuv0[i]]
         # Give each whorl of the little fir a scalloped silhouette.
         fir = parts['do_fir']
-        x, y, _ = fir.origin
-        for index, (px, py, pz) in enumerate(fir.verts):
-            if pz < fir.origin[2] + .135:
-                continue
-            dx, dy = px - x, py - y
-            amount = cos(6 * atan2(dy, dx))
-            fir.verts[index] = (px + .13 * amount * dx, py + .13 * amount * dy, pz - .009 * amount)
+        x, y, z = fir.origin
+        clay = patch(fir, 'terracotta', (0, .72, 1, .24))
+        lathe(clay, T(x, y, z), [(.059, .087), (.064, .094), (.064, .100),
+                                  (.061, .103), (.056, .100)], 'terracotta', 24)
+        # More angular samples let the tips turn down independently of the valleys between them.
+        levels = list(dict.fromkeys(fir.fchart[fir.fmat.index('conifer'):]))
+        strip_faces(fir, fir.fmat.index('conifer'))
+        for k, (radius, height, tall) in enumerate(((.085, .14, .13), (.068, .22, .12),
+                                                   (.048, .30, .11), (.028, .37, .09))):
+            ring = len(fir.verts)
+            lathe(Patch(fir, levels[2*k]), T(x, y, z+height),
+                  [(radius, 0), (radius*.77, tall*.19), (radius*.46, tall*.45), (0, tall)],
+                  'conifer', 24, cap_bottom='conifer')
+            for i in range(ring, len(fir.verts)):
+                px, py, pz = fir.verts[i]
+                dx, dy = px - x, py - y
+                factor = min(1, (dx * dx + dy * dy) / (radius * radius))
+                wave = cos(6 * atan2(dy, dx) + k * pi/2) * factor
+                fir.verts[i] = (px + .13 * wave * dx, py + .13 * wave * dy, pz - .011 * wave)
         part = parts['do_lantern']
         x, y, z = part.origin
         metal = Patch(part, 0, (.6, .4, .3, .5))
@@ -270,10 +371,42 @@ def props_and_lamps(parts):
         metal = patch(part, 'brass')
         lathe(metal, shade, [(.082, .12), (.088, .128), (.088, .132), (.084, .133)], 'brass', 32)
         lathe(metal, shade, [(.035, .015), (.0365, .022)], 'brass', 24)
+        lathe(metal, shade, [(.019, -.037), (.025, -.036), (.029, -.030), (.030, -.023)], 'lamp_green', 24,
+              cap_bottom='lamp_green')
+        # The swivel pin and the shade's eight pressed vents.
+        pin = shade @ T(z=-.049)
+        cyl(metal, pin, .010, .014, 'brass', 14, bottom=True, r_top=.008)
+        for i in range(8):
+            vent = shade @ T(rz=i*45)
+            tube(metal, xf(vent, [(.030, 0, -.017), (.033, 0, .005)]), .002, 'iron', 5)
+
+        cactus = parts['do_cactus']
+        at = T(*cactus.origin)
+        clay = patch(cactus, 'terracotta', (0, .77, 1, .23))
+        lathe(clay, at, [(.043, .049), (.048, .052), (.048, .060), (.045, .063), (.041, .060)],
+              'terracotta', 20)
+        # Stem ribs and a little flower above the pot.
+        green = patch(cactus, 'cactus', (.62, .55, .18, .40))
+        for i in range(5):
+            rib = at @ T(rz=180 + i * 36)
+            arc = [(.028*cos(t*.24), 0, .105+.055*sin(t*.24)) for t in range(-3, 6)]
+            tube(green, xf(rib, arc), .0017, 'cactus', 4)
+            petal = at @ T(rz=i*72) @ T(.008, 0, .161, ry=56)
+            ball(green, petal, .005, .006, .010, 'pin_red', 6, 4)
+        ball(green, at @ T(z=.163), .006, .006, .006, 'pin_gold', 8, 4)
     if 'do_boat' in parts:
         boat = parts['do_boat']
         at = T(*boat.origin)
         light = patch(boat, 'sail', (.12, .12, .14, .14))
+        hull = boat.fmat.index('navy')
+        hull_chart = boat.fchart[hull]
+        strip_faces(boat, hull, boat.fmat.index('wood_light', hull))
+        ball(Patch(boat, hull_chart), at @ T(z=.066), .19, .046, .038, 'navy', 28, 10)
+        # Stays tied off at the bow and stern and a painted waterline along the hull.
+        for side in (-1, 1):
+            tube(light, xf(at, [(.012, -.004, .476), (side*.159, -.024, .094)]), .0018, 'wood_dark', 5)
+        hull_arc = [(.173*cos(i*pi/16), -.042*sin(i*pi/16), .052) for i in range(17)]
+        tube(light, xf(at, hull_arc), .0027, 'coral', 5)
         box(light, at @ T(.015, 0, .121), .315, .009, .007, 'wood_dark')
         for x in (-.11, -.055, 0, .055, .11):
             cyl(light, at @ T(x, -.035, .071, rx=90), .009, .012, 'brass', 10)
@@ -306,3 +439,4 @@ def refine():
     workstation(parts)
     books(parts['props'])
     props_and_lamps(parts)
+    timber(parts)

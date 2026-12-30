@@ -87,7 +87,7 @@ export function announcingStorage(storage: StorageInterface, active: () => boole
         getById: (id) => inner.getById(id),
         search: (text, fields) => inner.search(text, fields),
         create: announced((input, options) => inner.create(input, options)),
-        update: announced((id, patch) => inner.update(id, patch)),
+        update: announced((id, patch, expected) => inner.update(id, patch, expected)),
         delete: announced((id) => inner.delete(id)),
         archive: announced((id, archived, archivedAt) => inner.archive(id, archived, archivedAt)),
       }

@@ -6,6 +6,7 @@ import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { cardsPatch, readClearSettings, screenCards, withCardsSide } from '@/features/room/clear/clearLayout'
 import { useClearBackdrop, type ClearBackdropState } from '@/features/room/clear/useClearBackdrop'
 import { loadRoomConfig, updateRoomConfig, useRoomConfig } from '@/features/room/roomConfigStore'
+import { SettingRow, Switch } from '@/design/components'
 import { RoomStyleFields } from '@/features/room/RoomStyleFields'
 import { LiveWallpaperRow } from './LiveWallpaperRow'
 import { SettingsSection } from './SettingsSection'
@@ -71,6 +72,17 @@ export function RoomSection({ id }: { id: string }) {
         }
       />
       {settings.background === 'clear' && <BackdropStatus />}
+      <SettingRow
+        as="label"
+        label="3D Eco mode"
+        description="Limit idle animation to 12 fps and lower resolution in 3D rooms. Camera motion keeps its normal frame rate."
+      >
+        <Switch
+          checked={config?.ecoMode === true}
+          disabled={config === null}
+          onChange={(ecoMode) => void updateRoomConfig(storage, { ecoMode })}
+        />
+      </SettingRow>
       <LiveWallpaperRow />
     </SettingsSection>
   )

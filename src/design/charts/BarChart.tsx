@@ -60,8 +60,11 @@ export function BarChart({
 }: BarChartProps) {
   const summaryId = useId()
   const count = data.length
-  const max = Math.max(0, ...data.map((datum) => datum.value))
-  const tallest = data.findIndex((datum) => datum.value === max && max > 0)
+  const values = data.map((datum) => datum.value)
+  const max = Math.max(0, ...values)
+  const min = Math.min(0, ...values)
+  const peak = Math.max(max, -min)
+  const tallest = values.findIndex((value) => Math.abs(value) === peak && peak > 0)
   const highlighted = data.findIndex((datum) => datum.key === highlight)
   const printed =
     labels === 'none' ? -1 : labels === 'max' ? tallest : highlighted >= 0 ? highlighted : tallest
@@ -69,13 +72,17 @@ export function BarChart({
   // Past two weeks every label would crowd, and '12/17' does past one: about seven, counted back from the last bar.
   const wide = data.some((datum) => datum.label.length > 3)
   const every = count > (wide ? 7 : 14) ? Math.ceil(count / 7) : 1
-  const plot = height - LABEL_ROOM
+  const plot = Math.max(1, height - LABEL_ROOM * (min < 0 ? 2 : 1))
+  const scale = plot / (max - min || 1)
+  const baseline = min < 0 ? LABEL_ROOM + max * scale : height
   const total = data.reduce((sum, datum) => sum + datum.value, 0)
   const spoken =
     summary ??
-    (tallest >= 0
-      ? `${separate ? 'Most' : `Total ${format(total)}; most`} ${format(max)}, ${data[tallest].name ?? data[tallest].label}.`
-      : 'Nothing yet.')
+    (min < 0
+      ? `${separate ? '' : 'Total ' + format(total) + '. '}Low ${format(min)}. High ${format(Math.max(...values))}.`
+      : tallest >= 0
+        ? `${separate ? 'Most' : `Total ${format(total)}. Most`} ${format(max)}, ${data[tallest].name ?? data[tallest].label}.`
+        : count ? `All values ${format(0)}.` : 'Nothing yet.')
 
   return (
     <figure className={cn('min-w-0', className)}>
@@ -84,14 +91,17 @@ export function BarChart({
         role="list"
         aria-label={label}
         aria-describedby={summaryId}
-        className="flex items-end gap-0.5"
+        className="relative flex items-end gap-0.5"
         style={{ height }}
       >
+        {min < 0 && <span aria-hidden className="absolute inset-x-0 border-t border-line-strong" style={{ top: baseline }} />}
         {data.map((datum, index) => {
           const name = datum.name ?? datum.label
           const text = `${name}: ${format(datum.value)}`
           const picked = index === highlighted
-          const barHeight = max > 0 ? Math.max((datum.value / max) * plot, datum.value > 0 ? 2 : 0) : 0
+          const negative = datum.value < 0
+          const barHeight = Math.max(Math.abs(datum.value) * scale, 2)
+          const top = negative ? baseline : baseline - barHeight
           const align = tipAlign(index, count)
           return (
             <span
@@ -104,7 +114,7 @@ export function BarChart({
               data-tip-side="top"
               data-tip-align={align}
               className={cn(
-                'flex h-full min-w-0 flex-1 flex-col items-center justify-end rounded-t-[5px]',
+                'relative flex h-full min-w-0 flex-1 justify-center rounded-t-[5px]',
                 'transition-colors duration-150 hover:bg-surface-2 focus-visible:bg-surface-2',
                 picked && 'bg-surface-2',
               )}
@@ -114,24 +124,20 @@ export function BarChart({
                 <span
                   aria-hidden
                   className={cn(
-                    'mb-0.5 text-2xs leading-4 font-semibold whitespace-nowrap text-ink',
-                    align === 'start' && 'self-start',
-                    align === 'end' && 'self-end',
+                    'absolute text-2xs leading-4 font-semibold whitespace-nowrap text-ink',
+                    align === 'start' && 'left-0',
+                    align === 'end' && 'right-0',
                   )}
+                  style={{ top: negative ? top + barHeight + 2 : top - LABEL_ROOM }}
                 >
                   {format(datum.value)}
                 </span>
               )}
-              {barHeight > 0 ? (
-                <span
-                  aria-hidden
-                  className="block w-full max-w-6 rounded-t-[4px]"
-                  style={{ height: barHeight, backgroundColor: accent }}
-                />
-              ) : (
-                // A day with nothing still has its place: a stub on the baseline.
-                <span aria-hidden className="block h-0.5 w-full max-w-6 rounded-full bg-line-strong" />
-              )}
+              <span
+                aria-hidden
+                className={cn('absolute w-full max-w-6', negative ? 'rounded-b-[4px]' : 'rounded-t-[4px]')}
+                style={{ top, height: barHeight, backgroundColor: negative ? 'var(--color-danger)' : datum.value ? accent : 'var(--color-line-strong)' }}
+              />
             </span>
           )
         })}

@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Bookmark, BookmarkCheck, RefreshCw, Search } from 'lucide-react'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
-import { addDays, daysBetween, formatShortDate, todayKey } from '@/core/utils/dates'
-import { BarChart, bucketDays, formatNumber, Section, Sparkline, Stats, StatTile } from '@/design/charts'
+import { daysBetween, formatShortDate, todayKey } from '@/core/utils/dates'
+import { BarChart, formatNumber, Section, Sparkline, Stats, StatTile } from '@/design/charts'
 import { Button, Input, Panel, ProgressBar, SegmentedControl } from '@/design/components'
 import { cn } from '@/design/cn'
 import { signed } from './statsFormat'
-import { change, watchCollections, watchlist, type Figures, type Tracked } from './watchlist'
+import { change, watchCollections, watchlist, type Figures, type Sample, type Tracked } from './watchlist'
 
 /** The pieces the creator reports are laid out from. */
 
@@ -20,14 +20,14 @@ export function ReportStatus({ busy, error, time, refresh, what }: {
 }) {
   if (error) {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 max-md:pr-14">
         <p role="alert" className="min-w-0 text-sm text-danger">{error}</p>
         <Button size="sm" onClick={refresh}>Try again</Button>
       </div>
     )
   }
   return (
-    <div className="flex min-h-8 items-center justify-between gap-2 text-xs text-ink-soft">
+    <div className="flex min-h-8 flex-wrap items-center justify-between gap-2 text-xs text-ink-soft max-md:pr-14">
       <span role="status">{busy ? `Loading ${what}…` : time ? 'Updated ' + new Date(time).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}</span>
       {time && <Button size="sm" variant="ghost" onClick={refresh}><RefreshCw className="size-3.5" /> Refresh</Button>}
     </div>
@@ -116,7 +116,7 @@ export function FollowButton({ provider, id, name, values, tracked }: {
   return (
     <span className="flex flex-col items-end gap-1">
       <Button size="sm" disabled={busy} aria-pressed={following} onClick={() => void toggle()}
-        data-tip={following ? 'Stop following and delete its history' : 'Keep its public figures day by day'} data-tip-align="end">
+        data-tip={following ? 'Stop following. Follow again to restore history.' : 'Save daily public figures and restore any past readings.'} data-tip-align="end">
         {following ? <BookmarkCheck className="size-4" /> : <Bookmark className="size-4" />}
         {following ? 'Following' : 'Follow'}
       </Button>
@@ -125,7 +125,53 @@ export function FollowButton({ provider, id, name, values, tracked }: {
   )
 }
 
-/** A followed total over time: the line of its looks and what it gained each day. */
+/** Consecutive observations can be days apart. Each bar is one real reading or one complete interval. */
+function HistoryChart({ samples, figure, accent }: { samples: Sample[]; figure: { key: string; label: string }; accent: string }) {
+  const players = figure.key === 'playing'
+  const [mode, setMode] = useState(players ? 'readings' : 'change')
+  const [requested, setPage] = useState(0)
+  const changes = mode === 'change'
+  const page = Math.min(requested, Math.floor((samples.length - Number(changes) - 1) / 24))
+  const end = samples.length - page * 24
+  const start = Math.max(changes ? 1 : 0, end - 24)
+  const first = samples[start - (changes ? 1 : 0)]
+  const last = samples[end - 1]
+  const gaps = daysBetween(first.day, last.day) - (end - start - (changes ? 0 : 1))
+  const data = samples.slice(start, end).map((sample, index) => {
+    const previous = samples[start + index - 1]
+    const value = sample.values[figure.key]
+    const day = formatShortDate(sample.day)
+    return {
+      key: sample.day,
+      label: sample.day.slice(5).replace('-', '/'),
+      name: changes ? formatShortDate(previous.day) + ' to ' + day : day,
+      value: changes ? value - previous.values[figure.key] : value,
+    }
+  })
+  const label = players ? 'Concurrent players' : figure.label
+  return <>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <SegmentedControl aria-label="Chart" activation="auto" accent={accent} value={mode}
+        onChange={(next) => { setMode(next); setPage(0) }}
+        options={[{ value: 'change', label: 'Change' }, { value: 'readings', label: 'Readings' }]} />
+      <span className="text-xs text-ink-soft">{formatShortDate(first.day)} – {formatShortDate(last.day)}</span>
+    </div>
+    <BarChart key={mode + page} label={label + (changes ? ' change between readings' : ' at each reading')}
+      data={data} accent={accent} format={changes ? signed : formatNumber} separate={!changes} height={128} />
+    <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+      <p className="min-w-40 flex-1 leading-relaxed">
+        {changes ? 'Each bar shows the net change since the previous reading.' : 'Each bar shows the last reading that day.'}
+        {gaps > 0 && ` No reading on ${gaps} ${gaps === 1 ? 'day' : 'days'} in this range.`}
+        {players && ' Players are counted at the time of each check.'}
+      </p>
+      {(page > 0 || start > Number(changes)) && <>
+        <Button size="sm" disabled={start === Number(changes)} onClick={() => setPage(page + 1)}>Older</Button>
+        <Button size="sm" disabled={!page} onClick={() => setPage(page - 1)}>Newer</Button>
+      </>}
+    </div>
+  </>
+}
+
 export function History({ item, figures, accent }: { item: Tracked; figures: { key: string; label: string }[]; accent: string }) {
   const offered = figures.filter(({ key }) => item.samples.some((sample) => sample.values[key] !== undefined))
   const [picked, setPicked] = useState('')
@@ -134,35 +180,22 @@ export function History({ item, figures, accent }: { item: Tracked; figures: { k
   const samples = item.samples.filter((sample) => sample.values[figure.key] !== undefined)
   const first = samples[0]
   const last = samples[samples.length - 1]
-  const gained: Record<string, number> = {}
-  samples.forEach((sample, i) => {
-    if (!i) return
-    // Days nobody looked share the change evenly, so a gap isn't one tall bar.
-    const from = samples[i - 1]
-    const gap = daysBetween(from.day, sample.day)
-    for (let day = 1; day <= gap; day++) {
-      gained[addDays(from.day, day)] = Math.max(0, (sample.values[figure.key] - from.values[figure.key]) / gap)
-    }
-  })
   return (
     <Section title="History" action={offered.length > 1 && (
-      <SegmentedControl aria-label="Figure" activation="auto" accent={accent} value={figure.key} onChange={setPicked}
+      <SegmentedControl className="max-w-full flex-wrap" aria-label="Figure" activation="auto" accent={accent} value={figure.key} onChange={setPicked}
         options={offered.map(({ key, label }) => ({ value: key, label }))} />
-    )} note="One reading for each day you open this report. Growth on the days between is spread evenly.">
+    )}>
       {samples.length < 2 ? (
         <p className="text-sm text-ink-soft">First reading saved {formatShortDate(first.day)}: {formatNumber(last.values[figure.key])}. Open this report on another day to start the chart.</p>
       ) : <>
         <Stats>
-          <StatTile label={figure.label} value={last.values[figure.key]} hint={formatShortDate(last.day)} />
+          <StatTile label={figure.key === 'playing' ? 'Concurrent players' : figure.label} value={last.values[figure.key]} hint={formatShortDate(last.day)} />
           {[7, 30].map((days) => {
             const moved = change(item.samples, figure.key, days)
             return moved && <StatTile key={days} label={`Last ${days} days`} value={signed(moved.value)} hint={'since ' + formatShortDate(moved.since)} />
           })}
         </Stats>
-        <Sparkline values={samples.map((sample) => sample.values[figure.key])} accent={accent} height={72} area
-          label={`${figure.label} from ${formatShortDate(first.day)} to ${formatShortDate(last.day)}`} />
-        <BarChart label={figure.label + ' gained'} accent={accent} labels="max" height={104}
-          data={bucketDays(gained, addDays(first.day, 1), last.day)} />
+        <HistoryChart key={item.key + '/' + figure.key} samples={samples} figure={figure} accent={accent} />
       </>}
     </Section>
   )
@@ -187,9 +220,9 @@ export function Compare({ tracked, figures, accent, onOpen, noun }: {
   }
   return (
     <Section title="Compare" action={figures.length > 1 && (
-      <SegmentedControl aria-label="Figure" activation="auto" accent={accent} value={picked} onChange={setPicked}
+      <SegmentedControl className="max-w-full flex-wrap" aria-label="Figure" activation="auto" accent={accent} value={picked} onChange={setPicked}
         options={figures.map(({ key, label }) => ({ value: key, label }))} />
-    )} note="Figures are from the last time each was opened.">
+    )} note={picked === 'playing' ? 'Concurrent players at each game’s last reading. Reading times can differ.' : 'Figures are from the last time each was opened.'}>
       <ol className="space-y-3">
         {rows.map(({ item, last, value }) => {
           const moved = change(item.samples, picked, 30)

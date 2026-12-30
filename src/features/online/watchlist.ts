@@ -38,9 +38,11 @@ function figures(values: unknown): Figures {
 /** Backup contents are untrusted: keep what can be drawn. */
 function readRow(row: Row): Tracked | undefined {
   if (typeof row.name !== 'string' || !row.name || !Array.isArray(row.samples)) return
-  const samples = row.samples.filter((sample) => sample && isDateKey(sample.day))
-    .map(({ day, values }) => ({ day, values: figures(values) }))
-    .sort((a, b) => a.day.localeCompare(b.day))
+  const byDay = new Map<string, Sample>()
+  for (const sample of row.samples) {
+    if (sample && isDateKey(sample.day)) byDay.set(sample.day, { day: sample.day, values: figures(sample.values) })
+  }
+  const samples = [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day)).slice(-MAX_SAMPLES)
   return { key: row.id, name: row.name.slice(0, 200), samples }
 }
 
@@ -61,31 +63,49 @@ export function watchlist(storage: StorageInterface, collection: string) {
     },
     add(key: string, name: string, values: Figures, day = todayKey()) {
       return inTurn(storage, collection, async () => {
-        if (await rows.getById(key)) return
-        if ((await rows.list()).length >= MAX_TRACKED) throw new Error(`Stop following one before adding more than ${MAX_TRACKED}.`)
-        await rows.create({ name, samples: withSample([], values, day) }, { id: key })
+        const all = await rows.list({ includeArchived: true })
+        const row = all.find((entry) => entry.id === key)
+        if (row && !row.archived) return
+        if (all.filter((entry) => !entry.archived).length >= MAX_TRACKED) throw new Error(`Stop following one before adding more than ${MAX_TRACKED}.`)
+        const samples = withSample(row ? readRow(row)?.samples ?? [] : [], values, day)
+        if (row) await rows.update(key, { name, samples, archived: false, archivedAt: undefined }, row)
+        else await rows.create({ name, samples }, { id: key })
         announce()
       })
     },
     /** Today's figures for whichever of these are followed; the day's latest look wins. */
     record(looks: { key: string; name: string; values: Figures }[], day = todayKey()) {
       return inTurn(storage, collection, async () => {
+        if (!looks.length) return
+        const latest = new Map(looks.map((look) => [look.key, look]))
         let changed = false
-        for (const { key, name, values } of looks) {
-          const row = await rows.getById(key)
-          const kept = row && readRow(row)
+        const errors: unknown[] = []
+        // One read for the full report. A stale result cannot restore an
+        // unfollowed item or replace a newer reading in another window.
+        for (const row of await rows.list()) {
+          const look = latest.get(row.id)
+          if (!look) continue
+          const { key, name, values } = look
+          const kept = readRow(row)
           if (!kept) continue
           const samples = withSample(kept.samples, values, day)
           if (name === kept.name && JSON.stringify(samples) === JSON.stringify(kept.samples)) continue
-          await rows.update(key, { name, samples })
-          changed = true
+          try {
+            await rows.update(key, { name, samples }, row)
+            changed = true
+          } catch (error) {
+            errors.push(error)
+          }
         }
         if (changed) announce()
+        if (errors.length) throw errors[0]
       })
     },
     remove(key: string) {
       return inTurn(storage, collection, async () => {
-        await rows.delete(key)
+        const row = await rows.getById(key)
+        if (!row || row.archived) return
+        await rows.update(key, { archived: true, archivedAt: new Date().toISOString() }, row)
         announce()
       })
     },
@@ -95,7 +115,7 @@ export function watchlist(storage: StorageInterface, collection: string) {
 /** How much a figure moved over the last `days`, from the earliest look inside them, or undefined with nothing to compare. */
 export function change(samples: Sample[], figure: string, days: number, today = todayKey()) {
   const from = addDays(today, -days)
-  const seen = samples.filter((sample) => sample.day >= from && sample.values[figure] !== undefined)
+  const seen = samples.filter((sample) => sample.day >= from && sample.day <= today && sample.values[figure] !== undefined)
   if (seen.length < 2) return
   return { value: seen[seen.length - 1].values[figure] - seen[0].values[figure], since: seen[0].day }
 }

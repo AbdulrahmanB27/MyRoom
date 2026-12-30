@@ -3,14 +3,16 @@ import { useEffect, useMemo, useState } from 'react'
 import { useAsyncValue } from '@/core/hooks/useAsyncValue'
 import { useWidgetValue } from '@/core/hooks/useWidgetValue'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
+import { createSettingsService } from '@/core/settings/settingsService'
+import { useModuleSettings } from '@/core/settings/useModuleSettings'
 import { useRemoteChanges } from '@/core/storage/changeFeed'
 import { downloadCsv, toCsv } from '@/core/utils/csv'
 import { addDays, formatDayLabel, formatShortDate, parseDateKey, todayKey } from '@/core/utils/dates'
-import { Button, IconButton, LoadingState, Panel, SearchInput, Tabs } from '@/design/components'
+import { Button, IconButton, LoadingState, Panel, ProgressBar, SearchInput, Select, Tabs } from '@/design/components'
 import { formatTimeValue } from '@/design/dateInput'
 import { GymEditor, type EditorTarget } from './GymEditor'
 import { GymProgress } from './GymProgress'
-import { gymService, progress, scheduleOrder, setLabel, workoutRows, type GymEntry, type Kind } from './gym'
+import { GYM_MODULE, gymService, progress, scheduleOrder, setLabel, weeklyGoal, workoutRows, type GymEntry, type Kind } from './gym'
 
 type Page = Kind | 'progress' | 'bests'
 type Open = (target: EditorTarget) => void
@@ -82,6 +84,26 @@ interface CalendarProps {
 function TrainingWeek({ today, selected, sessions, stats, selectDay }: CalendarProps) {
   const [offset, setOffset] = useState(0)
   const days = week(today, offset)
+  const storage = useStorage()
+  const changed = useRemoteChanges(state => state.settings)
+  const [revision, setRevision] = useState(0)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState(false)
+  const settings = useModuleSettings(GYM_MODULE, { weeklyDays: 0 }, changed + revision)
+  const goal = weeklyGoal(settings?.weeklyDays)
+  const done = days.filter(day => stats.trained.has(day)).length
+  async function saveGoal(weeklyDays: number) {
+    setSaving(true)
+    setError(false)
+    try {
+      await createSettingsService(storage).updateModuleSettings(GYM_MODULE, { weeklyDays })
+      setRevision(value => value + 1)
+    } catch {
+      setError(true)
+    } finally {
+      setSaving(false)
+    }
+  }
   const scheduled = new Set(sessions.map(session => session.day))
   const move = (n: number) => { setOffset(n); selectDay('') }
   return (
@@ -116,8 +138,24 @@ function TrainingWeek({ today, selected, sessions, stats, selectDay }: CalendarP
           )
         })}
       </div>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line pt-3 text-xs text-ink-soft tabular-nums">
-        <span>{stats.trained.size} workout {stats.trained.size === 1 ? 'day' : 'days'}</span>
+      <div className="mt-2 flex flex-wrap items-center gap-3 border-t border-line pt-3 text-xs text-ink-soft">
+        <label className="flex items-center gap-2">
+          Weekly goal
+          <Select disabled={saving || !settings} value={goal} onChange={event => void saveGoal(Number(event.target.value))}>
+            <option value={0}>Off</option>
+            {days.map((_, i) => <option key={i} value={i + 1}>{i + 1} {i ? 'days' : 'day'}</option>)}
+          </Select>
+        </label>
+        <span className="min-w-32 flex-1 space-y-1 tabular-nums">
+          <span className="block font-medium text-ink">
+            {goal ? `${done} of ${goal} training days${done >= goal ? ' · Goal met' : ''}` : `${done} training ${done === 1 ? 'day' : 'days'}`}
+          </span>
+          {goal > 0 && <ProgressBar value={done} max={goal} label="Weekly training days" accent="var(--color-success)" />}
+        </span>
+      </div>
+      {error && <p role="alert" className="mt-2 text-xs text-danger">Couldn’t save your weekly goal. Try again.</p>}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-ink-soft tabular-nums">
+        <span>{stats.trained.size} workout {stats.trained.size === 1 ? 'day' : 'days'} all time</span>
         <span>{stats.streak}-day streak</span>
         <span>Best streak {stats.longest}</span>
       </div>

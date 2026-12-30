@@ -122,6 +122,8 @@ export interface RoomModel {
 }
 
 export interface RoomConfig {
+  /** Cap ambient drawing and reduce texture memory in 3D rooms. */
+  ecoMode?: boolean
   /** Preset id, 'custom' when the user supplied their own image, or CUSTOM_3D for their own 3D model. */
   wallpaperId: string
   /** Data URL of the user-supplied wallpaper (only when wallpaperId === 'custom'). */

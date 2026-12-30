@@ -1,8 +1,9 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { createCompanionServer } from '../../../companion/server.mjs'
+import { announcingStorage } from '@/core/storage/changeFeed'
 import { describeStorageConformance } from '@/core/storage/storageConformance'
 import { createCompanionStorage } from './companionStorage'
 
@@ -62,6 +63,39 @@ describe('provider approvals in shared storage', () => {
     await write('collection/core.providerLinks/a', link('a'))
     await write('collection/tasks.tasks/a', {}, { ...origin, 'x-myroom-relay': '1' }, 'DELETE')
     expect(await readLink('a')).toEqual({ ...link('a'), baseline: '' })
+  })
+})
+
+describe('companion refreshes', () => {
+  type Note = { id: string; userId: string; title: string; createdAt: string; updatedAt: string; archived: boolean }
+
+  it('shares a render burst, isolates callers and fetches fresh data on later reads', async () => {
+    const storage = createCompanionStorage(baseUrl)
+    const notes = storage.store<Note>('test.burst')
+    const note = await notes.create({ title: 'original' }, { id: 'task:one' })
+    const requests = vi.spyOn(globalThis, 'fetch')
+    try {
+      const [left, right, matches] = await Promise.all([notes.list(), notes.list(), notes.search('original', ['title'])])
+      expect(requests).toHaveBeenCalledTimes(1)
+      left[0].title = 'mutated'
+      expect(right[0].title).toBe('original')
+      expect(matches[0].title).toBe('original')
+      await notes.list()
+      expect(requests).toHaveBeenCalledTimes(2)
+      expect(await notes.getById(note.id)).toEqual(note)
+      expect(requests.mock.calls.at(-1)?.[0]).toBe(baseUrl + '/api/collection/test.burst/task%3Aone')
+      expect(await notes.getById('gone')).toBeUndefined()
+    } finally {
+      requests.mockRestore()
+    }
+  })
+
+  it('preserves conditional saves through change notifications', async () => {
+    const notes = announcingStorage(createCompanionStorage(baseUrl), () => false).store<Note>('test.check')
+    const original = await notes.create({ title: 'old' })
+    await notes.update(original.id, { title: 'new' }, original)
+    await expect(notes.update(original.id, { title: 'stale' }, original)).rejects.toThrow(/record changed/)
+    expect((await notes.getById(original.id))?.title).toBe('new')
   })
 })
 

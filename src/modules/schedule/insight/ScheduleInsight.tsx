@@ -28,7 +28,7 @@ export function ScheduleInsight() {
   const logged = insight.nights.filter((entry) => entry.minutes !== undefined).length
   if (insight.awakeHours === 0 && logged === 0) {
     return (
-      <p className="text-sm text-ink-soft">Nothing logged this week yet. Paint a few hours in Schedule and they show here.</p>
+      <p data-insight-empty="" className="text-sm text-ink-soft">Nothing logged this week yet. Paint a few hours in Schedule and they show here.</p>
     )
   }
   return (
