@@ -136,6 +136,7 @@ function PopoverPanel({
     const anchor = anchorRef.current
     if (!panel || !anchor) return
     const carried = getComputedStyle(anchor)
+    panel.style.colorScheme = carried.colorScheme
     for (const token of CARRIED_TOKENS) {
       const value = carried.getPropertyValue(token)
       if (value) panel.style.setProperty(token, value)

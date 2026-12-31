@@ -23,6 +23,7 @@ import { RoomControls } from '@/features/room/RoomControls'
 import { useInstalledRoom } from '@/features/room/installedRooms'
 import { RoomEditor } from '@/features/room/RoomEditor'
 import { RoomPreview } from '@/features/room/RoomPreview'
+import { faceInk, type FaceMaterial } from '@/features/room/faces'
 import { RoomSceneLayer } from '@/features/room/RoomSceneLayer'
 import { useRoomScene } from '@/features/room/roomScene'
 import { defaultRoomConfig, heldPhase, phaseScrims, resolveWallpaper, roomPhase } from '@/features/room/presets'
@@ -404,18 +405,30 @@ export function RoomShell() {
     )
   }
 
+  const sceneHour = phase ?? heldPhase(effectiveConfig)
+  const materialFor = (target: string): FaceMaterial | undefined => {
+    const face = wallpaper.faces?.[target]
+    // The clock has a panel but no widget, so it has no preset face entry.
+    if (clear || livePackage || !wallpaper.scene || (!face && !panels[target])) return
+    return {
+      ink: faceInk(face, sceneHour, target === DASHBOARD_TARGET),
+      phase: sceneHour,
+      custom: wallpaper.scene.kind === 'model',
+    }
+  }
+
   // Overlay routes — /room/dashboard and /room/<module>/* — and the hosts both looks share.
   const overlays = (
     <>
       <Routes>
         <Route index element={null} />
-        <Route path="dashboard" element={<RoomDashboardOverlay glass={clear} />} />
+        <Route path="dashboard" element={<RoomDashboardOverlay glass={clear} surface={materialFor(DASHBOARD_TARGET)} />} />
         <Route path="settings" element={<RoomSettingsOverlay glass={clear} />} />
         {modules.map((module) => (
           <Route
             key={module.id}
             path={`${module.basePath}/*`}
-            element={<RoomModuleOverlay module={module} glass={clear} />}
+            element={<RoomModuleOverlay module={module} glass={clear} surface={materialFor(module.id)} />}
           />
         ))}
         <Route path="*" element={null} />
@@ -514,7 +527,7 @@ export function RoomShell() {
             eco={effectiveConfig.ecoMode === true}
             source={wallpaper.scene}
             stage={stage}
-            phase={phase ?? heldPhase(config)}
+            phase={sceneHour}
             weather={weatherKind}
             open={openTarget ?? null}
             preview={preview?.id}

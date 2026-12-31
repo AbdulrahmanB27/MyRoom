@@ -13,6 +13,8 @@ import { comboAria, useEscapeLayer } from '@/design/keyboard'
 import { HubDashboard } from '@/features/dashboard/HubDashboard'
 import { useQuickAdd } from '@/features/quickadd/quickAddStore'
 import { SettingsView } from '@/features/settings/SettingsView'
+import type { FaceMaterial } from './faces'
+import './roomMaterials.css'
 import { getOverlayTheme, hasMaterial } from './overlayThemes'
 import { DASHBOARD_TARGET } from './roomConfig'
 import { useRoomScene } from './roomScene'
@@ -45,6 +47,7 @@ function panelWidth(wide: boolean): number {
 /** The overlays' common props: `glass` in clear mode, where no room object has a material to open onto. */
 export interface RoomOverlayProps {
   glass?: boolean
+  surface?: FaceMaterial
 }
 
 /** What a module's overlay shows: its content, and whether that is a canvas the screen's width (its full view). */
@@ -53,13 +56,14 @@ interface FrameContent {
   canvas: boolean
 }
 
-function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = false, onExpand, children }: {
+function OverlayFrame({ targetId, title, icon, accent, glass = false, surface, wide = false, onExpand, children }: {
   targetId: string
   title: string
   icon: ReactNode
   /** The module's colour, for its icon on a plain or glass header (a material's header draws it in its own ink). */
   accent: string
   glass?: boolean
+  surface?: FaceMaterial
   /** A wider panel, and a wider column at full screen: the dashboard's. */
   wide?: boolean
   /** Called on going full screen: a module moves to its full view there. */
@@ -70,7 +74,7 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
   const navigate = useNavigate()
   const location = useLocation()
   const applied = useThemeStore((state) => state.applied)
-  const theme = getOverlayTheme(targetId, applied, glass)
+  const theme = getOverlayTheme(targetId, applied, glass || !!surface)
   const material = hasMaterial(theme)
   const close = () => navigate('/room')
   // Full screen for deep sessions in a module; panel for a quick glance.
@@ -160,6 +164,9 @@ function OverlayFrame({ targetId, title, icon, accent, glass = false, wide = fal
         tabIndex={-1}
         data-paper={theme.paper ? '' : undefined}
         data-room-panel={onFace ? targetId : undefined}
+        data-face-ink={surface?.ink}
+        data-face-hour={surface?.phase}
+        data-face-custom={surface?.custom ? '' : undefined}
         className={cn(
           'room-overlay-panel absolute flex flex-col text-ink outline-none',
           // On a face the camera's own journey is the way in: no growing out of the hotspot as well.
@@ -266,7 +273,7 @@ const FULL_VIEW_MIN = 1100
  * cork board) shows it too. Its sections and items show as they do
  * anywhere; going back to its home returns to the full view.
  */
-export function RoomModuleOverlay({ module, glass }: RoomOverlayProps & { module: ModuleManifest }) {
+export function RoomModuleOverlay({ module, glass, surface }: RoomOverlayProps & { module: ModuleManifest }) {
   const navigate = useNavigate()
   const base = useModuleBasePath(module.basePath)
   const { pathname } = useLocation()
@@ -314,6 +321,7 @@ export function RoomModuleOverlay({ module, glass }: RoomOverlayProps & { module
       icon={<module.icon className="size-5" />}
       accent={module.accentColor}
       glass={glass}
+      surface={surface}
       // Full screen opens on the full view — from any of the module's sections; an open item stays.
       onExpand={() => {
         if (fullView && atSection && !atHome && window.innerWidth >= minWidth) navigate(base)
@@ -355,7 +363,7 @@ function FullViewScope({ slot, storage, showing, children }: {
  * add. A key number, an insight or a widget opens its module's overlay,
  * growing out of what was clicked.
  */
-export function RoomDashboardOverlay({ glass }: RoomOverlayProps) {
+export function RoomDashboardOverlay({ glass, surface }: RoomOverlayProps) {
   const navigate = useNavigate()
   const appHidden = useModuleVisibility((state) => state.hiddenModules)
   const shown = (module: ModuleManifest) => !appHidden.includes(module.id)
@@ -367,6 +375,7 @@ export function RoomDashboardOverlay({ glass }: RoomOverlayProps) {
       icon={<LayoutGrid className="size-5" />}
       accent="var(--color-ideas)"
       glass={glass}
+      surface={surface}
       wide
     >
       <HubDashboard

@@ -394,12 +394,11 @@ const themes: Record<string, OverlayThemePair> = {
 const plain: OverlayTheme = { panel: {}, header: {} }
 
 /**
- * The material an overlay opens onto. Clear mode has no room objects to
- * echo — the modules float on glass over the user's own picture — so there
- * every overlay is plain, and the panel turns to glass itself.
+ * The illustrated room paints a material of its own. Clear mode uses glass
+ * and a 3D face already has its material, so both supply their own styles.
  */
-export function getOverlayTheme(targetId: string, applied: AppliedTheme, clear = false): OverlayTheme {
-  if (clear) return plain
+export function getOverlayTheme(targetId: string, applied: AppliedTheme, ownSurface = false): OverlayTheme {
+  if (ownSurface) return plain
   return themes[targetId]?.[applied] ?? plain
 }
 

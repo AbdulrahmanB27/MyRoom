@@ -31,6 +31,17 @@ export interface RoomFace {
   quad: [FacePoint, FacePoint, FacePoint, FacePoint]
 }
 
+/** Use the 3D surface's lighting for both its widget and its editable view. */
+export function faceInk(face: Pick<RoomFace, 'dark'> | undefined, phase: DayPhase, screen: boolean): 'light' | 'dark' {
+  return (face?.dark ? face.dark.includes(phase) : screen) ? 'light' : 'dark'
+}
+
+export interface FaceMaterial {
+  ink: 'light' | 'dark'
+  phase: DayPhase
+  custom: boolean
+}
+
 /**
  * Gecko (Firefox) draws text in pieces under any transform that has
  * perspective in it — stems and whole letters missing, however small the

@@ -3,7 +3,7 @@ import { WidgetActionsProvider } from '@/core/hooks/widgetActions'
 import { WidgetRefreshProvider } from '@/core/hooks/useWidgetValue'
 import { useStorage } from '@/core/runtime/RuntimeProvider'
 import type { DayPhase } from '@/core/theme/daylight'
-import { quadTransform, restQuad, type RoomFace } from './faces'
+import { faceInk, quadTransform, restQuad, type RoomFace } from './faces'
 import { DASHBOARD_TARGET } from './roomConfig'
 import { useRoomScene } from './roomScene'
 import { useMinuteNow } from './useMinuteNow'
@@ -73,11 +73,6 @@ export interface RoomFacesProps {
   preview?: string
   /** The hour the room shows: a face that is dark at it is written on in light (RoomFace.dark). */
   phase: DayPhase
-}
-
-/** Light ink, or dark: as the face was measured at this hour — unmeasured, a screen glows and paper takes ink. */
-function inkOf(face: RoomFace, phase: DayPhase, screen: boolean): 'light' | undefined {
-  return (face.dark ? face.dark.includes(phase) : screen) ? 'light' : undefined
 }
 
 /**
@@ -169,7 +164,7 @@ export default function RoomFaces({ faces, stage, modules, open, preview, phase 
             {...reading(DASHBOARD_TARGET)}
             data-room-face={DASHBOARD_TARGET}
             data-kind="screen"
-            data-ink={inkOf(screen, phase, true)}
+            data-ink={faceInk(screen, phase, true)}
             data-open={open === DASHBOARD_TARGET ? '' : undefined}
             className="room-face"
             style={{ width: screen.w, height: screen.h }}
@@ -187,6 +182,7 @@ export default function RoomFaces({ faces, stage, modules, open, preview, phase 
                 {...reading(module.id)}
                 data-room-face={module.id}
                 data-kind="count"
+                data-ink={faceInk(face, phase, false)}
                 data-open={open === module.id ? '' : undefined}
                 className="room-face"
                 style={{ width: face.w, height: face.h }}
@@ -201,7 +197,7 @@ export default function RoomFaces({ faces, stage, modules, open, preview, phase 
               key={module.id}
               {...reading(module.id)}
               data-room-face={module.id}
-              data-ink={inkOf(face, phase, false)}
+              data-ink={faceInk(face, phase, false)}
               data-open={open === module.id ? '' : undefined}
               className="room-face"
               style={{ width: face.w, height: face.h }}

@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { quadTransform, restQuad, type RoomFace } from './faces'
+import { faceInk, quadTransform, restQuad, type RoomFace } from './faces'
+
+describe('3D surface ink for previews and editing', () => {
+  it.each(['day', 'dusk', 'night'] as const)('keeps dark ink on paper and light ink on the monitor at %s', (phase) => {
+    expect(faceInk({}, phase, false)).toBe('dark')
+    expect(faceInk({}, phase, true)).toBe('light')
+    expect(faceInk(undefined, phase, false)).toBe('dark') // clock panel
+  })
+
+  it('uses measurements on uploaded surfaces, including a light monitor', () => {
+    expect(faceInk({ dark: [] }, 'night', true)).toBe('dark')
+    expect(faceInk({ dark: ['night'] }, 'night', false)).toBe('light')
+    expect(faceInk({ dark: ['night'] }, 'day', false)).toBe('dark')
+  })
+})
 
 /** Where a CSS `matrix3d(...)` puts a point of the box (as a browser would: divide by w). */
 function apply(transform: string, x: number, y: number): [number, number] {

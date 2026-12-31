@@ -1,0 +1,143 @@
+/* In a 3D room the model already supplies the page, its rules and the
+   light falling across it. Only the ink, controls and a thin wash belong
+   here. Wide views keep the same colours on an opaque background. */
+.room-overlay-panel[data-face-ink] {
+  --radius-control: 0.46rem;
+  --radius-panel: 0.625rem;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+}
+
+.room-overlay-panel[data-face-ink='dark'] {
+  color-scheme: light;
+  --color-canvas: #f7edda;
+  --color-surface: #fffaf0;
+  --color-surface-2: #ebdfca;
+  --color-ink: #2f2318;
+  --color-ink-soft: #574735;
+  --color-ink-faint: #65523d;
+  --color-line: rgb(82 55 30 / 0.25);
+  --color-line-strong: rgb(82 55 30 / 0.42);
+  --color-focus: #754610;
+  --color-danger: #952b1a;
+  --color-success: #265d3a;
+  --color-ideas: #794e0c;
+  --color-habits: #2c6044;
+  --color-tasks: #264f81;
+  --color-goals: #624388;
+  --color-quotes: #8a3c31;
+  --color-schedule: #235760;
+  --color-calendar: #853357;
+  --shadow-soft: 0 1px 2px rgb(66 38 16 / 0.07);
+  --shadow-lift: 0 2px 6px rgb(66 38 16 / 0.12);
+  --color-chart-1: #315b90;
+  --color-chart-2: #386943;
+  --color-chart-3: #6b508c;
+  --color-chart-4: #94601b;
+  --color-chart-5: #923d62;
+  --color-chart-other: #726047;
+  --wash: 16%;
+}
+
+.room-overlay-panel[data-face-ink='dark']:where([data-face-hour='dusk'], [data-face-hour='night']) {
+  --color-canvas: #edd8b8;
+  --color-surface: #f8ead2;
+  --color-surface-2: #e3cdac;
+  --color-ink: #1d130a;
+  --color-ink-soft: #403020;
+  --color-ink-faint: #4c3b29;
+  --wash: 54%;
+}
+
+.room-overlay-panel[data-face-ink='light'] {
+  color-scheme: dark;
+  --color-canvas: #151f35;
+  --color-surface: #202e48;
+  --color-surface-2: #30405c;
+  --color-ink: #eef4fd;
+  --color-ink-soft: #c5d3e8;
+  --color-ink-faint: #b4c4dc;
+  --color-line: rgb(190 210 255 / 0.24);
+  --color-line-strong: rgb(190 210 255 / 0.43);
+  --color-focus: #ffd18a;
+  --color-danger: #ffa99b;
+  --color-success: #88d4a2;
+  --color-ideas: #f6c573;
+  --color-habits: #88d4a2;
+  --color-tasks: #a1c8ff;
+  --color-goals: #c7adff;
+  --color-quotes: #f5aaa2;
+  --color-schedule: #93d8e0;
+  --color-calendar: #f5a7ca;
+  --shadow-soft: 0 2px 5px rgb(4 9 26 / 0.14);
+  --shadow-lift: 0 4px 15px rgb(4 9 26 / 0.28);
+  --color-chart-1: #83aeeb;
+  --color-chart-2: #83bc92;
+  --color-chart-3: #b19ae2;
+  --color-chart-4: #eeb061;
+  --color-chart-5: #ec98bf;
+  --color-chart-other: #b6a892;
+  --wash: 76%;
+}
+
+/* The task stand and clipboards have their own corners and shadows.
+   The box, board and custom surfaces need more backing behind the text. */
+.room-face-panel[data-face-ink] {
+  box-shadow: none;
+  border-radius: 0;
+  background-color: color-mix(in srgb, var(--color-canvas) var(--wash), transparent);
+}
+/* The box and clock do not have a full page underneath. Give the open
+   index card an opaque back so the window and clock hands cannot show
+   through the text. More opaque stock also protects uploaded artwork. */
+.room-face-panel:is([data-room-panel='ideas'], [data-room-panel='schedule']):not([data-face-custom]) {
+  background: linear-gradient(155deg, var(--color-surface), var(--color-canvas) 76%);
+  border-radius: 0.375rem;
+  box-shadow: 0 3px 12px rgb(49 32 10 / 0.19);
+}
+.room-face-panel[data-room-panel='goals'] {
+  --wash: 96%;
+}
+.room-face-panel[data-face-custom] {
+  --wash: 94%;
+}
+.room-overlay-panel[data-face-ink] > header {
+  background: transparent;
+  padding-block: 0.625rem;
+}
+
+/* In the three built-in rooms the model already has a printed date, gold
+   rings and a painted sprout. Percentage margins here follow sheet width,
+   including when only the upper part of a tall page fits on screen. */
+.room-face-panel[data-room-panel='calendar']:not([data-face-custom]) {
+  background: transparent;
+}
+.room-face-panel[data-room-panel='calendar']:not([data-face-custom]) > header {
+  /* The band takes 24% of the height of the 480 × 672 calendar texture. */
+  margin-block-start: 33.6%;
+}
+.room-face-panel[data-room-panel='calendar']:not([data-face-custom]) > :is(header, .room-overlay-body) {
+  background-color: color-mix(in srgb, var(--color-canvas) var(--wash), transparent);
+}
+.room-face-panel[data-room-panel='tasks']:not([data-face-custom]) > header {
+  margin-block-start: 4%;
+}
+.room-face-panel[data-room-panel='tasks']:not([data-face-custom]) > :is(header, .room-overlay-body) {
+  padding-inline-start: 8%;
+}
+.room-face-panel[data-room-panel='habits']:not([data-face-custom]) > header {
+  padding-inline-end: 23%;
+}
+/* On short screens the editable calendar needs the whole page. Cover
+   the printed date so the heading and form still fit together. */
+@media (max-height: 520px) {
+  .room-face-panel[data-room-panel='calendar']:not([data-face-custom]) {
+    background-color: var(--color-canvas);
+  }
+  .room-face-panel[data-room-panel='calendar']:not([data-face-custom]) > header {
+    margin-block-start: 0;
+  }
+}
+.room-face-panel[data-face-ink='dark'] .room-overlay-body .bg-surface\/60 {
+  background-color: color-mix(in srgb, var(--color-surface) 36%, transparent);
+}
